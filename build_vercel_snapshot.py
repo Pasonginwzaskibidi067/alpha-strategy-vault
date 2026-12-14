@@ -100,8 +100,17 @@ def build_all_snapshots() -> dict[str, Any]:
 
     p_kel = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
     kel_rep = kelly_hyper_compounder.build_kelly_compounder_report(p_kel)
-    _write_json(SNAP_DIR / "kelly_compounder.json", kel_rep)
     web_app._KELLY_COMPOUNDER_CACHE["default"] = kel_rep
+    kel_slim = {
+        k: v
+        for k, v in kel_rep.items()
+        if k not in ("safepass_diagnostics", "cash_1x_diagnostics", "etf_only_1x_diagnostics", "monthly_tracker", "protection_events")
+    }
+    if isinstance(kel_slim.get("diagnostics"), dict):
+        kel_slim["diagnostics"] = {
+            k: v for k, v in kel_slim["diagnostics"].items() if k not in ("monthly_tracker", "protection_events")
+        }
+    _write_json(SNAP_DIR / "kelly_compounder.json", kel_slim)
 
     print("[Snapshot] Building 6-track Rebalance Tracker & Broker ETF Planner snapshots...")
     tracker_rep = web_app._ensure_tracker_payload(force=True)

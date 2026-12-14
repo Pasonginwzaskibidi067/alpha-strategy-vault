@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 from http.server import BaseHTTPRequestHandler
 import json
 import math
@@ -17,6 +18,8 @@ STRAT_DIR = SNAP_DIR / "strategies"
 STATIC_DIR = BASE_DIR / "static"
 
 _CACHE: dict[str, Any] = {}
+_RAW_CACHE: dict[str, bytes] = {}
+_GZ_CACHE: dict[str, bytes] = {}
 
 _MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -78,6 +81,17 @@ def _load_snap(filename: str) -> Any:
             return None
         _CACHE[filename] = json.loads(p.read_text(encoding="utf-8"))
     return _CACHE[filename]
+
+
+def _load_snap_bytes(filename: str) -> tuple[bytes | None, bytes | None]:
+    if filename not in _RAW_CACHE:
+        p = SNAP_DIR / filename
+        if not p.exists():
+            return None, None
+        raw = p.read_bytes()
+        _RAW_CACHE[filename] = raw
+        _GZ_CACHE[filename] = gzip.compress(raw, compresslevel=6) if len(raw) >= 1024 else raw
+    return _RAW_CACHE[filename], _GZ_CACHE[filename]
 
 
 def _classify_bucket(ticker: str, stock_set: set[str]) -> tuple[str, str, str]:
@@ -548,19 +562,32 @@ def _search_papers_stdlib(q: str, source: str, limit: int) -> dict[str, Any]:
 class handler(BaseHTTPRequestHandler):
     """Vercel Python Serverless entrypoint + local stdlib HTTP compatibility handler."""
 
-    def _send_bytes(self, body: bytes, content_type: str, status: int = 200, cache_ctrl: str = "no-store") -> None:
+    def _send_bytes(
+        self,
+        body: bytes,
+        content_type: str,
+        status: int = 200,
+        cache_ctrl: str = "no-store",
+        gz_body: bytes | None = None,
+    ) -> None:
+        accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
+        use_gzip = "gzip" in accept_enc and len(body) >= 1024
+        payload = (gz_body if gz_body is not None else gzip.compress(body, compresslevel=6)) if use_gzip else body
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", cache_ctrl)
+        self.send_header("Vary", "Accept-Encoding")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(payload)
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
-        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -595,6 +622,10 @@ class handler(BaseHTTPRequestHandler):
             self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
             return
 
+        if path == "/favicon.ico":
+            self._send_bytes(b"", "image/x-icon", status=204, cache_ctrl="public, max-age=86400")
+            return
+
         if path.startswith("/static/"):
             rel = path[len("/static/"):].lstrip("/")
             target = (STATIC_DIR / rel).resolve()
@@ -613,11 +644,11 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if path in _SNAPSHOT_ROUTES:
-            data = _load_snap(_SNAPSHOT_ROUTES[path])
-            if data is None:
+            raw, gz = _load_snap_bytes(_SNAPSHOT_ROUTES[path])
+            if raw is None:
                 self._send_json({"error": f"Snapshot missing for {path}"}, status=500)
                 return
-            self._send_json(data)
+            self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
             return
 
         if path.startswith("/api/strategies/") and path.count("/") == 3:
