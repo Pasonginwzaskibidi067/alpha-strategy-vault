@@ -2015,6 +2015,11 @@ html, body {
     flex: 1;
   }
 
+  .brand-wrap > div {
+    min-width: 0;
+    flex: 1;
+  }
+
   .brand-logo {
     width: 32px;
     height: 32px;
