@@ -162,6 +162,23 @@ function getOrCreateChart(domId) {
     return STATE.charts[domId];
   }
   const chart = echarts.init(el, null, { renderer: "canvas" });
+  const origSetOption = chart.setOption;
+  chart.setOption = function mobileAwareSetOption(opt, ...rest) {
+    let finalOpt = opt;
+    if (window.innerWidth <= 768 && opt && typeof opt === "object" && !Array.isArray(opt)) {
+      finalOpt = { ...opt };
+      if (finalOpt.tooltip && typeof finalOpt.tooltip === "object" && !Array.isArray(finalOpt.tooltip)) {
+        finalOpt.tooltip = { ...finalOpt.tooltip, confine: true };
+      }
+      if (finalOpt.legend && typeof finalOpt.legend === "object" && !Array.isArray(finalOpt.legend) && !finalOpt.legend.type) {
+        finalOpt.legend = { ...finalOpt.legend, type: "scroll" };
+      }
+      if (finalOpt.grid && typeof finalOpt.grid === "object" && !Array.isArray(finalOpt.grid) && finalOpt.grid.containLabel === undefined) {
+        finalOpt.grid = { ...finalOpt.grid, containLabel: true };
+      }
+    }
+    return origSetOption.call(chart, finalOpt, ...rest);
+  };
   STATE.charts[domId] = chart;
   return chart;
 }
@@ -175,6 +192,7 @@ function resizeVisibleCharts() {
 }
 
 window.addEventListener("resize", resizeVisibleCharts);
+window.addEventListener("orientationchange", () => setTimeout(resizeVisibleCharts, 250));
 
 // ===========================================================================
 // Navigation Tabs
@@ -212,6 +230,19 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       }
     }
     resizeVisibleCharts();
+    if (window.innerWidth <= 768) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  });
+});
+
+document.querySelectorAll(".factory-jump-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const sel = pill.dataset.jump;
+    const target = sel ? document.querySelector(sel) : null;
+    if (!target) return;
+    document.querySelectorAll(".factory-jump-pill").forEach((p) => p.classList.toggle("active", p === pill));
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 });
 

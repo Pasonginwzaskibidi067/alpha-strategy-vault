@@ -2,7 +2,10 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080c14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AlphaVault Quant Lab — คลังกลยุทธ์วิจัย &amp; ห้องทดสอบ Python</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,31 +28,43 @@
       <nav class="main-nav" aria-label="Primary Navigation">
         <button class="nav-tab active" data-view="stock">
           <span class="nav-dot dot-pass"></span>
-          คลังกลยุทธ์ที่ผ่านเกณฑ์ (Strategy Stock)
+          <span class="nav-icon" aria-hidden="true">🏆</span>
+          <span class="nav-text-full">คลังกลยุทธ์ที่ผ่านเกณฑ์ (Strategy Stock)</span>
+          <span class="nav-text-short">คลัง</span>
           <span class="nav-badge" id="nav-stock-count">0</span>
         </button>
         <button class="nav-tab" data-view="lab">
           <span class="nav-dot dot-lab"></span>
-          ห้องแล็บทดสอบ Python (Validation Lab)
+          <span class="nav-icon" aria-hidden="true">🧪</span>
+          <span class="nav-text-full">ห้องแล็บทดสอบ Python (Validation Lab)</span>
+          <span class="nav-text-short">แล็บ</span>
           <span class="nav-badge" id="nav-lab-count">0</span>
         </button>
         <button class="nav-tab" data-view="tiers">
           <span class="nav-dot dot-tiers"></span>
-          แยกตามความเสี่ยง &amp; DD (Risk Tiers)
+          <span class="nav-icon" aria-hidden="true">💎</span>
+          <span class="nav-text-full">แยกตามความเสี่ยง &amp; DD (Risk Tiers)</span>
+          <span class="nav-text-short">ความเสี่ยง</span>
           <span class="nav-badge" id="nav-tiers-count">50</span>
         </button>
         <button class="nav-tab" data-view="research">
           <span class="nav-dot dot-paper"></span>
-          คลังงานวิจัยฟรี (Open-Access Papers)
+          <span class="nav-icon" aria-hidden="true">📚</span>
+          <span class="nav-text-full">คลังงานวิจัยฟรี (Open-Access Papers)</span>
+          <span class="nav-text-short">งานวิจัย</span>
         </button>
         <button class="nav-tab" data-view="sources">
           <span class="nav-dot dot-sync"></span>
-          แหล่งข้อมูล &amp; ดึงเพิ่มอัตโนมัติ (Data Hub)
+          <span class="nav-icon" aria-hidden="true">📡</span>
+          <span class="nav-text-full">แหล่งข้อมูล &amp; ดึงเพิ่มอัตโนมัติ (Data Hub)</span>
+          <span class="nav-text-short">ข้อมูล</span>
           <span class="nav-badge" id="nav-sources-count">14</span>
         </button>
         <button class="nav-tab" data-view="factory">
           <span class="nav-dot dot-factory"></span>
-          โรงงานพอร์ต &amp; เฝ้าระวัง (Quant Factory)
+          <span class="nav-icon" aria-hidden="true">🏭</span>
+          <span class="nav-text-full">โรงงานพอร์ต &amp; เฝ้าระวัง (Quant Factory)</span>
+          <span class="nav-text-short">พอร์ต/DCA</span>
           <span class="nav-badge" id="nav-factory-badge">HRP</span>
         </button>
       </nav>
@@ -497,8 +512,20 @@
       <!-- VIEW 5: QUANT FACTORY (OMNI META + HRP BUILDER + GOVERNANCE)    -->
       <!-- =============================================================== -->
       <section id="view-factory" class="view-section">
+        <div class="factory-jump-bar" aria-label="Quant Factory Quick Navigation">
+          <button type="button" class="factory-jump-pill is-highlight" data-jump="#broker-planner-panel">🏦 คำนวณ DCA &amp; ETF</button>
+          <button type="button" class="factory-jump-pill" data-jump="#rebalance-tracker-panel">📋 ปรับพอร์ต &amp; DD Brake</button>
+          <button type="button" class="factory-jump-pill" data-jump="#kelly-compounder-panel">🔥 Apex Kelly</button>
+          <button type="button" class="factory-jump-pill" data-jump="#global-rotation-panel">🌍 Global + BTC</button>
+          <button type="button" class="factory-jump-pill" data-jump="#clenow-adaptive-panel">🚀 Clenow 11-Sec</button>
+          <button type="button" class="factory-jump-pill" data-jump="#all-weather-panel">⚖️ All Weather</button>
+          <button type="button" class="factory-jump-pill" data-jump="#exness-nexus-panel">⚡ Exness Nexus</button>
+          <button type="button" class="factory-jump-pill" data-jump="#omni-meta-panel">🏛️ Omni Meta</button>
+          <button type="button" class="factory-jump-pill" data-jump="#hrp-builder-panel">🧩 HRP Factory</button>
+        </div>
+
         <!-- Section 0: Flagship Omni All-Regime Meta-Strategy (5-in-1) -->
-        <div class="panel-card meta-flagship-card">
+        <div class="panel-card meta-flagship-card" id="omni-meta-panel">
           <div class="panel-header">
             <div>
               <div class="badge-group" style="margin-bottom: 6px;">
@@ -1209,7 +1236,7 @@
         </div>
 
         <!-- Section 1: Multi-Strategy HRP + Fractional Kelly Portfolio Builder -->
-        <div class="panel-card" style="margin-top: 20px;">
+        <div class="panel-card" id="hrp-builder-panel" style="margin-top: 20px;">
           <div class="panel-header">
             <div>
               <h2>🏭 โรงงานประกอบพอร์ตหลายกลยุทธ์ (Multi-Strategy HRP + Fractional Kelly Builder)</h2>
