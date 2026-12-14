@@ -1,0 +1,851 @@
+"""SQLite persistence layer for AlphaVault Quant Lab."""
+
+import json
+import math
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from config import DATA_DIR, DB_PATH, DEFAULT_CRITERIA, DEFAULT_SYNC_SETTINGS
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def get_connection() -> sqlite3.Connection:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
+
+
+def init_db() -> None:
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS criteria_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    json_data TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS backtest_results (
+                    strategy_id TEXT PRIMARY KEY,
+                    passed INTEGER NOT NULL,
+                    grade TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    max_score INTEGER NOT NULL,
+                    metrics_json TEXT NOT NULL,
+                    equity_json TEXT NOT NULL,
+                    params_json TEXT NOT NULL,
+                    cost_bps REAL NOT NULL,
+                    eval_start TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_papers (
+                    paper_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    authors_json TEXT NOT NULL,
+                    year INTEGER,
+                    source TEXT NOT NULL,
+                    oa_url TEXT,
+                    pdf_url TEXT,
+                    abstract TEXT,
+                    branch_id TEXT,
+                    citations INTEGER,
+                    notes TEXT,
+                    saved_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS custom_strategies (
+                    strategy_id TEXT PRIMARY KEY,
+                    name_en TEXT NOT NULL,
+                    name_th TEXT NOT NULL,
+                    branch_id TEXT NOT NULL,
+                    template_id TEXT NOT NULL,
+                    paper_title TEXT,
+                    paper_authors TEXT,
+                    paper_year INTEGER,
+                    paper_url TEXT,
+                    summary_th TEXT,
+                    tickers_json TEXT NOT NULL,
+                    params_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS discovered_papers (
+                    paper_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    authors_json TEXT NOT NULL,
+                    year INTEGER,
+                    source TEXT NOT NULL,
+                    oa_url TEXT,
+                    pdf_url TEXT,
+                    abstract TEXT,
+                    branch_id TEXT,
+                    citations INTEGER,
+                    topic TEXT,
+                    discovered_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sync_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    json_data TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sync_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sync_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    added_papers INTEGER NOT NULL,
+                    total_papers INTEGER NOT NULL,
+                    sources_summary_json TEXT NOT NULL,
+                    duration_sec REAL NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS trial_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    strategy_id TEXT NOT NULL,
+                    params_json TEXT NOT NULL,
+                    sharpe REAL,
+                    oos_sharpe REAL,
+                    cagr_pct REAL,
+                    max_drawdown_pct REAL,
+                    source TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trial_ledger_strategy ON trial_ledger(strategy_id)"
+            )
+            if conn.execute("SELECT 1 FROM criteria_settings WHERE id = 1").fetchone() is None:
+                conn.execute(
+                    "INSERT INTO criteria_settings (id, json_data, updated_at) VALUES (1, ?, ?)",
+                    (json.dumps(DEFAULT_CRITERIA), _utc_now()),
+                )
+            if conn.execute("SELECT 1 FROM sync_settings WHERE id = 1").fetchone() is None:
+                conn.execute(
+                    "INSERT INTO sync_settings (id, json_data, updated_at) VALUES (1, ?, ?)",
+                    (json.dumps(DEFAULT_SYNC_SETTINGS), _utc_now()),
+                )
+    finally:
+        conn.close()
+
+
+def get_criteria() -> dict[str, float]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT json_data FROM criteria_settings WHERE id = 1").fetchone()
+        if row:
+            saved = json.loads(row["json_data"])
+            merged = dict(DEFAULT_CRITERIA)
+            merged.update(saved)
+            return merged
+        return dict(DEFAULT_CRITERIA)
+    finally:
+        conn.close()
+
+
+def save_criteria(criteria: dict[str, float]) -> dict[str, float]:
+    init_db()
+    merged = dict(DEFAULT_CRITERIA)
+    for k in DEFAULT_CRITERIA:
+        if k in criteria and criteria[k] is not None:
+            merged[k] = float(criteria[k])
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO criteria_settings (id, json_data, updated_at)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET json_data = excluded.json_data, updated_at = excluded.updated_at
+                """,
+                (json.dumps(merged), _utc_now()),
+            )
+        return merged
+    finally:
+        conn.close()
+
+
+def save_backtest_result(
+    strategy_id: str,
+    passed: bool,
+    grade: str,
+    score: int,
+    max_score: int,
+    metrics_payload: dict[str, Any],
+    equity_payload: dict[str, Any],
+    params: dict[str, Any],
+    cost_bps: float,
+    eval_start: str,
+) -> None:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO backtest_results (
+                    strategy_id, passed, grade, score, max_score,
+                    metrics_json, equity_json, params_json, cost_bps, eval_start, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(strategy_id) DO UPDATE SET
+                    passed = excluded.passed,
+                    grade = excluded.grade,
+                    score = excluded.score,
+                    max_score = excluded.max_score,
+                    metrics_json = excluded.metrics_json,
+                    equity_json = excluded.equity_json,
+                    params_json = excluded.params_json,
+                    cost_bps = excluded.cost_bps,
+                    eval_start = excluded.eval_start,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    strategy_id,
+                    1 if passed else 0,
+                    grade,
+                    int(score),
+                    int(max_score),
+                    json.dumps(metrics_payload),
+                    json.dumps(equity_payload),
+                    json.dumps(params),
+                    float(cost_bps),
+                    eval_start,
+                    _utc_now(),
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def get_all_backtest_results() -> dict[str, dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM backtest_results").fetchall()
+        results: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            results[row["strategy_id"]] = {
+                "strategy_id": row["strategy_id"],
+                "passed": bool(row["passed"]),
+                "grade": row["grade"],
+                "score": row["score"],
+                "max_score": row["max_score"],
+                "metrics": json.loads(row["metrics_json"]),
+                "equity": json.loads(row["equity_json"]),
+                "params": json.loads(row["params_json"]),
+                "cost_bps": row["cost_bps"],
+                "eval_start": row["eval_start"],
+                "updated_at": row["updated_at"],
+            }
+        return results
+    finally:
+        conn.close()
+
+
+def get_backtest_result(strategy_id: str) -> Optional[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM backtest_results WHERE strategy_id = ?", (strategy_id,)
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row["strategy_id"],
+            "passed": bool(row["passed"]),
+            "grade": row["grade"],
+            "score": row["score"],
+            "max_score": row["max_score"],
+            "metrics": json.loads(row["metrics_json"]),
+            "equity": json.loads(row["equity_json"]),
+            "params": json.loads(row["params_json"]),
+            "cost_bps": row["cost_bps"],
+            "eval_start": row["eval_start"],
+            "updated_at": row["updated_at"],
+        }
+    finally:
+        conn.close()
+
+
+def update_backtest_evaluation(
+    strategy_id: str, passed: bool, grade: str, score: int, max_score: int, evaluation_payload: dict[str, Any]
+) -> None:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT metrics_json FROM backtest_results WHERE strategy_id = ?", (strategy_id,)
+        ).fetchone()
+        if not row:
+            return
+        metrics_data = json.loads(row["metrics_json"])
+        metrics_data["evaluation"] = evaluation_payload
+        with conn:
+            conn.execute(
+                """
+                UPDATE backtest_results
+                SET passed = ?, grade = ?, score = ?, max_score = ?, metrics_json = ?, updated_at = ?
+                WHERE strategy_id = ?
+                """,
+                (
+                    1 if passed else 0,
+                    grade,
+                    int(score),
+                    int(max_score),
+                    json.dumps(metrics_data),
+                    _utc_now(),
+                    strategy_id,
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def list_saved_papers() -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM saved_papers ORDER BY saved_at DESC").fetchall()
+        return [
+            {
+                "paper_id": row["paper_id"],
+                "title": row["title"],
+                "authors": json.loads(row["authors_json"]),
+                "year": row["year"],
+                "source": row["source"],
+                "oa_url": row["oa_url"],
+                "pdf_url": row["pdf_url"],
+                "abstract": row["abstract"],
+                "branch_id": row["branch_id"],
+                "citations": row["citations"],
+                "notes": row["notes"],
+                "saved_at": row["saved_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def save_paper(paper: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    conn = get_connection()
+    saved_at = _utc_now()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO saved_papers (
+                    paper_id, title, authors_json, year, source,
+                    oa_url, pdf_url, abstract, branch_id, citations, notes, saved_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(paper_id) DO UPDATE SET
+                    title = excluded.title,
+                    authors_json = excluded.authors_json,
+                    year = excluded.year,
+                    source = excluded.source,
+                    oa_url = excluded.oa_url,
+                    pdf_url = excluded.pdf_url,
+                    abstract = excluded.abstract,
+                    branch_id = excluded.branch_id,
+                    citations = excluded.citations,
+                    notes = excluded.notes,
+                    saved_at = excluded.saved_at
+                """,
+                (
+                    str(paper["paper_id"]),
+                    str(paper.get("title", "Untitled Paper")),
+                    json.dumps(paper.get("authors", [])),
+                    paper.get("year"),
+                    str(paper.get("source", "Open Access")),
+                    paper.get("oa_url"),
+                    paper.get("pdf_url"),
+                    paper.get("abstract", ""),
+                    paper.get("branch_id", "momentum_rotation"),
+                    paper.get("citations"),
+                    paper.get("notes", ""),
+                    saved_at,
+                ),
+            )
+        return {**paper, "saved_at": saved_at}
+    finally:
+        conn.close()
+
+
+def delete_saved_paper(paper_id: str) -> bool:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute("DELETE FROM saved_papers WHERE paper_id = ?", (paper_id,))
+            return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_custom_strategies() -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM custom_strategies ORDER BY created_at DESC").fetchall()
+        return [
+            {
+                "strategy_id": row["strategy_id"],
+                "name_en": row["name_en"],
+                "name_th": row["name_th"],
+                "branch_id": row["branch_id"],
+                "template_id": row["template_id"],
+                "paper_title": row["paper_title"],
+                "paper_authors": row["paper_authors"],
+                "paper_year": row["paper_year"],
+                "paper_url": row["paper_url"],
+                "summary_th": row["summary_th"],
+                "tickers": json.loads(row["tickers_json"]),
+                "params": json.loads(row["params_json"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def get_custom_strategy(strategy_id: str) -> Optional[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM custom_strategies WHERE strategy_id = ?", (strategy_id,)
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row["strategy_id"],
+            "name_en": row["name_en"],
+            "name_th": row["name_th"],
+            "branch_id": row["branch_id"],
+            "template_id": row["template_id"],
+            "paper_title": row["paper_title"],
+            "paper_authors": row["paper_authors"],
+            "paper_year": row["paper_year"],
+            "paper_url": row["paper_url"],
+            "summary_th": row["summary_th"],
+            "tickers": json.loads(row["tickers_json"]),
+            "params": json.loads(row["params_json"]),
+            "created_at": row["created_at"],
+        }
+    finally:
+        conn.close()
+
+
+def save_custom_strategy(spec: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    created_at = _utc_now()
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO custom_strategies (
+                    strategy_id, name_en, name_th, branch_id, template_id,
+                    paper_title, paper_authors, paper_year, paper_url,
+                    summary_th, tickers_json, params_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(strategy_id) DO UPDATE SET
+                    name_en = excluded.name_en,
+                    name_th = excluded.name_th,
+                    branch_id = excluded.branch_id,
+                    template_id = excluded.template_id,
+                    paper_title = excluded.paper_title,
+                    paper_authors = excluded.paper_authors,
+                    paper_year = excluded.paper_year,
+                    paper_url = excluded.paper_url,
+                    summary_th = excluded.summary_th,
+                    tickers_json = excluded.tickers_json,
+                    params_json = excluded.params_json
+                """,
+                (
+                    spec["strategy_id"],
+                    spec["name_en"],
+                    spec["name_th"],
+                    spec["branch_id"],
+                    spec["template_id"],
+                    spec.get("paper_title", ""),
+                    spec.get("paper_authors", ""),
+                    spec.get("paper_year"),
+                    spec.get("paper_url", ""),
+                    spec.get("summary_th", ""),
+                    json.dumps(spec["tickers"]),
+                    json.dumps(spec["params"]),
+                    created_at,
+                ),
+            )
+        return {**spec, "created_at": created_at}
+    finally:
+        conn.close()
+
+
+def delete_custom_strategy(strategy_id: str) -> bool:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM custom_strategies WHERE strategy_id = ?", (strategy_id,)
+            )
+            conn.execute("DELETE FROM backtest_results WHERE strategy_id = ?", (strategy_id,))
+            return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# Continuous Discovered Research Catalog + Auto-Sync Settings & Logs
+# ==============================================================================
+def upsert_discovered_papers(papers: list[dict[str, Any]]) -> tuple[int, int]:
+    init_db()
+    if not papers:
+        stats = get_discovered_paper_stats()
+        return 0, stats["total"]
+    now = _utc_now()
+    conn = get_connection()
+    try:
+        before = conn.execute("SELECT COUNT(*) FROM discovered_papers").fetchone()[0]
+        with conn:
+            for p in papers:
+                conn.execute(
+                    """
+                    INSERT INTO discovered_papers (
+                        paper_id, title, authors_json, year, source,
+                        oa_url, pdf_url, abstract, branch_id, citations, topic, discovered_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(paper_id) DO UPDATE SET
+                        title = excluded.title,
+                        authors_json = excluded.authors_json,
+                        year = COALESCE(excluded.year, discovered_papers.year),
+                        oa_url = COALESCE(excluded.oa_url, discovered_papers.oa_url),
+                        pdf_url = COALESCE(excluded.pdf_url, discovered_papers.pdf_url),
+                        abstract = CASE WHEN length(excluded.abstract) > length(COALESCE(discovered_papers.abstract, '')) THEN excluded.abstract ELSE discovered_papers.abstract END,
+                        citations = COALESCE(excluded.citations, discovered_papers.citations),
+                        topic = COALESCE(excluded.topic, discovered_papers.topic)
+                    """,
+                    (
+                        str(p["paper_id"]),
+                        str(p.get("title", "Untitled")),
+                        json.dumps(p.get("authors", [])),
+                        p.get("year"),
+                        str(p.get("source", "Open Access")),
+                        p.get("oa_url"),
+                        p.get("pdf_url"),
+                        p.get("abstract", ""),
+                        p.get("branch_id", "trend_following"),
+                        p.get("citations"),
+                        p.get("topic", ""),
+                        now,
+                    ),
+                )
+        after = conn.execute("SELECT COUNT(*) FROM discovered_papers").fetchone()[0]
+        return max(0, int(after - before)), int(after)
+    finally:
+        conn.close()
+
+
+def list_discovered_papers(
+    branch_id: Optional[str] = None,
+    source: Optional[str] = None,
+    query: Optional[str] = None,
+    limit: int = 60,
+) -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        clauses = []
+        params: list[Any] = []
+        if branch_id and branch_id != "all":
+            clauses.append("branch_id = ?")
+            params.append(branch_id)
+        if source and source != "all":
+            clauses.append("lower(source) LIKE ?")
+            params.append(f"%{source.lower()}%")
+        if query and query.strip():
+            q_like = f"%{query.strip().lower()}%"
+            clauses.append("(lower(title) LIKE ? OR lower(abstract) LIKE ? OR lower(topic) LIKE ?)")
+            params.extend([q_like, q_like, q_like])
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        sql = f"""
+            SELECT * FROM discovered_papers
+            {where_sql}
+            ORDER BY discovered_at DESC, COALESCE(year, 0) DESC
+            LIMIT ?
+        """
+        params.append(int(limit))
+        rows = conn.execute(sql, tuple(params)).fetchall()
+        return [
+            {
+                "paper_id": row["paper_id"],
+                "title": row["title"],
+                "authors": json.loads(row["authors_json"]),
+                "year": row["year"],
+                "source": row["source"],
+                "oa_url": row["oa_url"],
+                "pdf_url": row["pdf_url"],
+                "abstract": row["abstract"],
+                "branch_id": row["branch_id"],
+                "citations": row["citations"],
+                "topic": row["topic"],
+                "discovered_at": row["discovered_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def get_discovered_paper_stats() -> dict[str, Any]:
+    init_db()
+    conn = get_connection()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM discovered_papers").fetchone()[0]
+        rows = conn.execute(
+            "SELECT source, COUNT(*) AS cnt FROM discovered_papers GROUP BY source"
+        ).fetchall()
+        by_source = {r["source"]: int(r["cnt"]) for r in rows}
+        return {"total": int(total), "by_source": by_source}
+    finally:
+        conn.close()
+
+
+def get_sync_settings() -> dict[str, Any]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT json_data FROM sync_settings WHERE id = 1").fetchone()
+        if row:
+            merged = dict(DEFAULT_SYNC_SETTINGS)
+            merged.update(json.loads(row["json_data"]))
+            return merged
+        return dict(DEFAULT_SYNC_SETTINGS)
+    finally:
+        conn.close()
+
+
+def save_sync_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    current = get_sync_settings()
+    for k in DEFAULT_SYNC_SETTINGS:
+        if k in settings and settings[k] is not None:
+            current[k] = settings[k]
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO sync_settings (id, json_data, updated_at)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET json_data = excluded.json_data, updated_at = excluded.updated_at
+                """,
+                (json.dumps(current), _utc_now()),
+            )
+        return current
+    finally:
+        conn.close()
+
+
+def record_sync_log(
+    sync_type: str,
+    status: str,
+    added_papers: int,
+    total_papers: int,
+    sources_summary: dict[str, Any],
+    duration_sec: float,
+) -> None:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO sync_logs (
+                    sync_type, status, added_papers, total_papers,
+                    sources_summary_json, duration_sec, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sync_type,
+                    status,
+                    int(added_papers),
+                    int(total_papers),
+                    json.dumps(sources_summary),
+                    round(float(duration_sec), 2),
+                    _utc_now(),
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def list_sync_logs(limit: int = 15) -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM sync_logs ORDER BY id DESC LIMIT ?", (int(limit),)
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "sync_type": row["sync_type"],
+                "status": row["status"],
+                "added_papers": row["added_papers"],
+                "total_papers": row["total_papers"],
+                "sources_summary": json.loads(row["sources_summary_json"]),
+                "duration_sec": row["duration_sec"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# Anti-Overfitting Trial Ledger (Multiple Testing Audit Log)
+# ==============================================================================
+def _clean_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def record_trial(
+    strategy_id: str,
+    params: dict[str, Any],
+    sharpe: float,
+    oos_sharpe: float,
+    cagr_pct: float,
+    max_drawdown_pct: float,
+    source: str = "backtest",
+) -> None:
+    """Append an executed backtest/simulation trial to the immutable Trial Ledger."""
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO trial_ledger (
+                    strategy_id, params_json, sharpe, oos_sharpe,
+                    cagr_pct, max_drawdown_pct, source, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(strategy_id),
+                    json.dumps(params or {}, sort_keys=True),
+                    _clean_float(sharpe),
+                    _clean_float(oos_sharpe),
+                    _clean_float(cagr_pct),
+                    _clean_float(max_drawdown_pct),
+                    str(source or "backtest"),
+                    _utc_now(),
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def get_trial_stats(strategy_id: Optional[str] = None) -> dict[str, Any]:
+    """Return Trial Ledger counts, cross-trial daily Sharpe variance, and recent trials."""
+    init_db()
+    conn = get_connection()
+    try:
+        total_trials = int(conn.execute("SELECT COUNT(*) FROM trial_ledger").fetchone()[0])
+        if strategy_id:
+            strategy_trials = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM trial_ledger WHERE strategy_id = ?",
+                    (str(strategy_id),),
+                ).fetchone()[0]
+            )
+            recent_rows = conn.execute(
+                "SELECT * FROM trial_ledger WHERE strategy_id = ? ORDER BY id DESC LIMIT 20",
+                (str(strategy_id),),
+            ).fetchall()
+        else:
+            strategy_trials = total_trials
+            recent_rows = conn.execute(
+                "SELECT * FROM trial_ledger ORDER BY id DESC LIMIT 20"
+            ).fetchall()
+
+        sharpe_rows = conn.execute(
+            "SELECT sharpe FROM trial_ledger WHERE sharpe IS NOT NULL"
+        ).fetchall()
+        sharpes = [float(r["sharpe"]) for r in sharpe_rows if r["sharpe"] is not None and math.isfinite(float(r["sharpe"]))]
+
+        # Cross-trial daily Sharpe variance: Var(SR_ann / sqrt(252)) = Var(SR_ann) / 252
+        if len(sharpes) >= 2:
+            mean_sr = sum(sharpes) / len(sharpes)
+            var_ann = sum((s - mean_sr) ** 2 for s in sharpes) / (len(sharpes) - 1)
+            sharpe_var = round(var_ann / 252.0, 8)
+        else:
+            sharpe_var = 0.0
+
+        recent_trials = [
+            {
+                "id": int(row["id"]),
+                "strategy_id": row["strategy_id"],
+                "params": json.loads(row["params_json"]),
+                "sharpe": row["sharpe"],
+                "oos_sharpe": row["oos_sharpe"],
+                "cagr_pct": row["cagr_pct"],
+                "max_drawdown_pct": row["max_drawdown_pct"],
+                "source": row["source"],
+                "created_at": row["created_at"],
+            }
+            for row in recent_rows
+        ]
+        return {
+            "total_trials": total_trials,
+            "strategy_trials": strategy_trials,
+            "sharpe_var": sharpe_var,
+            "recent_trials": recent_trials,
+        }
+    finally:
+        conn.close()

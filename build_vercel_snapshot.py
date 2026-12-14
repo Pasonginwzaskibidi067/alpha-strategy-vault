@@ -1,0 +1,216 @@
+"""Generate compact JSON snapshots in api/_snapshot/ for Zero-Dependency Vercel hosting."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+import all_weather
+import app as web_app
+import clenow_adaptive
+import database as db
+import exness_nexus
+import global_rotation
+import kelly_hyper_compounder
+import meta_strategy
+import portfolio_optimizer
+import sync_manager
+from config import (
+    BENCHMARK_TICKER,
+    BRANCH_MAP,
+    BROKER_ETF_PROXY_MAP,
+    RISK_FREE_TICKER,
+    RISK_TIER_THRESHOLDS,
+    STOCK_11SECTOR_UNIVERSE,
+)
+from data_loader import get_live_usdthb_rate, get_prices
+from metrics import classify_risk_profile, sanitize_json
+from strategies import STRATEGIES
+
+BASE_DIR = Path(__file__).resolve().parent
+SNAP_DIR = BASE_DIR / "api" / "_snapshot"
+STRAT_DIR = SNAP_DIR / "strategies"
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(sanitize_json(data), ensure_ascii=False, separators=(",", ":"))
+    path.write_text(text, encoding="utf-8")
+
+
+def _build_risk_tiers_payload(ov: dict[str, Any]) -> dict[str, Any]:
+    strats = ov.get("strategies", [])
+    tiers_out = []
+    for t in ov.get("risk_tiers", []):
+        t_strats = [s for s in strats if (s.get("risk_profile") or {}).get("tier_id") == t["id"]]
+        t_strats.sort(key=lambda s: float(s["full"].get("cagr_pct") or -99.0), reverse=True)
+        tiers_out.append({**t, "strategies": t_strats})
+    rescued = [s for s in strats if (s.get("risk_profile") or {}).get("is_rescued")]
+    rescued.sort(key=lambda s: float(s["full"].get("cagr_pct") or -99.0), reverse=True)
+    return sanitize_json(
+        {
+            "thresholds": ov.get("risk_tier_thresholds", RISK_TIER_THRESHOLDS),
+            "summary": ov.get("summary", {}),
+            "tiers": tiers_out,
+            "rescued_strategies": rescued,
+        }
+    )
+
+
+def build_all_snapshots() -> dict[str, Any]:
+    """Run all cached report builders and export JSON snapshots to api/_snapshot/."""
+    web_app.ensure_initialized()
+    SNAP_DIR.mkdir(parents=True, exist_ok=True)
+    STRAT_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("[Snapshot] Building overview, risk tiers, and governance summary...")
+    overview = web_app._build_overview_payload()
+    risk_tiers = _build_risk_tiers_payload(overview)
+    governance = web_app._build_governance_summary()
+
+    _write_json(SNAP_DIR / "overview.json", overview)
+    _write_json(SNAP_DIR / "risk_tiers.json", risk_tiers)
+    _write_json(SNAP_DIR / "governance_summary.json", governance)
+    _write_json(SNAP_DIR / "criteria.json", db.get_criteria())
+
+    print("[Snapshot] Building flagship module reports (Meta, All Weather, Exness, Clenow, Global, Kelly)...")
+    p_meta = get_prices(STRATEGIES["omni_all_regime_meta"]["universe"])
+    _write_json(SNAP_DIR / "meta_strategy.json", meta_strategy.build_meta_strategy_report(p_meta))
+
+    p_aw = get_prices(all_weather.ALL_WEATHER_UNIVERSE)
+    aw_rep = all_weather.build_all_weather_report(p_aw)
+    _write_json(SNAP_DIR / "all_weather.json", aw_rep)
+    web_app._ALL_WEATHER_CACHE["default"] = aw_rep
+
+    p_nx = get_prices(STRATEGIES["ai_exness_uncorr_nexus_ls"]["universe"])
+    _write_json(SNAP_DIR / "exness_nexus.json", exness_nexus.build_exness_nexus_report(p_nx))
+
+    p_clw = get_prices(clenow_adaptive.CLENOW_ADAPTIVE_UNIVERSE)
+    clw_rep = clenow_adaptive.build_clenow_adaptive_report(p_clw, include_stress=True)
+    _write_json(SNAP_DIR / "clenow_adaptive.json", clw_rep)
+    web_app._CLENOW_ADAPTIVE_CACHE["default"] = clw_rep
+
+    p_glb = get_prices(STRATEGIES["global_multi_asset_btc_rot"]["universe"])
+    glb_rep = global_rotation.build_global_rotation_report(p_glb)
+    _write_json(SNAP_DIR / "global_rotation.json", glb_rep)
+    web_app._GLOBAL_ROTATION_CACHE["default"] = glb_rep
+
+    p_kel = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
+    kel_rep = kelly_hyper_compounder.build_kelly_compounder_report(p_kel)
+    _write_json(SNAP_DIR / "kelly_compounder.json", kel_rep)
+    web_app._KELLY_COMPOUNDER_CACHE["default"] = kel_rep
+
+    print("[Snapshot] Building 6-track Rebalance Tracker & Broker ETF Planner snapshots...")
+    tracker_rep = web_app._ensure_tracker_payload(force=True)
+    _write_json(SNAP_DIR / "rebalance_tracker.json", tracker_rep)
+
+    live_fx, fx_date = get_live_usdthb_rate(force_refresh=False)
+    bp_default = web_app._compute_broker_plan_sync(
+        {
+            "strategy_key": "kelly_etf_1x",
+            "basis_mode": "last_active",
+            "btc_mode": "ibit",
+            "currency": "THB",
+            "fx_rate": live_fx,
+            "initial_capital": 100000,
+            "monthly_dca": 10000,
+            "dca_mode": "smart_rebalance",
+            "allow_fractional": True,
+        }
+    )
+    _write_json(
+        SNAP_DIR / "broker_planner_meta.json",
+        {
+            "strategies": web_app.broker_planner.SUPPORTED_PLANNER_STRATEGIES,
+            "default_fx_rate": live_fx,
+            "fx_as_of_date": fx_date,
+            "default_plan": bp_default,
+        },
+    )
+
+    print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Broker ETF calculation...")
+    all_prices = get_prices()
+    latest_px: dict[str, float] = {}
+    for col in all_prices.columns:
+        s = pd.to_numeric(all_prices[col], errors="coerce").dropna()
+        s = s[s > 0.0]
+        if len(s) > 0:
+            latest_px[str(col).upper()] = round(float(s.iloc[-1]), 4)
+    _write_json(
+        SNAP_DIR / "latest_prices.json",
+        {
+            "as_of_date": all_prices.index[-1].strftime("%Y-%m-%d") if len(all_prices) else "",
+            "fx_usdthb": live_fx,
+            "fx_date": fx_date,
+            "prices": latest_px,
+            "proxy_map": BROKER_ETF_PROXY_MAP,
+            "stock_11sector_universe": list(STOCK_11SECTOR_UNIVERSE),
+        },
+    )
+
+    print("[Snapshot] Pre-computing default Multi-Strategy HRP Portfolio...")
+    saved = db.get_all_backtest_results()
+    passed_ids = [sid for sid in STRATEGIES.keys() if saved.get(sid, {}).get("passed")]
+    if len(passed_ids) < 2:
+        passed_ids = list(STRATEGIES.keys())[:4]
+    tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+    for sid in passed_ids:
+        for t in STRATEGIES[sid]["universe"]:
+            tickers_set.add(t)
+    p_hrp = get_prices(sorted(tickers_set))
+    hrp_port = portfolio_optimizer.build_multi_strategy_portfolio(
+        strategy_ids=passed_ids,
+        prices=p_hrp,
+        method="hrp",
+        target_vol=0.12,
+        kelly_fraction=0.50,
+        inertia_buffer=0.10,
+    )
+    _write_json(SNAP_DIR / "default_portfolio.json", hrp_port)
+
+    print("[Snapshot] Writing Data Hub sources, auto-sync status, and Open-Access papers...")
+    _write_json(SNAP_DIR / "sources.json", sync_manager.get_sources_overview())
+    _write_json(SNAP_DIR / "auto_sync_status.json", sync_manager.get_auto_sync_status())
+    papers = db.list_discovered_papers(limit=500)
+    for p in papers:
+        p["branch_name_th"] = BRANCH_MAP.get(p.get("branch_id", ""), {}).get("name_th", "")
+    stats = db.get_discovered_paper_stats()
+    _write_json(
+        SNAP_DIR / "papers_catalog.json",
+        {"total": stats["total"], "by_source": stats["by_source"], "papers": papers},
+    )
+    _write_json(SNAP_DIR / "papers_saved.json", {"papers": db.list_saved_papers()})
+
+    print(f"[Snapshot] Writing individual JSONs for {len(STRATEGIES)} strategies...")
+    criteria = db.get_criteria()
+    for sid in STRATEGIES.keys():
+        meta = web_app.get_strategy_metadata(sid)
+        bt = saved.get(sid)
+        if not meta or not bt:
+            continue
+        rp = classify_risk_profile(
+            bt["metrics"].get("full", {}),
+            bt["metrics"].get("out_of_sample", {}),
+            bt["metrics"].get("evaluation", {}),
+        )
+        _write_json(
+            STRAT_DIR / f"{sid}.json",
+            {
+                "meta": meta,
+                "criteria": criteria,
+                "backtest": bt,
+                "risk_profile": rp,
+            },
+        )
+
+    total_bytes = sum(f.stat().st_size for f in SNAP_DIR.rglob("*.json"))
+    total_mb = round(total_bytes / (1024 * 1024), 2)
+    print(f"[Snapshot] Done! Generated {len(list(SNAP_DIR.rglob('*.json')))} files ({total_mb} MB) in {SNAP_DIR}")
+    return {"files": len(list(SNAP_DIR.rglob("*.json"))), "size_mb": total_mb}
+
+
+if __name__ == "__main__":
+    build_all_snapshots()

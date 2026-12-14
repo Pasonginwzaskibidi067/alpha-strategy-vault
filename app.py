@@ -1,0 +1,1523 @@
+"""Tornado web server and REST API for AlphaVault Quant Lab."""
+
+import argparse
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json
+import re
+import time
+from typing import Any
+from urllib.parse import unquote
+
+import tornado.ioloop
+import tornado.web
+
+import database as db
+import portfolio_optimizer
+import quant_firewall
+from backtester import (
+    get_strategy_metadata,
+    reevaluate_saved_results,
+    run_all_backtests,
+    run_strategy_backtest,
+)
+from config import (
+    BENCHMARK_ASSETS,
+    BENCHMARK_TICKER,
+    BRANCHES,
+    BRANCH_MAP,
+    DEFAULT_COST_BPS,
+    DEFAULT_EVAL_START,
+    DEFAULT_OOS_START,
+    RISK_FREE_TICKER,
+    RISK_TIER_THRESHOLDS,
+    RISK_TIERS,
+    STATIC_DIR,
+)
+from data_loader import get_data_info, get_live_usdthb_rate, get_prices
+from metrics import classify_risk_profile, compute_period_metrics, downsample_series, sanitize_json
+import all_weather
+import broker_planner
+import clenow_adaptive
+import exness_nexus
+import global_rotation
+import kelly_hyper_compounder
+import meta_strategy
+from paper_harvester import search_open_access_papers
+from strategies import CUSTOM_TEMPLATES, STRATEGIES
+import sync_manager
+
+EXECUTOR = ThreadPoolExecutor(max_workers=4)
+SYNC_EXECUTOR = ThreadPoolExecutor(max_workers=1)
+_META_REPORT_CACHE: dict[str, Any] = {}
+_ALL_WEATHER_CACHE: dict[str, Any] = {}
+_EXNESS_NEXUS_CACHE: dict[str, Any] = {}
+_CLENOW_ADAPTIVE_CACHE: dict[str, Any] = {}
+_GLOBAL_ROTATION_CACHE: dict[str, Any] = {}
+_KELLY_COMPOUNDER_CACHE: dict[str, Any] = {}
+_TRACKER_CACHE: dict[str, Any] = {}
+
+
+def _invalidate_report_caches() -> None:
+    _META_REPORT_CACHE.clear()
+    _ALL_WEATHER_CACHE.clear()
+    _EXNESS_NEXUS_CACHE.clear()
+    _CLENOW_ADAPTIVE_CACHE.clear()
+    _GLOBAL_ROTATION_CACHE.clear()
+    _KELLY_COMPOUNDER_CACHE.clear()
+    _TRACKER_CACHE.clear()
+
+
+sync_manager.register_post_sync_callback(_invalidate_report_caches)
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    return slug[:36] or "custom_strategy"
+
+
+def _build_overview_payload() -> dict[str, Any]:
+    criteria = db.get_criteria()
+    saved_results = db.get_all_backtest_results()
+    custom_specs = {c["strategy_id"]: c for c in db.list_custom_strategies()}
+    data_info = get_data_info()
+
+    # Compute SPY + Multi-Asset Benchmark Suite over the default evaluation period
+    bench_summary = {
+        "ticker": BENCHMARK_TICKER,
+        "cagr_pct": 0.0,
+        "sharpe": 0.0,
+        "oos_sharpe": 0.0,
+        "max_drawdown_pct": 0.0,
+        "calmar": 0.0,
+        "ann_vol_pct": 0.0,
+    }
+    benchmarks_list: list[dict[str, Any]] = []
+    try:
+        bench_tickers = [b["id"] for b in BENCHMARK_ASSETS]
+        prices = get_prices(list(dict.fromkeys(bench_tickers + [RISK_FREE_TICKER])))
+        eval_ts = prices.index[prices.index >= DEFAULT_EVAL_START][0]
+        shy_r = prices[RISK_FREE_TICKER].pct_change().loc[eval_ts:].fillna(0.0)
+        is_mask = shy_r.index < DEFAULT_OOS_START
+        oos_mask = shy_r.index >= DEFAULT_OOS_START
+
+        for bmeta in BENCHMARK_ASSETS:
+            tid = bmeta["id"]
+            if tid not in prices.columns:
+                continue
+            br = prices[tid].pct_change().loc[eval_ts:].fillna(0.0)
+            bfull = compute_period_metrics(br, br, rf_ret=shy_r)
+            bis = compute_period_metrics(br.loc[is_mask], br.loc[is_mask], rf_ret=shy_r.loc[is_mask])
+            boos = compute_period_metrics(br.loc[oos_mask], br.loc[oos_mask], rf_ret=shy_r.loc[oos_mask])
+            b_ds = downsample_series(br, br, max_points=380)
+            b_dates = b_ds.get("dates", [])
+            b_eq = b_ds.get("strategy_equity", [])
+            b_dd = b_ds.get("strategy_dd", [])
+            if len(b_eq) > 60:
+                bstep = max(1, len(b_eq) // 60)
+                sp_dates = b_dates[::bstep]
+                sp_eq = b_eq[::bstep]
+                if sp_dates[-1] != b_dates[-1]:
+                    sp_dates.append(b_dates[-1])
+                    sp_eq.append(b_eq[-1])
+            else:
+                sp_dates = b_dates
+                sp_eq = b_eq
+
+            b_entry = {
+                "id": tid,
+                "ticker": tid,
+                "name": bmeta["name"],
+                "short": bmeta["short"],
+                "category": bmeta["category"],
+                "color": bmeta["color"],
+                "cagr_pct": bfull["cagr_pct"],
+                "sharpe": bfull["sharpe"],
+                "oos_sharpe": boos["sharpe"],
+                "max_drawdown_pct": bfull["max_drawdown_pct"],
+                "calmar": bfull["calmar"],
+                "ann_vol_pct": bfull["ann_vol_pct"],
+                "full": bfull,
+                "in_sample": bis,
+                "out_of_sample": boos,
+                "dates": b_dates,
+                "equity": b_eq,
+                "dd": b_dd,
+                "spark_dates": sp_dates,
+                "spark_equity": sp_eq,
+            }
+            benchmarks_list.append(b_entry)
+            if tid == BENCHMARK_TICKER:
+                bench_summary = {
+                    "ticker": tid,
+                    "cagr_pct": bfull["cagr_pct"],
+                    "sharpe": bfull["sharpe"],
+                    "oos_sharpe": boos["sharpe"],
+                    "max_drawdown_pct": bfull["max_drawdown_pct"],
+                    "calmar": bfull["calmar"],
+                    "ann_vol_pct": bfull["ann_vol_pct"],
+                }
+    except Exception:
+        pass
+
+    ordered_ids = list(STRATEGIES.keys()) + list(custom_specs.keys())
+    items: list[dict[str, Any]] = []
+    branch_counts = {b["id"]: {"passed": 0, "total": 0, "top_strategy": None, "top_sharpe": -999.0} for b in BRANCHES}
+
+    for sid in ordered_ids:
+        meta = get_strategy_metadata(sid)
+        bt = saved_results.get(sid)
+        if not meta or not bt:
+            continue
+
+        full = bt["metrics"].get("full", {})
+        is_m = bt["metrics"].get("in_sample", {})
+        oos = bt["metrics"].get("out_of_sample", {})
+        ev = bt["metrics"].get("evaluation", {})
+        fw = bt["metrics"].get("firewall", {}) or {}
+        dec = bt["metrics"].get("alpha_decay", {}) or {}
+        ls_stats = bt["metrics"].get("long_short_stats") or {}
+        eq = bt.get("equity", {})
+
+        # Downsample sparkline to ~60 points for ultra-fast SVG rendering
+        eq_dates = eq.get("dates", [])
+        s_eq = eq.get("strategy_equity", [])
+        b_eq = eq.get("benchmark_equity", [])
+        if len(s_eq) > 60:
+            step = max(1, len(s_eq) // 60)
+            spark_dates = eq_dates[::step] if len(eq_dates) == len(s_eq) else []
+            spark_strat = s_eq[::step]
+            spark_bench = b_eq[::step]
+            if spark_strat[-1] != s_eq[-1]:
+                if len(eq_dates) == len(s_eq):
+                    spark_dates.append(eq_dates[-1])
+                spark_strat.append(s_eq[-1])
+                spark_bench.append(b_eq[-1])
+        else:
+            spark_dates = eq_dates
+            spark_strat = s_eq
+            spark_bench = b_eq
+
+        b_id = meta["branch_id"]
+        if b_id in branch_counts:
+            branch_counts[b_id]["total"] += 1
+            if bt["passed"]:
+                branch_counts[b_id]["passed"] += 1
+            sh_val = float(full.get("sharpe") or 0.0)
+            if sh_val > branch_counts[b_id]["top_sharpe"]:
+                branch_counts[b_id]["top_sharpe"] = sh_val
+                branch_counts[b_id]["top_strategy"] = meta["name_en"]
+
+        rp = classify_risk_profile(full, oos, ev)
+
+        items.append(
+            {
+                "id": sid,
+                "name_en": meta["name_en"],
+                "name_th": meta["name_th"],
+                "branch_id": b_id,
+                "branch_name_th": BRANCH_MAP.get(b_id, {}).get("name_th", ""),
+                "branch_color": BRANCH_MAP.get(b_id, {}).get("color", "#38bdf8"),
+                "is_custom": meta["is_custom"],
+                "universe": meta["universe"],
+                "paper": meta["paper"],
+                "intuition_th": meta["how_it_works"]["intuition_th"],
+                "rebalance_freq_th": meta["how_it_works"]["rebalance_freq_th"],
+                "passed": bt["passed"],
+                "grade": bt["grade"],
+                "score": bt["score"],
+                "max_score": bt["max_score"],
+                "evaluation": ev,
+                "full": full,
+                "in_sample": is_m,
+                "out_of_sample": oos,
+                "latest_weights": bt["metrics"].get("latest_weights", []),
+                "dsr": (fw.get("dsr") or {}).get("dsr"),
+                "passed_dsr": (fw.get("dsr") or {}).get("passed_dsr"),
+                "dd_95_pct": (fw.get("bootstrap") or {}).get("dd_95_pct"),
+                "wfer": (fw.get("wfer") or {}).get("wfer"),
+                "firewall_score": fw.get("firewall_score"),
+                "decay_tier": dec.get("tier", "GREEN"),
+                "recommended_size_pct": dec.get("recommended_size_pct", 100),
+                "is_bidirectional": bool(ls_stats.get("is_bidirectional", False)),
+                "long_short_stats": ls_stats,
+                "risk_profile": rp,
+                "sparkline": {"dates": spark_dates, "strategy": spark_strat, "benchmark": spark_bench},
+                "cost_bps": bt["cost_bps"],
+                "eval_start": bt["eval_start"],
+                "updated_at": bt["updated_at"],
+            }
+        )
+
+    branches_enriched = []
+    for b in BRANCHES:
+        bc = branch_counts[b["id"]]
+        branches_enriched.append(
+            {
+                **b,
+                "passed_count": bc["passed"],
+                "total_count": bc["total"],
+                "top_strategy": bc["top_strategy"],
+            }
+        )
+
+    risk_tiers_enriched = []
+    for t in RISK_TIERS:
+        t_items = [x for x in items if (x.get("risk_profile") or {}).get("tier_id") == t["id"]]
+        t_cnt = len(t_items)
+        t_passed = sum(1 for x in t_items if x["passed"])
+        t_rescued = sum(1 for x in t_items if (x.get("risk_profile") or {}).get("is_rescued"))
+        t_hi_cagr = sum(1 for x in t_items if float(x["full"].get("cagr_pct") or 0.0) >= 6.0)
+        top_t = max(t_items, key=lambda x: float(x["full"].get("cagr_pct") or -99.0), default=None)
+        risk_tiers_enriched.append(
+            {
+                **t,
+                "count": t_cnt,
+                "passed_count": t_passed,
+                "rescued_count": t_rescued,
+                "high_cagr_count": t_hi_cagr,
+                "avg_cagr_pct": round(sum(float(x["full"].get("cagr_pct") or 0.0) for x in t_items) / t_cnt, 2) if t_cnt else 0.0,
+                "avg_vol_pct": round(sum(float(x["full"].get("ann_vol_pct") or 0.0) for x in t_items) / t_cnt, 2) if t_cnt else 0.0,
+                "avg_max_dd_pct": round(sum(float(x["full"].get("max_drawdown_pct") or 0.0) for x in t_items) / t_cnt, 2) if t_cnt else 0.0,
+                "avg_sharpe": round(sum(float(x["full"].get("sharpe") or 0.0) for x in t_items) / t_cnt, 2) if t_cnt else 0.0,
+                "top_strategy": top_t["name_en"] if top_t else "-",
+                "top_cagr_pct": float(top_t["full"].get("cagr_pct") or 0.0) if top_t else 0.0,
+            }
+        )
+
+    passed_items = [x for x in items if x["passed"]]
+    rescued_items = [x for x in items if (x.get("risk_profile") or {}).get("is_rescued")]
+    hi_dd_rescued_cnt = sum(
+        1 for x in rescued_items if (x.get("risk_profile") or {}).get("rescue_category") == "HIGH_RETURN_DD_REJECT"
+    )
+    near_miss_cnt = sum(
+        1 for x in rescued_items if (x.get("risk_profile") or {}).get("rescue_category") == "NEAR_MISS_QUALITY"
+    )
+    avg_stock_sharpe = (
+        round(sum(x["full"].get("sharpe", 0.0) for x in passed_items) / len(passed_items), 2)
+        if passed_items
+        else 0.0
+    )
+    top_sharpe_item = max(items, key=lambda x: x["full"].get("sharpe", -99), default=None)
+    best_dd_item = max(items, key=lambda x: x["full"].get("max_drawdown_pct", -100), default=None)
+
+    return sanitize_json(
+        {
+            "summary": {
+                "total_tested": len(items),
+                "passed_count": len(passed_items),
+                "failed_count": len(items) - len(passed_items),
+                "rescued_count": len(rescued_items),
+                "high_return_dd_reject_count": hi_dd_rescued_cnt,
+                "near_miss_count": near_miss_cnt,
+                "avg_stock_sharpe": avg_stock_sharpe,
+                "top_sharpe_strategy": top_sharpe_item["name_en"] if top_sharpe_item else "-",
+                "top_sharpe_value": top_sharpe_item["full"]["sharpe"] if top_sharpe_item else 0.0,
+                "best_dd_strategy": best_dd_item["name_en"] if best_dd_item else "-",
+                "best_dd_value": best_dd_item["full"]["max_drawdown_pct"] if best_dd_item else 0.0,
+            },
+            "benchmark": bench_summary,
+            "benchmarks": benchmarks_list,
+            "criteria": criteria,
+            "data_info": data_info,
+            "branches": branches_enriched,
+            "risk_tiers": risk_tiers_enriched,
+            "risk_tier_thresholds": RISK_TIER_THRESHOLDS,
+            "custom_templates": CUSTOM_TEMPLATES,
+            "strategies": items,
+        }
+    )
+
+
+def _build_governance_summary() -> dict[str, Any]:
+    saved_results = db.get_all_backtest_results()
+    custom_specs = {c["strategy_id"]: c for c in db.list_custom_strategies()}
+    trial_stats = db.get_trial_stats()
+    ordered_ids = list(STRATEGIES.keys()) + list(custom_specs.keys())
+
+    counts = {"GREEN": 0, "YELLOW": 0, "RED": 0}
+    rows: list[dict[str, Any]] = []
+
+    for sid in ordered_ids:
+        meta = get_strategy_metadata(sid)
+        bt = saved_results.get(sid)
+        if not meta or not bt:
+            continue
+        metrics = bt.get("metrics", {})
+        full = metrics.get("full", {})
+        oos = metrics.get("out_of_sample", {})
+        fw = metrics.get("firewall", {}) or {}
+        dec = metrics.get("alpha_decay", {}) or {}
+        cusum = dec.get("cusum") or {}
+        sprt = dec.get("sprt") or {}
+        bocpd = dec.get("bocpd") or {}
+        dsr_obj = fw.get("dsr") or {}
+        boot_obj = fw.get("bootstrap") or {}
+        wfer_obj = fw.get("wfer") or {}
+        forensic = dec.get("forensic_audit_th") or {}
+
+        tier = str(dec.get("tier") or "GREEN").upper()
+        if tier not in counts:
+            tier = "GREEN"
+        counts[tier] += 1
+
+        rows.append(
+            {
+                "id": sid,
+                "name_en": meta["name_en"],
+                "name_th": meta["name_th"],
+                "branch_id": meta["branch_id"],
+                "branch_name_th": BRANCH_MAP.get(meta["branch_id"], {}).get("name_th", ""),
+                "passed": bt["passed"],
+                "grade": bt["grade"],
+                "sharpe": full.get("sharpe"),
+                "oos_sharpe": oos.get("sharpe"),
+                "cagr_pct": full.get("cagr_pct"),
+                "max_drawdown_pct": full.get("max_drawdown_pct"),
+                "tier": tier,
+                "recommended_size_pct": dec.get("recommended_size_pct", 100),
+                "current_cusum": cusum.get("current_cusum"),
+                "cusum_warn": bool(cusum.get("breach_warn", False)),
+                "cusum_kill": bool(cusum.get("breach_kill", False)),
+                "sprt_status": sprt.get("status", "MONITORING"),
+                "sprt_llr": sprt.get("current_llr"),
+                "bocpd_changepoint": bool(bocpd.get("recent_changepoint", False)),
+                "bocpd_cp_prob": bocpd.get("latest_cp_prob"),
+                "bocpd_expected_run_weeks": bocpd.get("latest_expected_run_weeks"),
+                "dsr": dsr_obj.get("dsr"),
+                "passed_dsr": bool(dsr_obj.get("passed_dsr", False)),
+                "dd_95_pct": boot_obj.get("dd_95_pct"),
+                "dd_99_pct": boot_obj.get("dd_99_pct"),
+                "wfer": wfer_obj.get("wfer"),
+                "firewall_score": fw.get("firewall_score"),
+                "triggers_th": dec.get("triggers_th") or [],
+                "verdict_label": forensic.get("verdict_label", "NORMAL"),
+                "verdict_th": forensic.get("verdict_th", ""),
+            }
+        )
+
+    return sanitize_json(
+        {
+            "counts": {
+                "GREEN": counts["GREEN"],
+                "YELLOW": counts["YELLOW"],
+                "RED": counts["RED"],
+                "total": len(rows),
+            },
+            "trial_ledger": {
+                "total_trials": trial_stats.get("total_trials", 0),
+                "sharpe_var": trial_stats.get("sharpe_var", 0.0),
+            },
+            "strategies": rows,
+        }
+    )
+
+
+class BaseAPIHandler(tornado.web.RequestHandler):
+    def set_default_headers(self) -> None:
+        self.set_header("Content-Type", "application/json; charset=utf-8")
+        self.set_header("Cache-Control", "no-store")
+
+    def write_json(self, payload: Any, status: int = 200) -> None:
+        self.set_status(status)
+        self.write(json.dumps(sanitize_json(payload), ensure_ascii=False))
+
+    def parse_json_body(self) -> dict[str, Any]:
+        if not self.request.body:
+            return {}
+        try:
+            return json.loads(self.request.body.decode("utf-8"))
+        except Exception as exc:
+            raise tornado.web.HTTPError(400, reason=f"Invalid JSON body: {exc}")
+
+    def write_error(self, status_code: int, **kwargs: Any) -> None:
+        exc_info = kwargs.get("exc_info")
+        msg = self._reason
+        if exc_info and len(exc_info) >= 2 and exc_info[1]:
+            msg = str(exc_info[1])
+        self.set_header("Content-Type", "application/json; charset=utf-8")
+        self.set_status(status_code)
+        self.finish(json.dumps({"error": msg, "status": status_code}, ensure_ascii=False))
+
+
+class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
+    def set_extra_headers(self, path: str) -> None:
+        self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+
+
+class IndexHandler(tornado.web.RequestHandler):
+    def get(self) -> None:
+        index_file = STATIC_DIR / "index.html"
+        css_ver = int((STATIC_DIR / "styles.css").stat().st_mtime) if (STATIC_DIR / "styles.css").exists() else 1
+        js_ver = int((STATIC_DIR / "app.js").stat().st_mtime) if (STATIC_DIR / "app.js").exists() else 1
+        html = index_file.read_text(encoding="utf-8")
+        html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_ver}"')
+        html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_ver}"')
+        self.set_header("Content-Type", "text/html; charset=utf-8")
+        self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.write(html)
+
+
+class OverviewHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+        self.write_json(payload)
+
+
+class RiskTiersHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            ov = _build_overview_payload()
+            strats = ov.get("strategies", [])
+            tiers_out = []
+            for t in ov.get("risk_tiers", []):
+                t_strats = [s for s in strats if (s.get("risk_profile") or {}).get("tier_id") == t["id"]]
+                t_strats.sort(key=lambda s: float(s["full"].get("cagr_pct") or -99.0), reverse=True)
+                tiers_out.append({**t, "strategies": t_strats})
+            rescued = [s for s in strats if (s.get("risk_profile") or {}).get("is_rescued")]
+            rescued.sort(key=lambda s: float(s["full"].get("cagr_pct") or -99.0), reverse=True)
+            return sanitize_json(
+                {
+                    "thresholds": ov.get("risk_tier_thresholds", RISK_TIER_THRESHOLDS),
+                    "summary": ov.get("summary", {}),
+                    "tiers": tiers_out,
+                    "rescued_strategies": rescued,
+                }
+            )
+
+        payload = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(payload)
+
+
+class StrategyDetailHandler(BaseAPIHandler):
+    async def get(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        meta = get_strategy_metadata(sid)
+        if not meta:
+            self.write_json({"error": f"Strategy '{sid}' not found"}, status=404)
+            return
+        bt = db.get_backtest_result(sid)
+        if not bt:
+            loop = asyncio.get_running_loop()
+            req_tickers = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+            prices = await loop.run_in_executor(EXECUTOR, lambda: get_prices(req_tickers))
+            bt_run = await loop.run_in_executor(EXECUTOR, lambda: run_strategy_backtest(sid, prices))
+            ev = bt_run["evaluation"]
+            db.save_backtest_result(
+                sid, ev["passed"], ev["grade"], ev["score"], ev["max_score"],
+                bt_run["metrics"], bt_run["equity"], bt_run["params"],
+                bt_run["cost_bps"], bt_run["eval_start"],
+            )
+            bt = db.get_backtest_result(sid)
+
+        rp = classify_risk_profile(
+            bt["metrics"].get("full", {}),
+            bt["metrics"].get("out_of_sample", {}),
+            bt["metrics"].get("evaluation", {}),
+        )
+        self.write_json(
+            {
+                "meta": meta,
+                "criteria": db.get_criteria(),
+                "backtest": bt,
+                "risk_profile": rp,
+            }
+        )
+
+
+class StrategySimulateHandler(BaseAPIHandler):
+    async def post(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        meta = get_strategy_metadata(sid)
+        if not meta:
+            self.write_json({"error": f"Strategy '{sid}' not found"}, status=404)
+            return
+
+        body = self.parse_json_body()
+        params = body.get("params") or {}
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        save_flag = bool(body.get("save", False))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            req_tickers = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+            prices = get_prices(req_tickers)
+            res = run_strategy_backtest(
+                sid,
+                prices,
+                params=params,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                trial_source="simulate",
+            )
+            if save_flag:
+                ev = res["evaluation"]
+                db.save_backtest_result(
+                    sid, ev["passed"], ev["grade"], ev["score"], ev["max_score"],
+                    res["metrics"], res["equity"], res["params"],
+                    res["cost_bps"], res["eval_start"],
+                )
+            return res
+
+        res = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(res)
+
+
+class StrategyFirewallAuditHandler(BaseAPIHandler):
+    async def post(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        meta = get_strategy_metadata(sid)
+        if not meta:
+            self.write_json({"error": f"Strategy '{sid}' not found"}, status=404)
+            return
+
+        body = self.parse_json_body()
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        n_blocks = int(body.get("n_blocks", 8))
+        embargo_days = int(body.get("embargo_days", 10))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            tickers = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+            prices = get_prices(tickers)
+            return quant_firewall.run_cpcv_pbo_audit(
+                sid,
+                prices,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                n_blocks=n_blocks,
+                embargo_days=embargo_days,
+            )
+
+        try:
+            audit = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(audit)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class GovernanceSummaryHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(EXECUTOR, _build_governance_summary)
+        self.write_json(payload)
+
+
+class PortfolioBuildHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        raw_ids = body.get("strategy_ids")
+        if not raw_ids:
+            saved = db.get_all_backtest_results()
+            raw_ids = [sid for sid in STRATEGIES.keys() if saved.get(sid, {}).get("passed")]
+            if len(raw_ids) < 2:
+                raw_ids = list(STRATEGIES.keys())[:4]
+
+        strategy_ids = [str(s).strip() for s in raw_ids if str(s).strip() in STRATEGIES]
+        if len(strategy_ids) < 1:
+            self.write_json({"error": "Select at least 1 valid built-in strategy_id"}, status=400)
+            return
+
+        method = str(body.get("method", "hrp")).strip().lower()
+        if method not in ("hrp", "inverse_vol", "equal"):
+            method = "hrp"
+        target_vol = float(body.get("target_vol", 0.12))
+        if target_vol > 1.5:
+            target_vol = target_vol / 100.0
+        kelly_fraction = float(body.get("kelly_fraction", 0.50))
+        inertia_buffer = float(body.get("inertia_buffer", 0.10))
+        if inertia_buffer > 1.0:
+            inertia_buffer = inertia_buffer / 100.0
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        oos_start = str(body.get("oos_start", DEFAULT_OOS_START))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+            for sid in strategy_ids:
+                for t in STRATEGIES[sid]["universe"]:
+                    tickers_set.add(t)
+            prices = get_prices(sorted(tickers_set))
+            return portfolio_optimizer.build_multi_strategy_portfolio(
+                strategy_ids=strategy_ids,
+                prices=prices,
+                method=method,
+                target_vol=target_vol,
+                kelly_fraction=kelly_fraction,
+                inertia_buffer=inertia_buffer,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                oos_start=oos_start,
+            )
+
+        try:
+            res = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(res)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class MetaStrategyReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _META_REPORT_CACHE:
+            self.write_json(_META_REPORT_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["omni_all_regime_meta"]["universe"])
+            rep = meta_strategy.build_meta_strategy_report(prices)
+            _META_REPORT_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class ExnessNexusReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _EXNESS_NEXUS_CACHE:
+            self.write_json(_EXNESS_NEXUS_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["ai_exness_uncorr_nexus_ls"]["universe"])
+            rep = exness_nexus.build_exness_nexus_report(prices)
+            _EXNESS_NEXUS_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class MetaStrategySimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params = {}
+        for k in ["target_vol", "regime_tilt_strength", "inertia_buf", "dd_ladder_trigger", "max_exposure"]:
+            if k in body and body[k] is not None:
+                val = float(body[k])
+                if k in ("target_vol", "inertia_buf") and val > 1.0:
+                    val = val / 100.0
+                params[k] = val
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["omni_all_regime_meta"]["universe"])
+            return meta_strategy.build_meta_strategy_report(prices, params=params, cost_bps=cost_bps)
+
+        try:
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class AllWeatherReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _ALL_WEATHER_CACHE:
+            self.write_json(_ALL_WEATHER_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(all_weather.ALL_WEATHER_UNIVERSE)
+            rep = all_weather.build_all_weather_report(prices)
+            _ALL_WEATHER_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class ExnessNexusReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _EXNESS_NEXUS_CACHE:
+            self.write_json(_EXNESS_NEXUS_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["ai_exness_uncorr_nexus_ls"]["universe"])
+            rep = exness_nexus.build_exness_nexus_report(prices)
+            _EXNESS_NEXUS_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class ClenowAdaptiveReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _CLENOW_ADAPTIVE_CACHE:
+            self.write_json(_CLENOW_ADAPTIVE_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(clenow_adaptive.CLENOW_ADAPTIVE_UNIVERSE)
+            rep = clenow_adaptive.build_clenow_adaptive_report(prices, include_stress=True)
+            _CLENOW_ADAPTIVE_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class ClenowAdaptiveSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params: dict[str, Any] = {}
+        for k in ["slope_window", "top_k", "max_per_sector", "min_listing_days"]:
+            if k in body and body[k] is not None:
+                params[k] = int(body[k])
+        for k in ["target_vol", "demote_dd_hard", "demote_dd_soft", "circuit_stop", "downside_gap_limit"]:
+            if k in body and body[k] is not None:
+                v = float(body[k])
+                if k == "target_vol" and v > 1.0:
+                    v = v / 100.0
+                elif k in ("demote_dd_hard", "demote_dd_soft", "circuit_stop", "downside_gap_limit"):
+                    if v > 1.0:
+                        v = -abs(v) / 100.0
+                    elif v < -1.0:
+                        v = v / 100.0
+                params[k] = v
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        include_stress = bool(body.get("include_stress", True))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(clenow_adaptive.CLENOW_ADAPTIVE_UNIVERSE)
+            return clenow_adaptive.build_clenow_adaptive_report(
+                prices,
+                params=params,
+                cost_bps=cost_bps,
+                include_stress=include_stress,
+            )
+
+        try:
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class GlobalRotationReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _GLOBAL_ROTATION_CACHE:
+            self.write_json(_GLOBAL_ROTATION_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["global_multi_asset_btc_rot"]["universe"])
+            rep = global_rotation.build_global_rotation_report(prices)
+            _GLOBAL_ROTATION_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class GlobalRotationSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params: dict[str, Any] = {}
+        for k in ["slope_window", "top_k", "max_equities"]:
+            if k in body and body[k] is not None:
+                params[k] = int(body[k])
+        for k in ["target_vol", "btc_cap", "btc_vol_budget", "btc_crash_stop"]:
+            if k in body and body[k] is not None:
+                v = float(body[k])
+                if k in ("target_vol", "btc_cap", "btc_vol_budget") and v > 1.0:
+                    v = v / 100.0
+                elif k == "btc_crash_stop":
+                    if v > 1.0:
+                        v = -abs(v) / 100.0
+                    elif v < -1.0:
+                        v = v / 100.0
+                params[k] = v
+        if "include_btc" in body and body["include_btc"] is not None:
+            params["include_btc"] = bool(body["include_btc"])
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(STRATEGIES["global_multi_asset_btc_rot"]["universe"])
+            return global_rotation.build_global_rotation_report(prices, params=params, cost_bps=cost_bps)
+
+        try:
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class KellyCompounderReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _KELLY_COMPOUNDER_CACHE:
+            self.write_json(_KELLY_COMPOUNDER_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
+            rep = kelly_hyper_compounder.build_kelly_compounder_report(prices)
+            _KELLY_COMPOUNDER_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class KellyCompounderSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params: dict[str, Any] = dict(kelly_hyper_compounder.HYPER_2X_DEFAULT_PARAMS)
+        if body.get("top_k_stocks") is not None:
+            params["top_k_stocks"] = int(body["top_k_stocks"])
+        if body.get("max_gross") is not None:
+            mg = float(body["max_gross"])
+            params["max_gross"] = mg
+            # Scale sleeve shares proportionally if presets weren't passed explicitly
+            if body.get("stock_share") is None:
+                params["stock_share"] = round(min(1.05, 0.45 * mg), 2)
+            if body.get("macro_share") is None:
+                params["macro_share"] = round(min(0.60, 0.25 * mg), 2)
+        for k in ["target_vol", "btc_max", "btc_vol_target", "btc_stop", "dd_brake_1", "dd_brake_2", "dd_brake_3", "stock_share", "macro_share"]:
+            if k in body and body[k] is not None:
+                v = float(body[k])
+                if k in ("target_vol", "btc_max", "btc_vol_target") and v > 1.0:
+                    v = v / 100.0
+                elif k in ("btc_stop", "dd_brake_1", "dd_brake_2", "dd_brake_3"):
+                    if v > 1.0:
+                        v = -abs(v) / 100.0
+                    elif v < -1.0:
+                        v = v / 100.0
+                params[k] = v
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
+            return kelly_hyper_compounder.build_kelly_compounder_report(prices, params=params, cost_bps=cost_bps)
+
+        try:
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
+    """Build or return cached unified 6-track Rebalance & DD-Brake tracker payload."""
+    if not force and "default" in _TRACKER_CACHE:
+        return _TRACKER_CACHE["default"]
+
+    if force or "default" not in _KELLY_COMPOUNDER_CACHE:
+        prices_kel = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
+        _KELLY_COMPOUNDER_CACHE["default"] = kelly_hyper_compounder.build_kelly_compounder_report(prices_kel)
+    if force or "default" not in _GLOBAL_ROTATION_CACHE:
+        prices_glb = get_prices(STRATEGIES["global_multi_asset_btc_rot"]["universe"])
+        _GLOBAL_ROTATION_CACHE["default"] = global_rotation.build_global_rotation_report(prices_glb)
+    if force or "default" not in _CLENOW_ADAPTIVE_CACHE:
+        prices_clw = get_prices(clenow_adaptive.CLENOW_ADAPTIVE_UNIVERSE)
+        _CLENOW_ADAPTIVE_CACHE["default"] = clenow_adaptive.build_clenow_adaptive_report(
+            prices_clw, include_stress=True
+        )
+
+    kel_rep = _KELLY_COMPOUNDER_CACHE["default"]
+    glb_rep = _GLOBAL_ROTATION_CACHE["default"]
+    clw_rep = _CLENOW_ADAPTIVE_CACHE["default"]
+
+    kel_act = kel_rep.get("active", {})
+    kel_safe = kel_rep.get("safepass", {})
+    kel_safe_diag = kel_rep.get("safepass_diagnostics", {})
+    kel_cash = kel_rep.get("cash_1x", {})
+    kel_cash_diag = kel_rep.get("cash_1x_diagnostics", {})
+    kel_etf = kel_rep.get("etf_only_1x", {})
+    kel_etf_diag = kel_rep.get("etf_only_1x_diagnostics", {})
+    glb_m = glb_rep.get("comparison", {}).get("with_btc", {})
+    clw_m = clw_rep.get("comparison", {}).get("adaptive_11sector", {})
+
+    tracks = {
+        "kelly_hyper": {
+            "id": "kelly_hyper",
+            "strategy_id": "apex_kelly_hyper_compounder",
+            "title_th": "🔥 Apex Kelly 2.0x",
+            "subtitle_th": "85 Multi-Asset (หุ้น 11 กลุ่ม + BTC + ทอง/น้ำมัน/ทองแดง/FX/TLT + SHY Margin) • 3-Tier DD Brake",
+            "cagr_pct": kel_act.get("cagr_pct"),
+            "sharpe": kel_act.get("sharpe"),
+            "max_drawdown_pct": kel_act.get("max_drawdown_pct"),
+            "passed": bool(kel_act.get("passed", False)),
+            "monthly_tracker": kel_rep.get("monthly_tracker", {}),
+            "protection_events": kel_rep.get("protection_events", []),
+            "protection_summary": kel_rep.get("protection_summary", {}),
+        },
+        "kelly_safe": {
+            "id": "kelly_safe",
+            "strategy_id": "apex_kelly_safe_pass",
+            "title_th": "🛡️ Kelly Safe-Pass 1.5x",
+            "subtitle_th": "รุ่นผ่านเกณฑ์สถาบัน 5/5 (Grade A) • คันเร่ง 1.5x + DD Brake (-11%/-17%/-22%)",
+            "cagr_pct": kel_safe.get("cagr_pct"),
+            "sharpe": kel_safe.get("sharpe"),
+            "max_drawdown_pct": kel_safe.get("max_drawdown_pct"),
+            "passed": bool(kel_safe.get("passed", True)),
+            "monthly_tracker": kel_safe_diag.get("monthly_tracker", {}),
+            "protection_events": kel_safe_diag.get("protection_events", []),
+            "protection_summary": kel_safe_diag.get("protection_summary", {}),
+        },
+        "kelly_cash_1x": {
+            "id": "kelly_cash_1x",
+            "strategy_id": "apex_kelly_cash_1x",
+            "title_th": "💵 1.0x Cash Compounder (No Leverage)",
+            "subtitle_th": "เงินสด 100% ไม่กู้ Margin (Max Gross ≤ 1.0x • หุ้น 11 กลุ่ม + BTC ≤ 32% + Macro + SHY) • 3-Tier DD Brake (-12%/-18%/-24%)",
+            "cagr_pct": kel_cash.get("cagr_pct"),
+            "sharpe": kel_cash.get("sharpe"),
+            "max_drawdown_pct": kel_cash.get("max_drawdown_pct"),
+            "passed": bool(kel_cash.get("passed", True)),
+            "monthly_tracker": kel_cash_diag.get("monthly_tracker", {}),
+            "protection_events": kel_cash_diag.get("protection_events", []),
+            "protection_summary": kel_cash_diag.get("protection_summary", {}),
+        },
+        "kelly_etf_1x": {
+            "id": "kelly_etf_1x",
+            "strategy_id": "apex_kelly_etf_1x",
+            "title_th": "🏦 1.0x Stock & ETF-Only",
+            "subtitle_th": "หุ้น & ETF สหรัฐฯ 100% ไม่มี Forex/Futures (USO+CPER+UUP+GLD+TLT+QQQ+73 หุ้น+IBIT) • No Leverage • PASS 5/5",
+            "cagr_pct": kel_etf.get("cagr_pct"),
+            "sharpe": kel_etf.get("sharpe"),
+            "max_drawdown_pct": kel_etf.get("max_drawdown_pct"),
+            "passed": bool(kel_etf.get("passed", True)),
+            "monthly_tracker": kel_etf_diag.get("monthly_tracker", {}),
+            "protection_events": kel_etf_diag.get("protection_events", []),
+            "protection_summary": kel_etf_diag.get("protection_summary", {}),
+        },
+        "global_btc": {
+            "id": "global_btc",
+            "strategy_id": "global_multi_asset_btc_rot",
+            "title_th": "🌍 Global Multi-Asset + BTC",
+            "subtitle_th": "โยก 13 สินทรัพย์โลก (QQQ/SPY/IWM/EFA/EEM/VNQ + BTC + GLD/DBC/TLT/IEF/TIP/SHY) • BTC -20% Guard & Vol Brake",
+            "cagr_pct": glb_m.get("cagr_pct"),
+            "sharpe": glb_m.get("sharpe"),
+            "max_drawdown_pct": glb_m.get("max_drawdown_pct"),
+            "passed": bool(glb_m.get("passed", True)),
+            "monthly_tracker": glb_rep.get("monthly_tracker", {}),
+            "protection_events": glb_rep.get("protection_events", []),
+            "protection_summary": glb_rep.get("protection_summary", {}),
+        },
+        "clenow_11sec": {
+            "id": "clenow_11sec",
+            "strategy_id": "stock_clenow_11sector_adaptive",
+            "title_th": "🚀 Clenow 2.0 11-Sector",
+            "subtitle_th": "หมุนเวียน 73 หุ้น 11 กลุ่ม + SPY Bear Gate (< SMA200 → GLD/SHY) + Daily Crash Circuit Breaker",
+            "cagr_pct": clw_m.get("cagr_pct"),
+            "sharpe": clw_m.get("sharpe"),
+            "max_drawdown_pct": clw_m.get("max_drawdown_pct"),
+            "passed": bool(clw_m.get("passed", True)),
+            "monthly_tracker": clw_rep.get("monthly_tracker", {}),
+            "protection_events": clw_rep.get("protection_events", []),
+            "protection_summary": clw_rep.get("protection_summary", {}),
+        },
+    }
+
+    payload = sanitize_json(
+        {
+            "as_of_date": kel_rep.get("as_of_date") or glb_rep.get("as_of_date") or clw_rep.get("as_of_date"),
+            "tracks": tracks,
+        }
+    )
+    _TRACKER_CACHE["default"] = payload
+    return payload
+
+
+class RebalanceTrackerHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _TRACKER_CACHE:
+            self.write_json(_TRACKER_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(EXECUTOR, lambda: _ensure_tracker_payload(force=force))
+        self.write_json(payload)
+
+
+def _compute_broker_plan_sync(req: dict[str, Any] | None = None) -> dict[str, Any]:
+    tracker_rep = _ensure_tracker_payload(force=False)
+    if "default" not in _ALL_WEATHER_CACHE:
+        prices_aw = get_prices(all_weather.ALL_WEATHER_UNIVERSE)
+        _ALL_WEATHER_CACHE["default"] = all_weather.build_all_weather_report(prices_aw)
+    prices = get_prices()
+    return broker_planner.calculate_broker_allocation_plan(
+        prices=prices,
+        tracker_tracks=tracker_rep.get("tracks", {}),
+        all_weather_rep=_ALL_WEATHER_CACHE.get("default"),
+        kelly_rep=_KELLY_COMPOUNDER_CACHE.get("default"),
+        req=req,
+    )
+
+
+class BrokerPlannerMetaHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            live_fx, fx_date = get_live_usdthb_rate(force_refresh=False)
+            default_plan = _compute_broker_plan_sync(
+                {
+                    "strategy_key": "kelly_etf_1x",
+                    "basis_mode": "last_active",
+                    "btc_mode": "ibit",
+                    "currency": "THB",
+                    "fx_rate": live_fx,
+                    "initial_capital": 100000,
+                    "monthly_dca": 10000,
+                    "dca_mode": "smart_rebalance",
+                    "allow_fractional": True,
+                }
+            )
+            return {
+                "strategies": broker_planner.SUPPORTED_PLANNER_STRATEGIES,
+                "default_fx_rate": live_fx,
+                "fx_as_of_date": fx_date,
+                "default_plan": default_plan,
+            }
+
+        res = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(res)
+
+
+class BrokerPlannerCalculateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+        try:
+            plan = await loop.run_in_executor(EXECUTOR, lambda: _compute_broker_plan_sync(body))
+            self.write_json(plan)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class RunAllBacktestHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        _invalidate_report_caches()
+        body = self.parse_json_body()
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        criteria = body.get("criteria")
+        force_refresh = bool(body.get("force_refresh_data", False))
+
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            EXECUTOR,
+            lambda: run_all_backtests(
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                criteria=criteria,
+                force_refresh_data=force_refresh,
+            ),
+        )
+        await loop.run_in_executor(EXECUTOR, lambda: sync_manager.bump_data_version(mark_backtest=True))
+        payload = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+        self.write_json(payload)
+
+
+class CriteriaHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(EXECUTOR, lambda: reevaluate_saved_results(body))
+        await loop.run_in_executor(EXECUTOR, lambda: sync_manager.bump_data_version(mark_backtest=False))
+        payload = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+        self.write_json(payload)
+
+
+class PaperSearchHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        q = self.get_argument("q", "momentum trading")
+        source = self.get_argument("source", "all")
+        limit = int(self.get_argument("limit", "15"))
+        loop = asyncio.get_running_loop()
+        res = await loop.run_in_executor(
+            EXECUTOR, lambda: search_open_access_papers(q, source=source, limit=limit)
+        )
+        self.write_json(res)
+
+
+class PaperCatalogHandler(BaseAPIHandler):
+    def get(self) -> None:
+        branch = self.get_argument("branch", "all")
+        source = self.get_argument("source", "all")
+        q = self.get_argument("q", "")
+        limit = int(self.get_argument("limit", "60"))
+        papers = db.list_discovered_papers(branch_id=branch, source=source, query=q, limit=limit)
+        for p in papers:
+            p["branch_name_th"] = BRANCH_MAP.get(p.get("branch_id", ""), {}).get("name_th", "")
+        stats = db.get_discovered_paper_stats()
+        self.write_json({"total": stats["total"], "by_source": stats["by_source"], "papers": papers})
+
+
+class SourcesHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(EXECUTOR, sync_manager.get_sources_overview)
+        self.write_json(payload)
+
+
+class SourcesSyncHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        _invalidate_report_caches()
+        body = self.parse_json_body()
+        refresh_market = bool(body.get("refresh_market", True))
+        harvest_papers = body.get("harvest_papers")
+        if harvest_papers is not None:
+            harvest_papers = bool(harvest_papers)
+        rerun_backtests = body.get("rerun_backtests")
+        if rerun_backtests is not None:
+            rerun_backtests = bool(rerun_backtests)
+        loop = asyncio.get_running_loop()
+        sync_summary = await loop.run_in_executor(
+            SYNC_EXECUTOR,
+            lambda: sync_manager.run_full_sync(
+                sync_type="manual",
+                refresh_market=refresh_market,
+                harvest_papers=harvest_papers,
+                rerun_backtests=rerun_backtests,
+                force_refresh_market=True,
+            ),
+        )
+        sources = await loop.run_in_executor(EXECUTOR, sync_manager.get_sources_overview)
+        overview = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+        self.write_json(
+            {
+                "sync_summary": sync_summary,
+                "sources": sources,
+                "overview": overview,
+                "auto_sync_status": sources.get("auto_sync_status"),
+            }
+        )
+
+
+class SourcesScheduleHandler(BaseAPIHandler):
+    def post(self) -> None:
+        body = self.parse_json_body()
+        patch: dict[str, Any] = {}
+        if "enabled" in body and body["enabled"] is not None:
+            patch["enabled"] = bool(body["enabled"])
+        if "interval_hours" in body and body["interval_hours"] is not None:
+            patch["interval_hours"] = min(max(float(body["interval_hours"]), 0.25), 168.0)
+        if "auto_rerun_backtests" in body and body["auto_rerun_backtests"] is not None:
+            patch["auto_rerun_backtests"] = bool(body["auto_rerun_backtests"])
+        if "auto_harvest_papers" in body and body["auto_harvest_papers"] is not None:
+            patch["auto_harvest_papers"] = bool(body["auto_harvest_papers"])
+        updated = db.save_sync_settings(patch)
+        self.write_json({"sync_settings": updated, "auto_sync_status": sync_manager.get_auto_sync_status()})
+
+
+class AutoSyncStatusHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+        status = await loop.run_in_executor(EXECUTOR, sync_manager.get_auto_sync_status)
+        self.write_json(status)
+
+
+class SavedPapersHandler(BaseAPIHandler):
+    def get(self) -> None:
+        self.write_json({"papers": db.list_saved_papers()})
+
+    def post(self) -> None:
+        body = self.parse_json_body()
+        if not body.get("paper_id") or not body.get("title"):
+            self.write_json({"error": "paper_id and title are required"}, status=400)
+            return
+        saved = db.save_paper(body)
+        self.write_json({"paper": saved}, status=201)
+
+
+class SavedPaperItemHandler(BaseAPIHandler):
+    def delete(self, paper_id: str) -> None:
+        pid = unquote(paper_id)
+        deleted = db.delete_saved_paper(pid)
+        self.write_json({"deleted": deleted, "paper_id": pid})
+
+
+class CustomStrategyTestHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        template_id = str(body.get("template_id", "tsmom_template"))
+        raw_tickers = body.get("tickers") or ["SPY", "QQQ", "EFA", "TLT", "GLD"]
+        if isinstance(raw_tickers, str):
+            tickers = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()]
+        else:
+            tickers = [str(t).strip().upper() for t in raw_tickers if str(t).strip()]
+        params = body.get("params") or {}
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(tickers + [BENCHMARK_TICKER, RISK_FREE_TICKER])
+            spec = {
+                "template_id": template_id,
+                "tickers": tickers,
+                "params": params,
+            }
+            return run_strategy_backtest(
+                "custom_preview",
+                prices,
+                params=params,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                custom_spec=spec,
+                trial_source="custom_test",
+            )
+
+        try:
+            res = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(res)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class CustomStrategyPromoteHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        name_en = str(body.get("name_en", "")).strip() or "Custom Research Strategy"
+        name_th = str(body.get("name_th", "")).strip() or name_en
+        template_id = str(body.get("template_id", "tsmom_template"))
+        tmpl = next((t for t in CUSTOM_TEMPLATES if t["id"] == template_id), CUSTOM_TEMPLATES[0])
+        branch_id = str(body.get("branch_id", tmpl["branch_id"]))
+        if branch_id not in BRANCH_MAP:
+            branch_id = tmpl["branch_id"]
+
+        raw_tickers = body.get("tickers") or tmpl["default_tickers"]
+        if isinstance(raw_tickers, str):
+            tickers = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()]
+        else:
+            tickers = [str(t).strip().upper() for t in raw_tickers if str(t).strip()]
+
+        params = body.get("params") or tmpl["default_params"]
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+
+        strategy_id = body.get("strategy_id") or f"custom_{_slugify(name_en)}_{int(time.time()) % 10000}"
+
+        spec = {
+            "strategy_id": strategy_id,
+            "name_en": name_en,
+            "name_th": name_th,
+            "branch_id": branch_id,
+            "template_id": template_id,
+            "paper_title": str(body.get("paper_title", name_en)),
+            "paper_authors": str(body.get("paper_authors", "Open-Access Research")),
+            "paper_year": body.get("paper_year"),
+            "paper_url": str(body.get("paper_url", "")),
+            "summary_th": str(body.get("summary_th", "")),
+            "tickers": tickers,
+            "params": params,
+        }
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(tickers + [BENCHMARK_TICKER, RISK_FREE_TICKER])
+            res = run_strategy_backtest(
+                strategy_id,
+                prices,
+                params=params,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                custom_spec=spec,
+                trial_source="custom_promote",
+            )
+            db.save_custom_strategy(spec)
+            ev = res["evaluation"]
+            db.save_backtest_result(
+                strategy_id,
+                ev["passed"],
+                ev["grade"],
+                ev["score"],
+                ev["max_score"],
+                res["metrics"],
+                res["equity"],
+                res["params"],
+                res["cost_bps"],
+                res["eval_start"],
+            )
+            return res
+
+        try:
+            res = await loop.run_in_executor(EXECUTOR, _work)
+            overview = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+            self.write_json({"result": res, "overview": overview}, status=201)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class CustomStrategyDeleteHandler(BaseAPIHandler):
+    async def delete(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        deleted = db.delete_custom_strategy(sid)
+        loop = asyncio.get_running_loop()
+        overview = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+        self.write_json({"deleted": deleted, "overview": overview})
+
+
+def make_app() -> tornado.web.Application:
+    return tornado.web.Application(
+        [
+            (r"/", IndexHandler),
+            (r"/api/overview", OverviewHandler),
+            (r"/api/risk-tiers", RiskTiersHandler),
+            (r"/api/strategies/([^/]+)", StrategyDetailHandler),
+            (r"/api/strategies/([^/]+)/simulate", StrategySimulateHandler),
+            (r"/api/strategies/([^/]+)/firewall-audit", StrategyFirewallAuditHandler),
+            (r"/api/governance/summary", GovernanceSummaryHandler),
+            (r"/api/portfolio/build", PortfolioBuildHandler),
+            (r"/api/meta-strategy/report", MetaStrategyReportHandler),
+            (r"/api/meta-strategy/simulate", MetaStrategySimulateHandler),
+            (r"/api/all-weather/report", AllWeatherReportHandler),
+            (r"/api/exness-nexus/report", ExnessNexusReportHandler),
+            (r"/api/clenow-adaptive/report", ClenowAdaptiveReportHandler),
+            (r"/api/clenow-adaptive/simulate", ClenowAdaptiveSimulateHandler),
+            (r"/api/global-rotation/report", GlobalRotationReportHandler),
+            (r"/api/global-rotation/simulate", GlobalRotationSimulateHandler),
+            (r"/api/kelly-compounder/report", KellyCompounderReportHandler),
+            (r"/api/kelly-compounder/simulate", KellyCompounderSimulateHandler),
+            (r"/api/rebalance-tracker", RebalanceTrackerHandler),
+            (r"/api/broker-planner/meta", BrokerPlannerMetaHandler),
+            (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),
+            (r"/api/backtest/run-all", RunAllBacktestHandler),
+            (r"/api/criteria", CriteriaHandler),
+            (r"/api/papers/search", PaperSearchHandler),
+            (r"/api/papers/catalog", PaperCatalogHandler),
+            (r"/api/papers/saved", SavedPapersHandler),
+            (r"/api/papers/saved/(.+)", SavedPaperItemHandler),
+            (r"/api/sources", SourcesHandler),
+            (r"/api/sources/sync", SourcesSyncHandler),
+            (r"/api/sources/schedule", SourcesScheduleHandler),
+            (r"/api/auto-sync/status", AutoSyncStatusHandler),
+            (r"/api/custom-strategies/test", CustomStrategyTestHandler),
+            (r"/api/custom-strategies/promote", CustomStrategyPromoteHandler),
+            (r"/api/custom-strategies/([^/]+)", CustomStrategyDeleteHandler),
+            (r"/static/(.*)", NoCacheStaticFileHandler, {"path": str(STATIC_DIR)}),
+        ],
+        debug=False,
+    )
+
+
+def ensure_initialized() -> None:
+    db.init_db()
+    sync_manager.ensure_initial_feeds_and_catalog()
+    existing = db.get_all_backtest_results()
+    needs_upgrade = len(existing) < len(STRATEGIES) or any(
+        sid not in existing
+        or "firewall" not in existing[sid].get("metrics", {})
+        or "alpha_decay" not in existing[sid].get("metrics", {})
+        or "long_short_stats" not in existing[sid].get("metrics", {})
+        for sid in STRATEGIES.keys()
+    )
+    if needs_upgrade:
+        print(f"[AlphaVault] Initializing market cache and running {len(STRATEGIES)} Python strategy backtests + Firewall/Decay...")
+        run_all_backtests()
+
+
+_BG_SYNC_ACTIVE = False
+
+
+async def _background_sync_tick() -> None:
+    global _BG_SYNC_ACTIVE
+    if _BG_SYNC_ACTIVE:
+        return
+    try:
+        settings = db.get_sync_settings()
+        if not settings.get("enabled"):
+            return
+        interval_sec = max(float(settings.get("interval_hours", 1.0)), 0.25) * 3600.0
+        last_iso = settings.get("last_sync_at")
+        due = False
+        if not last_iso:
+            due = True
+        else:
+            try:
+                last_dt = datetime.fromisoformat(last_iso)
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                elapsed = (datetime.now(timezone.utc) - last_dt).total_seconds()
+                due = elapsed >= interval_sec
+            except Exception:
+                due = True
+        if due:
+            _BG_SYNC_ACTIVE = True
+            loop = asyncio.get_running_loop()
+            res = await loop.run_in_executor(
+                SYNC_EXECUTOR,
+                lambda: sync_manager.run_full_sync(
+                    sync_type="scheduled",
+                    refresh_market=True,
+                    harvest_papers=None,
+                    rerun_backtests=None,
+                    force_refresh_market=True,
+                ),
+            )
+            print(
+                f"[AlphaVault Auto-Sync] Completed in {res.get('duration_sec')}s | "
+                f"data_v={res.get('data_version')} | backtests_rerun={res.get('backtests_rerun')} | "
+                f"papers=+{res.get('papers', {}).get('added', 0)}"
+            )
+    except Exception as exc:
+        print(f"[AlphaVault Auto-Sync] Background tick error: {exc}")
+    finally:
+        _BG_SYNC_ACTIVE = False
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="AlphaVault Quant Lab Server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+
+    ensure_initialized()
+    app = make_app()
+    app.listen(args.port, address=args.host)
+    io_loop = tornado.ioloop.IOLoop.current()
+    tornado.ioloop.PeriodicCallback(_background_sync_tick, 60_000).start()
+    io_loop.call_later(8.0, lambda: asyncio.ensure_future(_background_sync_tick()))
+    print(f"[AlphaVault] Server running at http://{args.host}:{args.port}")
+    io_loop.start()
+
+
+if __name__ == "__main__":
+    main()

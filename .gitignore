@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+*.log
+
+# Local generated SQLite & raw market CSV caches (rebuilt by GitHub Actions / run_initial_backtest.py)
+data/*.csv
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.tmp
+
+.vercel/
+.DS_Store
+Thumbs.db

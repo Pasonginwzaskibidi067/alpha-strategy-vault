@@ -1,0 +1,1761 @@
+{
+  "total_strategies": 26,
+  "total_passed": 5,
+  "ai_passed": [
+    "ai_rate_aware_macro",
+    "ai_vol_scaled_trend_mom"
+  ],
+  "ai_reports": [
+    {
+      "strategy_id": "ai_rate_aware_macro",
+      "name_en": "AI Rate-Aware FRED Macro & Asset Regime",
+      "branch_id": "adaptive_ml",
+      "passed": true,
+      "score": 5,
+      "grade": "B+",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 9.6,
+        "total_return_pct": 292.39,
+        "ann_vol_pct": 9.67,
+        "sharpe": 0.86,
+        "sortino": 1.17,
+        "max_drawdown_pct": -16.25,
+        "calmar": 0.59,
+        "win_month_pct": 64.4,
+        "profit_factor": 2.19,
+        "ann_turnover_pct": 557.2,
+        "beta": 0.34,
+        "alpha_pct": 3.8,
+        "best_year_pct": 22.55,
+        "worst_year_pct": -12.58
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 9.63,
+        "total_return_pct": 108.42,
+        "ann_vol_pct": 8.7,
+        "sharpe": 1.0,
+        "sortino": 1.37,
+        "max_drawdown_pct": -10.15,
+        "calmar": 0.95,
+        "win_month_pct": 67.7,
+        "profit_factor": 2.43,
+        "ann_turnover_pct": 457.8,
+        "beta": 0.51,
+        "alpha_pct": 1.68,
+        "best_year_pct": 22.55,
+        "worst_year_pct": 0.29
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 9.56,
+        "total_return_pct": 88.27,
+        "ann_vol_pct": 10.68,
+        "sharpe": 0.74,
+        "sortino": 1.01,
+        "max_drawdown_pct": -16.25,
+        "calmar": 0.59,
+        "win_month_pct": 60.7,
+        "profit_factor": 2.0,
+        "ann_turnover_pct": 671.9,
+        "beta": 0.25,
+        "alpha_pct": 4.59,
+        "best_year_pct": 19.23,
+        "worst_year_pct": -12.58
+      },
+      "failure_reasons_th": [],
+      "dsr": {
+        "dsr": 0.4479,
+        "sr_ann": 0.856,
+        "sr0_ann": 0.891,
+        "skewness": -0.71,
+        "kurtosis": 6.189,
+        "n_trials": 104,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (44.8% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.86 เทียบเกณฑ์สุ่ม SR0 = 0.89 ที่ N=104)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -16.25,
+        "dd_median_pct": -16.4,
+        "dd_95_pct": -26.83,
+        "dd_99_pct": -31.23,
+        "dd_prob_worse_than_actual": 0.5075,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -35.72,
+          -34.02,
+          -32.32,
+          -30.61,
+          -28.91,
+          -27.21,
+          -25.51,
+          -23.8,
+          -22.1,
+          -20.4,
+          -18.7,
+          -16.99,
+          -15.29,
+          -13.59,
+          -11.89,
+          -10.18
+        ],
+        "hist_counts": [
+          1,
+          1,
+          2,
+          4,
+          5,
+          8,
+          12,
+          16,
+          27,
+          26,
+          40,
+          63,
+          69,
+          72,
+          41,
+          13
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 0.856,
+        "wfer_rolling": 0.856,
+        "wfer_anchored": 0.827,
+        "mean_is_sharpe_rolling": 0.899,
+        "mean_oos_sharpe_rolling": 0.77,
+        "mean_is_sharpe_anchored": 0.93,
+        "mean_oos_sharpe_anchored": 0.77,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 1.027,
+            "oos_sharpe": 0.658
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.855,
+            "oos_sharpe": 1.219
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 1.034,
+            "oos_sharpe": -0.016
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.643,
+            "oos_sharpe": 1.458
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.935,
+            "oos_sharpe": 0.529
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 1.027,
+            "oos_sharpe": 0.658
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.912,
+            "oos_sharpe": 1.219
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.979,
+            "oos_sharpe": -0.016
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.814,
+            "oos_sharpe": 1.458
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.92,
+            "oos_sharpe": 0.529
+          }
+        ],
+        "regime_diagnosis_th": "ผ่านเกณฑ์ Pardo (1992) แข็งแกร่งทั้ง Rolling (0.86) และ Anchored (0.83): ประสิทธิภาพ Out-of-Sample รักษาระดับได้เกิน 60% ของ In-Sample อย่างสม่ำเสมอ"
+      },
+      "alpha_decay": {
+        "tier": "YELLOW",
+        "recommended_size_pct": 50,
+        "triggers_th": [
+          "Page's CUSUM สูงเกินเกณฑ์ (19.23 >= 7.5) แต่เสาหลักอื่นยังไม่ยืนยันการพังถาวร — ลดขนาดพอร์ต 50% เพื่อเฝ้าระวัง"
+        ],
+        "cusum_cur": 19.226,
+        "sprt_status": "EDGE_CONFIRMED",
+        "bocpd_recent": false
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 3.83,
+        "alpha_tstat": 1.95,
+        "beta_mkt": 0.321,
+        "beta_smb": 0.072,
+        "beta_hml": -0.04,
+        "beta_mom": 0.124,
+        "r_squared": 0.382
+      },
+      "cpcv_pbo": {
+        "strategy_id": "ai_rate_aware_macro",
+        "pbo": 0.3286,
+        "pbo_pct": 32.9,
+        "pbo_grade": "Caution",
+        "passed_pbo": false,
+        "n_splits": 70,
+        "n_blocks": 8,
+        "embargo_days": 10,
+        "n_configs": 7,
+        "median_logit": 0.0,
+        "prob_oos_loss": 0.0,
+        "is_winner_mean_sharpe": 0.877,
+        "oos_winner_mean_sharpe": 0.771,
+        "plateau_ratio": 1.0,
+        "passed_plateau": true,
+        "default_sharpe": 0.856,
+        "best_sharpe": 0.856,
+        "median_grid_sharpe": 0.77,
+        "grid_results": [
+          {
+            "label": "vix_thresh=24.0, spread_buf=0.35 (Default)",
+            "params": {
+              "vix_thresh": 24.0,
+              "spread_buf": 0.35,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.856,
+            "cagr_pct": 9.6,
+            "max_dd_pct": -16.25,
+            "is_default": true
+          },
+          {
+            "label": "vix_thresh=21.0, spread_buf=0.35",
+            "params": {
+              "vix_thresh": 21.0,
+              "spread_buf": 0.35,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.789,
+            "cagr_pct": 8.61,
+            "max_dd_pct": -13.92,
+            "is_default": false
+          },
+          {
+            "label": "vix_thresh=27.0, spread_buf=0.35",
+            "params": {
+              "vix_thresh": 27.0,
+              "spread_buf": 0.35,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.853,
+            "cagr_pct": 9.74,
+            "max_dd_pct": -16.21,
+            "is_default": false
+          },
+          {
+            "label": "vix_thresh=24.0, spread_buf=0.2",
+            "params": {
+              "vix_thresh": 24.0,
+              "spread_buf": 0.2,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.77,
+            "cagr_pct": 8.55,
+            "max_dd_pct": -16.91,
+            "is_default": false
+          },
+          {
+            "label": "vix_thresh=24.0, spread_buf=0.5",
+            "params": {
+              "vix_thresh": 24.0,
+              "spread_buf": 0.5,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.746,
+            "cagr_pct": 8.61,
+            "max_dd_pct": -16.32,
+            "is_default": false
+          },
+          {
+            "label": "vix_thresh=21.0, spread_buf=0.2",
+            "params": {
+              "vix_thresh": 21.0,
+              "spread_buf": 0.2,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.722,
+            "cagr_pct": 7.84,
+            "max_dd_pct": -14.07,
+            "is_default": false
+          },
+          {
+            "label": "vix_thresh=21.0, spread_buf=0.5",
+            "params": {
+              "vix_thresh": 21.0,
+              "spread_buf": 0.5,
+              "rate_buf": 0.4,
+              "trend_sma": 200,
+              "rebalance_days": 5,
+              "inertia_buf": 0.1
+            },
+            "sharpe": 0.648,
+            "cagr_pct": 7.34,
+            "max_dd_pct": -16.04,
+            "is_default": false
+          }
+        ],
+        "verdict_th": "CPCV 70 เส้นทาง (Embargo 10 วัน, 7 ชุดพารามิเตอร์): PBO = 32.9% (Caution) | Parameter Plateau = 100% ของชุดข้างเคียงรักษา Sharpe ได้ >= 70% ของจุดสูงสุด — ควรระมัดระวัง (Caution) — อันดับพารามิเตอร์แกว่งระหว่าง IS และ OOS ค่อนข้างมาก ควรใช้ค่ากลางของ Plateau"
+      }
+    },
+    {
+      "strategy_id": "ai_hybrid_canary_mom",
+      "name_en": "AI Inflation-Canary Hybrid Momentum (TIPS-Gated)",
+      "branch_id": "momentum_rotation",
+      "passed": false,
+      "score": 4,
+      "grade": "B",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 9.43,
+        "total_return_pct": 283.52,
+        "ann_vol_pct": 12.11,
+        "sharpe": 0.69,
+        "sortino": 0.96,
+        "max_drawdown_pct": -17.08,
+        "calmar": 0.55,
+        "win_month_pct": 64.4,
+        "profit_factor": 2.25,
+        "ann_turnover_pct": 656.2,
+        "beta": 0.38,
+        "alpha_pct": 3.32,
+        "best_year_pct": 22.52,
+        "worst_year_pct": -3.07
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 8.92,
+        "total_return_pct": 97.86,
+        "ann_vol_pct": 9.55,
+        "sharpe": 0.85,
+        "sortino": 1.19,
+        "max_drawdown_pct": -10.5,
+        "calmar": 0.85,
+        "win_month_pct": 62.5,
+        "profit_factor": 2.53,
+        "ann_turnover_pct": 646.4,
+        "beta": 0.44,
+        "alpha_pct": 2.05,
+        "best_year_pct": 15.38,
+        "worst_year_pct": -2.14
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 10.02,
+        "total_return_pct": 93.84,
+        "ann_vol_pct": 14.52,
+        "sharpe": 0.6,
+        "sortino": 0.83,
+        "max_drawdown_pct": -17.08,
+        "calmar": 0.59,
+        "win_month_pct": 66.7,
+        "profit_factor": 2.05,
+        "ann_turnover_pct": 667.4,
+        "beta": 0.35,
+        "alpha_pct": 4.22,
+        "best_year_pct": 22.52,
+        "worst_year_pct": -3.07
+      },
+      "failure_reasons_th": [
+        "Sharpe รวม (0.69) ต่ำกว่าเกณฑ์ 0.70"
+      ],
+      "dsr": {
+        "dsr": 0.2291,
+        "sr_ann": 0.696,
+        "sr0_ann": 0.892,
+        "skewness": -0.69,
+        "kurtosis": 10.273,
+        "n_trials": 105,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (22.9% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.70 เทียบเกณฑ์สุ่ม SR0 = 0.89 ที่ N=105)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -17.08,
+        "dd_median_pct": -19.95,
+        "dd_95_pct": -31.65,
+        "dd_99_pct": -35.45,
+        "dd_prob_worse_than_actual": 0.735,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -36.7,
+          -35.09,
+          -33.48,
+          -31.87,
+          -30.26,
+          -28.65,
+          -27.04,
+          -25.43,
+          -23.82,
+          -22.21,
+          -20.6,
+          -18.99,
+          -17.38,
+          -15.77,
+          -14.16,
+          -12.55
+        ],
+        "hist_counts": [
+          2,
+          5,
+          7,
+          10,
+          9,
+          9,
+          23,
+          27,
+          21,
+          47,
+          42,
+          51,
+          59,
+          49,
+          22,
+          17
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 0.931,
+        "wfer_rolling": 0.931,
+        "wfer_anchored": 0.936,
+        "mean_is_sharpe_rolling": 0.771,
+        "mean_oos_sharpe_rolling": 0.717,
+        "mean_is_sharpe_anchored": 0.767,
+        "mean_oos_sharpe_anchored": 0.717,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.675,
+            "oos_sharpe": 1.019
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.624,
+            "oos_sharpe": 1.2
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.922,
+            "oos_sharpe": 0.406
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.872,
+            "oos_sharpe": 0.55
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.76,
+            "oos_sharpe": 0.411
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.675,
+            "oos_sharpe": 1.019
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.764,
+            "oos_sharpe": 1.2
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.867,
+            "oos_sharpe": 0.406
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.778,
+            "oos_sharpe": 0.55
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.749,
+            "oos_sharpe": 0.411
+          }
+        ],
+        "regime_diagnosis_th": "ผ่านเกณฑ์ Pardo (1992) แข็งแกร่งทั้ง Rolling (0.93) และ Anchored (0.94): ประสิทธิภาพ Out-of-Sample รักษาระดับได้เกิน 60% ของ In-Sample อย่างสม่ำเสมอ"
+      },
+      "alpha_decay": {
+        "tier": "RED",
+        "recommended_size_pct": 0,
+        "triggers_th": [
+          "Page's CUSUM ทะลุเกณฑ์ตัดวงจร (20.52 >= 7.5) ร่วมกับ Rolling Sharpe ติดลบ (-0.28) — ยืนยันการเสื่อมของ Alpha",
+          "Drawdown ปัจจุบัน (-14.8%) เกิน 1.25× ของ IS MDD (-10.5%, อัตราส่วน 1.41×)",
+          "Rolling 252-Day Sharpe ติดลบ (-0.28) บ่งชี้ผลตอบแทนส่วนเกิน 1 ปีหลังอ่อนแอกว่าพันธบัตรระยะสั้น"
+        ],
+        "cusum_cur": 20.5224,
+        "sprt_status": "MONITORING",
+        "bocpd_recent": false
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 2.72,
+        "alpha_tstat": 1.07,
+        "beta_mkt": 0.386,
+        "beta_smb": 0.121,
+        "beta_hml": 0.049,
+        "beta_mom": 0.196,
+        "r_squared": 0.352
+      },
+      "cpcv_pbo": null
+    },
+    {
+      "strategy_id": "ai_vol_scaled_trend_mom",
+      "name_en": "AI Multi-Speed MA Plateau Ensemble + Vol Target",
+      "branch_id": "trend_following",
+      "passed": true,
+      "score": 5,
+      "grade": "B+",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 10.8,
+        "total_return_pct": 361.61,
+        "ann_vol_pct": 11.15,
+        "sharpe": 0.86,
+        "sortino": 1.16,
+        "max_drawdown_pct": -20.37,
+        "calmar": 0.53,
+        "win_month_pct": 63.9,
+        "profit_factor": 2.06,
+        "ann_turnover_pct": 977.0,
+        "beta": 0.47,
+        "alpha_pct": 3.3,
+        "best_year_pct": 25.7,
+        "worst_year_pct": -12.12
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 9.32,
+        "total_return_pct": 103.63,
+        "ann_vol_pct": 10.46,
+        "sharpe": 0.82,
+        "sortino": 1.11,
+        "max_drawdown_pct": -19.18,
+        "calmar": 0.49,
+        "win_month_pct": 63.5,
+        "profit_factor": 1.96,
+        "ann_turnover_pct": 977.4,
+        "beta": 0.66,
+        "alpha_pct": -0.57,
+        "best_year_pct": 25.7,
+        "worst_year_pct": -12.12
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 12.54,
+        "total_return_pct": 126.69,
+        "ann_vol_pct": 11.89,
+        "sharpe": 0.9,
+        "sortino": 1.22,
+        "max_drawdown_pct": -20.37,
+        "calmar": 0.62,
+        "win_month_pct": 64.3,
+        "profit_factor": 2.16,
+        "ann_turnover_pct": 976.5,
+        "beta": 0.37,
+        "alpha_pct": 5.88,
+        "best_year_pct": 23.41,
+        "worst_year_pct": -11.92
+      },
+      "failure_reasons_th": [],
+      "dsr": {
+        "dsr": 0.4393,
+        "sr_ann": 0.852,
+        "sr0_ann": 0.893,
+        "skewness": -0.781,
+        "kurtosis": 6.382,
+        "n_trials": 106,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (43.9% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.85 เทียบเกณฑ์สุ่ม SR0 = 0.89 ที่ N=106)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -20.37,
+        "dd_median_pct": -19.7,
+        "dd_95_pct": -32.91,
+        "dd_99_pct": -40.64,
+        "dd_prob_worse_than_actual": 0.455,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -44.56,
+          -42.31,
+          -40.05,
+          -37.8,
+          -35.55,
+          -33.29,
+          -31.04,
+          -28.79,
+          -26.53,
+          -24.28,
+          -22.03,
+          -19.78,
+          -17.52,
+          -15.27,
+          -13.02,
+          -10.76
+        ],
+        "hist_counts": [
+          2,
+          1,
+          3,
+          3,
+          6,
+          10,
+          19,
+          16,
+          29,
+          39,
+          38,
+          76,
+          76,
+          57,
+          20,
+          5
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 1.137,
+        "wfer_rolling": 1.137,
+        "wfer_anchored": 1.134,
+        "mean_is_sharpe_rolling": 0.781,
+        "mean_oos_sharpe_rolling": 0.888,
+        "mean_is_sharpe_anchored": 0.783,
+        "mean_oos_sharpe_anchored": 0.888,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.794,
+            "oos_sharpe": 0.591
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.575,
+            "oos_sharpe": 1.147
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.959,
+            "oos_sharpe": 0.204
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.656,
+            "oos_sharpe": 1.452
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.92,
+            "oos_sharpe": 1.046
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.794,
+            "oos_sharpe": 0.591
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.744,
+            "oos_sharpe": 1.147
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.834,
+            "oos_sharpe": 0.204
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.722,
+            "oos_sharpe": 1.452
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.823,
+            "oos_sharpe": 1.046
+          }
+        ],
+        "regime_diagnosis_th": "ผ่านเกณฑ์ Pardo (1992) แข็งแกร่งทั้ง Rolling (1.14) และ Anchored (1.13): ประสิทธิภาพ Out-of-Sample รักษาระดับได้เกิน 60% ของ In-Sample อย่างสม่ำเสมอ"
+      },
+      "alpha_decay": {
+        "tier": "YELLOW",
+        "recommended_size_pct": 50,
+        "triggers_th": [
+          "Page's CUSUM สูงเกินเกณฑ์ (12.60 >= 7.5) แต่เสาหลักอื่นยังไม่ยืนยันการพังถาวร — ลดขนาดพอร์ต 50% เพื่อเฝ้าระวัง"
+        ],
+        "cusum_cur": 12.6044,
+        "sprt_status": "EDGE_CONFIRMED",
+        "bocpd_recent": false
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 3.24,
+        "alpha_tstat": 1.59,
+        "beta_mkt": 0.452,
+        "beta_smb": 0.02,
+        "beta_hml": -0.047,
+        "beta_mom": 0.091,
+        "r_squared": 0.503
+      },
+      "cpcv_pbo": {
+        "strategy_id": "ai_vol_scaled_trend_mom",
+        "pbo": 0.4857,
+        "pbo_pct": 48.6,
+        "pbo_grade": "Caution",
+        "passed_pbo": false,
+        "n_splits": 70,
+        "n_blocks": 8,
+        "embargo_days": 10,
+        "n_configs": 7,
+        "median_logit": 0.0,
+        "prob_oos_loss": 0.0,
+        "is_winner_mean_sharpe": 0.885,
+        "oos_winner_mean_sharpe": 0.862,
+        "plateau_ratio": 1.0,
+        "passed_plateau": true,
+        "default_sharpe": 0.852,
+        "best_sharpe": 0.893,
+        "median_grid_sharpe": 0.862,
+        "grid_results": [
+          {
+            "label": "vol_window=21, target_vol=0.12 (Default)",
+            "params": {
+              "vol_window": 21,
+              "target_vol": 0.12,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.852,
+            "cagr_pct": 10.8,
+            "max_dd_pct": -20.37,
+            "is_default": true
+          },
+          {
+            "label": "vol_window=10, target_vol=0.12",
+            "params": {
+              "vol_window": 10,
+              "target_vol": 0.12,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.893,
+            "cagr_pct": 11.14,
+            "max_dd_pct": -20.59,
+            "is_default": false
+          },
+          {
+            "label": "vol_window=20, target_vol=0.12",
+            "params": {
+              "vol_window": 20,
+              "target_vol": 0.12,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.862,
+            "cagr_pct": 10.92,
+            "max_dd_pct": -20.18,
+            "is_default": false
+          },
+          {
+            "label": "vol_window=30, target_vol=0.12",
+            "params": {
+              "vol_window": 30,
+              "target_vol": 0.12,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.873,
+            "cagr_pct": 11.07,
+            "max_dd_pct": -19.69,
+            "is_default": false
+          },
+          {
+            "label": "vol_window=21, target_vol=0.1",
+            "params": {
+              "vol_window": 21,
+              "target_vol": 0.1,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.839,
+            "cagr_pct": 9.89,
+            "max_dd_pct": -18.99,
+            "is_default": false
+          },
+          {
+            "label": "vol_window=21, target_vol=0.14",
+            "params": {
+              "vol_window": 21,
+              "target_vol": 0.14,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.873,
+            "cagr_pct": 11.54,
+            "max_dd_pct": -21.38,
+            "is_default": false
+          },
+          {
+            "label": "vol_window=10, target_vol=0.1",
+            "params": {
+              "vol_window": 10,
+              "target_vol": 0.1,
+              "max_exposure": 1.1,
+              "inertia_buf": 0.1,
+              "rebalance_days": 5
+            },
+            "sharpe": 0.851,
+            "cagr_pct": 9.97,
+            "max_dd_pct": -19.02,
+            "is_default": false
+          }
+        ],
+        "verdict_th": "CPCV 70 เส้นทาง (Embargo 10 วัน, 7 ชุดพารามิเตอร์): PBO = 48.6% (Caution) | Parameter Plateau = 100% ของชุดข้างเคียงรักษา Sharpe ได้ >= 70% ของจุดสูงสุด — ควรระมัดระวัง (Caution) — อันดับพารามิเตอร์แกว่งระหว่าง IS และ OOS ค่อนข้างมาก ควรใช้ค่ากลางของ Plateau"
+      }
+    },
+    {
+      "strategy_id": "ai_relaxed_risk_parity",
+      "name_en": "AI Trend-Gated Relaxed Risk Parity",
+      "branch_id": "volatility_risk_parity",
+      "passed": false,
+      "score": 2,
+      "grade": "C",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 4.21,
+        "total_return_pct": 85.03,
+        "ann_vol_pct": 4.86,
+        "sharpe": 0.6,
+        "sortino": 0.89,
+        "max_drawdown_pct": -11.98,
+        "calmar": 0.35,
+        "win_month_pct": 60.6,
+        "profit_factor": 1.85,
+        "ann_turnover_pct": 831.9,
+        "beta": 0.15,
+        "alpha_pct": 0.89,
+        "best_year_pct": 11.36,
+        "worst_year_pct": -10.13
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 3.75,
+        "total_return_pct": 34.19,
+        "ann_vol_pct": 4.16,
+        "sharpe": 0.69,
+        "sortino": 0.99,
+        "max_drawdown_pct": -8.24,
+        "calmar": 0.46,
+        "win_month_pct": 62.5,
+        "profit_factor": 1.88,
+        "ann_turnover_pct": 825.0,
+        "beta": 0.19,
+        "alpha_pct": 0.21,
+        "best_year_pct": 11.36,
+        "worst_year_pct": -6.12
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 4.75,
+        "total_return_pct": 37.89,
+        "ann_vol_pct": 5.55,
+        "sharpe": 0.53,
+        "sortino": 0.81,
+        "max_drawdown_pct": -11.98,
+        "calmar": 0.4,
+        "win_month_pct": 58.3,
+        "profit_factor": 1.82,
+        "ann_turnover_pct": 839.8,
+        "beta": 0.13,
+        "alpha_pct": 1.27,
+        "best_year_pct": 11.06,
+        "worst_year_pct": -10.13
+      },
+      "failure_reasons_th": [
+        "Sharpe รวม (0.60) ต่ำกว่าเกณฑ์ 0.70",
+        "OOS Sharpe 2020+ (0.53) ต่ำกว่าเกณฑ์ 0.55",
+        "CAGR สุทธิ (4.21%) ต่ำกว่าเกณฑ์ 6.0%"
+      ],
+      "dsr": {
+        "dsr": 0.1689,
+        "sr_ann": 0.643,
+        "sr0_ann": 0.894,
+        "skewness": -0.516,
+        "kurtosis": 6.238,
+        "n_trials": 107,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (16.9% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.64 เทียบเกณฑ์สุ่ม SR0 = 0.89 ที่ N=107)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -11.98,
+        "dd_median_pct": -9.14,
+        "dd_95_pct": -15.84,
+        "dd_99_pct": -18.39,
+        "dd_prob_worse_than_actual": 0.1825,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -21.48,
+          -20.45,
+          -19.41,
+          -18.38,
+          -17.35,
+          -16.31,
+          -15.28,
+          -14.25,
+          -13.22,
+          -12.18,
+          -11.15,
+          -10.12,
+          -9.08,
+          -8.05,
+          -7.02,
+          -5.99
+        ],
+        "hist_counts": [
+          3,
+          0,
+          0,
+          3,
+          7,
+          8,
+          2,
+          10,
+          15,
+          39,
+          46,
+          49,
+          54,
+          70,
+          70,
+          24
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 0.752,
+        "wfer_rolling": 0.752,
+        "wfer_anchored": 0.733,
+        "mean_is_sharpe_rolling": 0.644,
+        "mean_oos_sharpe_rolling": 0.484,
+        "mean_is_sharpe_anchored": 0.661,
+        "mean_oos_sharpe_anchored": 0.484,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.758,
+            "oos_sharpe": 0.107
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.428,
+            "oos_sharpe": 1.206
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.884,
+            "oos_sharpe": -0.645
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.327,
+            "oos_sharpe": 1.434
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.822,
+            "oos_sharpe": 0.319
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.758,
+            "oos_sharpe": 0.107
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.587,
+            "oos_sharpe": 1.206
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.732,
+            "oos_sharpe": -0.645
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.532,
+            "oos_sharpe": 1.434
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.696,
+            "oos_sharpe": 0.319
+          }
+        ],
+        "regime_diagnosis_th": "ผ่านเกณฑ์ Pardo (1992) แข็งแกร่งทั้ง Rolling (0.75) และ Anchored (0.73): ประสิทธิภาพ Out-of-Sample รักษาระดับได้เกิน 60% ของ In-Sample อย่างสม่ำเสมอ"
+      },
+      "alpha_decay": {
+        "tier": "YELLOW",
+        "recommended_size_pct": 50,
+        "triggers_th": [
+          "Page's CUSUM สูงเกินเกณฑ์ (12.36 >= 7.5) แต่เสาหลักอื่นยังไม่ยืนยันการพังถาวร — ลดขนาดพอร์ต 50% เพื่อเฝ้าระวัง",
+          "Rolling 252-Day Sharpe ติดลบ (-0.23) บ่งชี้ผลตอบแทนส่วนเกิน 1 ปีหลังอ่อนแอกว่าพันธบัตรระยะสั้น"
+        ],
+        "cusum_cur": 12.356,
+        "sprt_status": "MONITORING",
+        "bocpd_recent": false
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 0.67,
+        "alpha_tstat": 0.64,
+        "beta_mkt": 0.14,
+        "beta_smb": 0.043,
+        "beta_hml": -0.047,
+        "beta_mom": 0.042,
+        "r_squared": 0.311
+      },
+      "cpcv_pbo": null
+    },
+    {
+      "strategy_id": "ai_combo_mr_mom",
+      "name_en": "AI Trend Core + Multi-ETF RSI(2) Pullback Satellite",
+      "branch_id": "mean_reversion",
+      "passed": false,
+      "score": 3,
+      "grade": "C",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 5.71,
+        "total_return_pct": 128.82,
+        "ann_vol_pct": 8.55,
+        "sharpe": 0.54,
+        "sortino": 0.74,
+        "max_drawdown_pct": -12.93,
+        "calmar": 0.44,
+        "win_month_pct": 65.6,
+        "profit_factor": 1.76,
+        "ann_turnover_pct": 2118.0,
+        "beta": 0.31,
+        "alpha_pct": 0.44,
+        "best_year_pct": 20.76,
+        "worst_year_pct": -11.29
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 4.5,
+        "total_return_pct": 42.13,
+        "ann_vol_pct": 7.73,
+        "sharpe": 0.49,
+        "sortino": 0.67,
+        "max_drawdown_pct": -12.93,
+        "calmar": 0.35,
+        "win_month_pct": 64.6,
+        "profit_factor": 1.69,
+        "ann_turnover_pct": 2061.5,
+        "beta": 0.45,
+        "alpha_pct": -2.38,
+        "best_year_pct": 20.76,
+        "worst_year_pct": -9.58
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 7.11,
+        "total_return_pct": 60.99,
+        "ann_vol_pct": 9.41,
+        "sharpe": 0.58,
+        "sortino": 0.81,
+        "max_drawdown_pct": -12.41,
+        "calmar": 0.57,
+        "win_month_pct": 66.7,
+        "profit_factor": 1.82,
+        "ann_turnover_pct": 2183.2,
+        "beta": 0.24,
+        "alpha_pct": 2.34,
+        "best_year_pct": 20.58,
+        "worst_year_pct": -11.29
+      },
+      "failure_reasons_th": [
+        "Sharpe รวม (0.54) ต่ำกว่าเกณฑ์ 0.70",
+        "CAGR สุทธิ (5.71%) ต่ำกว่าเกณฑ์ 6.0%"
+      ],
+      "dsr": {
+        "dsr": 0.0864,
+        "sr_ann": 0.538,
+        "sr0_ann": 0.895,
+        "skewness": -0.7,
+        "kurtosis": 9.383,
+        "n_trials": 108,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (8.6% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.54 เทียบเกณฑ์สุ่ม SR0 = 0.90 ที่ N=108)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -12.93,
+        "dd_median_pct": -15.73,
+        "dd_95_pct": -27.93,
+        "dd_99_pct": -32.05,
+        "dd_prob_worse_than_actual": 0.815,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -37.69,
+          -35.86,
+          -34.02,
+          -32.19,
+          -30.36,
+          -28.53,
+          -26.7,
+          -24.87,
+          -23.03,
+          -21.2,
+          -19.37,
+          -17.54,
+          -15.71,
+          -13.88,
+          -12.04,
+          -10.21
+        ],
+        "hist_counts": [
+          1,
+          2,
+          1,
+          3,
+          7,
+          8,
+          11,
+          11,
+          20,
+          26,
+          32,
+          48,
+          73,
+          83,
+          48,
+          26
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 1.013,
+        "wfer_rolling": 1.013,
+        "wfer_anchored": 0.895,
+        "mean_is_sharpe_rolling": 0.467,
+        "mean_oos_sharpe_rolling": 0.474,
+        "mean_is_sharpe_anchored": 0.529,
+        "mean_oos_sharpe_anchored": 0.474,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.616,
+            "oos_sharpe": -0.211
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.088,
+            "oos_sharpe": 1.07
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.54,
+            "oos_sharpe": -0.121
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.316,
+            "oos_sharpe": 1.301
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.777,
+            "oos_sharpe": 0.329
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.616,
+            "oos_sharpe": -0.211
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.418,
+            "oos_sharpe": 1.07
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.571,
+            "oos_sharpe": -0.121
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.462,
+            "oos_sharpe": 1.301
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.579,
+            "oos_sharpe": 0.329
+          }
+        ],
+        "regime_diagnosis_th": "ตรวจพบ Regime Shift แต่กลยุทธ์ปรับตัวตามสภาวะล่าสุดได้ดี (Rolling WFER 1.01 > Anchored 0.89): ตามหลัก Pardo (1992) หน้าต่างเคลื่อนที่สะท้อนสภาวะปัจจุบันได้ดีกว่า"
+      },
+      "alpha_decay": {
+        "tier": "RED",
+        "recommended_size_pct": 0,
+        "triggers_th": [
+          "Page's CUSUM ทะลุเกณฑ์ตัดวงจร (20.68 >= 7.5) ร่วมกับ Rolling Sharpe ติดลบ (-0.35) — ยืนยันการเสื่อมของ Alpha",
+          "BOCPD ตรวจพบ Regime Change-Point ในช่วง 12 สัปดาห์ล่าสุด (ความน่าจะเป็นสูงสุด 45%)",
+          "Rolling 252-Day Sharpe ติดลบ (-0.35) บ่งชี้ผลตอบแทนส่วนเกิน 1 ปีหลังอ่อนแอกว่าพันธบัตรระยะสั้น"
+        ],
+        "cusum_cur": 20.677,
+        "sprt_status": "MONITORING",
+        "bocpd_recent": true
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 0.47,
+        "alpha_tstat": 0.27,
+        "beta_mkt": 0.294,
+        "beta_smb": 0.045,
+        "beta_hml": -0.007,
+        "beta_mom": 0.098,
+        "r_squared": 0.385
+      },
+      "cpcv_pbo": null
+    },
+    {
+      "strategy_id": "ai_cross_asset_relval",
+      "name_en": "AI Partial-Cointegration Multi-Pair ETF Stat-Arb",
+      "branch_id": "stat_arb",
+      "passed": false,
+      "score": 4,
+      "grade": "B",
+      "full": {
+        "days": 3758,
+        "cagr_pct": 5.35,
+        "total_return_pct": 117.61,
+        "ann_vol_pct": 5.62,
+        "sharpe": 0.72,
+        "sortino": 1.03,
+        "max_drawdown_pct": -10.68,
+        "calmar": 0.5,
+        "win_month_pct": 63.3,
+        "profit_factor": 2.07,
+        "ann_turnover_pct": 547.9,
+        "beta": 0.18,
+        "alpha_pct": 1.58,
+        "best_year_pct": 22.73,
+        "worst_year_pct": -8.35
+      },
+      "in_sample": {
+        "days": 2012,
+        "cagr_pct": 3.68,
+        "total_return_pct": 33.44,
+        "ann_vol_pct": 4.97,
+        "sharpe": 0.57,
+        "sortino": 0.79,
+        "max_drawdown_pct": -9.51,
+        "calmar": 0.39,
+        "win_month_pct": 61.5,
+        "profit_factor": 1.82,
+        "ann_turnover_pct": 517.0,
+        "beta": 0.28,
+        "alpha_pct": -0.97,
+        "best_year_pct": 12.31,
+        "worst_year_pct": -8.35
+      },
+      "out_of_sample": {
+        "days": 1746,
+        "cagr_pct": 7.31,
+        "total_return_pct": 63.08,
+        "ann_vol_pct": 6.29,
+        "sharpe": 0.86,
+        "sortino": 1.27,
+        "max_drawdown_pct": -10.68,
+        "calmar": 0.68,
+        "win_month_pct": 65.5,
+        "profit_factor": 2.32,
+        "ann_turnover_pct": 583.5,
+        "beta": 0.14,
+        "alpha_pct": 3.62,
+        "best_year_pct": 22.73,
+        "worst_year_pct": -7.93
+      },
+      "failure_reasons_th": [
+        "CAGR สุทธิ (5.35%) ต่ำกว่าเกณฑ์ 6.0%"
+      ],
+      "dsr": {
+        "dsr": 0.2756,
+        "sr_ann": 0.74,
+        "sr0_ann": 0.896,
+        "skewness": -0.498,
+        "kurtosis": 6.305,
+        "n_trials": 109,
+        "passed_dsr": false,
+        "verdict_th": "ไม่ผ่านด่าน DSR (27.6% < 95%): มีความเสี่ยงจาก Selection Bias / Multiple Testing (Sharpe 0.74 เทียบเกณฑ์สุ่ม SR0 = 0.90 ที่ N=109)"
+      },
+      "bootstrap": {
+        "actual_mdd_pct": -10.68,
+        "dd_median_pct": -9.66,
+        "dd_95_pct": -16.33,
+        "dd_99_pct": -19.07,
+        "dd_prob_worse_than_actual": 0.3875,
+        "prob_positive_cagr": 1.0,
+        "hist_bins": [
+          -20.1,
+          -19.17,
+          -18.24,
+          -17.31,
+          -16.38,
+          -15.45,
+          -14.52,
+          -13.59,
+          -12.66,
+          -11.73,
+          -10.8,
+          -9.87,
+          -8.94,
+          -8.01,
+          -7.08,
+          -6.15
+        ],
+        "hist_counts": [
+          3,
+          3,
+          5,
+          4,
+          11,
+          5,
+          9,
+          23,
+          32,
+          35,
+          35,
+          51,
+          58,
+          76,
+          38,
+          12
+        ],
+        "n_boot": 400,
+        "avg_block_len": 10
+      },
+      "wfer": {
+        "wfer": 1.334,
+        "wfer_rolling": 1.334,
+        "wfer_anchored": 1.448,
+        "mean_is_sharpe_rolling": 0.646,
+        "mean_oos_sharpe_rolling": 0.861,
+        "mean_is_sharpe_anchored": 0.595,
+        "mean_oos_sharpe_anchored": 0.861,
+        "is_nonpositive_flag": false,
+        "passed_wfer": true,
+        "n_folds": 5,
+        "folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.514,
+            "oos_sharpe": 0.389
+          },
+          {
+            "fold": 2,
+            "is_range": "2013-11-13 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.205,
+            "oos_sharpe": 1.428
+          },
+          {
+            "fold": 3,
+            "is_range": "2015-09-25 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.903,
+            "oos_sharpe": -0.046
+          },
+          {
+            "fold": 4,
+            "is_range": "2017-08-07 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.626,
+            "oos_sharpe": 1.594
+          },
+          {
+            "fold": 5,
+            "is_range": "2019-06-19 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.981,
+            "oos_sharpe": 0.941
+          }
+        ],
+        "anchored_folds": [
+          {
+            "fold": 1,
+            "is_range": "2012-01-03 .. 2017-08-04",
+            "oos_range": "2017-08-07 .. 2019-06-18",
+            "is_sharpe": 0.514,
+            "oos_sharpe": 0.389
+          },
+          {
+            "fold": 2,
+            "is_range": "2012-01-03 .. 2019-06-18",
+            "oos_range": "2019-06-19 .. 2021-04-28",
+            "is_sharpe": 0.486,
+            "oos_sharpe": 1.428
+          },
+          {
+            "fold": 3,
+            "is_range": "2012-01-03 .. 2021-04-28",
+            "oos_range": "2021-04-29 .. 2023-03-09",
+            "is_sharpe": 0.698,
+            "oos_sharpe": -0.046
+          },
+          {
+            "fold": 4,
+            "is_range": "2012-01-03 .. 2023-03-09",
+            "oos_range": "2023-03-10 .. 2025-01-22",
+            "is_sharpe": 0.57,
+            "oos_sharpe": 1.594
+          },
+          {
+            "fold": 5,
+            "is_range": "2012-01-03 .. 2025-01-22",
+            "oos_range": "2025-01-23 .. 2026-12-11",
+            "is_sharpe": 0.706,
+            "oos_sharpe": 0.941
+          }
+        ],
+        "regime_diagnosis_th": "Edge มีเสถียรภาพเชิงโครงสร้างข้ามหลายวัฏจักร (Anchored WFER 1.45 > Rolling 1.33): ตามหลัก Pardo (1992) การสะสมข้อมูลระยะยาวช่วยให้ผล OOS แข็งแกร่งขึ้น"
+      },
+      "alpha_decay": {
+        "tier": "YELLOW",
+        "recommended_size_pct": 50,
+        "triggers_th": [
+          "Page's CUSUM สูงเกินเกณฑ์ (17.33 >= 7.5) แต่เสาหลักอื่นยังไม่ยืนยันการพังถาวร — ลดขนาดพอร์ต 50% เพื่อเฝ้าระวัง",
+          "Rolling 252-Day Sharpe ติดลบ (-0.12) บ่งชี้ผลตอบแทนส่วนเกิน 1 ปีหลังอ่อนแอกว่าพันธบัตรระยะสั้น"
+        ],
+        "cusum_cur": 17.334,
+        "sprt_status": "EDGE_CONFIRMED",
+        "bocpd_recent": false
+      },
+      "factor_attribution": {
+        "available": true,
+        "obs_days": 3729,
+        "sample_start": "2012-01-03",
+        "sample_end": "2026-10-30",
+        "alpha_ann_pct": 1.44,
+        "alpha_tstat": 1.19,
+        "beta_mkt": 0.171,
+        "beta_smb": 0.035,
+        "beta_hml": -0.014,
+        "beta_mom": 0.056,
+        "r_squared": 0.308
+      },
+      "cpcv_pbo": null
+    }
+  ],
+  "portfolio_before": {
+    "strategy_ids": [
+      "vol_managed",
+      "hmm_regime",
+      "credit_trend_canary"
+    ],
+    "full": {
+      "days": 3758,
+      "cagr_pct": 10.74,
+      "total_return_pct": 357.97,
+      "ann_vol_pct": 10.64,
+      "sharpe": 0.89,
+      "sortino": 1.22,
+      "max_drawdown_pct": -17.99,
+      "calmar": 0.6,
+      "win_month_pct": 65.0,
+      "profit_factor": 2.16,
+      "ann_turnover_pct": 46.9,
+      "beta": 0.44,
+      "alpha_pct": 3.56,
+      "best_year_pct": 27.2,
+      "worst_year_pct": -15.0
+    },
+    "oos": {
+      "days": 1746,
+      "cagr_pct": 11.27,
+      "total_return_pct": 109.58,
+      "ann_vol_pct": 11.4,
+      "sharpe": 0.83,
+      "sortino": 1.16,
+      "max_drawdown_pct": -17.99,
+      "calmar": 0.63,
+      "win_month_pct": 64.3,
+      "profit_factor": 2.09,
+      "ann_turnover_pct": 63.9,
+      "beta": 0.35,
+      "alpha_pct": 5.01,
+      "best_year_pct": 27.2,
+      "worst_year_pct": -15.0
+    },
+    "div_mult": 1.1,
+    "weights": {
+      "credit_trend_canary": 0.544604,
+      "vol_managed": 0.185364,
+      "hmm_regime": 0.270032
+    },
+    "factor_attribution": {
+      "available": true,
+      "obs_days": 3729,
+      "sample_start": "2012-01-03",
+      "sample_end": "2026-10-30",
+      "alpha_ann_pct": 3.12,
+      "alpha_tstat": 1.62,
+      "beta_mkt": 0.427,
+      "beta_smb": 0.048,
+      "beta_hml": -0.063,
+      "beta_mom": 0.106,
+      "r_squared": 0.513
+    }
+  },
+  "portfolio_after": {
+    "strategy_ids": [
+      "vol_managed",
+      "hmm_regime",
+      "credit_trend_canary",
+      "ai_rate_aware_macro",
+      "ai_vol_scaled_trend_mom"
+    ],
+    "full": {
+      "days": 3758,
+      "cagr_pct": 10.62,
+      "total_return_pct": 350.44,
+      "ann_vol_pct": 10.16,
+      "sharpe": 0.91,
+      "sortino": 1.26,
+      "max_drawdown_pct": -16.67,
+      "calmar": 0.64,
+      "win_month_pct": 62.8,
+      "profit_factor": 2.2,
+      "ann_turnover_pct": 30.6,
+      "beta": 0.41,
+      "alpha_pct": 3.83,
+      "best_year_pct": 24.33,
+      "worst_year_pct": -14.08
+    },
+    "oos": {
+      "days": 1746,
+      "cagr_pct": 10.92,
+      "total_return_pct": 105.04,
+      "ann_vol_pct": 10.97,
+      "sharpe": 0.83,
+      "sortino": 1.15,
+      "max_drawdown_pct": -16.67,
+      "calmar": 0.66,
+      "win_month_pct": 61.9,
+      "profit_factor": 2.08,
+      "ann_turnover_pct": 35.7,
+      "beta": 0.32,
+      "alpha_pct": 5.01,
+      "best_year_pct": 24.01,
+      "worst_year_pct": -14.08
+    },
+    "div_mult": 1.11,
+    "weights": {
+      "credit_trend_canary": 0.322909,
+      "vol_managed": 0.186221,
+      "ai_vol_scaled_trend_mom": 0.114008,
+      "hmm_regime": 0.232186,
+      "ai_rate_aware_macro": 0.144676
+    },
+    "factor_attribution": {
+      "available": true,
+      "obs_days": 3729,
+      "sample_start": "2012-01-03",
+      "sample_end": "2026-10-30",
+      "alpha_ann_pct": 3.52,
+      "alpha_tstat": 1.87,
+      "beta_mkt": 0.394,
+      "beta_smb": 0.059,
+      "beta_hml": -0.061,
+      "beta_mom": 0.112,
+      "r_squared": 0.491
+    }
+  },
+  "elapsed_sec": 89.53
+}

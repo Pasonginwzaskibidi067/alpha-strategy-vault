@@ -1,0 +1,2 @@
+# Vercel Python Serverless Runtime uses 100% Python stdlib in api/index.py (0 MB external deps)
+# Full research & backtest dependencies for Local / GitHub Actions live in requirements-backtest.txt

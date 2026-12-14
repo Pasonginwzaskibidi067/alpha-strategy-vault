@@ -1,0 +1,7 @@
+tornado>=6.4
+numpy>=1.26,<2.0
+pandas>=2.2
+scipy>=1.13
+hmmlearn>=0.3.2
+scikit-learn>=1.5
+yfinance>=0.2.50

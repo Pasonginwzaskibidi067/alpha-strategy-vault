@@ -1,0 +1,4901 @@
+/* AlphaVault Quant Lab SPA Controller */
+
+const STATE = {
+  overview: null,
+  selectedBranch: null,
+  activeBenchmark: "SPY",
+  currentDetail: null,
+  scaleMode: "linear",
+  charts: {},
+  lastSimResult: null,
+  lastCustomResult: null,
+  lastCustomSpec: null,
+  searchResults: [],
+  savedPapers: [],
+  catalogPapers: [],
+  sourcesOverview: null,
+  governance: null,
+  lastPortfolio: null,
+  factorySelectedIds: null,
+  metaReport: null,
+  allWeatherReport: null,
+  exnessNexusReport: null,
+  clenowAdaptiveReport: null,
+  clenowSectorFilter: "all",
+  clenowEventFilter: "all",
+  globalRotationReport: null,
+  kellyCompounderReport: null,
+  rebalanceTracker: null,
+  brokerPlannerMeta: null,
+  brokerPlan: null,
+  bpFxUserEdited: false,
+  trackerTrackId: "kelly_hyper",
+  trackerYear: "recent_24",
+  trackerBucket: "all",
+  trackerTicker: "",
+  trackerEventType: "all",
+  dataVersion: null,
+  autoSyncStatus: null,
+  selectedRiskTier: null,
+  tiersFilterMode: "all",
+  tiersSortBy: "cagr",
+};
+
+const $ = (id) => document.getElementById(id);
+
+function fmtNum(v, digits = 2, suffix = "") {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "-";
+  return `${Number(v).toFixed(digits)}${suffix}`;
+}
+
+function fmtSigned(v, digits = 2, suffix = "") {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "-";
+  const n = Number(v);
+  return `${n > 0 ? "+" : ""}${n.toFixed(digits)}${suffix}`;
+}
+
+function govPillHtml(tier, sizePct = null) {
+  const t = String(tier || "GREEN").toUpperCase();
+  const cls = t === "RED" ? "gov-red" : (t === "YELLOW" ? "gov-yellow" : "gov-green");
+  const sizeStr = sizePct !== null && sizePct !== undefined ? ` ${Number(sizePct).toFixed(0)}%` : "";
+  return `<span class="gov-pill ${cls}" title="Traffic-Light Alpha Decay Governance"><span class="gov-dot"></span>${t}${sizeStr}</span>`;
+}
+
+function dsrBadgeHtml(dsr) {
+  if (dsr === null || dsr === undefined || Number.isNaN(Number(dsr))) return "";
+  return `<span class="badge badge-dsr" title="Deflated Sharpe Ratio (Bailey &amp; López de Prado)">DSR ${Number(dsr).toFixed(2)}</span>`;
+}
+
+function lsBadgeHtml(isBidirectional) {
+  if (!isBidirectional) return "";
+  return `<span class="badge badge-ls" title="เปิดได้ทั้งฝั่งซื้อ (Long/Buy) และฝั่งขาย (Short/Sell) ในกลยุทธ์เดียว">⇅ LONG + SHORT</span>`;
+}
+
+function aiBadgeHtml(strategyId) {
+  if (!String(strategyId || "").startsWith("ai_")) return "";
+  return `<span class="badge badge-ai" title="กลยุทธ์วิจัยและออกแบบใหม่โดย Antigravity AI Quant Researcher">✦ AI INVENTED</span>`;
+}
+
+function riskTierBadgeHtml(rp) {
+  if (!rp || !rp.tier_id) return "";
+  return `<span class="badge" style="background:rgba(15,23,42,0.75);border:1px solid ${rp.tier_color || "#38bdf8"};color:${rp.tier_color || "#38bdf8"};" title="${rp.tier_rule || ""}">${rp.tier_icon || ""} ${rp.tier_name_en}</span>`;
+}
+
+function rescueBadgeHtml(rp) {
+  if (!rp || !rp.is_rescued) return "";
+  if (rp.rescue_category === "HIGH_RETURN_DD_REJECT") {
+    return `<span class="badge badge-rescue" title="กำไรดีแต่ถูกเกณฑ์ 5 ข้อปัดตกเพราะความผันผวนหรือ MaxDD สูง">💎 High-Return Rescue</span>`;
+  }
+  return `<span class="badge badge-nearmiss" title="คุณภาพดี เฉียดเกณฑ์คัดกรอง">✨ Near-Miss</span>`;
+}
+
+function getActiveBenchmarkObj() {
+  const list = STATE.overview?.benchmarks || [];
+  const found = list.find((b) => b.id === STATE.activeBenchmark) || list[0];
+  if (found) return found;
+  const b = STATE.overview?.benchmark || {};
+  return {
+    id: b.ticker || "SPY",
+    ticker: b.ticker || "SPY",
+    name: "S&P 500 (SPY)",
+    short: "SPY ★",
+    color: "#f59e0b",
+    cagr_pct: b.cagr_pct || 0,
+    sharpe: b.sharpe || 0,
+    oos_sharpe: b.oos_sharpe || 0,
+    max_drawdown_pct: b.max_drawdown_pct || 0,
+    calmar: b.calmar || 0,
+    ann_vol_pct: b.ann_vol_pct || 0,
+    full: b,
+    dates: [],
+    equity: [],
+    dd: [],
+    spark_dates: [],
+    spark_equity: [],
+  };
+}
+
+function alignBenchSeries(targetDates, srcDates, srcVals, rebase100 = false) {
+  if (!targetDates?.length || !srcDates?.length || !srcVals?.length || srcDates.length !== srcVals.length) {
+    return null;
+  }
+  const out = [];
+  let j = 0;
+  for (let i = 0; i < targetDates.length; i++) {
+    const td = targetDates[i];
+    while (j + 1 < srcDates.length && srcDates[j + 1] <= td) {
+      j++;
+    }
+    out.push(Number(srcVals[j]));
+  }
+  if (rebase100 && out.length && out[0] > 0) {
+    const base = out[0];
+    return out.map((v) => Number(((v / base) * 100.0).toFixed(2)));
+  }
+  return out;
+}
+
+function showToast(msg, duration = 3200) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add("hidden"), duration);
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function getOrCreateChart(domId) {
+  const el = $(domId);
+  if (!el || typeof echarts === "undefined") return null;
+  if (STATE.charts[domId]) {
+    return STATE.charts[domId];
+  }
+  const chart = echarts.init(el, null, { renderer: "canvas" });
+  STATE.charts[domId] = chart;
+  return chart;
+}
+
+function resizeVisibleCharts() {
+  requestAnimationFrame(() => {
+    Object.values(STATE.charts).forEach((ch) => {
+      try { ch.resize(); } catch (_) {}
+    });
+  });
+}
+
+window.addEventListener("resize", resizeVisibleCharts);
+
+// ===========================================================================
+// Navigation Tabs
+// ===========================================================================
+document.querySelectorAll(".nav-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const view = btn.dataset.view;
+    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".view-section").forEach((sec) => {
+      sec.classList.toggle("active", sec.id === `view-${view}`);
+    });
+    if (view === "tiers") {
+      renderRiskTiersView();
+    }
+    if (view === "factory") {
+      if (!STATE.metaReport) loadMetaStrategyReport();
+      else renderMetaStrategyReport(STATE.metaReport);
+      if (!STATE.allWeatherReport) loadAllWeatherReport();
+      else renderAllWeatherReport(STATE.allWeatherReport);
+      if (!STATE.exnessNexusReport) loadExnessNexusReport();
+      else renderExnessNexusReport(STATE.exnessNexusReport);
+      if (!STATE.clenowAdaptiveReport) loadClenowAdaptiveReport();
+      else renderClenowAdaptiveReport(STATE.clenowAdaptiveReport);
+      if (!STATE.globalRotationReport) loadGlobalRotationReport();
+      else renderGlobalRotationReport(STATE.globalRotationReport);
+      if (!STATE.kellyCompounderReport) loadKellyCompounderReport();
+      else renderKellyCompounderReport(STATE.kellyCompounderReport);
+      if (!STATE.rebalanceTracker) loadRebalanceTracker();
+      else renderRebalanceTracker();
+      if (!STATE.brokerPlan) loadBrokerPlanner();
+      else renderBrokerPlan(STATE.brokerPlan);
+      if (!STATE.governance) loadGovernanceSummary();
+      if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
+        buildMultiStrategyPortfolio();
+      }
+    }
+    resizeVisibleCharts();
+  });
+});
+
+// ===========================================================================
+// Render Overview (KPIs, Branches, Frontier Scatter, Stock Cards, Lab Table)
+// ===========================================================================
+function renderOverview() {
+  const ov = STATE.overview;
+  if (!ov) return;
+
+  const { summary, benchmark, benchmarks, criteria, data_info, branches, strategies } = ov;
+  const activeBench = getActiveBenchmarkObj();
+
+  $("nav-stock-count").textContent = summary.passed_count;
+  $("nav-lab-count").textContent = summary.total_tested;
+  if ($("nav-tiers-count")) $("nav-tiers-count").textContent = summary.total_tested;
+
+  if (data_info && data_info.start_date) {
+    $("data-range-text").textContent = `${data_info.start_date} → ${data_info.end_date} (${data_info.rows} bars)`;
+  }
+
+  // Hero KPIs
+  $("kpi-pass-rate").textContent = `${summary.passed_count} / ${summary.total_tested}`;
+  $("kpi-pass-sub").textContent = `ผ่านเกณฑ์ขึ้นคลัง ${summary.passed_count} กลยุทธ์ • ไม่ผ่าน ${summary.failed_count} กลยุทธ์`;
+
+  $("kpi-avg-sharpe").textContent = fmtNum(summary.avg_stock_sharpe, 2);
+  $("kpi-spy-compare").textContent = `เทียบ ${activeBench.name}: Sharpe ${fmtNum(activeBench.sharpe, 2)} • CAGR ${fmtNum(activeBench.cagr_pct, 1)}%`;
+  if ($("active-bench-pill")) {
+    $("active-bench-pill").textContent = `กำลังเทียบกับ: ${activeBench.name}`;
+  }
+
+  $("kpi-top-sharpe").textContent = fmtNum(summary.top_sharpe_value, 2);
+  $("kpi-top-sharpe-name").textContent = summary.top_sharpe_strategy;
+
+  $("kpi-best-dd").textContent = fmtNum(summary.best_dd_value, 1, "%");
+  $("kpi-best-dd-name").textContent = summary.best_dd_strategy;
+
+  $("gate-summary-chip").textContent =
+    `Gate: Sharpe ≥ ${criteria.min_sharpe} • OOS ≥ ${criteria.min_oos_sharpe} • MaxDD ≥ ${criteria.max_drawdown_pct}% • CAGR ≥ ${criteria.min_cagr_pct}% • Calmar ≥ ${criteria.min_calmar}`;
+
+  // Criteria Inputs
+  $("crit-min-sharpe").value = criteria.min_sharpe;
+  $("crit-min-oos").value = criteria.min_oos_sharpe;
+  $("crit-max-dd").value = criteria.max_drawdown_pct;
+  $("crit-min-cagr").value = criteria.min_cagr_pct;
+  $("crit-min-calmar").value = criteria.min_calmar;
+
+  // Populate Branch filter select in Lab & Catalog
+  ["lab-branch-filter", "catalog-branch-filter"].forEach((selId) => {
+    const sel = $(selId);
+    if (!sel) return;
+    const prevSel = sel.value;
+    sel.innerHTML = `<option value="all">ทุกแขนง (All Branches)</option>` +
+      branches.map((b) => `<option value="${b.id}">${b.name_th}</option>`).join("");
+    sel.value = prevSel || "all";
+  });
+
+  if ($("lab-tier-filter") && ov.risk_tiers) {
+    const prevTier = $("lab-tier-filter").value;
+    $("lab-tier-filter").innerHTML = `<option value="all">ทุกโปรไฟล์เสี่ยง/DD (All 6 Tiers)</option>` +
+      `<option value="rescued">💎 กำไรดีที่ถูกปัดตก &amp; เฉียดเกณฑ์</option>` +
+      ov.risk_tiers.map((t) => `<option value="${t.id}">${t.icon} ${t.name_en} (${t.count})</option>`).join("");
+    $("lab-tier-filter").value = prevTier || "all";
+  }
+
+  renderBenchmarkStrip(benchmarks || []);
+  renderBranches(branches);
+  renderFrontierChart(strategies, benchmark, benchmarks || []);
+  renderStockCards(strategies, branches);
+  renderLabTable(strategies);
+  renderRiskTiersView();
+  renderCuratedPapers(strategies);
+  renderFactoryStrategySelector(strategies);
+}
+
+function renderBenchmarkStrip(benchmarks) {
+  const box = $("benchmark-strip");
+  if (!box) return;
+  if (!benchmarks || !benchmarks.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = benchmarks.map((b) => {
+    const isAct = STATE.activeBenchmark === b.id;
+    return `
+      <button type="button" class="bench-card ${isAct ? "active" : ""}" data-bench="${b.id}" style="--bench-color:${b.color}">
+        <div class="bench-head">
+          <span class="bench-name">${b.name}</span>
+          <span class="bench-cat">${b.category}</span>
+        </div>
+        <div class="bench-stats">
+          <div>CAGR: <strong class="${b.cagr_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtNum(b.cagr_pct, 1, "%")}</strong></div>
+          <div>Sharpe: <strong class="text-cyan">${fmtNum(b.sharpe, 2)}</strong></div>
+          <div>OOS: <strong>${fmtNum(b.oos_sharpe, 2)}</strong></div>
+          <div>MaxDD: <strong class="text-rose">${fmtNum(b.max_drawdown_pct, 1, "%")}</strong></div>
+        </div>
+      </button>
+    `;
+  }).join("");
+
+  box.querySelectorAll(".bench-card").forEach((el) => {
+    el.addEventListener("click", () => {
+      STATE.activeBenchmark = el.dataset.bench;
+      renderOverview();
+      if (!$("strategy-modal").classList.contains("hidden") && STATE.currentDetail) {
+        if ($("modal-bench-select")) $("modal-bench-select").value = STATE.activeBenchmark;
+        renderPerfMetricsTable(STATE.currentDetail.backtest.metrics);
+        renderModalCharts(STATE.currentDetail.backtest.equity);
+      }
+    });
+  });
+}
+
+function renderBranches(branches) {
+  const grid = $("branch-grid");
+  grid.innerHTML = branches.map((b) => {
+    const isSelected = STATE.selectedBranch === b.id;
+    const pillClass = b.passed_count > 0 ? "has-pass" : "no-pass";
+    return `
+      <button class="branch-card ${isSelected ? "selected" : ""}" data-branch="${b.id}" style="--branch-color:${b.color}">
+        <div class="branch-name">${b.name_th}</div>
+        <div class="branch-stat-row">
+          <span class="branch-pass-pill ${pillClass}">ผ่าน ${b.passed_count}/${b.total_count}</span>
+          <span style="color:var(--text-dim);font-size:11px;">คลิกกรอง</span>
+        </div>
+      </button>
+    `;
+  }).join("");
+
+  grid.querySelectorAll(".branch-card").forEach((el) => {
+    el.addEventListener("click", () => {
+      const bid = el.dataset.branch;
+      STATE.selectedBranch = STATE.selectedBranch === bid ? null : bid;
+      renderOverview();
+    });
+  });
+}
+
+function renderFrontierChart(strategies, benchmark, benchmarks = []) {
+  const chart = getOrCreateChart("chart-frontier");
+  if (!chart) return;
+
+  const passPts = [];
+  const failPts = [];
+  strategies.forEach((s) => {
+    const mddAbs = Math.abs(Number(s.full.max_drawdown_pct || 0));
+    const cagr = Number(s.full.cagr_pct || 0);
+    const pt = {
+      name: s.name_en,
+      strategyId: s.id,
+      value: [mddAbs, cagr, Number(s.full.sharpe || 0), Number(s.out_of_sample.sharpe || 0)],
+    };
+    if (s.passed) passPts.push(pt);
+    else failPts.push(pt);
+  });
+
+  const benchList = benchmarks && benchmarks.length
+    ? benchmarks
+    : [{ id: "SPY", name: "SPY Buy & Hold (Benchmark)", short: "SPY ★", color: "#f59e0b", ...benchmark }];
+  const benchPts = benchList.map((b) => {
+    const isAct = b.id === STATE.activeBenchmark;
+    return {
+      name: `${b.name} (Benchmark)`,
+      value: [Math.abs(Number(b.max_drawdown_pct || 0)), Number(b.cagr_pct || 0), Number(b.sharpe || 0), Number(b.oos_sharpe || 0)],
+      symbolSize: isAct ? 20 : 14,
+      itemStyle: {
+        color: b.color || "#f59e0b",
+        borderColor: isAct ? "#ffffff" : "transparent",
+        borderWidth: isAct ? 1.5 : 0,
+      },
+      label: { show: true, position: "top", formatter: b.short || `${b.id} ★`, color: b.color || "#fcd34d", fontSize: isAct ? 12 : 10.5, fontWeight: isAct ? 700 : 500 },
+    };
+  });
+
+  chart.setOption({
+    backgroundColor: "transparent",
+    grid: { left: 56, right: 26, top: 32, bottom: 44 },
+    tooltip: {
+      trigger: "item",
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontFamily: "Noto Sans Thai, Inter, sans-serif", fontSize: 12 },
+      formatter: (p) => {
+        const [dd, cagr, sh, oos] = p.value;
+        return `<strong>${p.data.name}</strong><br/>CAGR: <b>${cagr.toFixed(2)}%</b><br/>Max Drawdown: <b>-${dd.toFixed(2)}%</b><br/>Sharpe: <b>${sh.toFixed(2)}</b> (OOS: ${oos.toFixed(2)})`;
+      },
+    },
+    legend: {
+      top: 0,
+      right: 10,
+      textStyle: { color: "#94a3b8", fontSize: 11.5 },
+      data: ["ผ่านเกณฑ์ (Stock)", "ไม่ผ่านเกณฑ์", "Multi-Asset Benchmarks ★"],
+    },
+    xAxis: {
+      type: "value",
+      name: "Max Drawdown Magnitude (%)",
+      nameLocation: "middle",
+      nameGap: 26,
+      nameTextStyle: { color: "#94a3b8", fontSize: 11 },
+      axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    yAxis: {
+      type: "value",
+      name: "CAGR (%)",
+      nameTextStyle: { color: "#94a3b8", fontSize: 11 },
+      axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series: [
+      {
+        name: "ผ่านเกณฑ์ (Stock)",
+        type: "scatter",
+        symbolSize: 16,
+        itemStyle: { color: "#10b981", shadowBlur: 12, shadowColor: "rgba(16,185,129,0.5)" },
+        label: { show: true, position: "top", formatter: (p) => p.data.name.split("(")[0].trim(), color: "#a7f3d0", fontSize: 10.5 },
+        data: passPts,
+      },
+      {
+        name: "ไม่ผ่านเกณฑ์",
+        type: "scatter",
+        symbolSize: 11,
+        itemStyle: { color: "#f43f5e", opacity: 0.78 },
+        label: { show: true, position: "right", formatter: (p) => p.data.strategyId, color: "#94a3b8", fontSize: 10 },
+        data: failPts,
+      },
+      {
+        name: "Multi-Asset Benchmarks ★",
+        type: "scatter",
+        symbol: "diamond",
+        symbolSize: 15,
+        itemStyle: { color: "#f59e0b" },
+        data: benchPts,
+      },
+    ],
+  }, true);
+
+  chart.off("click");
+  chart.on("click", (params) => {
+    if (params.data && params.data.strategyId) {
+      openStrategyModal(params.data.strategyId);
+    }
+  });
+}
+
+function buildSparklineSvg(stratArr, benchArr) {
+  if (!stratArr || stratArr.length < 2) return "";
+  const w = 176, h = 58, pad = 4;
+  const all = [...stratArr, ...(benchArr || [])].filter((x) => Number.isFinite(x));
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const span = Math.max(max - min, 1);
+
+  const toPoints = (arr) => arr.map((v, idx) => {
+    const x = pad + (idx / (arr.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+
+  const stratPts = toPoints(stratArr);
+  const benchPts = benchArr && benchArr.length === stratArr.length ? toPoints(benchArr) : "";
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" class="spark-box" preserveAspectRatio="none">
+      ${benchPts ? `<polyline fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="3 2" points="${benchPts}" />` : ""}
+      <polyline fill="none" stroke="#10b981" stroke-width="2" points="${stratPts}" />
+    </svg>
+  `;
+}
+
+function renderStockCards(strategies, branches) {
+  const grid = $("stock-grid");
+  let filtered = strategies.filter((s) => s.passed);
+  if (STATE.selectedBranch) {
+    filtered = filtered.filter((s) => s.branch_id === STATE.selectedBranch);
+    const b = branches.find((x) => x.id === STATE.selectedBranch);
+    $("stock-filter-label").textContent = `กำลังกรองเฉพาะแขนง: ${b ? b.name_th : STATE.selectedBranch} (${filtered.length} กลยุทธ์ที่ผ่านเกณฑ์)`;
+  } else {
+    $("stock-filter-label").textContent = `แสดงกลยุทธ์ที่ผ่านเกณฑ์ครบทั้ง 5 ข้อทั้งหมด (${filtered.length} กลยุทธ์)`;
+  }
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `
+      <div class="empty-state">
+        <p style="margin:0 0 10px;">ยังไม่มีกลยุทธ์ในแขนงนี้ที่ผ่านเกณฑ์ทั้ง 5 ข้อ (Sharpe ≥ ${STATE.overview.criteria.min_sharpe}, MaxDD ≥ ${STATE.overview.criteria.max_drawdown_pct}%)</p>
+        <button class="btn btn-outline btn-sm" onclick="document.querySelector('[data-view=lab]').click()">
+          ไปดูผลทดสอบทั้งหมด &amp; สาเหตุที่ไม่ผ่านใน Validation Lab →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const activeBench = getActiveBenchmarkObj();
+  grid.innerHTML = filtered.map((s) => {
+    const weightsHtml = (s.latest_weights || []).slice(0, 4).map((w) => {
+      const pct = Number(w.weight_pct);
+      const isRisky = w.ticker !== "SHY" && s.is_bidirectional;
+      const cls = isRisky ? (pct < 0 ? "is-short" : "is-long") : "";
+      const dir = isRisky ? (pct < 0 ? "SELL " : "BUY +") : "";
+      return `<span class="weight-chip ${cls}">${w.ticker}: ${dir}${pct.toFixed(1)}%</span>`;
+    }).join("");
+    let benchSpark = s.sparkline.benchmark;
+    if (activeBench.id !== "SPY" && s.sparkline.dates?.length && activeBench.spark_dates?.length) {
+      const aligned = alignBenchSeries(s.sparkline.dates, activeBench.spark_dates, activeBench.spark_equity, true);
+      if (aligned) benchSpark = aligned;
+    }
+    const sparkSvg = buildSparklineSvg(s.sparkline.strategy, benchSpark);
+
+    return `
+      <article class="stock-card">
+        <div class="card-top-row">
+          <div class="badge-group">
+            <span class="badge badge-pass">✓ PASS (${s.score}/${s.max_score})</span>
+            <span class="badge badge-grade">Grade ${s.grade}</span>
+            ${aiBadgeHtml(s.id)}
+            ${lsBadgeHtml(s.is_bidirectional)}
+            ${govPillHtml(s.decay_tier, s.recommended_size_pct)}
+            ${dsrBadgeHtml(s.dsr)}
+            <span class="badge badge-branch">${s.branch_name_th}</span>
+            ${s.is_custom ? `<span class="badge badge-custom">Custom Paper</span>` : ""}
+          </div>
+          ${s.is_custom ? `<button class="btn btn-danger-ghost btn-xs" onclick="deleteCustomStrategy('${s.id}')">ลบ</button>` : ""}
+        </div>
+
+        <div>
+          <h3 class="card-title-en">${s.name_en}</h3>
+          <p class="card-title-th">${s.name_th}</p>
+        </div>
+
+        <div class="card-paper-line">
+          📄 ${s.paper.authors} (${s.paper.year || "-"}) —
+          ${s.paper.oa_url ? `<a href="${s.paper.oa_url}" target="_blank" rel="noopener noreferrer">${s.paper.title} ↗</a>` : s.paper.title}
+        </div>
+
+        <div class="spark-metrics-row">
+          <div class="mini-metrics">
+            <div><div class="mini-metric-label">CAGR (Net)</div><div class="mini-metric-val text-emerald">${fmtNum(s.full.cagr_pct, 2, "%")}</div></div>
+            <div><div class="mini-metric-label">Sharpe</div><div class="mini-metric-val text-cyan">${fmtNum(s.full.sharpe, 2)}</div></div>
+            <div><div class="mini-metric-label">OOS Sharpe</div><div class="mini-metric-val">${fmtNum(s.out_of_sample.sharpe, 2)}</div></div>
+            <div><div class="mini-metric-label">Max DD</div><div class="mini-metric-val text-rose">${fmtNum(s.full.max_drawdown_pct, 1, "%")}</div></div>
+            <div><div class="mini-metric-label">Calmar</div><div class="mini-metric-val">${fmtNum(s.full.calmar, 2)}</div></div>
+            <div><div class="mini-metric-label">Win Month</div><div class="mini-metric-val">${fmtNum(s.full.win_month_pct, 0, "%")}</div></div>
+          </div>
+          <div>
+            ${sparkSvg}
+            <div class="spark-caption">เขียว: กลยุทธ์ | เทา: ${activeBench.id}</div>
+          </div>
+        </div>
+
+        <p class="card-intuition">${s.intuition_th}</p>
+
+        <div class="card-footer">
+          <div class="weights-chips">${weightsHtml}</div>
+          <button class="btn btn-primary btn-sm" onclick="openStrategyModal('${s.id}')">เจาะลึกกลไก &amp; กราฟ →</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderLabTable(strategies) {
+  const bFilter = $("lab-branch-filter").value;
+  const tFilter = $("lab-tier-filter") ? $("lab-tier-filter").value : "all";
+  const sFilter = $("lab-status-filter").value;
+
+  let rows = [...strategies];
+  if (bFilter !== "all") rows = rows.filter((s) => s.branch_id === bFilter);
+  if (tFilter === "rescued") rows = rows.filter((s) => s.risk_profile?.is_rescued);
+  else if (tFilter !== "all") rows = rows.filter((s) => s.risk_profile?.tier_id === tFilter);
+  if (sFilter === "pass") rows = rows.filter((s) => s.passed);
+  if (sFilter === "fail") rows = rows.filter((s) => !s.passed);
+
+  rows.sort((a, b) => (b.passed - a.passed) || ((b.full.sharpe || 0) - (a.full.sharpe || 0)));
+
+  const tbody = $("lab-table-body");
+  tbody.innerHTML = rows.map((s) => {
+    const dots = (s.evaluation.checks || []).map((c) =>
+      `<span class="chk-dot ${c.passed ? "ok" : "no"}" title="${c.label}: ${c.actual} (เกณฑ์ ${c.op} ${c.threshold})"></span>`
+    ).join("");
+
+    const reasons = (s.evaluation.failure_reasons_th || []);
+    const rp = s.risk_profile || {};
+    const reasonHtml = s.passed
+      ? `<span class="badge badge-pass">✓ PASS (${s.grade})</span>`
+      : `<span class="badge badge-fail">✕ FAIL (${s.score}/5)</span> ${rescueBadgeHtml(rp)}<div class="fail-reason-text">${reasons[0] || ""}</div>`;
+
+    return `
+      <tr>
+        <td>
+          <strong>${s.name_en}</strong> ${aiBadgeHtml(s.id)} ${lsBadgeHtml(s.is_bidirectional)}
+          <div style="font-size:11.5px;color:var(--text-muted);">${s.name_th}</div>
+        </td>
+        <td><span class="badge badge-branch">${s.branch_name_th.split("(")[0].trim()}</span></td>
+        <td>${riskTierBadgeHtml(rp)}<div style="font-size:10.5px;color:var(--text-dim);margin-top:2px;">Vol ${fmtNum(s.full.ann_vol_pct, 1, "%")}</div></td>
+        <td class="num ${s.full.cagr_pct >= STATE.overview.criteria.min_cagr_pct ? "text-emerald" : ""}">${fmtNum(s.full.cagr_pct, 2, "%")}</td>
+        <td class="num ${s.full.sharpe >= STATE.overview.criteria.min_sharpe ? "text-cyan" : ""}">${fmtNum(s.full.sharpe, 2)}</td>
+        <td class="num ${s.out_of_sample.sharpe >= STATE.overview.criteria.min_oos_sharpe ? "text-emerald" : "text-rose"}">${fmtNum(s.out_of_sample.sharpe, 2)}</td>
+        <td class="num ${s.full.max_drawdown_pct >= STATE.overview.criteria.max_drawdown_pct ? "text-emerald" : "text-rose"}">${fmtNum(s.full.max_drawdown_pct, 2, "%")}</td>
+        <td class="num">${fmtNum(s.full.calmar, 2)}</td>
+        <td class="num">${fmtNum(s.full.ann_turnover_pct, 0, "%")}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+            ${govPillHtml(s.decay_tier)}
+            ${dsrBadgeHtml(s.dsr)}
+          </div>
+        </td>
+        <td><div class="checks-dots">${dots}</div> <span class="num" style="font-size:11px;margin-left:4px;">${s.score}/5</span></td>
+        <td>${reasonHtml}</td>
+        <td><button class="btn btn-outline btn-xs" onclick="openStrategyModal('${s.id}')">เจาะลึก</button></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+// ===========================================================================
+// Strategy Deep-Dive Modal
+// ===========================================================================
+async function openStrategyModal(strategyId, defaultTab = "how") {
+  try {
+    const data = await apiFetch(`/api/strategies/${encodeURIComponent(strategyId)}`);
+    STATE.currentDetail = data;
+    STATE.lastSimResult = null;
+    $("sim-result-box").classList.add("hidden");
+    $("btn-sim-save").classList.add("hidden");
+
+    const { meta, backtest } = data;
+    const ev = backtest.metrics.evaluation || {};
+    const fw = backtest.metrics.firewall || {};
+    const dec = backtest.metrics.alpha_decay || {};
+    const ls = backtest.metrics.long_short_stats || {};
+
+    $("modal-badges").innerHTML = `
+      <span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASSED STOCK" : "✕ REJECTED"} (${ev.score}/${ev.max_score})</span>
+      <span class="badge badge-grade">Grade ${ev.grade}</span>
+      ${riskTierBadgeHtml(data.risk_profile)}
+      ${rescueBadgeHtml(data.risk_profile)}
+      ${aiBadgeHtml(meta.id)}
+      ${lsBadgeHtml(ls.is_bidirectional)}
+      ${govPillHtml(dec.tier || "GREEN", dec.recommended_size_pct ?? 100)}
+      ${dsrBadgeHtml(fw.dsr?.dsr)}
+      <span class="badge badge-branch">${meta.branch ? meta.branch.name_th : meta.branch_id}</span>
+    `;
+    $("modal-title-en").textContent = meta.name_en;
+    $("modal-title-th").textContent = meta.name_th;
+    const jumpClwBtn = $("btn-modal-jump-clenow");
+    if (jumpClwBtn) {
+      jumpClwBtn.classList.toggle("hidden", !["stock_clenow_mom_rot", "stock_clenow_11sector_adaptive"].includes(meta.id));
+    }
+    const jumpGlbBtn = $("btn-modal-jump-global");
+    if (jumpGlbBtn) {
+      jumpGlbBtn.classList.toggle("hidden", meta.id !== "global_multi_asset_btc_rot");
+    }
+    const jumpKelBtn = $("btn-modal-jump-kelly");
+    if (jumpKelBtn) {
+      jumpKelBtn.classList.toggle("hidden", !["apex_kelly_hyper_compounder", "apex_kelly_safe_pass", "apex_kelly_cash_1x", "apex_kelly_etf_1x"].includes(meta.id));
+    }
+
+    // Tab 1: How It Works
+    $("how-intuition").textContent = meta.how_it_works.intuition_th;
+    $("how-formula").textContent = meta.how_it_works.formula_tex;
+    $("how-rebal-freq").textContent = meta.how_it_works.rebalance_freq_th;
+    $("how-universe-tags").innerHTML = meta.universe.map((t) => `<span class="tag-pill">${t}</span>`).join("");
+
+    $("how-paper-title").textContent = meta.paper.title;
+    $("how-paper-authors").textContent = `${meta.paper.authors} (${meta.paper.year}) • ${meta.paper.source_badge}`;
+    $("how-paper-thesis").textContent = meta.paper.thesis_th;
+    const linkEl = $("how-paper-link");
+    if (meta.paper.oa_url) {
+      linkEl.href = meta.paper.oa_url;
+      linkEl.classList.remove("hidden");
+    } else {
+      linkEl.classList.add("hidden");
+    }
+
+    $("how-latest-weights").innerHTML = (backtest.metrics.latest_weights || []).map((w) => {
+      const pct = Number(w.weight_pct);
+      const barW = Math.min(Math.abs(pct), 100);
+      const isRiskyBid = Boolean(ls.is_bidirectional) && w.ticker !== "SHY";
+      const valLabel = isRiskyBid ? (pct < 0 ? `SELL ${pct.toFixed(1)}%` : `BUY +${pct.toFixed(1)}%`) : `${pct.toFixed(1)}%`;
+      const clsTxt = isRiskyBid ? (pct < 0 ? "text-rose" : "text-emerald") : "";
+      return `
+        <div class="weight-bar-row">
+          <span>${w.ticker}</span>
+          <div class="weight-bar-track"><div class="weight-bar-fill ${pct < 0 ? "neg" : ""}" style="width:${barW}%"></div></div>
+          <span class="${clsTxt}" style="text-align:right">${valLabel}</span>
+        </div>
+      `;
+    }).join("");
+
+    $("how-signal-steps").innerHTML = (meta.how_it_works.signal_steps || []).map((st) => `
+      <div class="step-box">
+        <div class="step-num">${st.step}</div>
+        <div class="step-title">${st.title_th}</div>
+        <div class="step-detail">${st.detail_th}</div>
+      </div>
+    `).join("");
+
+    $("how-strengths").innerHTML = (meta.how_it_works.strengths_th || []).map((x) => `<li>${x}</li>`).join("");
+    $("how-weaknesses").innerHTML = (meta.how_it_works.weaknesses_th || []).map((x) => `<li>${x}</li>`).join("");
+
+    // Tab 2: Performance & Charts
+    $("perf-verdict-pill").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "ผ่านครบทั้ง 5 เกณฑ์" : `ไม่ผ่าน (${(ev.failure_reasons_th || []).join(" • ")})`}</span>`;
+    $("perf-gate-checks").innerHTML = (ev.checks || []).map((c) => `
+      <div class="gate-check-item ${c.passed ? "ok" : "no"}">
+        <div class="gate-check-label">${c.label}</div>
+        <div class="gate-check-val ${c.passed ? "text-emerald" : "text-rose"}">${fmtNum(c.actual, 2, c.unit)}</div>
+        <div class="gate-check-rule">เกณฑ์: ${c.op} ${c.threshold}${c.unit} • ${c.passed ? "PASS" : "FAIL"}</div>
+      </div>
+    `).join("");
+
+    const benchSel = $("modal-bench-select");
+    if (benchSel) {
+      const benches = STATE.overview?.benchmarks || [];
+      benchSel.innerHTML = benches.length
+        ? benches.map((b) => `<option value="${b.id}">vs ${b.name}</option>`).join("")
+        : `<option value="SPY">vs S&amp;P 500 (SPY)</option>`;
+      benchSel.value = STATE.activeBenchmark;
+      benchSel.onchange = () => {
+        STATE.activeBenchmark = benchSel.value;
+        renderOverview();
+        renderPerfMetricsTable(STATE.currentDetail.backtest.metrics);
+        renderModalCharts(STATE.currentDetail.backtest.equity);
+      };
+    }
+
+    renderPerfMetricsTable(backtest.metrics);
+    renderLongShortAttribution(ls);
+    renderFactorAttribution(backtest.metrics.factor_attribution);
+    renderMonthlyHeatmap(backtest.metrics.monthly_matrix || []);
+
+    // Tab 3: Simulator Inputs
+    renderSimInputs(meta, backtest.params, backtest.cost_bps);
+
+    // Tab 4: Source Code
+    $("modal-source-code").textContent = meta.source_code || "# No source code";
+
+    // Tab 5: Anti-Overfitting Firewall & Alpha Decay
+    $("fw-cpcv-result").classList.add("hidden");
+    renderModalFirewallAndDecay(backtest);
+
+    // Show modal & activate tab
+    $("strategy-modal").classList.remove("hidden");
+    switchModalTab(defaultTab);
+  } catch (err) {
+    showToast(`โหลดรายละเอียดไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+function switchModalTab(tabName) {
+  document.querySelectorAll(".modal-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tabName));
+  document.querySelectorAll(".modal-tab-pane").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+  if (tabName === "perf" && STATE.currentDetail) {
+    requestAnimationFrame(() => {
+      renderModalCharts(STATE.currentDetail.backtest.equity);
+      resizeVisibleCharts();
+    });
+  } else if (tabName === "firewall" && STATE.currentDetail) {
+    requestAnimationFrame(() => {
+      renderCusumBocpdChart(STATE.currentDetail.backtest.metrics.alpha_decay);
+      resizeVisibleCharts();
+    });
+  } else {
+    resizeVisibleCharts();
+  }
+}
+
+document.querySelectorAll(".modal-tab").forEach((btn) => {
+  btn.addEventListener("click", () => switchModalTab(btn.dataset.tab));
+});
+
+$("btn-close-strategy-modal").addEventListener("click", () => {
+  $("strategy-modal").classList.add("hidden");
+});
+
+function renderModalCharts(equity) {
+  const eqChart = getOrCreateChart("chart-modal-equity");
+  const ddChart = getOrCreateChart("chart-modal-dd");
+  if (!eqChart || !ddChart || !equity) return;
+
+  const activeBench = getActiveBenchmarkObj();
+  let benchEqSeries = equity.benchmark_equity;
+  let benchDdSeries = equity.benchmark_dd;
+  if (activeBench.id !== "SPY" && equity.dates?.length && activeBench.dates?.length) {
+    const aEq = alignBenchSeries(equity.dates, activeBench.dates, activeBench.equity, true);
+    const aDd = alignBenchSeries(equity.dates, activeBench.dates, activeBench.dd, false);
+    if (aEq) benchEqSeries = aEq;
+    if (aDd) benchDdSeries = aDd;
+  }
+  const benchLbl = `${activeBench.name}`;
+  const ddLbl = `Drawdown ${activeBench.id}`;
+  if ($("modal-eq-title")) {
+    $("modal-eq-title").textContent = `📈 กราฟผลตอบแทนสะสม (Cumulative Equity Curve vs ${benchLbl}, Base = 100)`;
+  }
+
+  const oosIdx = (equity.dates || []).findIndex((d) => d >= "2020-01-01");
+  const markAreaData = oosIdx >= 0 ? [[{ name: "Out-of-Sample (2020+)", xAxis: equity.dates[oosIdx] }, { xAxis: equity.dates[equity.dates.length - 1] }]] : [];
+
+  eqChart.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["กลยุทธ์ (Net)", benchLbl] },
+    grid: { left: 54, right: 18, top: 30, bottom: 26 },
+    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10.5 } },
+    yAxis: {
+      type: STATE.scaleMode === "log" ? "log" : "value",
+      logBase: 10,
+      axisLabel: { color: "#94a3b8", fontSize: 10.5 },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series: [
+      {
+        name: "กลยุทธ์ (Net)",
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 2.3, color: "#10b981" },
+        data: equity.strategy_equity,
+        markArea: {
+          silent: true,
+          itemStyle: { color: "rgba(56, 189, 248, 0.08)" },
+          label: { color: "#38bdf8", fontSize: 10.5, position: "insideTop" },
+          data: markAreaData,
+        },
+      },
+      {
+        name: benchLbl,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 1.6, color: activeBench.color || "#94a3b8", type: "dashed" },
+        data: benchEqSeries,
+      },
+    ],
+  }, true);
+
+  ddChart.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Drawdown กลยุทธ์", ddLbl] },
+    grid: { left: 54, right: 18, top: 26, bottom: 26 },
+    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10.5 } },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series: [
+      {
+        name: "Drawdown กลยุทธ์",
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 1.8, color: "#f43f5e" },
+        areaStyle: { color: "rgba(244, 63, 94, 0.2)" },
+        data: equity.strategy_dd,
+      },
+      {
+        name: ddLbl,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 1.3, color: activeBench.color || "#64748b", type: "dashed" },
+        data: benchDdSeries,
+      },
+    ],
+  }, true);
+}
+
+$("btn-scale-linear").addEventListener("click", () => {
+  STATE.scaleMode = "linear";
+  $("btn-scale-linear").classList.add("active");
+  $("btn-scale-log").classList.remove("active");
+  if (STATE.currentDetail) renderModalCharts(STATE.currentDetail.backtest.equity);
+});
+
+$("btn-scale-log").addEventListener("click", () => {
+  STATE.scaleMode = "log";
+  $("btn-scale-log").classList.add("active");
+  $("btn-scale-linear").classList.remove("active");
+  if (STATE.currentDetail) renderModalCharts(STATE.currentDetail.backtest.equity);
+});
+
+function renderPerfMetricsTable(m) {
+  const activeBench = getActiveBenchmarkObj();
+  const bf = activeBench.full && activeBench.full.cagr_pct !== undefined ? activeBench.full : (m.benchmark_full || {});
+  const f = m.full || {}, isM = m.in_sample || {}, oos = m.out_of_sample || {};
+  const benchCapm = activeBench.id === "SPY" ? "1.00 / 0.00%" : `${fmtNum(bf.beta, 2)} / ${fmtSigned(bf.alpha_pct, 2, "%")}`;
+  const rows = [
+    ["CAGR (%)", fmtNum(f.cagr_pct, 2, "%"), fmtNum(isM.cagr_pct, 2, "%"), fmtNum(oos.cagr_pct, 2, "%"), fmtNum(bf.cagr_pct, 2, "%")],
+    ["Sharpe Ratio (vs SHY)", fmtNum(f.sharpe, 2), fmtNum(isM.sharpe, 2), fmtNum(oos.sharpe, 2), fmtNum(bf.sharpe, 2)],
+    ["Sortino Ratio", fmtNum(f.sortino, 2), fmtNum(isM.sortino, 2), fmtNum(oos.sortino, 2), fmtNum(bf.sortino, 2)],
+    ["Max Drawdown (%)", fmtNum(f.max_drawdown_pct, 2, "%"), fmtNum(isM.max_drawdown_pct, 2, "%"), fmtNum(oos.max_drawdown_pct, 2, "%"), fmtNum(bf.max_drawdown_pct, 2, "%")],
+    ["Calmar Ratio", fmtNum(f.calmar, 2), fmtNum(isM.calmar, 2), fmtNum(oos.calmar, 2), fmtNum(bf.calmar, 2)],
+    ["Annual Volatility (%)", fmtNum(f.ann_vol_pct, 2, "%"), fmtNum(isM.ann_vol_pct, 2, "%"), fmtNum(oos.ann_vol_pct, 2, "%"), fmtNum(bf.ann_vol_pct, 2, "%")],
+    ["Win Months (%)", fmtNum(f.win_month_pct, 1, "%"), fmtNum(isM.win_month_pct, 1, "%"), fmtNum(oos.win_month_pct, 1, "%"), fmtNum(bf.win_month_pct, 1, "%")],
+    ["Annual Turnover (%)", fmtNum(f.ann_turnover_pct, 1, "%"), fmtNum(isM.ann_turnover_pct, 1, "%"), fmtNum(oos.ann_turnover_pct, 1, "%"), "0.0%"],
+    ["CAPM Beta / Alpha (vs SPY)", `${fmtNum(f.beta, 2)} / ${fmtSigned(f.alpha_pct, 2, "%")}`, `${fmtNum(isM.beta, 2)} / ${fmtSigned(isM.alpha_pct, 2, "%")}`, `${fmtNum(oos.beta, 2)} / ${fmtSigned(oos.alpha_pct, 2, "%")}`, benchCapm],
+  ];
+
+  $("perf-metrics-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>ตัวชี้วัด (Metric)</th>
+        <th class="num">Full Period</th>
+        <th class="num">In-Sample (2012–2019)</th>
+        <th class="num">Out-of-Sample (2020+)</th>
+        <th class="num">${activeBench.name}</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr>
+          <td><strong>${r[0]}</strong></td>
+          <td class="num">${r[1]}</td>
+          <td class="num">${r[2]}</td>
+          <td class="num">${r[3]}</td>
+          <td class="num">${r[4]}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+function renderLongShortAttribution(ls) {
+  const sec = $("perf-ls-section");
+  if (!sec) return;
+  if (!ls || !ls.is_bidirectional) {
+    sec.classList.add("hidden");
+    return;
+  }
+  sec.classList.remove("hidden");
+  $("perf-ls-badge").textContent = `Avg Gross ${fmtNum(ls.avg_gross_exposure_pct, 1, "%")} • Avg Net ${fmtSigned(ls.avg_net_exposure_pct, 1, "%")}`;
+  const cards = [
+    ["% วันถือฝั่ง BUY (Long)", fmtNum(ls.long_days_pct, 1, "%"), `Avg Long Exp: ${fmtNum(ls.avg_long_exposure_pct, 1, "%")}`, "text-emerald"],
+    ["% วันถือฝั่ง SELL (Short)", fmtNum(ls.short_days_pct, 1, "%"), `Avg Short Exp: ${fmtNum(ls.avg_short_exposure_pct, 1, "%")}`, "text-rose"],
+    ["กำไรสะสมฝั่ง BUY (Gross)", fmtSigned(ls.long_pnl_pct, 1, "%"), "Compound Long Leg Return", ls.long_pnl_pct >= 0 ? "text-emerald" : "text-rose"],
+    ["กำไรสะสมฝั่ง SELL (Gross)", fmtSigned(ls.short_pnl_pct, 1, "%"), "Compound Short Leg Return", ls.short_pnl_pct >= 0 ? "text-emerald" : "text-rose"],
+    ["Short Crisis Alpha ปี 2022", fmtSigned(ls.short_2022_pnl_pct, 1, "%"), "กำไรขา Short ช่วงตลาดหมี 2022", ls.short_2022_pnl_pct >= 0 ? "text-cyan" : "text-rose"],
+  ];
+  $("perf-ls-grid").innerHTML = cards.map(([lbl, val, sub, cls]) => `
+    <div class="sim-metric-box">
+      <div class="mini-metric-label">${lbl}</div>
+      <div class="mini-metric-val ${cls}">${val}</div>
+      <div style="font-size:11px;color:var(--text-dim);">${sub}</div>
+    </div>
+  `).join("");
+}
+
+function renderFactorAttribution(fa) {
+  const box = $("perf-factor-grid");
+  const badge = $("perf-factor-sample");
+  if (!fa || !fa.available) {
+    badge.textContent = "ไม่พบข้อมูล Kenneth French Factors";
+    box.innerHTML = `<div class="empty-state">ไม่สามารถคำนวณ Factor Attribution ได้</div>`;
+    return;
+  }
+  badge.textContent = `${fa.sample_start} → ${fa.sample_end} (${fa.obs_days} วัน) • R² = ${fmtNum(fa.r_squared, 3)}`;
+  const cells = [
+    ["4-Factor Alpha (Ann.)", fmtSigned(fa.alpha_ann_pct, 2, "%"), `t-stat: ${fmtNum(fa.alpha_tstat, 2)}`, fa.alpha_ann_pct >= 0 ? "text-emerald" : "text-rose"],
+    ["Market Beta (Mkt-RF)", fmtNum(fa.beta_mkt, 3), "ความไวต่อตลาดหุ้น", "text-cyan"],
+    ["Size Beta (SMB)", fmtSigned(fa.beta_smb, 3), "หุ้นเล็ก vs หุ้นใหญ่", ""],
+    ["Value Beta (HML)", fmtSigned(fa.beta_hml, 3), "หุ้น Value vs Growth", ""],
+    ["Momentum Beta (Mom)", fmtSigned(fa.beta_mom, 3), "ความสอดคล้องโมเมนตัม", "text-indigo"],
+  ];
+  box.innerHTML = cells.map(([lbl, val, sub, cls]) => `
+    <div class="sim-metric-box">
+      <div class="mini-metric-label">${lbl}</div>
+      <div class="mini-metric-val ${cls}">${val}</div>
+      <div style="font-size:11px;color:var(--text-dim);">${sub}</div>
+    </div>
+  `).join("");
+}
+
+function renderMonthlyHeatmap(matrix) {
+  if (!matrix.length) {
+    $("perf-monthly-heatmap").innerHTML = "<p class='prose-th'>ไม่มีข้อมูลรายเดือน</p>";
+    return;
+  }
+  const mNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const cellBg = (v) => {
+    if (v === null || v === undefined) return "transparent";
+    const alpha = Math.min(Math.abs(v) / 8.0, 0.55);
+    return v >= 0 ? `rgba(16, 185, 129, ${alpha.toFixed(2)})` : `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+  };
+  $("perf-monthly-heatmap").innerHTML = `
+    <table class="heatmap-table">
+      <thead><tr><th>Year</th>${mNames.map((m) => `<th>${m}</th>`).join("")}<th>YTD</th></tr></thead>
+      <tbody>
+        ${matrix.map((row) => `
+          <tr>
+            <td><strong>${row.year}</strong></td>
+            ${row.months.map((v) => `<td style="background:${cellBg(v)}">${v === null ? "-" : v.toFixed(1)}</td>`).join("")}
+            <td style="background:${cellBg(row.ytd)};font-weight:700;">${row.ytd.toFixed(1)}%</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+// ===========================================================================
+// Live Python Simulator (Tab 3)
+// ===========================================================================
+function renderSimInputs(meta, currentParams, costBps) {
+  const grid = $("sim-params-grid");
+  const fields = (meta.param_schema || []).map((p) => `
+    <label class="field-box">
+      <span>${p.label}</span>
+      <input type="number" class="sim-param-input" data-key="${p.key}" data-type="${p.type}"
+             min="${p.min}" max="${p.max}" step="${p.step}"
+             value="${currentParams[p.key] ?? meta.default_params[p.key]}" />
+    </label>
+  `).join("");
+
+  grid.innerHTML = fields + `
+    <label class="field-box">
+      <span>Trading Cost (bps)</span>
+      <input type="number" id="sim-cost-bps" min="0" max="50" step="1" value="${costBps ?? 10}" />
+    </label>
+    <label class="field-box">
+      <span>Eval Start Date</span>
+      <input type="text" id="sim-eval-start" value="${STATE.currentDetail.backtest.eval_start || "2012-01-03"}" />
+    </label>
+  `;
+}
+
+async function runLiveSimulation(save = false) {
+  if (!STATE.currentDetail) return;
+  const sid = STATE.currentDetail.meta.id;
+  const params = {};
+  document.querySelectorAll(".sim-param-input").forEach((inp) => {
+    const val = inp.dataset.type === "int" ? parseInt(inp.value, 10) : parseFloat(inp.value);
+    if (!Number.isNaN(val)) params[inp.dataset.key] = val;
+  });
+  const cost_bps = parseFloat($("sim-cost-bps").value || "10");
+  const eval_start = $("sim-eval-start").value || "2012-01-03";
+
+  $("btn-sim-run").disabled = true;
+  $("btn-sim-run").textContent = "กำลังคำนวณ Python...";
+  try {
+    const res = await apiFetch(`/api/strategies/${encodeURIComponent(sid)}/simulate`, {
+      method: "POST",
+      body: JSON.stringify({ params, cost_bps, eval_start, save }),
+    });
+    STATE.lastSimResult = res;
+    $("sim-result-box").classList.remove("hidden");
+    $("btn-sim-save").classList.remove("hidden");
+
+    const baseFull = STATE.currentDetail.backtest.metrics.full;
+    const simFull = res.metrics.full;
+    const simOos = res.metrics.out_of_sample;
+    const ev = res.evaluation;
+
+    $("sim-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASS" : "✕ FAIL"} (${ev.score}/5 • ${ev.grade})</span>`;
+
+    const items = [
+      ["CAGR", simFull.cagr_pct, simFull.cagr_pct - baseFull.cagr_pct, "%"],
+      ["Sharpe", simFull.sharpe, simFull.sharpe - baseFull.sharpe, ""],
+      ["OOS Sharpe", simOos.sharpe, simOos.sharpe - STATE.currentDetail.backtest.metrics.out_of_sample.sharpe, ""],
+      ["Max DD", simFull.max_drawdown_pct, simFull.max_drawdown_pct - baseFull.max_drawdown_pct, "%"],
+      ["Calmar", simFull.calmar, simFull.calmar - baseFull.calmar, ""],
+    ];
+
+    $("sim-delta-grid").innerHTML = items.map(([lbl, val, d, unit]) => `
+      <div class="sim-metric-box">
+        <div class="mini-metric-label">${lbl}</div>
+        <div class="mini-metric-val">${fmtNum(val, 2, unit)}</div>
+        <div style="font-size:11px;font-family:var(--font-mono);" class="${d >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(d, 2, unit)} vs Baseline</div>
+      </div>
+    `).join("");
+
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-sim-equity");
+      if (ch) {
+        ch.setOption({
+          backgroundColor: "transparent",
+          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0" } },
+          legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Simulated", "Baseline", "SPY"] },
+          grid: { left: 52, right: 16, top: 28, bottom: 26 },
+          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+          yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+          series: [
+            { name: "Simulated", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#38bdf8" }, data: res.equity.strategy_equity },
+            { name: "Baseline", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#10b981", type: "dotted" }, data: STATE.currentDetail.backtest.equity.strategy_equity },
+            { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.3, color: "#64748b", type: "dashed" }, data: res.equity.benchmark_equity },
+          ],
+        }, true);
+        ch.resize();
+      }
+    });
+
+    if (save) {
+      await loadOverview();
+      showToast("บันทึกพารามิเตอร์ใหม่และอัปเดตผลทดสอบเรียบร้อย");
+    }
+  } catch (err) {
+    showToast(`การจำลองผิดพลาด: ${err.message}`);
+  } finally {
+    $("btn-sim-run").disabled = false;
+    $("btn-sim-run").textContent = "▶ รันจำลองใน Python";
+  }
+}
+
+$("btn-sim-run").addEventListener("click", () => runLiveSimulation(false));
+$("btn-sim-save").addEventListener("click", () => runLiveSimulation(true));
+$("btn-copy-code").addEventListener("click", () => {
+  navigator.clipboard?.writeText($("modal-source-code").textContent || "");
+  showToast("คัดลอกโค้ด Python แล้ว");
+});
+
+// ===========================================================================
+// Criteria & Run All Controls
+// ===========================================================================
+async function applyCriteria() {
+  const payload = {
+    min_sharpe: parseFloat($("crit-min-sharpe").value),
+    min_oos_sharpe: parseFloat($("crit-min-oos").value),
+    max_drawdown_pct: parseFloat($("crit-max-dd").value),
+    min_cagr_pct: parseFloat($("crit-min-cagr").value),
+    min_calmar: parseFloat($("crit-min-calmar").value),
+  };
+  try {
+    STATE.overview = await apiFetch("/api/criteria", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderOverview();
+    showToast("อัปเดตเกณฑ์คัดกรองและจัดอันดับคลังใหม่แล้ว");
+  } catch (err) {
+    showToast(`อัปเดตเกณฑ์ไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+async function rerunAllBacktests() {
+  const btn = $("btn-rerun-all");
+  btn.disabled = true;
+  btn.textContent = "กำลังรัน Python...";
+  try {
+    const cost_bps = parseFloat($("crit-cost-bps").value || "10");
+    STATE.overview = await apiFetch("/api/backtest/run-all", {
+      method: "POST",
+      body: JSON.stringify({ cost_bps }),
+    });
+    renderOverview();
+    await loadGovernanceSummary();
+    showToast("รัน Python Backtest ทั้งหมดใหม่เสร็จสมบูรณ์");
+  } catch (err) {
+    showToast(`เกิดข้อผิดพลาด: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ รันทดสอบ Python ใหม่";
+  }
+}
+
+$("btn-apply-criteria").addEventListener("click", applyCriteria);
+$("btn-reset-criteria").addEventListener("click", () => {
+  $("crit-min-sharpe").value = 0.70;
+  $("crit-min-oos").value = 0.55;
+  $("crit-max-dd").value = -25.0;
+  $("crit-min-cagr").value = 6.0;
+  $("crit-min-calmar").value = 0.35;
+  applyCriteria();
+});
+$("btn-rerun-all").addEventListener("click", rerunAllBacktests);
+$("btn-clear-branch-filter").addEventListener("click", () => {
+  STATE.selectedBranch = null;
+  renderOverview();
+});
+$("lab-branch-filter").addEventListener("change", () => STATE.overview && renderLabTable(STATE.overview.strategies));
+$("lab-tier-filter")?.addEventListener("change", () => STATE.overview && renderLabTable(STATE.overview.strategies));
+$("lab-status-filter").addEventListener("change", () => STATE.overview && renderLabTable(STATE.overview.strategies));
+
+// ===========================================================================
+// Open-Access Paper Harvester + Saved Queue + Curated Core
+// ===========================================================================
+async function searchPapers(q) {
+  const source = $("paper-source-select").value;
+  $("paper-search-status").textContent = `กำลังค้นหางานวิจัยฟรี "${q}" จาก ${source}...`;
+  try {
+    const res = await apiFetch(`/api/papers/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(source)}&limit=10`);
+    STATE.searchResults = res.papers || [];
+    $("paper-search-status").textContent = `พบงานวิจัย Open-Access จำนวน ${STATE.searchResults.length} ฉบับ สำหรับ "${q}"`;
+    renderPaperCards("paper-search-results", STATE.searchResults, false);
+  } catch (err) {
+    $("paper-search-status").textContent = `ค้นหาไม่สำเร็จ: ${err.message}`;
+  }
+}
+
+function renderPaperCards(containerId, papers, mode = "search") {
+  const box = $(containerId);
+  const isSavedList = mode === "saved";
+  if (!papers || !papers.length) {
+    box.innerHTML = `<div class="empty-state">${isSavedList ? "ยังไม่มีงานวิจัยที่บันทึกไว้ — กด '+ บันทึกเข้าคิว' จากผลค้นหาด้านบน" : "ไม่พบงานวิจัย ลองเปลี่ยนคำค้นหา"}</div>`;
+    return;
+  }
+  box.innerHTML = papers.map((p, idx) => {
+    const authors = Array.isArray(p.authors) ? p.authors.join(", ") : (p.authors || "");
+    const citeStr = p.citations !== null && p.citations !== undefined ? ` • Cited: ${p.citations}` : "";
+    const saveAction = isSavedList
+      ? `<button class="btn btn-danger-ghost btn-xs" onclick="deleteSavedPaper('${encodeURIComponent(p.paper_id)}')">ลบ</button>`
+      : `<button class="btn btn-outline btn-xs" onclick="savePaperFromList('${mode}', ${idx})">+ บันทึกเข้าคิว</button>`;
+    return `
+      <article class="paper-card">
+        <div class="badge-group">
+          <span class="badge badge-grade">${p.source}</span>
+          ${p.year ? `<span class="badge badge-branch">${p.year}</span>` : ""}
+          ${p.branch_name_th ? `<span class="badge badge-branch">${p.branch_name_th.split("(")[0].trim()}</span>` : ""}
+        </div>
+        <h4 class="paper-card-title">${p.title}</h4>
+        <div class="paper-card-meta">${authors}${citeStr}</div>
+        <p class="paper-card-abstract">${p.abstract || "Open-access quantitative finance research paper."}</p>
+        <div class="paper-card-actions">
+          <div class="inline-actions">
+            ${p.oa_url ? `<a href="${p.oa_url}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">อ่านฟรี ↗</a>` : ""}
+            ${saveAction}
+          </div>
+          <button class="btn btn-primary btn-xs" onclick="openCustomTesterFromPaper('${mode}', ${idx})">ทดสอบใน Python →</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderCuratedPapers(strategies) {
+  const box = $("curated-papers-grid");
+  box.innerHTML = strategies.filter((s) => !s.is_custom).map((s) => `
+    <article class="paper-card">
+      <div class="badge-group">
+        <span class="badge ${s.passed ? "badge-pass" : "badge-fail"}">${s.passed ? "✓ PASS" : "✕ FAIL"} (${s.score}/5)</span>
+        <span class="badge badge-branch">${s.branch_name_th.split("(")[0].trim()}</span>
+        <span class="badge badge-grade">${s.paper.year || ""}</span>
+      </div>
+      <h4 class="paper-card-title">${s.paper.title}</h4>
+      <div class="paper-card-meta">${s.paper.authors} • ${s.paper.source_badge}</div>
+      <p class="paper-card-abstract">${s.paper.thesis_th}</p>
+      <div class="paper-card-actions">
+        <a href="${s.paper.oa_url}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">อ่านงานวิจัยฟรี ↗</a>
+        <button class="btn btn-outline btn-xs" onclick="openStrategyModal('${s.id}', 'perf')">ดูผลทดสอบ Python →</button>
+      </div>
+    </article>
+  `).join("");
+}
+
+async function loadSavedPapers() {
+  try {
+    const res = await apiFetch("/api/papers/saved");
+    STATE.savedPapers = res.papers || [];
+    renderPaperCards("saved-papers-grid", STATE.savedPapers, "saved");
+  } catch (_) {}
+}
+
+async function loadCatalogPapers() {
+  try {
+    const branch = $("catalog-branch-filter")?.value || "all";
+    const source = $("catalog-source-filter")?.value || "all";
+    const res = await apiFetch(`/api/papers/catalog?branch=${encodeURIComponent(branch)}&source=${encodeURIComponent(source)}&limit=36`);
+    STATE.catalogPapers = res.papers || [];
+    if ($("catalog-total-badge")) {
+      $("catalog-total-badge").textContent = `${res.total || 0} ฉบับ`;
+    }
+    renderPaperCards("catalog-papers-grid", STATE.catalogPapers, "catalog");
+  } catch (_) {}
+}
+
+window.savePaperFromList = async function (mode, idx) {
+  const list = mode === "catalog" ? STATE.catalogPapers : STATE.searchResults;
+  const p = list[idx];
+  if (!p) return;
+  try {
+    await apiFetch("/api/papers/saved", { method: "POST", body: JSON.stringify(p) });
+    await loadSavedPapers();
+    showToast("บันทึกงานวิจัยเข้าคิวแล้ว");
+  } catch (err) {
+    showToast(`บันทึกไม่สำเร็จ: ${err.message}`);
+  }
+};
+
+window.deleteSavedPaper = async function (encodedId) {
+  try {
+    await apiFetch(`/api/papers/saved/${encodedId}`, { method: "DELETE" });
+    await loadSavedPapers();
+    showToast("ลบออกจากคิวงานวิจัยแล้ว");
+  } catch (err) {
+    showToast(`ลบไม่สำเร็จ: ${err.message}`);
+  }
+};
+
+$("paper-search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  searchPapers($("paper-query-input").value);
+});
+
+document.querySelectorAll(".topic-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    $("paper-query-input").value = chip.dataset.q;
+    searchPapers(chip.dataset.q);
+  });
+});
+
+// ===========================================================================
+// Custom Paper-to-Strategy Python Tester Modal
+// ===========================================================================
+function populateTemplateSelector() {
+  const templates = STATE.overview?.custom_templates || [];
+  const sel = $("cust-template");
+  sel.innerHTML = templates.map((t) => `<option value="${t.id}">${t.name_th}</option>`).join("");
+  renderCustomTemplateParams();
+}
+
+function renderCustomTemplateParams() {
+  const templates = STATE.overview?.custom_templates || [];
+  const tmpl = templates.find((t) => t.id === $("cust-template").value) || templates[0];
+  if (!tmpl) return;
+  $("cust-tickers").value = tmpl.default_tickers.join(",");
+  $("cust-params-grid").innerHTML = tmpl.param_schema.map((p) => `
+    <label class="field-box">
+      <span>${p.label}</span>
+      <input type="number" class="cust-param-input" data-key="${p.key}" data-type="${p.type}"
+             min="${p.min}" max="${p.max}" step="${p.step}"
+             value="${tmpl.default_params[p.key]}" />
+    </label>
+  `).join("");
+}
+
+$("cust-template").addEventListener("change", renderCustomTemplateParams);
+
+window.openCustomTesterFromPaper = function (listType, idx) {
+  const list = listType === "saved"
+    ? STATE.savedPapers
+    : (listType === "catalog" ? STATE.catalogPapers : STATE.searchResults);
+  const p = list[idx];
+  populateTemplateSelector();
+  if (p) {
+    $("cust-name-en").value = p.title.slice(0, 48);
+    $("cust-name-th").value = `กลยุทธ์ทดสอบ: ${p.title.slice(0, 42)}`;
+    $("cust-paper-title").value = p.title;
+    $("cust-paper-url").value = p.oa_url || p.pdf_url || "";
+    $("cust-summary-th").value = (p.abstract || "").slice(0, 180);
+    const branchToTmpl = {
+      trend_following: "tsmom_template",
+      momentum_rotation: "dual_mom_template",
+      volatility_risk_parity: "risk_parity_template",
+      mean_reversion: "rsi_mr_template",
+      stat_arb: "pairs_template",
+      adaptive_ml: "tsmom_template",
+      exness_cfd_ls: "tsmom_ls_template",
+      commodities_oil: "tsmom_ls_template",
+    };
+    if (branchToTmpl[p.branch_id]) {
+      $("cust-template").value = branchToTmpl[p.branch_id];
+      renderCustomTemplateParams();
+    }
+  }
+  $("cust-result-box").classList.add("hidden");
+  $("btn-cust-promote").classList.add("hidden");
+  $("custom-modal").classList.remove("hidden");
+};
+
+$("btn-open-custom-lab").addEventListener("click", () => {
+  populateTemplateSelector();
+  $("cust-name-en").value = "Global ETF Momentum Lab";
+  $("cust-name-th").value = "กลยุทธ์ทดสอบโมเมนตัม ETF ระดับโลก";
+  $("cust-paper-title").value = "Custom Quantitative Research Strategy";
+  $("cust-paper-url").value = "";
+  $("cust-summary-th").value = "ทดสอบการสลับถือครองสินทรัพย์ตามโมเมนตัมใน Python Backtest";
+  $("cust-result-box").classList.add("hidden");
+  $("btn-cust-promote").classList.add("hidden");
+  $("custom-modal").classList.remove("hidden");
+});
+
+$("btn-close-custom-modal").addEventListener("click", () => $("custom-modal").classList.add("hidden"));
+
+function collectCustomSpec() {
+  const params = {};
+  document.querySelectorAll(".cust-param-input").forEach((inp) => {
+    params[inp.dataset.key] = inp.dataset.type === "int" ? parseInt(inp.value, 10) : parseFloat(inp.value);
+  });
+  const tmplId = $("cust-template").value;
+  const tmpl = (STATE.overview?.custom_templates || []).find((t) => t.id === tmplId);
+  return {
+    name_en: $("cust-name-en").value.trim() || "Custom Research Strategy",
+    name_th: $("cust-name-th").value.trim() || "กลยุทธ์ทดสอบจากงานวิจัย",
+    template_id: tmplId,
+    branch_id: tmpl ? tmpl.branch_id : "momentum_rotation",
+    tickers: $("cust-tickers").value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean),
+    params,
+    paper_title: $("cust-paper-title").value.trim(),
+    paper_url: $("cust-paper-url").value.trim(),
+    summary_th: $("cust-summary-th").value.trim(),
+  };
+}
+
+$("btn-cust-test").addEventListener("click", async () => {
+  const spec = collectCustomSpec();
+  $("btn-cust-test").disabled = true;
+  $("btn-cust-test").textContent = "กำลังทดสอบใน Python...";
+  try {
+    const res = await apiFetch("/api/custom-strategies/test", {
+      method: "POST",
+      body: JSON.stringify(spec),
+    });
+    STATE.lastCustomResult = res;
+    STATE.lastCustomSpec = spec;
+    const ev = res.evaluation;
+    const f = res.metrics.full;
+    const oos = res.metrics.out_of_sample;
+
+    $("cust-result-box").classList.remove("hidden");
+    $("btn-cust-promote").classList.remove("hidden");
+    $("cust-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASS GATE" : "✕ FAIL GATE"} (${ev.score}/5 • ${ev.grade})</span>`;
+
+    $("cust-metrics-strip").innerHTML = [
+      ["CAGR", fmtNum(f.cagr_pct, 2, "%")],
+      ["Sharpe", fmtNum(f.sharpe, 2)],
+      ["OOS Sharpe", fmtNum(oos.sharpe, 2)],
+      ["Max DD", fmtNum(f.max_drawdown_pct, 2, "%")],
+      ["Calmar", fmtNum(f.calmar, 2)],
+    ].map(([l, v]) => `
+      <div class="sim-metric-box">
+        <div class="mini-metric-label">${l}</div>
+        <div class="mini-metric-val">${v}</div>
+      </div>
+    `).join("");
+
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-cust-equity");
+      if (ch) {
+        ch.setOption({
+          backgroundColor: "transparent",
+          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0" } },
+          legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Custom Strategy", "SPY"] },
+          grid: { left: 50, right: 16, top: 26, bottom: 24 },
+          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+          yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+          series: [
+            { name: "Custom Strategy", type: "line", showSymbol: false, lineStyle: { width: 2.3, color: "#10b981" }, data: res.equity.strategy_equity },
+            { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.4, color: "#64748b", type: "dashed" }, data: res.equity.benchmark_equity },
+          ],
+        }, true);
+        ch.resize();
+      }
+    });
+  } catch (err) {
+    showToast(`ทดสอบไม่สำเร็จ: ${err.message}`);
+  } finally {
+    $("btn-cust-test").disabled = false;
+    $("btn-cust-test").textContent = "▶ ทดสอบใน Python (Run Backtest)";
+  }
+});
+
+$("btn-cust-promote").addEventListener("click", async () => {
+  const spec = STATE.lastCustomSpec || collectCustomSpec();
+  try {
+    const res = await apiFetch("/api/custom-strategies/promote", {
+      method: "POST",
+      body: JSON.stringify(spec),
+    });
+    STATE.overview = res.overview;
+    renderOverview();
+    $("custom-modal").classList.add("hidden");
+    showToast("บันทึกกลยุทธ์เข้าสู่ระบบแล้ว!");
+  } catch (err) {
+    showToast(`บันทึกไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+window.deleteCustomStrategy = async function (sid) {
+  try {
+    const res = await apiFetch(`/api/custom-strategies/${encodeURIComponent(sid)}`, { method: "DELETE" });
+    STATE.overview = res.overview;
+    renderOverview();
+    showToast("ลบกลยุทธ์ Custom เรียบร้อย");
+  } catch (err) {
+    showToast(`ลบไม่สำเร็จ: ${err.message}`);
+  }
+};
+
+// ===========================================================================
+// Free Data Hub, Telemetry & Auto-Sync Controls
+// ===========================================================================
+async function loadSourcesOverview() {
+  try {
+    STATE.sourcesOverview = await apiFetch("/api/sources");
+    renderSourcesOverview();
+  } catch (_) {}
+}
+
+function renderSourcesOverview() {
+  const src = STATE.sourcesOverview;
+  if (!src) return;
+  const { paper_sources, data_sources, telemetry, sync_settings, sync_logs, catalog_stats } = src;
+
+  $("nav-sources-count").textContent = (paper_sources?.length || 0) + (data_sources?.length || 0);
+
+  // Telemetry Cards
+  const tCards = [
+    ["VIX Volatility (FRED)", telemetry?.VIXCLS?.value ? fmtNum(telemetry.VIXCLS.value, 2) : "-", telemetry?.VIXCLS?.date || "-", "text-amber"],
+    ["10Y-2Y Curve (FRED)", telemetry?.T10Y2Y?.value !== undefined ? fmtSigned(telemetry.T10Y2Y.value, 2, "%") : "-", telemetry?.T10Y2Y?.date || "-", telemetry?.T10Y2Y?.value >= 0 ? "text-emerald" : "text-rose"],
+    ["Baa Credit Spread (FRED)", telemetry?.BAA10Y?.value ? fmtNum(telemetry.BAA10Y.value, 2, "%") : "-", telemetry?.BAA10Y?.date || "-", "text-cyan"],
+    ["Fed Funds Rate (FRED)", telemetry?.FEDFUNDS?.value ? fmtNum(telemetry.FEDFUNDS.value, 2, "%") : "-", telemetry?.FEDFUNDS?.date || "-", ""],
+    ["BTC / USDT (Binance)", telemetry?.["CRYPTO:BTC"]?.value ? `$${Number(telemetry["CRYPTO:BTC"].value).toLocaleString()}` : "-", telemetry?.["CRYPTO:BTC"] ? `30d: ${fmtSigned(telemetry["CRYPTO:BTC"].ret_30d_pct, 1, "%")}` : "-", "text-indigo"],
+    ["EUR / USD (ECB)", telemetry?.EURUSD?.value ? fmtNum(telemetry.EURUSD.value, 4) : "-", telemetry?.USDJPY?.value ? `USD/JPY: ${fmtNum(telemetry.USDJPY.value, 2)}` : "-", "text-emerald"],
+    ["XAUUSD (Exness Gold)", telemetry?.XAUUSD?.value ? `$${Number(telemetry.XAUUSD.value).toLocaleString()}` : "-", telemetry?.XAUUSD ? `30d: ${fmtSigned(telemetry.XAUUSD.ret_30d_pct, 1, "%")}` : "-", "text-amber"],
+    ["USOIL (Exness WTI)", telemetry?.USOIL?.value ? `$${fmtNum(telemetry.USOIL.value, 2)}` : "-", telemetry?.USOIL ? `30d: ${fmtSigned(telemetry.USOIL.ret_30d_pct, 1, "%")}` : "-", "text-cyan"],
+    ["USTEC (Exness Nasdaq)", telemetry?.USTEC?.value ? Number(telemetry.USTEC.value).toLocaleString() : "-", telemetry?.USTEC ? `30d: ${fmtSigned(telemetry.USTEC.ret_30d_pct, 1, "%")}` : "-", "text-emerald"],
+    ["COPPER (HG=F)", telemetry?.COPPER?.value ? `$${fmtNum(telemetry.COPPER.value, 2)}` : "-", telemetry?.COPPER ? `30d: ${fmtSigned(telemetry.COPPER.ret_30d_pct, 1, "%")}` : "-", "text-amber"],
+    ["NATGAS (NG=F)", telemetry?.NATGAS?.value ? `$${fmtNum(telemetry.NATGAS.value, 2)}` : "-", telemetry?.NATGAS ? `30d: ${fmtSigned(telemetry.NATGAS.ret_30d_pct, 1, "%")}` : "-", "text-indigo"],
+  ];
+  $("telemetry-grid").innerHTML = tCards.map(([lbl, val, sub, cls]) => `
+    <div class="telemetry-card">
+      <div class="telemetry-label">${lbl}</div>
+      <div class="telemetry-val ${cls}">${val}</div>
+      <div class="telemetry-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  // Sync settings
+  $("sync-enabled-toggle").checked = Boolean(sync_settings?.enabled);
+  if ($("sync-auto-backtest-toggle")) {
+    $("sync-auto-backtest-toggle").checked = sync_settings?.auto_rerun_backtests !== false;
+  }
+  if ($("sync-auto-papers-toggle")) {
+    $("sync-auto-papers-toggle").checked = sync_settings?.auto_harvest_papers !== false;
+  }
+  const rawIv = Number(sync_settings?.interval_hours || 1);
+  const ivOpt = rawIv <= 0.35 ? "0.25" : String(Math.round(rawIv));
+  if ([...$("sync-interval-select").options].some((o) => o.value === ivOpt)) {
+    $("sync-interval-select").value = ivOpt;
+  } else {
+    $("sync-interval-select").value = "1";
+  }
+  const btNote = sync_settings?.last_backtest_at ? ` • Backtest ล่าสุด: ${sync_settings.last_backtest_at}` : "";
+  $("sync-last-run-text").textContent = sync_settings?.last_sync_at
+    ? `ซิงค์ล่าสุด: ${sync_settings.last_sync_at}${btNote} • งานวิจัยสะสม: ${catalog_stats?.total || 0} ฉบับ`
+    : "กำลังรอซิงค์รอบแรก";
+  if (src.auto_sync_status) {
+    renderAutoSyncPill(src.auto_sync_status);
+  }
+
+  // 8 Data Feeds Grid
+  $("data-sources-grid").innerHTML = (data_sources || []).map((d) => `
+    <article class="source-card">
+      <div class="source-card-head">
+        <h4>${d.name}</h4>
+        <span class="badge ${d.status === "online" ? "badge-pass" : "badge-fail"}">${d.status === "online" ? "● ONLINE" : d.status}</span>
+      </div>
+      <div class="badge-group">
+        <span class="badge badge-grade">${d.license_badge}</span>
+        <span class="badge badge-branch">${d.category}</span>
+      </div>
+      <p class="prose-th" style="font-size:12px;color:var(--text-muted);">${d.description_th}</p>
+      <div class="source-meta">
+        Rows: ${d.rows || 0} • ${d.start_date || "-"} → ${d.end_date || "-"}
+        ${d.updated_at ? ` • ซิงค์ไฟล์: ${d.updated_at}` : ""}
+        ${d.cols?.length ? ` • Series: ${d.cols.slice(0, 5).join(", ")}${d.cols.length > 5 ? "…" : ""}` : ""}
+      </div>
+    </article>
+  `).join("");
+
+  // 5 Paper Sources Grid
+  const bySrc = catalog_stats?.by_source || {};
+  $("paper-sources-grid").innerHTML = (paper_sources || []).map((p) => {
+    const keyMap = { arxiv: "arXiv q-fin", openalex: "OpenAlex OA", doaj: "DOAJ", zenodo: "Zenodo", crossref: "Crossref OA" };
+    const cnt = bySrc[keyMap[p.id]] || 0;
+    return `
+      <article class="source-card">
+        <div class="source-card-head">
+          <h4>${p.name}</h4>
+          <span class="badge badge-pass">สะสม ${cnt} ฉบับ</span>
+        </div>
+        <div class="badge-group">
+          <span class="badge badge-grade">${p.license_badge}</span>
+          <span class="badge badge-branch">${p.category}</span>
+        </div>
+        <p class="prose-th" style="font-size:12px;color:var(--text-muted);">${p.description_th}</p>
+        <div><a href="${p.url}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">เปิดหน้าแหล่งข้อมูล ↗</a></div>
+      </article>
+    `;
+  }).join("");
+
+  // Sync Logs
+  $("sync-logs-body").innerHTML = (sync_logs || []).map((l) => `
+    <tr>
+      <td class="num">${l.created_at}</td>
+      <td><span class="badge badge-branch">${l.sync_type}</span></td>
+      <td><span class="badge badge-pass">${l.status}</span></td>
+      <td class="num text-emerald">+${l.added_papers}</td>
+      <td class="num">${l.total_papers}</td>
+      <td class="num">${l.duration_sec}s</td>
+      <td style="font-size:11.5px;color:var(--text-muted);">${Object.entries(l.sources_summary?.feeds || {}).map(([k,v]) => `${k}:${v}`).join(" • ")}</td>
+    </tr>
+  `).join("");
+}
+
+async function triggerFullSync(rerunBacktests = false) {
+  const btn = rerunBacktests ? $("btn-sync-and-backtest") : $("btn-sync-now");
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "กำลังดึงข้อมูลจาก 13 แหล่ง...";
+  try {
+    const res = await apiFetch("/api/sources/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        refresh_market: true,
+        harvest_papers: $("sync-auto-papers-toggle") ? $("sync-auto-papers-toggle").checked : true,
+        rerun_backtests: rerunBacktests ? true : null,
+      }),
+    });
+    STATE.sourcesOverview = res.sources;
+    STATE.overview = res.overview;
+    if (res.auto_sync_status?.data_version !== undefined) {
+      STATE.dataVersion = res.auto_sync_status.data_version;
+      renderAutoSyncPill(res.auto_sync_status);
+    }
+    renderOverview();
+    renderSourcesOverview();
+    await Promise.all([
+      loadCatalogPapers(),
+      loadGovernanceSummary(),
+      loadMetaStrategyReport(),
+      loadAllWeatherReport(),
+      loadExnessNexusReport(),
+      loadClenowAdaptiveReport(),
+      loadGlobalRotationReport(),
+      loadKellyCompounderReport(),
+      loadRebalanceTracker(),
+      refreshBrokerPlannerAfterSync(),
+    ]);
+    if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
+      buildMultiStrategyPortfolio();
+    }
+    const added = res.sync_summary?.papers?.added || 0;
+    const btMsg = res.sync_summary?.backtests_rerun ? " • รัน Backtest อัปเดตแล้ว" : "";
+    showToast(`ซิงค์สำเร็จใน ${res.sync_summary?.duration_sec || 0}s (+${added} งานวิจัยใหม่${btMsg})`);
+  } catch (err) {
+    showToast(`ซิงค์ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+$("btn-sync-now").addEventListener("click", () => triggerFullSync(false));
+$("btn-sync-and-backtest").addEventListener("click", () => triggerFullSync(true));
+$("btn-harvest-more").addEventListener("click", () => triggerFullSync(false));
+$("catalog-branch-filter").addEventListener("change", loadCatalogPapers);
+$("catalog-source-filter").addEventListener("change", loadCatalogPapers);
+
+$("btn-save-schedule").addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/sources/schedule", {
+      method: "POST",
+      body: JSON.stringify({
+        enabled: $("sync-enabled-toggle").checked,
+        interval_hours: parseFloat($("sync-interval-select").value || "1"),
+        auto_rerun_backtests: $("sync-auto-backtest-toggle") ? $("sync-auto-backtest-toggle").checked : true,
+        auto_harvest_papers: $("sync-auto-papers-toggle") ? $("sync-auto-papers-toggle").checked : true,
+      }),
+    });
+    if (res.auto_sync_status) renderAutoSyncPill(res.auto_sync_status);
+    await loadSourcesOverview();
+    showToast("บันทึกการตั้งค่า Auto-Sync เรียบร้อย");
+  } catch (err) {
+    showToast(`บันทึกไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+document.querySelectorAll(".cust-preset-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.dataset.tmpl) {
+      $("cust-template").value = btn.dataset.tmpl;
+      renderCustomTemplateParams();
+    }
+    $("cust-tickers").value = btn.dataset.tickers;
+  });
+});
+
+// ===========================================================================
+// Modal Tab 5: Anti-Overfitting Firewall & Alpha Decay Governance
+// ===========================================================================
+function renderModalFirewallAndDecay(backtest) {
+  const fw = backtest?.metrics?.firewall || {};
+  const dec = backtest?.metrics?.alpha_decay || {};
+  const dsr = fw.dsr || {};
+  const boot = fw.bootstrap || {};
+  const wfer = fw.wfer || {};
+
+  // Firewall Score Pill
+  const fwScore = fw.firewall_score ?? 0;
+  const fwMax = fw.firewall_max_score ?? 3;
+  $("fw-score-pill").innerHTML = `
+    <span class="badge ${fw.firewall_passed ? "badge-pass" : "badge-fail"}">
+      ${fw.firewall_passed ? "✓ FIREWALL PASSED" : "⚠ FIREWALL CAUTION"} (${fwScore}/${fwMax})
+    </span>
+  `;
+
+  // 4 Firewall Summary Cards
+  const fwCards = [
+    {
+      label: "Deflated Sharpe Ratio (DSR)",
+      val: fmtNum(dsr.dsr, 3),
+      cls: dsr.passed_dsr ? "text-emerald" : "text-amber",
+      ok: Boolean(dsr.passed_dsr),
+      rule: `SR0: ${fmtNum(dsr.sr0_ann, 2)} • N=${dsr.n_trials ?? "-"} • ${dsr.passed_dsr ? "PASS ≥0.95" : "CAUTION"}`,
+    },
+    {
+      label: "Block Bootstrap DD95% / DD99%",
+      val: `${fmtNum(boot.dd_95_pct, 1, "%")}`,
+      cls: "text-rose",
+      ok: Math.abs(boot.dd_95_pct || 0) <= 30,
+      rule: `DD99: ${fmtNum(boot.dd_99_pct, 1, "%")} • Actual: ${fmtNum(boot.actual_mdd_pct, 1, "%")}`,
+    },
+    {
+      label: "Walk-Forward Efficiency (WFER)",
+      val: fmtNum(wfer.wfer_rolling ?? wfer.wfer, 2),
+      cls: wfer.passed_wfer ? "text-emerald" : "text-amber",
+      ok: Boolean(wfer.passed_wfer),
+      rule: `Anchored: ${fmtNum(wfer.wfer_anchored, 2)} • ${wfer.passed_wfer ? "PASS ≥0.50" : "WEAK"}`,
+    },
+    {
+      label: "Bootstrap P(CAGR > 0)",
+      val: fmtNum((boot.prob_positive_cagr ?? 0) * 100, 1, "%"),
+      cls: "text-cyan",
+      ok: (boot.prob_positive_cagr ?? 0) >= 0.85,
+      rule: `Skew: ${fmtNum(dsr.skewness, 2)} • Kurt: ${fmtNum(dsr.kurtosis, 2)}`,
+    },
+  ];
+  $("fw-summary-grid").innerHTML = fwCards.map((c) => `
+    <div class="gate-check-item ${c.ok ? "ok" : "no"}">
+      <div class="gate-check-label">${c.label}</div>
+      <div class="gate-check-val ${c.cls}">${c.val}</div>
+      <div class="gate-check-rule">${c.rule}</div>
+    </div>
+  `).join("");
+
+  $("fw-dsr-verdict").textContent = dsr.verdict_th || fw.summary_th || "-";
+  $("fw-wfer-diagnosis").textContent = wfer.regime_diagnosis_th || "-";
+
+  // WFER per-fold table
+  const folds = wfer.folds || [];
+  if (folds.length) {
+    $("fw-wfer-folds").innerHTML = `
+      <thead>
+        <tr>
+          <th>Fold</th>
+          <th>In-Sample Window</th>
+          <th>Out-of-Sample Window</th>
+          <th class="num">IS Sharpe</th>
+          <th class="num">OOS Sharpe</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${folds.map((f) => `
+          <tr>
+            <td class="num">Fold ${f.fold}</td>
+            <td class="num">${f.is_range}</td>
+            <td class="num">${f.oos_range}</td>
+            <td class="num">${fmtNum(f.is_sharpe, 2)}</td>
+            <td class="num ${(f.oos_sharpe ?? 0) >= 0.5 ? "text-emerald" : ((f.oos_sharpe ?? 0) < 0 ? "text-rose" : "")}">${fmtNum(f.oos_sharpe, 2)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  } else {
+    $("fw-wfer-folds").innerHTML = "";
+  }
+
+  // Alpha Decay Traffic-Light Governance
+  const tier = String(dec.tier || "GREEN").toUpperCase();
+  const sizePct = dec.recommended_size_pct ?? 100;
+  $("decay-tier-badge").innerHTML = govPillHtml(tier);
+  $("decay-size-badge").innerHTML = `<span class="badge badge-grade">Recommended Size: ${sizePct}%</span>`;
+
+  const triggers = dec.triggers_th || [];
+  if (triggers.length) {
+    const chipCls = tier === "RED" ? "kill" : "";
+    $("decay-triggers").innerHTML = triggers.map((t) => `<span class="trigger-chip ${chipCls}">⚠ ${t}</span>`).join("");
+  } else {
+    $("decay-triggers").innerHTML = `<span class="trigger-chip ok">✓ ไม่พบสัญญาณเตือนภัย Alpha Decay — กลยุทธ์ทำงานอยู่ในกรอบสถิติปกติ</span>`;
+  }
+
+  // 3-Way Forensic Audit
+  const fa = dec.forensic_audit_th || {};
+  $("decay-forensic-grid").innerHTML = `
+    <div class="forensic-card">
+      <h5>💸 1. Execution &amp; Cost Drag Audit</h5>
+      <p>${fa.execution_check_th || "-"}</p>
+    </div>
+    <div class="forensic-card">
+      <h5>🌊 2. Market Regime Shift Check</h5>
+      <p>${fa.regime_check_th || "-"}</p>
+    </div>
+    <div class="forensic-card">
+      <h5>🔬 3. Structural Signal Decay Check</h5>
+      <p>${fa.signal_decay_check_th || "-"}</p>
+    </div>
+  `;
+
+  // Gradual Drawdown Ladder
+  const ladder = dec.ladder_steps || [];
+  $("decay-ladder-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>DD vs IS MDD</th>
+        <th class="num">Size %</th>
+        <th>แนวทางปฏิบัติ (Action)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${ladder.map((st) => `
+        <tr style="${st.active ? "background:rgba(56,189,248,0.12);font-weight:600;" : ""}">
+          <td class="num">${st.dd_mult}${st.active ? " ◀" : ""}</td>
+          <td class="num ${st.size_pct === 0 ? "text-rose" : (st.size_pct < 100 ? "text-amber" : "text-emerald")}">${st.size_pct}%</td>
+          <td>${st.action_th}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  // Cost-Drag / Implementation Shortfall Table
+  const cd = dec.cost_drag || {};
+  const cdLevels = cd.levels || [];
+  $("decay-cost-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>Cost Tier</th>
+        <th class="num">bps</th>
+        <th class="num">Net CAGR</th>
+        <th class="num">Net Sharpe</th>
+        <th class="num">Drag/Yr</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${cdLevels.map((lv) => `
+        <tr>
+          <td>${lv.label}</td>
+          <td class="num">${fmtNum(lv.cost_bps, 0)}</td>
+          <td class="num ${(lv.cagr_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtNum(lv.cagr_pct, 2, "%")}</td>
+          <td class="num ${(lv.sharpe ?? 0) >= 0.7 ? "text-cyan" : ((lv.sharpe ?? 0) < 0 ? "text-rose" : "")}">${fmtNum(lv.sharpe, 2)}</td>
+          <td class="num text-amber">${fmtNum(lv.ann_cost_drag_pct, 2, "%")}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+  $("decay-cost-summary").textContent =
+    `Annual Turnover: ${fmtNum(cd.annual_turnover_pct, 1, "%")} • Drag @10bps: ${fmtNum(cd.annual_cost_drag_pct, 2, "%/yr")} • Breakeven Cost: ${cd.breakeven_cost_bps != null ? `${fmtNum(cd.breakeven_cost_bps, 1)} bps` : ">200 bps"}`;
+
+  // SPRT & BOCPD chip
+  const sprt = dec.sprt || {};
+  const bocpd = dec.bocpd || {};
+  $("decay-sprt-chip").textContent =
+    `SPRT: ${sprt.status || "MONITORING"} (LLR ${fmtNum(sprt.current_llr, 2)}) • BOCPD CP: ${fmtNum((bocpd.latest_cp_prob ?? 0) * 100, 1, "%")}`;
+}
+
+function renderCusumBocpdChart(dec) {
+  const ch = getOrCreateChart("chart-modal-cusum-bocpd");
+  if (!ch || !dec) return;
+  const cusum = dec.cusum || {};
+  const bocpd = dec.bocpd || {};
+  const dates = cusum.dates || [];
+  const cusumVals = cusum.series || [];
+  const bocpdDates = bocpd.dates || [];
+  const bocpdProbs = bocpd.cp_prob_series || [];
+
+  // Align weekly BOCPD change-point probabilities onto daily CUSUM timeline (LOCF)
+  const alignedCp = [];
+  let bi = 0;
+  let lastVal = 0.0;
+  for (let i = 0; i < dates.length; i++) {
+    const d = dates[i];
+    while (bi < bocpdDates.length && bocpdDates[bi] <= d) {
+      lastVal = Number(bocpdProbs[bi] || 0) * 100.0;
+      bi++;
+    }
+    alignedCp.push(Number(lastVal.toFixed(2)));
+  }
+
+  const warnT = Number(cusum.threshold_warn ?? 4.5);
+  const killT = Number(cusum.threshold_kill ?? 7.5);
+
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Page's Downside CUSUM", "BOCPD P(r≤4) %"] },
+    grid: { left: 52, right: 52, top: 32, bottom: 26 },
+    xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+    yAxis: [
+      {
+        type: "value",
+        name: "CUSUM",
+        nameTextStyle: { color: "#94a3b8", fontSize: 10.5 },
+        axisLabel: { color: "#94a3b8", fontSize: 10 },
+        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      },
+      {
+        type: "value",
+        name: "CP Prob %",
+        min: 0,
+        max: 100,
+        nameTextStyle: { color: "#94a3b8", fontSize: 10.5 },
+        axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` },
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: "Page's Downside CUSUM",
+        type: "line",
+        yAxisIndex: 0,
+        showSymbol: false,
+        lineStyle: { width: 2.2, color: "#38bdf8" },
+        areaStyle: { color: "rgba(56, 189, 248, 0.12)" },
+        data: cusumVals,
+        markLine: {
+          silent: true,
+          symbol: "none",
+          data: [
+            { yAxis: warnT, name: "Warn", lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: `Warn (${warnT})`, color: "#f59e0b", fontSize: 10 } },
+            { yAxis: killT, name: "Kill", lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `Kill (${killT})`, color: "#f43f5e", fontSize: 10 } },
+          ],
+        },
+      },
+      {
+        name: "BOCPD P(r≤4) %",
+        type: "line",
+        yAxisIndex: 1,
+        showSymbol: false,
+        lineStyle: { width: 1.6, color: "#f59e0b" },
+        areaStyle: { color: "rgba(245, 158, 11, 0.10)" },
+        data: alignedCp,
+      },
+    ],
+  }, true);
+}
+
+$("btn-run-cpcv").addEventListener("click", async () => {
+  if (!STATE.currentDetail) return;
+  const sid = STATE.currentDetail.meta.id;
+  const bt = STATE.currentDetail.backtest;
+  const btn = $("btn-run-cpcv");
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังรัน CPCV 70 Splits + Parameter Grid...";
+  try {
+    const res = await apiFetch(`/api/strategies/${encodeURIComponent(sid)}/firewall-audit`, {
+      method: "POST",
+      body: JSON.stringify({ cost_bps: bt.cost_bps ?? 10, eval_start: bt.eval_start || "2012-01-03" }),
+    });
+    $("fw-cpcv-result").classList.remove("hidden");
+
+    const pboColor = res.pbo <= 0.10 ? "text-emerald" : (res.pbo <= 0.30 ? "text-cyan" : (res.pbo <= 0.50 ? "text-amber" : "text-rose"));
+    const cpcvCards = [
+      {
+        label: "PBO (Overfit Prob.)",
+        val: fmtNum(res.pbo_pct, 1, "%"),
+        cls: pboColor,
+        ok: Boolean(res.passed_pbo),
+        rule: `Grade: ${res.pbo_grade} • ${res.n_splits} CPCV Splits`,
+      },
+      {
+        label: "Parameter Plateau Ratio",
+        val: fmtNum((res.plateau_ratio ?? 0) * 100, 1, "%"),
+        cls: res.passed_plateau ? "text-emerald" : "text-amber",
+        ok: Boolean(res.passed_plateau),
+        rule: `${res.n_configs} Configs • Median Sharpe ${fmtNum(res.median_grid_sharpe, 2)}`,
+      },
+      {
+        label: "IS → OOS Winner Sharpe",
+        val: `${fmtNum(res.is_winner_mean_sharpe, 2)} → ${fmtNum(res.oos_winner_mean_sharpe, 2)}`,
+        cls: "text-cyan",
+        ok: (res.oos_winner_mean_sharpe ?? 0) > 0,
+        rule: `Default: ${fmtNum(res.default_sharpe, 2)} • Best: ${fmtNum(res.best_sharpe, 2)}`,
+      },
+      {
+        label: "Median Logit / P(OOS < 0)",
+        val: `${fmtNum(res.median_logit, 2)} / ${fmtNum((res.prob_oos_loss ?? 0) * 100, 1, "%")}`,
+        cls: (res.median_logit ?? 0) >= 0 ? "text-emerald" : "text-rose",
+        ok: (res.median_logit ?? 0) >= 0,
+        rule: `Embargo: ${res.embargo_days}d • Blocks: ${res.n_blocks}`,
+      },
+    ];
+    $("fw-cpcv-kpis").innerHTML = cpcvCards.map((c) => `
+      <div class="gate-check-item ${c.ok ? "ok" : "no"}">
+        <div class="gate-check-label">${c.label}</div>
+        <div class="gate-check-val ${c.cls}">${c.val}</div>
+        <div class="gate-check-rule">${c.rule}</div>
+      </div>
+    `).join("");
+
+    $("fw-cpcv-verdict").textContent = res.verdict_th || "";
+
+    const grid = res.grid_results || [];
+    $("fw-plateau-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>Parameter Config</th>
+          <th class="num">Sharpe</th>
+          <th class="num">CAGR %</th>
+          <th class="num">Max DD %</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${grid.map((g) => `
+          <tr style="${g.is_default ? "background:rgba(56,189,248,0.10);font-weight:600;" : ""}">
+            <td>${g.label}${g.is_default ? " <span class='badge badge-grade'>Default</span>" : ""}</td>
+            <td class="num ${(g.sharpe ?? 0) >= 0.7 ? "text-emerald" : ""}">${fmtNum(g.sharpe, 2)}</td>
+            <td class="num">${fmtNum(g.cagr_pct, 2, "%")}</td>
+            <td class="num text-rose">${fmtNum(g.max_dd_pct, 2, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+    showToast(`CPCV/PBO Audit เสร็จสิ้น: PBO = ${fmtNum(res.pbo_pct, 1, "%")} (${res.pbo_grade})`);
+  } catch (err) {
+    showToast(`CPCV/PBO Audit ผิดพลาด: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔍 รัน CPCV / PBO & Parameter Plateau Audit";
+  }
+});
+
+// ===========================================================================
+// View 5: Quant Factory (HRP Portfolio Builder + Alpha Decay Governance)
+// ===========================================================================
+function renderFactoryStrategySelector(strategies) {
+  const box = $("factory-strat-list");
+  if (!box) return;
+  const builtin = (strategies || []).filter((s) => !s.is_custom);
+
+  if (!STATE.factorySelectedIds) {
+    const passedIds = builtin.filter((s) => s.passed).map((s) => s.id);
+    STATE.factorySelectedIds = new Set(passedIds.length >= 2 ? passedIds : builtin.slice(0, 4).map((s) => s.id));
+  }
+
+  box.innerHTML = builtin.map((s) => {
+    const checked = STATE.factorySelectedIds.has(s.id);
+    const tierCls = s.decay_tier === "RED" ? "text-rose" : (s.decay_tier === "YELLOW" ? "text-amber" : "text-emerald");
+    return `
+      <label class="factory-strat-item ${checked ? "checked" : ""}" data-sid="${s.id}">
+        <input type="checkbox" class="factory-strat-chk" value="${s.id}" ${checked ? "checked" : ""} />
+        <div class="factory-strat-meta">
+          <div class="factory-strat-name" title="${s.name_en}">${s.name_en}</div>
+          <div class="factory-strat-sub">
+            <span class="${s.passed ? "text-emerald" : "text-rose"}">${s.passed ? "PASS" : "FAIL"}</span>
+            <span>Sh ${fmtNum(s.full.sharpe, 2)}</span>
+            <span class="${tierCls}">● ${s.decay_tier || "GREEN"}</span>
+          </div>
+        </div>
+      </label>
+    `;
+  }).join("");
+
+  box.querySelectorAll(".factory-strat-chk").forEach((chk) => {
+    chk.addEventListener("change", () => {
+      if (chk.checked) STATE.factorySelectedIds.add(chk.value);
+      else STATE.factorySelectedIds.delete(chk.value);
+      chk.closest(".factory-strat-item")?.classList.toggle("checked", chk.checked);
+    });
+  });
+}
+
+function setFactorySelection(ids) {
+  STATE.factorySelectedIds = new Set(ids);
+  if (STATE.overview) renderFactoryStrategySelector(STATE.overview.strategies);
+}
+
+$("btn-preset-stock")?.addEventListener("click", () => {
+  const ids = (STATE.overview?.strategies || []).filter((s) => !s.is_custom && s.passed).map((s) => s.id);
+  setFactorySelection(ids);
+  showToast(`เลือกเฉพาะกลยุทธ์ที่ผ่าน Stock (${ids.length} กลยุทธ์)`);
+});
+
+$("btn-preset-allweather")?.addEventListener("click", () => {
+  const allIds = new Set((STATE.overview?.strategies || []).filter((s) => !s.is_custom).map((s) => s.id));
+  const target = ["ewmac_carver", "risk_parity", "hmm_regime", "tom_eom_flow"].filter((id) => allIds.has(id));
+  setFactorySelection(target);
+  showToast(`เลือก All-Weather 4 แขนง (${target.length} กลยุทธ์)`);
+});
+
+$("btn-preset-all")?.addEventListener("click", () => {
+  const ids = (STATE.overview?.strategies || []).filter((s) => !s.is_custom).map((s) => s.id);
+  setFactorySelection(ids);
+});
+
+$("btn-preset-clear")?.addEventListener("click", () => {
+  setFactorySelection([]);
+});
+
+async function buildMultiStrategyPortfolio() {
+  const selected = Array.from(STATE.factorySelectedIds || []);
+  if (selected.length < 1) {
+    showToast("กรุณาเลือกอย่างน้อย 1 กลยุทธ์ก่อนสร้างพอร์ตผสม");
+    return;
+  }
+
+  const btn = $("btn-build-portfolio");
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังประกอบพอร์ต HRP...";
+  try {
+    const payload = {
+      strategy_ids: selected,
+      method: $("factory-method").value || "hrp",
+      target_vol: parseFloat($("factory-target-vol").value || "12") / 100.0,
+      kelly_fraction: parseFloat($("factory-kelly-frac").value || "0.5"),
+      inertia_buffer: parseFloat($("factory-inertia").value || "10") / 100.0,
+      cost_bps: parseFloat($("factory-cost-bps").value || "10"),
+    };
+    const res = await apiFetch("/api/portfolio/build", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    STATE.lastPortfolio = res;
+    renderPortfolioBuildResult(res);
+  } catch (err) {
+    showToast(`สร้างพอร์ตไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ สร้างพอร์ตผสมด้วย Python";
+  }
+}
+
+$("btn-build-portfolio")?.addEventListener("click", buildMultiStrategyPortfolio);
+
+function renderPortfolioBuildResult(res) {
+  $("factory-portfolio-result").classList.remove("hidden");
+  const full = res.portfolio_metrics_full || {};
+  const oos = res.portfolio_metrics_oos || {};
+  const eqM = res.equal_weight_metrics || {};
+  const spyM = res.spy_metrics || {};
+  const kelly = res.kelly || {};
+  const fa = res.factor_attribution || {};
+
+  // 4 KPI Cards
+  $("factory-port-kpis").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">Combined CAGR / Sharpe (${String(res.method || "HRP").toUpperCase()})</div>
+      <div class="kpi-value text-emerald">${fmtNum(full.cagr_pct, 2, "%")} <span style="font-size:16px;color:var(--cyan);">/ Sh ${fmtNum(full.sharpe, 2)}</span></div>
+      <div class="kpi-sub">Equal-Weight Sh ${fmtNum(eqM.sharpe, 2)} • SPY Sh ${fmtNum(spyM.sharpe, 2)}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Out-of-Sample Sharpe (2020+)</div>
+      <div class="kpi-value text-cyan">${fmtNum(oos.sharpe, 2)}</div>
+      <div class="kpi-sub">OOS CAGR ${fmtNum(oos.cagr_pct, 2, "%")} • Calmar ${fmtNum(full.calmar, 2)}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Combined Max Drawdown</div>
+      <div class="kpi-value text-rose">${fmtNum(full.max_drawdown_pct, 2, "%")}</div>
+      <div class="kpi-sub">Ann. Vol ${fmtNum(full.ann_vol_pct, 2, "%")} • Eff. Leverage ${fmtNum(res.effective_leverage, 2)}x</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Carver Diversification Multiplier</div>
+      <div class="kpi-value text-indigo">${fmtNum(res.diversification_multiplier, 2)}x</div>
+      <div class="kpi-sub">Rec. Kelly Vol: ${fmtNum(kelly.recommended_target_vol_pct, 1, "%")} (${fmtNum(kelly.recommended_kelly_fraction, 2)}x Kelly)</div>
+    </div>
+  `;
+
+  $("factory-div-mult").textContent = `Div Multiplier: ${fmtNum(res.diversification_multiplier, 2)}x • Eff. Lev: ${fmtNum(res.effective_leverage, 2)}x`;
+
+  // Optimal Weights Bars
+  const namesMap = res.strategy_names || {};
+  const wEntries = Object.entries(res.weights || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
+  $("factory-weights-bars").innerHTML = wEntries.map(([sid, w]) => {
+    const pct = Number(w) * 100.0;
+    const label = namesMap[sid] ? namesMap[sid].split("(")[0].trim().slice(0, 26) : sid;
+    return `
+      <div class="weight-bar-row" style="grid-template-columns: 165px 1fr 56px;">
+        <span title="${namesMap[sid] || sid}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${label}</span>
+        <div class="weight-bar-track"><div class="weight-bar-fill" style="width:${Math.min(pct, 100).toFixed(1)}%"></div></div>
+        <span style="text-align:right">${pct.toFixed(1)}%</span>
+      </div>
+    `;
+  }).join("");
+
+  // Kelly & 4-Factor Diagnostics
+  const diagCells = [
+    ["Full Kelly f*", fmtNum(kelly.full_kelly, 2, "x"), `Half: ${fmtNum(kelly.half_kelly, 2)}x`, "text-cyan"],
+    ["Quarter Kelly", fmtNum(kelly.quarter_kelly, 2, "x"), `Rec: ${fmtNum(kelly.recommended_kelly_fraction, 2)}x`, "text-indigo"],
+    ["Skew / ExKurt", `${fmtNum(kelly.skewness, 2)} / ${fmtNum(kelly.excess_kurtosis, 1)}`, "Tail-risk check", ""],
+    ["4-Factor Alpha", fa.available ? fmtSigned(fa.alpha_ann_pct, 2, "%") : "-", fa.available ? `t=${fmtNum(fa.alpha_tstat, 2)}` : "N/A", (fa.alpha_ann_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"],
+    ["Market Beta", fa.available ? fmtNum(fa.beta_mkt, 3) : "-", fa.available ? `R²=${fmtNum(fa.r_squared, 2)}` : "N/A", "text-cyan"],
+    ["Momentum Beta", fa.available ? fmtSigned(fa.beta_mom, 3) : "-", fa.available ? `HML ${fmtSigned(fa.beta_hml, 2)}` : "N/A", ""],
+  ];
+  $("factory-kelly-diag").innerHTML = diagCells.map(([lbl, val, sub, cls]) => `
+    <div class="sim-metric-box">
+      <div class="mini-metric-label">${lbl}</div>
+      <div class="mini-metric-val ${cls}" style="font-size:13.5px;">${val}</div>
+      <div style="font-size:10.5px;color:var(--text-dim);">${sub}</div>
+    </div>
+  `).join("");
+
+  $("factory-bench-compare").textContent =
+    `${String(res.method || "HRP").toUpperCase()} Sh ${fmtNum(full.sharpe, 2)} vs Equal-Wt Sh ${fmtNum(eqM.sharpe, 2)} vs SPY Sh ${fmtNum(spyM.sharpe, 2)}`;
+
+  requestAnimationFrame(() => {
+    renderFactoryCorrelationChart(res.corr_matrix || [], res.corr_labels || res.strategy_ids || []);
+    renderFactoryEquityChart(res.equity || {}, String(res.method || "HRP").toUpperCase());
+    resizeVisibleCharts();
+  });
+}
+
+function renderFactoryCorrelationChart(matrix, labels) {
+  const ch = getOrCreateChart("chart-factory-corr");
+  if (!ch || !matrix.length) return;
+  const shortLabels = labels.map((l) => String(l).slice(0, 14));
+  const data = [];
+  for (let i = 0; i < matrix.length; i++) {
+    for (let j = 0; j < matrix[i].length; j++) {
+      data.push([j, i, Number(Number(matrix[i][j]).toFixed(2))]);
+    }
+  }
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      position: "top",
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+      formatter: (p) => `${labels[p.value[1]]} × ${labels[p.value[0]]}<br/>Corr: <b>${p.value[2].toFixed(2)}</b>`,
+    },
+    grid: { left: 96, right: 20, top: 14, bottom: 72 },
+    xAxis: {
+      type: "category",
+      data: shortLabels,
+      axisLabel: { color: "#94a3b8", fontSize: 10, rotate: 35 },
+      splitArea: { show: true },
+    },
+    yAxis: {
+      type: "category",
+      data: shortLabels,
+      axisLabel: { color: "#94a3b8", fontSize: 10 },
+      splitArea: { show: true },
+    },
+    visualMap: {
+      min: -1,
+      max: 1,
+      calculable: false,
+      orient: "horizontal",
+      left: "center",
+      bottom: 0,
+      itemWidth: 10,
+      itemHeight: 110,
+      textStyle: { color: "#94a3b8", fontSize: 10 },
+      inRange: { color: ["#1d4ed8", "#0f172a", "#10b981", "#f59e0b", "#ef4444"] },
+    },
+    series: [
+      {
+        name: "Correlation",
+        type: "heatmap",
+        data,
+        label: { show: shortLabels.length <= 10, color: "#f8fafc", fontSize: 9.5, formatter: (p) => p.value[2].toFixed(2) },
+        emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(0,0,0,0.5)" } },
+      },
+    ],
+  }, true);
+}
+
+function renderFactoryEquityChart(eq, methodLabel) {
+  const ch = getOrCreateChart("chart-factory-equity");
+  if (!ch || !eq.dates) return;
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: [`${methodLabel} Portfolio`, "Equal Weight (1/N)", "SPY Benchmark"] },
+    grid: { left: 54, right: 18, top: 30, bottom: 26 },
+    xAxis: { type: "category", data: eq.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#94a3b8", fontSize: 10 },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series: [
+      { name: `${methodLabel} Portfolio`, type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#10b981" }, data: eq.portfolio_equity },
+      { name: "Equal Weight (1/N)", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#38bdf8" }, data: eq.equal_equity },
+      { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.4, color: "#94a3b8", type: "dashed" }, data: eq.benchmark_equity },
+    ],
+  }, true);
+}
+
+async function loadGovernanceSummary() {
+  try {
+    STATE.governance = await apiFetch("/api/governance/summary");
+    renderGovernanceDashboard();
+  } catch (_) {}
+}
+
+function renderGovernanceDashboard() {
+  const gov = STATE.governance;
+  if (!gov) return;
+  const counts = gov.counts || {};
+  const ledger = gov.trial_ledger || {};
+
+  $("gov-kpi-green").textContent = counts.GREEN ?? 0;
+  $("gov-kpi-yellow").textContent = counts.YELLOW ?? 0;
+  $("gov-kpi-red").textContent = counts.RED ?? 0;
+  $("gov-kpi-trials").textContent = ledger.total_trials ?? 0;
+
+  if ($("nav-factory-badge")) {
+    $("nav-factory-badge").textContent = (counts.RED || 0) > 0 ? `${counts.RED} RED` : `${counts.GREEN || 0} OK`;
+  }
+
+  const tierFilter = $("gov-tier-filter")?.value || "all";
+  const sortKey = $("gov-sort-select")?.value || "tier";
+
+  let rows = [...(gov.strategies || [])];
+  if (tierFilter !== "all") {
+    rows = rows.filter((r) => r.tier === tierFilter);
+  }
+
+  const tierRank = { RED: 3, YELLOW: 2, GREEN: 1 };
+  if (sortKey === "tier") {
+    rows.sort((a, b) => (tierRank[b.tier] - tierRank[a.tier]) || ((b.current_cusum || 0) - (a.current_cusum || 0)));
+  } else if (sortKey === "dsr") {
+    rows.sort((a, b) => (b.dsr || 0) - (a.dsr || 0));
+  } else if (sortKey === "cusum") {
+    rows.sort((a, b) => (b.current_cusum || 0) - (a.current_cusum || 0));
+  } else if (sortKey === "sharpe") {
+    rows.sort((a, b) => (b.sharpe || 0) - (a.sharpe || 0));
+  }
+
+  const sprtBadge = (st) => {
+    if (st === "DECAY_CONFIRMED") return `<span class="badge badge-fail">DECAY</span>`;
+    if (st === "EDGE_CONFIRMED") return `<span class="badge badge-pass">EDGE OK</span>`;
+    return `<span class="badge badge-branch">MONITOR</span>`;
+  };
+
+  const bocpdBadge = (cp, prob) => {
+    const pct = fmtNum((prob ?? 0) * 100, 1, "%");
+    return cp
+      ? `<span class="badge badge-fail">⚠ CP (${pct})</span>`
+      : `<span class="badge badge-branch">Stable (${pct})</span>`;
+  };
+
+  $("gov-table-body").innerHTML = rows.map((r) => `
+    <tr>
+      <td>
+        <strong>${r.name_en}</strong>
+        <div style="font-size:11px;color:var(--text-dim);">${r.branch_name_th.split("(")[0].trim()} • Sh ${fmtNum(r.sharpe, 2)}</div>
+      </td>
+      <td>${govPillHtml(r.tier)}</td>
+      <td class="num ${r.recommended_size_pct === 0 ? "text-rose" : (r.recommended_size_pct < 100 ? "text-amber" : "text-emerald")}"><strong>${r.recommended_size_pct}%</strong></td>
+      <td class="num ${r.cusum_kill ? "text-rose" : (r.cusum_warn ? "text-amber" : "")}">${fmtNum(r.current_cusum, 2)}</td>
+      <td>${sprtBadge(r.sprt_status)}</td>
+      <td>${bocpdBadge(r.bocpd_changepoint, r.bocpd_cp_prob)}</td>
+      <td class="num ${r.passed_dsr ? "text-emerald" : "text-amber"}">${fmtNum(r.dsr, 2)}</td>
+      <td class="num text-rose">${fmtNum(r.dd_95_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.wfer, 2)}</td>
+      <td><button class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'firewall')">เจาะลึก →</button></td>
+    </tr>
+  `).join("");
+}
+
+$("gov-tier-filter")?.addEventListener("change", renderGovernanceDashboard);
+$("gov-sort-select")?.addEventListener("change", renderGovernanceDashboard);
+$("btn-refresh-gov")?.addEventListener("click", async () => {
+  await loadGovernanceSummary();
+  showToast("อัปเดตตาราง Alpha Decay Governance แล้ว");
+});
+
+// ===========================================================================
+// Flagship Omni All-Regime Meta-Strategy (5-in-1)
+// ===========================================================================
+async function loadMetaStrategyReport() {
+  try {
+    const rep = await apiFetch("/api/meta-strategy/report");
+    STATE.metaReport = rep;
+    renderMetaStrategyReport(rep);
+  } catch (err) {
+    if ($("meta-gate-badge")) $("meta-gate-badge").textContent = "โหลดไม่สำเร็จ";
+  }
+}
+
+async function simulateMetaStrategy() {
+  const btn = $("btn-meta-simulate");
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = "กำลังคำนวณ 5 เครื่องยนต์ใน Python...";
+  try {
+    const rep = await apiFetch("/api/meta-strategy/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        target_vol: parseFloat($("meta-target-vol").value || "11.5") / 100.0,
+        regime_tilt_strength: parseFloat($("meta-tilt-strength").value || "0.7"),
+        inertia_buf: parseFloat($("meta-inertia-buf").value || "10") / 100.0,
+        dd_ladder_trigger: parseFloat($("meta-dd-trigger").value || "10"),
+        cost_bps: parseFloat($("meta-cost-bps").value || "10"),
+      }),
+    });
+    STATE.metaReport = rep;
+    renderMetaStrategyReport(rep);
+    showToast(`จำลอง Omni Meta เสร็จสิ้น: Sharpe ${fmtNum(rep.backtest?.metrics?.full?.sharpe, 2)} • MaxDD ${fmtNum(rep.backtest?.metrics?.full?.max_drawdown_pct, 2, "%")}`);
+  } catch (err) {
+    showToast(`จำลองไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ จำลองกลยุทธ์รวมศูนย์ด้วย Python";
+  }
+}
+
+function renderMetaStrategyReport(rep) {
+  if (!rep || !$("meta-kpis-grid")) return;
+  const bt = rep.backtest || {};
+  const m = bt.metrics || {};
+  const f = m.full || {};
+  const oos = m.out_of_sample || {};
+  const fa = m.factor_attribution || {};
+  const fw = bt.firewall || {};
+  const dc = bt.alpha_decay || {};
+  const ev = bt.evaluation || {};
+  const net = rep.netting_savings || {};
+  const compass = rep.live_compass || {};
+
+  $("meta-gate-badge").className = `badge ${ev.passed ? "badge-pass" : "badge-fail"}`;
+  $("meta-gate-badge").textContent = `${ev.passed ? "✓ 5-GATE PASS" : "✕ FAIL"} (${ev.score}/5 • ${ev.grade})`;
+  $("meta-netting-badge").textContent = `Trade Netting: ลด Turnover ${fmtNum(net.reduction_pct, 1, "%")}`;
+
+  const kpis = [
+    ["CAGR / Sharpe (Full)", `${fmtNum(f.cagr_pct, 2, "%")} / ${fmtNum(f.sharpe, 2)}`, `OOS (2020+): Sh ${fmtNum(oos.sharpe, 2)}`, "text-emerald"],
+    ["Max Drawdown / Calmar", `${fmtNum(f.max_drawdown_pct, 2, "%")} / ${fmtNum(f.calmar, 2)}`, `เทียบ SPY: -33.72% / 0.42`, "text-cyan"],
+    ["4-Factor Alpha / WFER", `${fmtSigned(fa.alpha_ann_pct, 2, "%")} / ${fmtNum(fw.wfer?.wfer, 2)}`, `Beta ${fmtNum(fa.beta_mkt, 2)} • R² ${fmtNum(fa.r_squared, 2)}`, (fa.alpha_ann_pct || 0) >= 0 ? "text-emerald" : "text-rose"],
+    ["Governance / Boot DD95", `${dc.tier || "-"} (${dc.recommended_size_pct ?? 100}%)`, `Block-Boot DD95: ${fmtNum(fw.bootstrap?.dd_95_pct, 1, "%")}`, dc.tier === "RED" ? "text-rose" : (dc.tier === "YELLOW" ? "text-amber" : "text-emerald")],
+  ];
+  $("meta-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, cls]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${cls}" style="font-size:20px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  // Live Compass
+  const rInfo = compass.regime_info || {};
+  $("meta-live-regime-pill").innerHTML = `<span class="badge ${rInfo.badge_class || "badge-grade"}">${rInfo.name_th || compass.regime_id}</span>`;
+  $("meta-live-regime-desc").textContent = rInfo.desc_th || "";
+  const sig = compass.signals || {};
+  $("meta-live-signals").innerHTML = [
+    `VIX: ${fmtNum(sig.vix, 1)}`,
+    `BAA10Y: ${fmtNum(sig.baa10y, 2)}% (MA ${fmtNum(sig.baa10y_ma252, 2)}%)`,
+    `DGS10: ${fmtNum(sig.dgs10, 2)}% (MA ${fmtNum(sig.dgs10_ma126, 2)}%)`,
+    `HYG/IEF: ${sig.hyg_ief_above_ma ? "Healthy" : "Stress"}`,
+    `SPY 6M: ${fmtSigned(sig.spy_6m_pct, 1, "%")}`,
+  ].map((t) => `<span class="tag-pill">${t}</span>`).join("");
+
+  $("meta-engine-bars").innerHTML = (compass.engine_weights || []).map((e) => `
+    <div class="engine-bar-row" title="${e.role_th}">
+      <span style="color:${e.color};font-weight:600;">${e.short}</span>
+      <div class="weight-bar-track"><div class="weight-bar-fill" style="width:${Math.min(e.weight_pct, 100)}%;background:${e.color};"></div></div>
+      <span class="num" style="text-align:right;">${fmtNum(e.weight_pct, 1, "%")}</span>
+    </div>
+  `).join("");
+
+  $("meta-netting-box").innerHTML = `
+    <div>
+      <strong>🔀 Trade Netting Savings:</strong>
+      <span style="color:var(--text-muted)">Turnover ลดจาก</span> <span class="num">${fmtNum(net.unnetted_turnover_pct, 0, "%")}</span>
+      <span style="color:var(--text-muted)">→</span> <span class="num text-emerald">${fmtNum(net.netted_turnover_pct, 0, "%")}/ปี</span>
+    </div>
+    <span class="badge badge-pass">ประหยัด ${fmtNum(net.reduction_pct, 1, "%")} (~${fmtNum(net.fee_saved_bps_yr, 1)} bps/ปี)</span>
+  `;
+
+  // 5-Regime Scorecard Chart & Table
+  const sc = rep.regime_scorecard || [];
+  $("meta-regime-wins-chip").textContent = `Outperform / Risk-Adj Beat SPY: ${rep.regime_wins || 0}/${sc.length} ช่วงตลาด`;
+  $("meta-regime-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>สภาวะตลาด</th>
+        <th class="num">Meta %</th>
+        <th class="num">SPY %</th>
+        <th class="num">Meta Sh</th>
+        <th class="num">Meta DD%</th>
+        <th class="num">SPY DD%</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${sc.map((r) => `
+        <tr>
+          <td><strong>${r.regime_name}</strong></td>
+          <td class="num ${r.meta_cagr_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.meta_cagr_pct, 2, "%")}</td>
+          <td class="num">${fmtSigned(r.spy_cagr_pct, 2, "%")}</td>
+          <td class="num text-cyan">${fmtNum(r.meta_sharpe, 2)}</td>
+          <td class="num text-emerald">${fmtNum(r.meta_mdd_pct, 1, "%")}</td>
+          <td class="num text-rose">${fmtNum(r.spy_mdd_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-meta-regimes");
+      if (!ch || !sc.length) return;
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+        legend: { top: 0, right: 8, textStyle: { color: "#94a3b8", fontSize: 11 }, data: ["Omni Meta (Ann%)", "SPY Benchmark (Ann%)"] },
+        grid: { left: 46, right: 14, top: 30, bottom: 38 },
+        xAxis: {
+          type: "category",
+          data: sc.map((r) => r.regime_name.split("(")[0].trim()),
+          axisLabel: { color: "#94a3b8", fontSize: 10.5 },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          {
+            name: "Omni Meta (Ann%)",
+            type: "bar",
+            barMaxWidth: 26,
+            itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] },
+            data: sc.map((r) => r.meta_cagr_pct),
+          },
+          {
+            name: "SPY Benchmark (Ann%)",
+            type: "bar",
+            barMaxWidth: 26,
+            itemStyle: { color: "#64748b", borderRadius: [4, 4, 0, 0] },
+            data: sc.map((r) => r.spy_cagr_pct),
+          },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("btn-meta-simulate")?.addEventListener("click", simulateMetaStrategy);
+
+// ===========================================================================
+// Ray Dalio All Weather Portfolio Live Allocation & 9-Metric Macro Watchlist
+// ===========================================================================
+async function loadAllWeatherReport() {
+  try {
+    const rep = await apiFetch("/api/all-weather/report");
+    STATE.allWeatherReport = rep;
+    renderAllWeatherReport(rep);
+  } catch (err) {
+    if ($("aw-season-badge")) $("aw-season-badge").textContent = "โหลด All Weather ไม่สำเร็จ";
+  }
+}
+
+function renderAllWeatherReport(rep) {
+  if (!rep || !$("aw-quadrant-grid")) return;
+  const season = rep.season || {};
+  const allocs = rep.allocations || [];
+  const summary = rep.allocation_summary || {};
+  const watch = rep.watchlist || [];
+  const wCounts = rep.watchlist_counts || {};
+  const btList = rep.backtest_comparison || [];
+
+  const dynBt = btList.find((b) => b.id === "dalio_all_weather_dynamic") || {};
+  $("aw-season-badge").className = `badge ${season.badge_class || "badge-grade"}`;
+  $("aw-season-badge").textContent = `ฤดูปัจจุบัน: ${season.name_th?.split(":")[1]?.trim() || season.active_id || "-"}`;
+  $("aw-date-badge").textContent = `ข้อมูล ณ ${rep.as_of_date || "-"}`;
+  if ($("aw-dynamic-gate-badge") && dynBt.score !== undefined) {
+    $("aw-dynamic-gate-badge").className = `badge ${dynBt.passed ? "badge-pass" : "badge-fail"}`;
+    $("aw-dynamic-gate-badge").textContent = `Dynamic Risk Parity: ${dynBt.passed ? "✓ 5-GATE PASS" : "✕ FAIL"} (${dynBt.score}/${dynBt.max_score})`;
+  }
+
+  $("aw-quadrant-grid").innerHTML = (season.quadrants || []).map((q) => `
+    <div class="aw-quad ${q.is_current ? "active" : ""}">
+      <div class="aw-quad-title">${q.is_current ? "★ " : ""}${q.name_th.split(":")[1]?.trim() || q.name_th}</div>
+      <div class="aw-quad-meta">Growth: ${q.growth} • Inflation: ${q.inflation}</div>
+      <div class="aw-quad-winners">${q.winners_th}</div>
+    </div>
+  `).join("");
+
+  $("aw-diagnosis-text").textContent = season.diagnosis_th || "";
+
+  $("aw-bt-compare").innerHTML = btList.map((b) => `
+    <div class="aw-bt-mini ${b.passed ? "passed" : ""}">
+      <div class="panel-header-mini" style="margin-bottom:6px;">
+        <strong style="font-size:12px;">${b.id === "dalio_all_weather_dynamic" ? "Dynamic Risk Parity" : "Classic Fixed (30/40/15)"}</strong>
+        <span class="badge ${b.passed ? "badge-pass" : "badge-fail"}">${b.passed ? "PASS" : "FAIL"} (${b.score}/${b.max_score})</span>
+      </div>
+      <div style="font-size:11.5px; color:var(--text-muted); line-height:1.6;">
+        CAGR: <strong class="num text-emerald">${fmtNum(b.cagr_pct, 2, "%")}</strong> • Sharpe: <strong class="num text-cyan">${fmtNum(b.sharpe, 2)}</strong><br/>
+        OOS Sh: <strong class="num">${fmtNum(b.oos_sharpe, 2)}</strong> • MaxDD: <strong class="num text-rose">${fmtNum(b.max_drawdown_pct, 2, "%")}</strong><br/>
+        Calmar: <strong class="num">${fmtNum(b.calmar, 2)}</strong> • Alpha: <strong class="num">${fmtSigned(b.alpha_ann_pct, 2, "%")}</strong> • Beta: <strong class="num">${fmtNum(b.beta_mkt, 2)}</strong>
+      </div>
+    </div>
+  `).join("");
+
+  $("aw-alloc-mode-note").textContent = `100% เงินสด: ${fmtNum(summary.dynamic_cash_gross_pct, 1, "%")} | 10%-Vol Gross: ${fmtNum(summary.dynamic_levered_gross_pct, 1, "%")} (SHY ${fmtSigned(summary.dynamic_financing_pct, 1, "%")})`;
+
+  $("aw-alloc-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>สินทรัพย์</th>
+        <th class="num">Classic</th>
+        <th class="num text-emerald">Dynamic (100% เงินสด)</th>
+        <th class="num text-cyan">Dynamic (10% Vol)</th>
+        <th class="num">Vol 60d</th>
+        <th>Trend &gt; SMA150</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${allocs.map((a) => `
+        <tr>
+          <td title="${a.season_role_th}">
+            <strong style="color:${a.color};">${a.ticker}</strong>
+            <div style="font-size:10.5px; color:var(--text-dim);">${a.name_th}</div>
+          </td>
+          <td class="num">${fmtNum(a.classic_pct, 1, "%")}</td>
+          <td class="num text-emerald"><strong>${fmtNum(a.dynamic_cash_pct, 1, "%")}</strong></td>
+          <td class="num text-cyan">${fmtSigned(a.dynamic_levered_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(a.vol_60d_pct, 1, "%")}</td>
+          <td>${a.ticker === "SHY" ? `<span class="badge badge-branch">Cash / Financing</span>` : (a.above_sma150 ? `<span class="badge badge-pass">↑ ขาขึ้น</span>` : `<span class="badge badge-fail">↓ ต่ำกว่า SMA</span>`)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  $("aw-watchlist-counts").innerHTML = `
+    <span class="badge badge-fail">แจ้งเตือน (Alert): ${wCounts.ALERT ?? 0}</span>
+    <span class="badge badge-grade">เฝ้าระวัง (Watch): ${wCounts.WATCH ?? 0}</span>
+    <span class="badge badge-pass">ปกติ (OK): ${wCounts.OK ?? 0}</span>
+  `;
+
+  $("aw-watchlist-grid").innerHTML = watch.map((w) => {
+    const st = String(w.status || "OK").toUpperCase();
+    const cls = st === "ALERT" ? "aw-status-alert" : (st === "WATCH" ? "aw-status-watch" : "aw-status-ok");
+    const badgeCls = st === "ALERT" ? "badge-fail" : (st === "WATCH" ? "badge-grade" : "badge-pass");
+    const valCls = st === "ALERT" ? "text-rose" : (st === "WATCH" ? "text-amber" : "text-emerald");
+    return `
+      <div class="aw-watch-card ${cls}">
+        <div class="aw-watch-top">
+          <div>
+            <strong style="font-size:12.5px;">${w.name_en}</strong>
+            <div style="font-size:11px; color:var(--text-dim);">${w.name_th}</div>
+          </div>
+          <span class="badge ${badgeCls}">${w.status_label_th}</span>
+        </div>
+        <div class="aw-watch-val-row">
+          <span class="aw-watch-val ${valCls}">${w.value_display}</span>
+          <span style="font-size:11px; color:var(--text-muted);">${w.delta_6m_display}</span>
+        </div>
+        <div style="font-size:11px; color:var(--cyan);">${w.threshold_th}</div>
+        <div style="font-size:11.5px; color:var(--text-muted); line-height:1.45;">${w.action_th}</div>
+      </div>
+    `;
+  }).join("");
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-all-weather-alloc");
+      if (!ch || !allocs.length) return;
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+        legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 11 }, data: ["Dynamic (100% Cash)", "Dynamic (10% Vol)", "Classic (30/40/15)"] },
+        grid: { left: 42, right: 14, top: 30, bottom: 26 },
+        xAxis: { type: "category", data: allocs.map((a) => a.ticker), axisLabel: { color: "#cbd5e1", fontSize: 11 } },
+        yAxis: {
+          type: "value",
+          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          {
+            name: "Dynamic (100% Cash)",
+            type: "bar",
+            barMaxWidth: 20,
+            itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] },
+            data: allocs.map((a) => a.dynamic_cash_pct),
+          },
+          {
+            name: "Dynamic (10% Vol)",
+            type: "bar",
+            barMaxWidth: 20,
+            itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] },
+            data: allocs.map((a) => a.dynamic_levered_pct),
+          },
+          {
+            name: "Classic (30/40/15)",
+            type: "bar",
+            barMaxWidth: 20,
+            itemStyle: { color: "#f59e0b", borderRadius: [4, 4, 0, 0] },
+            data: allocs.map((a) => a.classic_pct),
+          },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("btn-jump-all-weather")?.addEventListener("click", async () => {
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.allWeatherReport) {
+    await loadAllWeatherReport();
+  } else {
+    renderAllWeatherReport(STATE.allWeatherReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("all-weather-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 120);
+});
+
+// ===========================================================================
+// 6-Tier Risk x Drawdown Classification & High-Return Rescued Strategies View
+// ===========================================================================
+function _sortTierStrategies(list, sortKey) {
+  const arr = [...list];
+  if (sortKey === "sharpe") arr.sort((a, b) => (b.full.sharpe || -99) - (a.full.sharpe || -99));
+  else if (sortKey === "oos") arr.sort((a, b) => (b.out_of_sample?.sharpe || -99) - (a.out_of_sample?.sharpe || -99));
+  else if (sortKey === "dd") arr.sort((a, b) => (b.full.max_drawdown_pct || -100) - (a.full.max_drawdown_pct || -100));
+  else if (sortKey === "calmar") arr.sort((a, b) => (b.full.calmar || -99) - (a.full.calmar || -99));
+  else arr.sort((a, b) => (b.full.cagr_pct || -99) - (a.full.cagr_pct || -99));
+  return arr;
+}
+
+function _buildTierStrategyCardHtml(s) {
+  const rp = s.risk_profile || {};
+  const statusBadge = s.passed
+    ? `<span class="badge badge-pass">✓ PASS (${s.score}/5)</span>`
+    : `<span class="badge badge-fail">✕ FAIL (${s.score}/5)</span>`;
+  const failReason = !s.passed && s.evaluation?.failure_reasons_th?.length
+    ? `<div style="font-size:11px;color:var(--rose);">${s.evaluation.failure_reasons_th[0]}</div>`
+    : "";
+  const sleeveTip = rp.suggested_sleeve_pct && rp.suggested_sleeve_pct < 100
+    ? `<div class="tier-sleeve-tip">💡 <strong>แนะนำจัดขนาดพอร์ต ≤ ${rp.suggested_sleeve_pct}%</strong> (ใช้เป็นพอร์ตเสริม Satellite เพื่อคุม MaxDD ระดับพอร์ตรวมให้อยู่ราว -20%)</div>`
+    : "";
+
+  return `
+    <article class="stock-card" style="border-top: 3px solid ${rp.tier_color || "#38bdf8"};">
+      <div class="stock-card-head">
+        <div>
+          <div class="badge-group" style="margin-bottom: 6px;">
+            ${statusBadge}
+            ${riskTierBadgeHtml(rp)}
+            ${rescueBadgeHtml(rp)}
+            ${aiBadgeHtml(s.id)}
+            ${lsBadgeHtml(s.is_bidirectional)}
+          </div>
+          <h3 class="card-title-en">${s.name_en}</h3>
+          <p class="card-title-th">${s.name_th}</p>
+        </div>
+      </div>
+
+      <div class="mini-metrics" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+        <div><div class="mini-metric-label">CAGR</div><div class="mini-metric-val ${s.full.cagr_pct >= 6 ? "text-emerald" : ""}">${fmtNum(s.full.cagr_pct, 2, "%")}</div></div>
+        <div><div class="mini-metric-label">Ann Vol</div><div class="mini-metric-val text-amber">${fmtNum(s.full.ann_vol_pct, 2, "%")}</div></div>
+        <div><div class="mini-metric-label">Max DD</div><div class="mini-metric-val ${s.full.max_drawdown_pct >= -20 ? "text-emerald" : "text-rose"}">${fmtNum(s.full.max_drawdown_pct, 2, "%")}</div></div>
+        <div><div class="mini-metric-label">Sharpe</div><div class="mini-metric-val text-cyan">${fmtNum(s.full.sharpe, 2)}</div></div>
+        <div><div class="mini-metric-label">OOS Sh</div><div class="mini-metric-val">${fmtNum(s.out_of_sample?.sharpe, 2)}</div></div>
+        <div><div class="mini-metric-label">Calmar</div><div class="mini-metric-val">${fmtNum(s.full.calmar, 2)}</div></div>
+      </div>
+
+      ${failReason}
+      ${sleeveTip}
+      <p class="card-intuition" style="margin-top:4px;">${s.intuition_th}</p>
+
+      <div class="card-footer">
+        <span class="badge badge-branch">${s.branch_name_th.split("(")[0].trim()}</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('${s.id}')">เจาะลึก &amp; จำลอง →</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderRiskTiersView() {
+  const ov = STATE.overview;
+  if (!ov || !$("tiers-matrix-grid")) return;
+  const tiers = ov.risk_tiers || [];
+  const strategies = ov.strategies || [];
+  const summary = ov.summary || {};
+  const thresholds = ov.risk_tier_thresholds || { vol_low_max: 8.5, vol_med_max: 11.5, dd_low_max: 20.0, strict_dd_limit: 25.0 };
+
+  if ($("tiers-badge-pass")) $("tiers-badge-pass").textContent = `✓ PASS 5 ข้อ: ${summary.passed_count ?? 0}`;
+  if ($("tiers-badge-rescued")) $("tiers-badge-rescued").textContent = `💎 กำไรดีที่ถูกปัดตก: ${summary.high_return_dd_reject_count ?? 0}`;
+  if ($("tiers-badge-nearmiss")) $("tiers-badge-nearmiss").textContent = `✨ เฉียดเกณฑ์ (4/5): ${summary.near_miss_count ?? 0}`;
+  if ($("tiers-badge-total")) $("tiers-badge-total").textContent = `ทั้งหมด: ${summary.total_tested ?? strategies.length}`;
+
+  // 6-Card Matrix
+  $("tiers-matrix-grid").innerHTML = tiers.map((t) => {
+    const isAct = STATE.selectedRiskTier === t.id;
+    return `
+      <button type="button" class="tier-matrix-card ${isAct ? "active" : ""}" data-tier-id="${t.id}" style="--tier-color:${t.color}">
+        <div class="tier-matrix-top">
+          <span class="tier-matrix-title">${t.icon} ${t.name_en}</span>
+          <span class="badge badge-grade">${t.count} ตัว</span>
+        </div>
+        <div style="font-size:12px;font-weight:600;color:${t.color};">${t.name_th}</div>
+        <div class="tier-matrix-rule">${t.rule}</div>
+        <div class="tier-matrix-stats">
+          <div><div style="color:var(--text-dim)">ผ่าน/กู้คืน</div><strong>${t.passed_count} / <span class="text-amber">${t.rescued_count}</span></strong></div>
+          <div><div style="color:var(--text-dim)">CAGR เฉลี่ย</div><strong class="text-emerald">${fmtNum(t.avg_cagr_pct, 1, "%")}</strong></div>
+          <div><div style="color:var(--text-dim)">Vol เฉลี่ย</div><strong class="text-amber">${fmtNum(t.avg_vol_pct, 1, "%")}</strong></div>
+          <div><div style="color:var(--text-dim)">MaxDD เฉลี่ย</div><strong class="text-rose">${fmtNum(t.avg_max_dd_pct, 1, "%")}</strong></div>
+        </div>
+        <div class="tier-matrix-fit">${t.investor_fit_th}</div>
+        <div style="font-size:11px;color:var(--text-dim);">นำกลุ่ม: <strong style="color:var(--text)">${t.top_strategy}</strong> (${fmtNum(t.top_cagr_pct, 1, "%")})</div>
+      </button>
+    `;
+  }).join("");
+
+  $("tiers-matrix-grid").querySelectorAll(".tier-matrix-card").forEach((el) => {
+    el.addEventListener("click", () => {
+      const tid = el.dataset.tierId;
+      STATE.selectedRiskTier = STATE.selectedRiskTier === tid ? null : tid;
+      renderRiskTiersView();
+    });
+  });
+
+  // Mode Pills state
+  document.querySelectorAll("#tiers-mode-pills [data-tier-mode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tierMode === STATE.tiersFilterMode);
+  });
+
+  // Filter & Render Groups / Filtered Cards
+  let pool = [...strategies];
+  if (STATE.tiersFilterMode === "rescued") pool = pool.filter((s) => s.risk_profile?.is_rescued);
+  else if (STATE.tiersFilterMode === "passed") pool = pool.filter((s) => s.passed);
+  if (STATE.selectedRiskTier) pool = pool.filter((s) => s.risk_profile?.tier_id === STATE.selectedRiskTier);
+
+  const selectedMeta = tiers.find((t) => t.id === STATE.selectedRiskTier);
+  const modeDesc = STATE.tiersFilterMode === "rescued"
+    ? "กำไรดีที่ถูกปัดตก + เฉียดเกณฑ์"
+    : (STATE.tiersFilterMode === "passed" ? "ผ่านเกณฑ์ 5 ข้อ" : "ทุกกลยุทธ์");
+  if ($("tiers-active-label")) {
+    $("tiers-active-label").textContent = selectedMeta
+      ? `${selectedMeta.icon} ${selectedMeta.name_en} (${modeDesc}: ${pool.length} ตัว)`
+      : `${modeDesc}: ${pool.length} ตัว`;
+  }
+
+  const container = $("tiers-cards-container");
+  if (!STATE.selectedRiskTier && STATE.tiersFilterMode === "all") {
+    container.innerHTML = tiers.map((t) => {
+      const tItems = _sortTierStrategies(
+        pool.filter((s) => s.risk_profile?.tier_id === t.id),
+        STATE.tiersSortBy,
+      );
+      if (!tItems.length) return "";
+      return `
+        <section class="tier-group-section">
+          <div class="tier-group-header" style="--tier-color:${t.color}">
+            <div>
+              <strong style="font-size:15px;">${t.icon} ${t.name_en} — ${t.name_th}</strong>
+              <span class="badge badge-grade" style="margin-left:8px;">${tItems.length} กลยุทธ์</span>
+              <span class="tier-matrix-rule" style="margin-left:8px;">(${t.rule})</span>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${t.investor_fit_th}</div>
+            </div>
+            <div style="font-size:12px;color:var(--text-dim);">
+              เฉลี่ย CAGR <strong class="text-emerald">${fmtNum(t.avg_cagr_pct, 1, "%")}</strong> • MaxDD <strong class="text-rose">${fmtNum(t.avg_max_dd_pct, 1, "%")}</strong>
+            </div>
+          </div>
+          <div class="tier-cards-grid">${tItems.map(_buildTierStrategyCardHtml).join("")}</div>
+        </section>
+      `;
+    }).join("");
+  } else {
+    const sorted = _sortTierStrategies(pool, STATE.tiersSortBy);
+    container.innerHTML = sorted.length
+      ? `<div class="tier-cards-grid">${sorted.map(_buildTierStrategyCardHtml).join("")}</div>`
+      : `<div class="panel-card"><p class="panel-sub">ไม่พบกลยุทธ์ในเงื่อนไขที่เลือก</p></div>`;
+  }
+
+  // ECharts 6-Zone Quadrant Scatter (Volatility vs |MaxDD|)
+  if ($("view-tiers")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-risk-dd-matrix");
+      if (!ch) return;
+      const pts = strategies.map((s) => {
+        const rp = s.risk_profile || {};
+        const cagr = Number(s.full?.cagr_pct || 0);
+        const ddAbs = Math.abs(Number(s.full?.max_drawdown_pct || 0));
+        const vol = Number(s.full?.ann_vol_pct || 0);
+        return {
+          name: s.name_en,
+          sid: s.id,
+          value: [Number(ddAbs.toFixed(2)), Number(vol.toFixed(2)), Number(cagr.toFixed(2))],
+          itemStyle: {
+            color: s.passed ? "#10b981" : (rp.is_rescued ? "#f59e0b" : "#64748b"),
+            borderColor: rp.tier_color || "#e2e8f0",
+            borderWidth: rp.is_rescued || s.passed ? 2 : 1,
+          },
+          symbolSize: Math.max(11, Math.min(30, 10 + Math.max(cagr, 0) * 1.15)),
+          metaInfo: {
+            tier: `${rp.tier_icon || ""} ${rp.tier_name_en || ""}`,
+            sharpe: s.full?.sharpe,
+            oos: s.out_of_sample?.sharpe,
+            status: s.passed ? "PASS 5/5" : (rp.rescue_label_th || `FAIL (${s.score}/5)`),
+          },
+        };
+      });
+
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "item",
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 12 },
+          formatter: (p) => {
+            const d = p.data;
+            const m = d.metaInfo || {};
+            return `<strong>${d.name}</strong><br/>กลุ่ม: ${m.tier}<br/>สถานะ: ${m.status}<br/>CAGR: ${d.value[2]}% • Vol: ${d.value[1]}% • MaxDD: -${d.value[0]}%<br/>Sharpe: ${m.sharpe} • OOS: ${m.oos}`;
+          },
+        },
+        grid: { left: 54, right: 24, top: 28, bottom: 42 },
+        xAxis: {
+          name: "|Max Drawdown| (%)",
+          nameLocation: "middle",
+          nameGap: 26,
+          min: 0,
+          max: Math.max(42, Math.ceil(Math.max(...pts.map((p) => p.value[0]), 40) + 4)),
+          axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        yAxis: {
+          name: "Ann Volatility (%)",
+          min: 0,
+          max: Math.max(18, Math.ceil(Math.max(...pts.map((p) => p.value[1]), 16) + 3)),
+          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          {
+            type: "scatter",
+            data: pts,
+            markLine: {
+              silent: true,
+              symbol: "none",
+              label: { color: "#94a3b8", fontSize: 10.5 },
+              data: [
+                { xAxis: thresholds.dd_low_max || 20, lineStyle: { color: "#38bdf8", type: "dashed" }, label: { formatter: "DD -20%" } },
+                { xAxis: thresholds.strict_dd_limit || 25, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "Gate -25%" } },
+                { yAxis: thresholds.vol_low_max || 8.5, lineStyle: { color: "#94a3b8", type: "dotted" }, label: { formatter: "Vol 8.5%" } },
+                { yAxis: thresholds.vol_med_max || 11.5, lineStyle: { color: "#f59e0b", type: "dotted" }, label: { formatter: "Vol 11.5%" } },
+              ],
+            },
+          },
+        ],
+      }, true);
+      ch.off("click");
+      ch.on("click", (params) => {
+        if (params?.data?.sid) openStrategyModal(params.data.sid);
+      });
+      ch.resize();
+    });
+  }
+}
+
+document.querySelectorAll("#tiers-mode-pills [data-tier-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    STATE.tiersFilterMode = btn.dataset.tierMode;
+    renderRiskTiersView();
+  });
+});
+
+$("tiers-sort-select")?.addEventListener("change", (e) => {
+  STATE.tiersSortBy = e.target.value || "cagr";
+  renderRiskTiersView();
+});
+
+$("btn-clear-tier-filter")?.addEventListener("click", () => {
+  STATE.selectedRiskTier = null;
+  STATE.tiersFilterMode = "all";
+  renderRiskTiersView();
+});
+
+$("btn-tiers-show-rescued")?.addEventListener("click", () => {
+  STATE.selectedRiskTier = null;
+  STATE.tiersFilterMode = "rescued";
+  renderRiskTiersView();
+});
+
+$("btn-tiers-show-all")?.addEventListener("click", () => {
+  STATE.selectedRiskTier = null;
+  STATE.tiersFilterMode = "all";
+  renderRiskTiersView();
+});
+
+$("btn-jump-risk-tiers")?.addEventListener("click", () => {
+  STATE.selectedRiskTier = null;
+  STATE.tiersFilterMode = "rescued";
+  const tiersTab = document.querySelector('.nav-tab[data-view="tiers"]');
+  if (tiersTab) tiersTab.click();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+// ===========================================================================
+// Antigravity Uncorrelated 5-Engine Exness Nexus Panel
+// ===========================================================================
+async function loadExnessNexusReport() {
+  try {
+    const rep = await apiFetch("/api/exness-nexus/report");
+    STATE.exnessNexusReport = rep;
+    renderExnessNexusReport(rep);
+  } catch (err) {
+    if ($("nexus-gate-badge")) $("nexus-gate-badge").textContent = "โหลด Nexus ไม่สำเร็จ";
+  }
+}
+
+function renderExnessNexusReport(rep) {
+  if (!rep || !$("nexus-kpis-grid")) return;
+  const cc = rep.cost_comparison || {};
+  const m10 = cc.strict_gate_10bps || {};
+  const m4 = cc.exness_raw_4bps || {};
+  const corr = rep.correlation || {};
+  const net = rep.netting || {};
+  const engines = rep.engines || [];
+  const positions = rep.live_positions || [];
+
+  $("nexus-gate-badge").className = `badge ${m10.passed ? "badge-pass" : "badge-fail"}`;
+  $("nexus-gate-badge").textContent = `${m10.passed ? "✓ PASS 5/5 (10 bps)" : "✕ FAIL"} (${m10.score}/${m10.max_score} • ${m10.grade})`;
+  $("nexus-corr-badge").textContent = `Mean |ρ|: ${fmtNum(corr.mean_abs_corr, 3)} • IDM: ${fmtNum(corr.idm, 2)}x`;
+  $("nexus-netting-badge").textContent = `Trade Netting: ลด Turnover ${fmtNum(net.reduction_pct, 1, "%")}`;
+  if ($("nexus-date-chip")) $("nexus-date-chip").textContent = `อัปเดต ณ ${rep.as_of_date || "-"}`;
+
+  const kpis = [
+    ["Exness Raw (4 bps/side)", `${fmtNum(m4.cagr_pct, 2, "%")} • Sh ${fmtNum(m4.sharpe, 2)}`, `OOS (2020+): Sh ${fmtNum(m4.oos_sharpe, 2)} • Calmar ${fmtNum(m4.calmar, 2)}`, "text-emerald"],
+    ["Strict AlphaVault Gate (10 bps)", `${fmtNum(m10.cagr_pct, 2, "%")} • Sh ${fmtNum(m10.sharpe, 2)}`, `OOS (2020+): Sh ${fmtNum(m10.oos_sharpe, 2)} • Alpha ${fmtSigned(m10.alpha_ann_pct, 2, "%")}`, "text-cyan"],
+    ["Max Drawdown / Equity Beta", `${fmtNum(m4.max_drawdown_pct, 2, "%")} (4bps) / ${fmtNum(m10.max_drawdown_pct, 2, "%")}`, `Beta ${fmtNum(m10.beta_mkt, 2)} vs SPY • Vol ${fmtNum(m10.ann_vol_pct, 2, "%")}`, "text-amber"],
+    ["Orthogonal Diversification (IDM)", `${fmtNum(corr.idm, 2)}x • |ρ| = ${fmtNum(corr.mean_abs_corr, 3)}`, `Max |ρ| ${fmtNum(corr.max_abs_corr, 3)} • 5 อิสระข้าม 9 สินทรัพย์`, "text-indigo"],
+  ];
+  $("nexus-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, cls]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${cls}" style="font-size:19px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  $("nexus-engines-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>เครื่องยนต์</th>
+        <th class="num">HRP%</th>
+        <th class="num">CAGR%</th>
+        <th class="num">Sh (10/4 bps)</th>
+        <th class="num">OOS</th>
+        <th class="num">MaxDD%</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${engines.map((e) => `
+        <tr>
+          <td>
+            <strong style="color:${e.color};">${e.short}</strong>
+            <div style="font-size:10.5px;color:var(--text-dim);">${e.assets.join(", ")}</div>
+          </td>
+          <td class="num"><strong>${fmtNum(e.hrp_weight_pct, 1, "%")}</strong></td>
+          <td class="num text-emerald">${fmtNum(e.cagr_10bps_pct, 2, "%")}</td>
+          <td class="num text-cyan">${fmtNum(e.sharpe_10bps, 2)} / ${fmtNum(e.sharpe_4bps, 2)}</td>
+          <td class="num">${fmtNum(e.oos_sharpe_10bps, 2)}</td>
+          <td class="num text-rose">${fmtNum(e.max_dd_10bps_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+
+  $("nexus-positions-table").innerHTML = `
+    <thead>
+      <tr>
+        <th>คู่ Exness</th>
+        <th>ทิศทางสุทธิ</th>
+        <th class="num">ขนาด / $10k</th>
+        <th>แรงส่งจากเครื่องยนต์</th>
+        <th class="num">Vol 60d</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${positions.map((p) => {
+        const badgeCls = p.side === "BUY" ? "badge-pass" : (p.side === "SELL" ? "badge-fail" : "badge-branch");
+        const sideLabel = p.side === "FLAT" ? "FLAT (0%)" : `${p.side} ${fmtSigned(p.net_weight_pct, 1, "%")}`;
+        const contribsHtml = (p.contributors || []).length
+          ? p.contributors.map((c) => `<span class="nexus-contrib-chip">${c.short}: ${fmtSigned(c.weight_pct, 1, "%")}</span>`).join("")
+          : `<span style="font-size:11px;color:var(--text-dim);">รอสัญญาณชัดเจน</span>`;
+        return `
+          <tr>
+            <td>
+              <strong>${p.symbol}</strong>
+              <div style="font-size:10.5px;color:var(--text-dim);">${p.asset_class_th} • $${Number(p.price_last).toLocaleString()}</div>
+            </td>
+            <td><span class="badge ${badgeCls}">${sideLabel}</span></td>
+            <td class="num">$${Number(p.notional_per_10k_usd || 0).toLocaleString()}</td>
+            <td>${contribsHtml}</td>
+            <td class="num">${fmtNum(p.vol_60d_pct, 1, "%")}</td>
+          </tr>
+        `;
+      }).join("")}
+    </tbody>
+  `;
+
+  $("nexus-netting-box").innerHTML = `
+    <div>
+      <strong>🔀 Trade Netting Across 5 Engines:</strong>
+      <span style="color:var(--text-muted)">Turnover ลดจาก</span> <span class="num">${fmtNum(net.unnetted_turnover_pct, 0, "%")}</span>
+      <span style="color:var(--text-muted)">→</span> <span class="num text-emerald">${fmtNum(net.netted_turnover_pct, 0, "%")}/ปี</span>
+    </div>
+    <span class="badge badge-pass">ลดต้นทุนเทรด ${fmtNum(net.reduction_pct, 1, "%")} (ประหยัด ~${fmtNum(net.fee_saved_4bps_yr, 1)} bps/ปี @4bps)</span>
+  `;
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-nexus-corr");
+      if (!ch || !corr.labels?.length || !corr.matrix?.length) return;
+      const heatData = [];
+      for (let r = 0; r < corr.labels.length; r++) {
+        for (let c = 0; c < corr.labels.length; c++) {
+          heatData.push([c, r, corr.matrix[r][c]]);
+        }
+      }
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          position: "top",
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          formatter: (p) => `${corr.labels[p.value[1]]} ↔ ${corr.labels[p.value[0]]}<br/>Correlation ρ: <strong>${Number(p.value[2]).toFixed(3)}</strong>`,
+        },
+        grid: { left: 108, right: 16, top: 14, bottom: 42 },
+        xAxis: { type: "category", data: corr.labels, axisLabel: { color: "#cbd5e1", fontSize: 10, rotate: 16 } },
+        yAxis: { type: "category", data: corr.labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+        visualMap: {
+          min: -0.4,
+          max: 1.0,
+          show: false,
+          inRange: { color: ["#38bdf8", "#0f172a", "#f59e0b", "#ef4444"] },
+        },
+        series: [
+          {
+            type: "heatmap",
+            data: heatData,
+            label: {
+              show: true,
+              color: "#e2e8f0",
+              fontSize: 10.5,
+              formatter: (p) => Number(p.value[2]).toFixed(2),
+            },
+            itemStyle: { borderColor: "#0b1220", borderWidth: 2 },
+          },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("btn-jump-exness-nexus")?.addEventListener("click", async () => {
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.exnessNexusReport) {
+    await loadExnessNexusReport();
+  } else {
+    renderExnessNexusReport(STATE.exnessNexusReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("exness-nexus-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 120);
+});
+
+// ===========================================================================
+// Live Auto-Sync Status Pill & Background Data-Version Polling
+// ===========================================================================
+function formatCountdownTh(sec) {
+  if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return "-";
+  const s = Math.max(0, Math.floor(Number(sec)));
+  if (s < 60) return `${s} วินาที`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} นาที`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM > 0 ? `${h} ชม. ${remM} น.` : `${h} ชั่วโมง`;
+}
+
+function renderAutoSyncPill(st) {
+  if (!st) return;
+  STATE.autoSyncStatus = st;
+  const pill = $("auto-sync-pill");
+  const txt = $("auto-sync-pill-text");
+  const nextEl = $("sync-next-run-text");
+  if (pill && txt) {
+    pill.classList.remove("syncing", "paused");
+    if (st.is_syncing) {
+      pill.classList.add("syncing");
+      txt.textContent = st.stage_th || "กำลังอัปเดตข้อมูล...";
+    } else if (!st.enabled) {
+      pill.classList.add("paused");
+      txt.textContent = "Auto-Sync OFF";
+    } else {
+      const rem = st.next_sync_in_sec;
+      txt.textContent = rem === 0 ? "Auto-Sync: รอบอัปเดตถึงกำหนด" : `Auto-Sync ON • อีก ${formatCountdownTh(rem)}`;
+    }
+    pill.title = `${st.feeds_online_count || 0}/${st.feeds_total_count || 10} Data Feeds ONLINE • v${st.data_version || 1} • คลิกเพื่อไปหน้า Data Hub`;
+  }
+  if (nextEl) {
+    if (st.is_syncing) {
+      nextEl.textContent = `สถานะตอนนี้: ${st.stage_th} (v${st.data_version || 1})`;
+    } else if (!st.enabled) {
+      nextEl.textContent = "ปิด Auto-Sync อัตโนมัติอยู่ (สามารถกดเปิดและบันทึกด้านล่างได้ทันที)";
+    } else {
+      nextEl.textContent = `รอบอัปเดตถัดไป: อีก ${formatCountdownTh(st.next_sync_in_sec)} • Data v${st.data_version || 1} • Auto-Backtest ${st.auto_rerun_backtests ? "เปิด" : "ปิด"}`;
+    }
+  }
+}
+
+async function pollAutoSyncStatus() {
+  try {
+    const st = await apiFetch("/api/auto-sync/status");
+    renderAutoSyncPill(st);
+    const newVer = Number(st.data_version || 1);
+    if (STATE.dataVersion === null) {
+      STATE.dataVersion = newVer;
+      return;
+    }
+    if (newVer > STATE.dataVersion) {
+      STATE.dataVersion = newVer;
+      await loadOverview();
+      await Promise.all([
+        loadSourcesOverview(),
+        loadGovernanceSummary(),
+        loadMetaStrategyReport(),
+        loadAllWeatherReport(),
+        loadExnessNexusReport(),
+        loadClenowAdaptiveReport(),
+        loadGlobalRotationReport(),
+        loadKellyCompounderReport(),
+        loadRebalanceTracker(),
+        refreshBrokerPlannerAfterSync(),
+        loadCatalogPapers(),
+      ]);
+      if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
+        buildMultiStrategyPortfolio();
+      }
+      showToast(`🔄 ข้อมูลตลาด 10 แหล่ง, USD/THB, กลยุทธ์, Rebalance Tracker และ DCA Planner อัปเดตอัตโนมัติแล้ว (v${newVer})`);
+    }
+  } catch (_) {}
+}
+
+$("auto-sync-pill")?.addEventListener("click", () => {
+  const srcTab = document.querySelector('.nav-tab[data-view="sources"]');
+  if (srcTab) srcTab.click();
+});
+
+// ===========================================================================
+// Boot
+// ===========================================================================
+async function loadOverview() {
+  STATE.overview = await apiFetch("/api/overview");
+  renderOverview();
+}
+
+// ===========================================================================
+// Clenow 2.0 Adaptive 11-GICS-Sector Panel Controller
+// ===========================================================================
+function _clwStatusBadgeHtml(status) {
+  const s = String(status || "ACTIVE").toUpperCase();
+  if (s === "ACTIVE") return `<span class="badge badge-pass">ACTIVE</span>`;
+  if (s === "PROBATION") return `<span class="badge badge-rescue">PROBATION</span>`;
+  if (s === "DEMOTED") return `<span class="badge badge-fail">DEMOTED</span>`;
+  if (s === "DELISTED") return `<span class="badge badge-fail">DELISTED</span>`;
+  return `<span class="badge badge-branch">${s}</span>`;
+}
+
+function _clwEventBadgeHtml(ev) {
+  const e = String(ev || "").toUpperCase();
+  if (e === "DELISTED") return `<span class="badge badge-fail">DELISTED</span>`;
+  if (e === "DEMOTED") return `<span class="badge badge-fail">DEMOTED</span>`;
+  if (e === "IPO_PROMOTED") return `<span class="badge badge-pass">IPO_PROMOTED</span>`;
+  if (e === "RECOVERED") return `<span class="badge badge-nearmiss">RECOVERED</span>`;
+  return `<span class="badge badge-branch">${e}</span>`;
+}
+
+async function loadClenowAdaptiveReport() {
+  if (!STATE.clenowAdaptiveReport && $("clenow-regime-banner")) {
+    $("clenow-regime-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณพอร์ต 11 อุตสาหกรรม (73 หุ้น) &amp; Bankruptcy Stress Test...</span>`;
+  }
+  try {
+    const rep = await apiFetch("/api/clenow-adaptive/report");
+    STATE.clenowAdaptiveReport = rep;
+    renderClenowAdaptiveReport(rep);
+  } catch (err) {
+    if ($("clenow-gate-badge")) $("clenow-gate-badge").textContent = "โหลด Clenow 2.0 ไม่สำเร็จ";
+    if ($("clenow-regime-banner")) {
+      $("clenow-regime-banner").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="text-rose" style="font-size:12px;">โหลด Clenow 2.0 ไม่สำเร็จ: ${err.message}</span>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadClenowAdaptiveReport()">↻ ลองโหลดอีกครั้ง</button>
+        </div>
+      `;
+    }
+  }
+}
+
+function _renderClenowSectorsTable(rep) {
+  const tbl = $("clenow-sectors-table");
+  if (!tbl || !rep) return;
+  const secFilter = STATE.clenowSectorFilter || "all";
+  const orderRank = { DELISTED: 0, DEMOTED: 1, PROBATION: 2, ACTIVE: 3, UNLISTED: 4 };
+  const rows = (rep.stock_snapshots || [])
+    .filter((r) => secFilter === "all" || r.sector_id === secFilter)
+    .slice()
+    .sort((a, b) => {
+      const ra = orderRank[a.status] ?? 9;
+      const rb = orderRank[b.status] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return Number(b.clenow_score || -999) - Number(a.clenow_score || -999);
+    });
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>หุ้น / กลุ่ม</th>
+        <th>สถานะ</th>
+        <th class="num">ราคา</th>
+        <th class="num">2Y DD</th>
+        <th class="num">vs SMA200</th>
+        <th class="num">Score</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr>
+          <td>
+            <strong style="color:${r.sector_color || "#38bdf8"};">${r.ticker}</strong>
+            <span style="font-size:10.5px;color:var(--text-dim);margin-left:4px;">${r.sector_name_th}</span>
+            ${r.note_th ? `<div style="font-size:10.5px;color:var(--text-muted);">${r.note_th}</div>` : ""}
+          </td>
+          <td>${_clwStatusBadgeHtml(r.status)}</td>
+          <td class="num">${r.price !== null ? `$${fmtNum(r.price, 2)}` : "-"}</td>
+          <td class="num ${r.dd_2y_pct <= -45 ? "text-rose" : "text-muted"}">${fmtNum(r.dd_2y_pct, 1, "%")}</td>
+          <td class="num ${r.vs_sma200_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.vs_sma200_pct, 1, "%")}</td>
+          <td class="num">${r.clenow_score !== null ? fmtNum(r.clenow_score, 2) : "-"}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+function _renderClenowLedgerTable(rep) {
+  const tbl = $("clenow-ledger-table");
+  if (!tbl || !rep) return;
+  const f = STATE.clenowEventFilter || "all";
+  const events = (rep.events || []).filter((e) => {
+    if (f === "all") return true;
+    if (f === "DEMOTED") return e.event === "DEMOTED" || e.event === "DELISTED";
+    return e.event === f;
+  });
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>วันที่เกิดเหตุ</th>
+        <th>หุ้นต้นทาง</th>
+        <th>อุตสาหกรรม</th>
+        <th>เหตุการณ์</th>
+        <th>สาเหตุเชิงปริมาณ (Causal)</th>
+        <th>การแทนที่ / จัดการพอร์ต</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${events.slice(0, 80).map((e) => `
+        <tr>
+          <td class="num" style="white-space:nowrap;">${e.date}</td>
+          <td><strong>${e.ticker}</strong></td>
+          <td style="font-size:11.5px;color:var(--text-muted);">${e.sector_name_th || e.sector_id}</td>
+          <td>${_clwEventBadgeHtml(e.event)}</td>
+          <td style="font-size:11.5px;color:var(--text-muted);">${e.reason_th}</td>
+          <td>
+            ${["DEMOTED", "DELISTED"].includes(e.event)
+              ? `<span class="badge badge-pass">→ แทนที่ด้วย ${e.replacement}</span>`
+              : `<span class="badge badge-branch">✓ ${e.replacement}</span>`}
+          </td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+function renderClenowAdaptiveReport(rep) {
+  if (!rep || !$("clenow-kpis-grid")) return;
+  const cmp = rep.comparison || {};
+  const v2 = cmp.adaptive_11sector || {};
+  const cls = cmp.classic_22stock || {};
+  const sc = rep.status_counts || {};
+  const st = rep.stress_test || {};
+  const reg = rep.regime || {};
+
+  if ($("clenow-gate-badge")) {
+    $("clenow-gate-badge").className = `badge ${v2.passed ? "badge-pass" : "badge-fail"}`;
+    $("clenow-gate-badge").textContent = `${v2.passed ? "✓ PASS" : "✕ FAIL"} ${v2.score}/${v2.max_score} • Grade ${v2.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
+  }
+  if ($("clenow-status-badge")) {
+    $("clenow-status-badge").textContent = `ACTIVE: ${sc.ACTIVE || 0} • PROBATION: ${sc.PROBATION || 0} • DEMOTED: ${(sc.DEMOTED || 0) + (sc.DELISTED || 0)} / ${rep.universe_size || 73}`;
+  }
+  if ($("clenow-date-chip")) {
+    $("clenow-date-chip").textContent = `ณ ${rep.as_of_date || "-"} • ${rep.sector_count || 11} GICS Sectors`;
+  }
+
+  const ddDiff = Number(v2.max_drawdown_pct || 0) - Number(cls.max_drawdown_pct || 0);
+  const kpis = [
+    ["Clenow 2.0 (11 Sectors • 73 หุ้น)", `${fmtNum(v2.cagr_pct, 2, "%")} CAGR • Sh ${fmtNum(v2.sharpe, 2)}`, `OOS (2020+): CAGR ${fmtNum(v2.oos_cagr_pct, 2, "%")} • Sh ${fmtNum(v2.oos_sharpe, 2)} • Calmar ${fmtNum(v2.calmar, 2)}`, "text-cyan"],
+    ["Max Drawdown (เทียบแบบเดิม 6 กลุ่ม)", `${fmtNum(v2.max_drawdown_pct, 2, "%")} (เดิม ${fmtNum(cls.max_drawdown_pct, 2, "%")})`, `ลด DD ลึกสุดลง ${fmtNum(Math.abs(ddDiff), 2, "%")} • Alpha ${fmtSigned(v2.alpha_ann_pct, 2, "%")}`, "text-emerald"],
+    ["ความครอบคลุมทั้ง 11 อุตสาหกรรม", `${rep.universe_size || 73} หุ้น / 11 GICS`, `Active ${sc.ACTIVE || 0} • Probation ${sc.PROBATION || 0} • ปลดตกชั้น/ล้มละลาย ${(sc.DEMOTED || 0) + (sc.DELISTED || 0)}`, "text-indigo"],
+    ["Bankruptcy Guard Stress Test", st?.protected ? `ลด DD ${fmtSigned(st.dd_saved_pct, 2, "%")}` : "พร้อมตรวจสอบ", st?.protected ? `Protected MaxDD ${fmtNum(st.protected.max_drawdown_pct, 2, "%")} vs Unprotected ${fmtNum(st.unprotected.max_drawdown_pct, 2, "%")}` : "-", "text-amber"],
+  ];
+  $("clenow-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, clsTxt]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${clsTxt}" style="font-size:18px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  // Sector pills
+  const pillsEl = $("clenow-sector-pills");
+  if (pillsEl) {
+    const secs = rep.sectors_summary || [];
+    const curF = STATE.clenowSectorFilter || "all";
+    pillsEl.innerHTML = [
+      `<button type="button" class="clw-sec-pill ${curF === "all" ? "active" : ""}" data-clw-sec="all" style="--sec-color:#38bdf8;">ทั้งหมด (${rep.universe_size || 73})</button>`,
+      ...secs.map((s) => `
+        <button type="button" class="clw-sec-pill ${curF === s.id ? "active" : ""}" data-clw-sec="${s.id}" style="--sec-color:${s.color};">
+          ${s.name_th} (${s.active_count}/${s.total_stocks})
+        </button>
+      `),
+    ].join("");
+    pillsEl.querySelectorAll("[data-clw-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        STATE.clenowSectorFilter = btn.dataset.clwSec;
+        pillsEl.querySelectorAll("[data-clw-sec]").forEach((b) => b.classList.toggle("active", b === btn));
+        _renderClenowSectorsTable(STATE.clenowAdaptiveReport);
+      });
+    });
+  }
+
+  _renderClenowSectorsTable(rep);
+  _renderClenowLedgerTable(rep);
+
+  // Regime banner + Current Holdings + Ready Leaders
+  if ($("clenow-regime-banner")) {
+    const holdsTxt = (rep.current_holdings || []).map((h) => `<strong>${h.ticker}</strong> ${fmtNum(h.weight_pct, 1, "%")}`).join(" • ");
+    $("clenow-regime-banner").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <span class="badge ${reg.spy_bull ? "badge-pass" : "badge-rescue"}">${reg.mode_th || "-"}</span>
+        <span style="font-size:11px;color:var(--text-dim);">SPY $${fmtNum(reg.spy_price, 2)} vs SMA200 $${fmtNum(reg.spy_sma200, 2)} (${fmtSigned(reg.spy_dist_pct, 1, "%")})</span>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);">พอร์ตจริง ณ ล่าสุด: ${holdsTxt || "-"}</div>
+    `;
+  }
+
+  if ($("clenow-live-table")) {
+    const leaders = rep.ready_leaders || [];
+    const topN = leaders.length || rep.params?.top_k || 8;
+    const maxSec = rep.params?.max_per_sector || 2;
+    if ($("clenow-live-heading")) {
+      $("clenow-live-heading").textContent = `📡 สถานะพอร์ตปัจจุบัน & หุ้นดาวรุ่งอันดับต้น (Top-${topN} Max ${maxSec}/Sector)`;
+    }
+    $("clenow-live-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>หุ้นดาวรุ่ง (Active Top-${topN})</th>
+          <th>อุตสาหกรรม</th>
+          <th class="num">Slope×R²</th>
+          <th class="num">Bull Target%</th>
+          <th class="num">ถือจริง%</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${leaders.map((l) => `
+          <tr>
+            <td class="num">${l.rank}</td>
+            <td><strong style="color:${l.sector_color};">${l.ticker}</strong></td>
+            <td style="font-size:11.5px;color:var(--text-muted);">${l.sector_name_th}</td>
+            <td class="num text-emerald">${fmtNum(l.clenow_score, 2)}</td>
+            <td class="num">${fmtNum(l.bull_target_weight_pct, 1, "%")}</td>
+            <td class="num ${l.actual_weight_pct > 0 ? "text-cyan" : "text-dim"}">${fmtNum(l.actual_weight_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("clenow-stress-box") && st?.protected && st?.unprotected) {
+    const tList = (st.targets || []).map((t) => `${t.ticker} (${t.year})`).join(", ");
+    $("clenow-stress-box").innerHTML = `
+      <div class="clenow-stress-col safe">
+        <div style="font-weight:700;color:#10b981;margin-bottom:4px;">🛡️ เปิด Daily Circuit + Auto-Replace</div>
+        <div>CAGR: <strong>${fmtNum(st.protected.cagr_pct, 2, "%")}</strong> • Sharpe: <strong>${fmtNum(st.protected.sharpe, 2)}</strong></div>
+        <div>MaxDD: <strong class="text-emerald">${fmtNum(st.protected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.protected.passed ? "✓ PASS" : "✕ FAIL"}</strong></div>
+        <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px;">หุ้นทดสอบล้มละลาย: ${tList || "-"}</div>
+      </div>
+      <div class="clenow-stress-col danger">
+        <div style="font-weight:700;color:#f43f5e;margin-bottom:4px;">⚠️ ปิดเบรกเกอร์ระหว่างเดือน</div>
+        <div>CAGR: <strong>${fmtNum(st.unprotected.cagr_pct, 2, "%")}</strong> • Sharpe: <strong>${fmtNum(st.unprotected.sharpe, 2)}</strong></div>
+        <div>MaxDD: <strong class="text-rose">${fmtNum(st.unprotected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.unprotected.passed ? "✓ PASS" : "✕ FAIL"}</strong></div>
+        <div style="font-size:10.5px;color:#fbbf24;margin-top:4px;">ประหยัดขาดทุน MaxDD ได้ +${fmtNum(st.dd_saved_pct, 2, "%")} &amp; CAGR +${fmtNum(st.cagr_saved_pct, 2, "%")}</div>
+      </div>
+    `;
+  } else if ($("clenow-stress-box")) {
+    $("clenow-stress-box").innerHTML = `<div style="font-size:12px;color:var(--text-dim);">ข้ามการทดสอบ Stress Test ในรอบจำลองเร็ว</div>`;
+  }
+
+  // ECharts 11-Sector Stacked Health Chart
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-clenow-sectors");
+      if (!ch || !(rep.sectors_summary || []).length) return;
+      const secs = rep.sectors_summary;
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        },
+        legend: {
+          top: 0,
+          textStyle: { color: "#cbd5e1", fontSize: 11 },
+        },
+        grid: { left: 32, right: 12, top: 32, bottom: 52 },
+        xAxis: {
+          type: "category",
+          data: secs.map((s) => `${s.etf}`),
+          axisLabel: { color: "#cbd5e1", fontSize: 10.5 },
+        },
+        yAxis: {
+          type: "value",
+          minInterval: 1,
+          axisLabel: { color: "#94a3b8" },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          { name: "Active", type: "bar", stack: "s", itemStyle: { color: "#10b981" }, data: secs.map((s) => s.active_count) },
+          { name: "Probation", type: "bar", stack: "s", itemStyle: { color: "#f59e0b" }, data: secs.map((s) => s.probation_count) },
+          { name: "Demoted/Delisted", type: "bar", stack: "s", itemStyle: { color: "#f43f5e" }, data: secs.map((s) => (s.demoted_count || 0) + (s.delisted_count || 0)) },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+document.querySelectorAll("#clenow-ledger-filters [data-clw-ev]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    STATE.clenowEventFilter = btn.dataset.clwEv;
+    document.querySelectorAll("#clenow-ledger-filters [data-clw-ev]").forEach((b) => {
+      b.className = b === btn ? "btn btn-primary btn-xs" : "btn btn-ghost btn-xs";
+    });
+    _renderClenowLedgerTable(STATE.clenowAdaptiveReport);
+  });
+});
+
+$("btn-clw-simulate")?.addEventListener("click", async () => {
+  const btn = $("btn-clw-simulate");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังคำนวณ 73 หุ้น / 11 อุตสาหกรรม...";
+  try {
+    const rep = await apiFetch("/api/clenow-adaptive/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        top_k: Number($("clw-top-k")?.value || 8),
+        max_per_sector: Number($("clw-max-sec")?.value || 2),
+        target_vol: Number($("clw-target-vol")?.value || 14),
+        demote_dd_hard: Number($("clw-demote-dd")?.value || -60),
+        circuit_stop: Number($("clw-circuit-stop")?.value || -18),
+        cost_bps: Number($("clw-cost-bps")?.value || 10),
+        include_stress: true,
+      }),
+    });
+    STATE.clenowAdaptiveReport = rep;
+    renderClenowAdaptiveReport(rep);
+    if (STATE.rebalanceTracker?.tracks?.clenow_11sec) {
+      Object.assign(STATE.rebalanceTracker.tracks.clenow_11sec, {
+        cagr_pct: rep.comparison?.adaptive_11sector?.cagr_pct,
+        sharpe: rep.comparison?.adaptive_11sector?.sharpe,
+        max_drawdown_pct: rep.comparison?.adaptive_11sector?.max_drawdown_pct,
+        passed: Boolean(rep.comparison?.adaptive_11sector?.passed),
+        monthly_tracker: rep.monthly_tracker || {},
+        protection_events: rep.protection_events || [],
+        protection_summary: rep.protection_summary || {},
+      });
+      if (STATE.trackerTrackId === "clenow_11sec") renderRebalanceTracker();
+    }
+    showToast("จำลอง Clenow 2.0 ข้าม 11 อุตสาหกรรมด้วย Python สำเร็จ");
+  } catch (err) {
+    showToast(`จำลอง Clenow 2.0 ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+
+$("btn-modal-jump-clenow")?.addEventListener("click", async () => {
+  $("strategy-modal")?.classList.add("hidden");
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.clenowAdaptiveReport) {
+    await loadClenowAdaptiveReport();
+  } else {
+    renderClenowAdaptiveReport(STATE.clenowAdaptiveReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("clenow-adaptive-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+});
+
+(async function init() {
+  try {
+    await loadOverview();
+    await Promise.all([
+      loadSavedPapers(),
+      loadCatalogPapers(),
+      loadSourcesOverview(),
+      loadGovernanceSummary(),
+      loadMetaStrategyReport(),
+      loadAllWeatherReport(),
+      loadExnessNexusReport(),
+      loadClenowAdaptiveReport(),
+      loadGlobalRotationReport(),
+      loadKellyCompounderReport(),
+      pollAutoSyncStatus(),
+    ]);
+    loadRebalanceTracker();
+    loadBrokerPlanner();
+    setInterval(() => {
+      if (!document.hidden) pollAutoSyncStatus();
+    }, 20000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollAutoSyncStatus();
+    });
+    searchPapers("time series momentum");
+  } catch (err) {
+    showToast(`ไม่สามารถโหลดข้อมูลเริ่มต้นได้: ${err.message}`);
+  }
+})();
+
+// ===========================================================================
+// Global Multi-Asset & BTC Max-Sharpe Rotation Panel Controller
+// ===========================================================================
+async function loadGlobalRotationReport() {
+  if (!STATE.globalRotationReport && $("global-live-banner")) {
+    $("global-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณ Global Multi-Asset + BTC Rotation...</span>`;
+  }
+  try {
+    const rep = await apiFetch("/api/global-rotation/report");
+    STATE.globalRotationReport = rep;
+    renderGlobalRotationReport(rep);
+  } catch (err) {
+    if ($("global-gate-badge")) $("global-gate-badge").textContent = "โหลด Global Rotation ไม่สำเร็จ";
+    if ($("global-live-banner")) {
+      $("global-live-banner").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="text-rose" style="font-size:12px;">โหลด Global Rotation ไม่สำเร็จ: ${err.message}</span>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadGlobalRotationReport()">↻ ลองโหลดอีกครั้ง</button>
+        </div>
+      `;
+    }
+  }
+}
+
+function renderGlobalRotationReport(rep) {
+  if (!rep || !$("global-kpis-grid")) return;
+  const cmp = rep.comparison || {};
+  const wb = cmp.with_btc || {};
+  const nb = cmp.without_btc || {};
+  const benches = rep.benchmarks || [];
+  const attrib = rep.attribution || [];
+  const board = rep.scoreboard || [];
+  const hist = rep.rotation_history || [];
+
+  if ($("global-gate-badge")) {
+    $("global-gate-badge").className = `badge ${wb.passed ? "badge-pass" : "badge-fail"}`;
+    $("global-gate-badge").textContent = `${wb.passed ? "✓ PASS" : "✕ FAIL"} ${wb.score}/${wb.max_score} • Grade ${wb.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
+  }
+  if ($("global-calmar-badge")) {
+    $("global-calmar-badge").textContent = `Sharpe ${fmtNum(wb.sharpe, 2)} • OOS ${fmtNum(wb.oos_sharpe, 2)} • Calmar ${fmtNum(wb.calmar, 2)}`;
+  }
+  if ($("global-date-chip")) {
+    $("global-date-chip").textContent = `ณ ${rep.as_of_date || "-"} • 13 Assets / 6 Pillars`;
+  }
+
+  const kpis = [
+    ["ผลตอบแทนปรับความเสี่ยง (Full 2012+)", `${fmtNum(wb.cagr_pct, 2, "%")} CAGR • Sh ${fmtNum(wb.sharpe, 2)}`, `Vol ${fmtNum(wb.ann_vol_pct, 2, "%")} • Alpha ${fmtSigned(wb.alpha_ann_pct, 2, "%")} • Beta ${fmtNum(wb.beta_mkt, 2)}`, "text-emerald"],
+    ["ผลงาน Out-of-Sample (2020–ปัจจุบัน)", `OOS Sh ${fmtNum(wb.oos_sharpe, 2)} • CAGR ${fmtNum(wb.oos_cagr_pct, 2, "%")}`, `วิกฤตปี 2022: ${fmtSigned(wb.ret_2022_pct, 1, "%")} (เทียบ S&P 500 -18.2%)`, "text-cyan"],
+    ["Max Drawdown & Calmar Ratio", `${fmtNum(wb.max_drawdown_pct, 2, "%")} DD • Calmar ${fmtNum(wb.calmar, 2)}`, `เทียบพอร์ต 60/40 และถือ QQQ/SPY ดัชนีเดียว`, "text-indigo"],
+    ["BTC Convexity Boost (มี vs ไม่มี BTC)", `${fmtSigned(cmp.btc_sharpe_boost, 2)} Sharpe • ${fmtSigned(cmp.btc_cagr_boost_pct, 2, "%")} CAGR`, `No-BTC: Sh ${fmtNum(nb.sharpe, 2)} (${fmtNum(nb.cagr_pct, 2, "%")}) • Crash Guard: ${(rep.btc_guard_hits || []).length} ครั้ง`, "text-amber"],
+  ];
+  $("global-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, clsTxt]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${clsTxt}" style="font-size:18px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  // Live banner + Scoreboard
+  if ($("global-live-banner")) {
+    const holdsHtml = (rep.current_holdings || []).map((h) => `<strong>${h.ticker}</strong> ${fmtNum(h.weight_pct, 1, "%")}`).join(" • ");
+    $("global-live-banner").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <span class="badge ${wb.passed ? "badge-pass" : "badge-rescue"}">สัดส่วนพอร์ตล่าสุด ณ ${rep.as_of_date || "-"}</span>
+        <span style="font-size:11px;color:var(--text-dim);">Turnover ${fmtNum(wb.ann_turnover_pct, 0, "%")}/ปี • Cost ${fmtNum(rep.cost_bps, 0)} bps</span>
+      </div>
+      <div style="font-size:12px;color:var(--text-muted);">${holdsHtml || "100% SHY"}</div>
+    `;
+  }
+
+  if ($("global-scoreboard-table")) {
+    const stBadge = (st) => {
+      if (st === "HELD") return `<span class="badge badge-pass">HELD</span>`;
+      if (st === "ELIGIBLE") return `<span class="badge badge-nearmiss">ELIGIBLE</span>`;
+      if (st === "SAFE_CASH") return `<span class="badge badge-branch">CASH/SAFE</span>`;
+      return `<span class="badge badge-fail">DEFENSE</span>`;
+    };
+    $("global-scoreboard-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>สินทรัพย์ / เสาหลัก</th>
+          <th>สถานะ</th>
+          <th class="num">6M%</th>
+          <th class="num">vs SMA200</th>
+          <th class="num">Score</th>
+          <th class="num">ถือ%</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${board.map((r) => `
+          <tr>
+            <td>
+              <strong style="color:${r.pillar_color};">${r.ticker}</strong>
+              <div style="font-size:10.5px;color:var(--text-dim);">${r.label_th}</div>
+            </td>
+            <td>${stBadge(r.status)}</td>
+            <td class="num ${r.ret_6m_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.ret_6m_pct, 1, "%")}</td>
+            <td class="num ${r.vs_sma200_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.vs_sma200_pct, 1, "%")}</td>
+            <td class="num">${r.clenow_score !== null ? fmtNum(r.clenow_score, 2) : "-"}</td>
+            <td class="num ${r.weight_pct > 0 ? "text-cyan" : "text-dim"}"><strong>${fmtNum(r.weight_pct, 1, "%")}</strong></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("global-attrib-table")) {
+    $("global-attrib-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>สินทรัพย์</th>
+          <th class="num">กำไรสะสม (Gross)</th>
+          <th class="num">น้ำหนักเฉลี่ย</th>
+          <th class="num">วันถือครอง</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${attrib.map((a) => `
+          <tr>
+            <td><strong style="color:${a.color};">${a.ticker}</strong> <span style="font-size:10.5px;color:var(--text-dim);">${a.label_th}</span></td>
+            <td class="num ${a.gross_pnl_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(a.gross_pnl_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(a.avg_weight_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(a.active_days_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("global-rot-history-table")) {
+    $("global-rot-history-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>สิ้นเดือน</th>
+          <th class="num">Offensive เข้าเกณฑ์</th>
+          <th>BTC Overlay</th>
+          <th>สัดส่วนที่ถือ (Portfolio Mix)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${hist.map((h) => `
+          <tr>
+            <td class="num" style="white-space:nowrap;">${h.date}</td>
+            <td class="num">${h.offensive_count} ดัชนี</td>
+            <td>${h.btc_active ? `<span class="badge badge-pass">ON</span>` : `<span class="badge badge-branch">OFF</span>`}</td>
+            <td>${(h.allocations || []).map((al) => `<span class="nexus-contrib-chip">${al.ticker}: ${fmtNum(al.weight_pct, 1, "%")}</span>`).join("")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-global-bench");
+      if (!ch || !benches.length) return;
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        grid: { left: 36, right: 14, top: 32, bottom: 56 },
+        xAxis: {
+          type: "category",
+          data: benches.map((b) => (b.id === "global_btc_rot" ? "Global+BTC" : (b.id === "global_no_btc" ? "No-BTC" : b.id.replace("_", "/")))),
+          axisLabel: { color: "#cbd5e1", fontSize: 10.5, rotate: 22 },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: { color: "#94a3b8" },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          { name: "Sharpe", type: "bar", itemStyle: { color: "#10b981" }, data: benches.map((b) => Number(b.sharpe || 0)) },
+          { name: "Calmar", type: "bar", itemStyle: { color: "#38bdf8" }, data: benches.map((b) => Number(b.calmar || 0)) },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("btn-glb-simulate")?.addEventListener("click", async () => {
+  const btn = $("btn-glb-simulate");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังจำลอง Global Multi-Asset...";
+  try {
+    const rep = await apiFetch("/api/global-rotation/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        top_k: Number($("glb-top-k")?.value || 4),
+        max_equities: Number($("glb-max-eq")?.value || 2),
+        slope_window: Number($("glb-slope-win")?.value || 90),
+        target_vol: Number($("glb-target-vol")?.value || 13),
+        btc_cap: Number($("glb-btc-cap")?.value || 15),
+        include_btc: Boolean($("glb-include-btc")?.checked ?? true),
+        cost_bps: Number($("glb-cost-bps")?.value || 10),
+      }),
+    });
+    STATE.globalRotationReport = rep;
+    renderGlobalRotationReport(rep);
+    if (STATE.rebalanceTracker?.tracks?.global_btc) {
+      const wb = rep.comparison?.with_btc || {};
+      Object.assign(STATE.rebalanceTracker.tracks.global_btc, {
+        cagr_pct: wb.cagr_pct,
+        sharpe: wb.sharpe,
+        max_drawdown_pct: wb.max_drawdown_pct,
+        passed: Boolean(wb.passed),
+        monthly_tracker: rep.monthly_tracker || {},
+        protection_events: rep.protection_events || [],
+        protection_summary: rep.protection_summary || {},
+      });
+      if (STATE.trackerTrackId === "global_btc") renderRebalanceTracker();
+    }
+    showToast("จำลอง Global Multi-Asset + BTC ด้วย Python สำเร็จ");
+  } catch (err) {
+    showToast(`จำลอง Global Rotation ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+
+$("btn-modal-jump-global")?.addEventListener("click", async () => {
+  $("strategy-modal")?.classList.add("hidden");
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.globalRotationReport) {
+    await loadGlobalRotationReport();
+  } else {
+    renderGlobalRotationReport(STATE.globalRotationReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("global-rotation-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+});
+
+// ===========================================================================
+// Apex Fractional-Kelly Hyper-Compounder Panel Controller
+// ===========================================================================
+async function loadKellyCompounderReport() {
+  if (!STATE.kellyCompounderReport && $("kelly-live-banner")) {
+    $("kelly-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณ Kelly Hyper-Compounder &amp; Block-Bootstrap Ruin Audit...</span>`;
+  }
+  try {
+    const rep = await apiFetch("/api/kelly-compounder/report");
+    STATE.kellyCompounderReport = rep;
+    renderKellyCompounderReport(rep);
+  } catch (err) {
+    if ($("kelly-hyper-badge")) $("kelly-hyper-badge").textContent = "โหลด Kelly Compounder ไม่สำเร็จ";
+    if ($("kelly-live-banner")) {
+      $("kelly-live-banner").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="text-rose" style="font-size:12px;">โหลดไม่สำเร็จ: ${err.message}</span>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadKellyCompounderReport()">↻ ลองโหลดอีกครั้ง</button>
+        </div>
+      `;
+    }
+  }
+}
+
+function applyKellyPreset(presetId) {
+  const rep = STATE.kellyCompounderReport;
+  const p = (rep?.presets || []).find((x) => x.id === presetId)?.params;
+  if (!p) return;
+  if ($("kel-max-gross")) $("kel-max-gross").value = p.max_gross;
+  if ($("kel-target-vol")) $("kel-target-vol").value = Math.round(Number(p.target_vol || 0.34) * 100);
+  if ($("kel-btc-max")) $("kel-btc-max").value = Math.round(Number(p.btc_max || 0.55) * 100);
+  if ($("kel-btc-stop")) $("kel-btc-stop").value = Math.round(Number(p.btc_stop || -0.22) * 100);
+  if ($("kel-top-k")) $("kel-top-k").value = p.top_k_stocks || 5;
+  if ($("kel-dd1")) $("kel-dd1").value = Math.round(Number(p.dd_brake_1 || -0.16) * 100);
+  $("btn-kel-simulate")?.click();
+}
+
+function renderKellyCompounderReport(rep) {
+  if (!rep || !$("kelly-kpis-grid")) return;
+  const act = rep.active || {};
+  const sp = rep.safepass || {};
+  const diag = rep.diagnostics || {};
+  const presets = rep.presets || [];
+  const sleeves = rep.sleeve_attribution || [];
+  const yearly = rep.yearly || [];
+  const wc = rep.wealth_chart || {};
+
+  if ($("kelly-safepass-badge")) {
+    $("kelly-safepass-badge").textContent = `Safe-Pass 1.5x: CAGR ${fmtNum(sp.cagr_pct, 1, "%")} • Sh ${fmtNum(sp.sharpe, 2)} (${sp.passed ? "✓ PASS 5/5" : "FAIL"})`;
+  }
+  if ($("kelly-hyper-badge")) {
+    $("kelly-hyper-badge").textContent = `Active (${fmtNum(rep.params?.max_gross, 1, "x")} Cap): ${fmtNum(act.cagr_pct, 2, "%")} CAGR • Sh ${fmtNum(act.sharpe, 2)} • P(Ruin -70%)=${fmtNum(act.prob_dd_70_ruin_pct, 1, "%")}`;
+  }
+  if ($("kelly-date-chip")) {
+    $("kelly-date-chip").textContent = `ณ ${rep.as_of_date || "-"} • Cost ${fmtNum(rep.cost_bps, 0)} bps + SHY Borrowing`;
+  }
+
+  const kpis = [
+    ["Hyper Growth CAGR ($10k โตเป็น)", `${fmtNum(act.cagr_pct, 2, "%")} (${fmtNum(act.cum_mult, 1, "×")})`, `$10,000 → $${Number(act.wealth_10k_usd || 0).toLocaleString()} • Sharpe ${fmtNum(act.sharpe, 2)}`, "text-rose"],
+    ["Safe-Pass 1.5x (ผ่านเกณฑ์ 5/5 อันดับ 1)", `${fmtNum(sp.cagr_pct, 2, "%")} (${fmtNum(sp.cum_mult, 1, "×")})`, `Sharpe ${fmtNum(sp.sharpe, 2)} • OOS ${fmtNum(sp.oos_sharpe, 2)} • MaxDD ${fmtNum(sp.max_drawdown_pct, 2, "%")} • Calmar ${fmtNum(sp.calmar, 2)}`, "text-emerald"],
+    ["Anti-Ruin Survival Audit (1,000 Paths)", `MaxDD ${fmtNum(act.max_drawdown_pct, 2, "%")} • P(-70%)=${fmtNum(act.prob_dd_70_ruin_pct, 1, "%")}`, `Worst Day ${fmtNum(act.worst_day_pct, 2, "%")} • Boot DD95 ${fmtNum(act.boot_dd_95_pct, 1, "%")}`, "text-amber"],
+    ["ปีวิกฤต 2022 & Leverage จริง", `2022: ${fmtSigned(act.ret_2022_pct, 1, "%")} (SPY -18.2%)`, `Gross เฉลี่ย ${fmtNum(act.avg_gross_leverage, 2, "x")} (Max ${fmtNum(act.max_gross_leverage, 2, "x")}) • Alpha ${fmtSigned(act.alpha_ann_pct, 1, "%")}`, "text-cyan"],
+  ];
+  $("kelly-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, clsTxt]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${clsTxt}" style="font-size:17.5px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  if ($("kelly-presets-table")) {
+    const trackMap = {
+      cash_1x: "kelly_cash_1x",
+      safe_pass_15x: "kelly_safe",
+      hyper_20x: "kelly_hyper",
+    };
+    $("kelly-presets-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ระดับคันเร่ง (Preset)</th>
+          <th class="num">CAGR%</th>
+          <th class="num">Sharpe</th>
+          <th class="num">MaxDD%</th>
+          <th class="num">Calmar</th>
+          <th class="num">P(-70%)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${presets.map((p) => `
+          <tr>
+            <td>
+              <strong>${p.label_en}</strong>
+              <div style="font-size:10.5px;color:var(--text-dim);">${p.label_th} • ${p.passed ? "✓ PASS 5/5" : `${p.score}/5`}</div>
+            </td>
+            <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 2, "%")}</strong></td>
+            <td class="num text-cyan">${fmtNum(p.sharpe, 2)}</td>
+            <td class="num text-rose">${fmtNum(p.max_drawdown_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(p.calmar, 2)}</td>
+            <td class="num">${fmtNum(p.prob_dd_70_ruin_pct, 1, "%")}</td>
+            <td style="white-space:nowrap;">
+              ${trackMap[p.id] ? `<button type="button" class="btn btn-ghost btn-xs" title="ดูประวัติปรับสัดส่วนและ DD Brake" onclick="jumpToRebalanceTracker('${trackMap[p.id]}')">📋</button>` : ""}
+              <button type="button" class="btn btn-outline btn-xs" onclick="applyKellyPreset('${p.id}')">โหลด</button>
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("kelly-live-banner")) {
+    const sw = diag.sleeve_weights_pct || {};
+    const holds = (diag.current_holdings || []).map((h) => `<strong>${h.ticker}</strong> ${fmtNum(h.weight_pct, 1, "%")}`).join(" • ");
+    const brakeLbl = Number(diag.live_brake_mult || 1.0) < 1.0
+      ? `🛡️ BRAKE ACTIVE (${diag.live_brake_mult}x Throttle)`
+      : `✓ NORMAL THROTTLE (1.0x)`;
+    $("kelly-live-banner").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <span class="badge ${Number(diag.live_brake_mult || 1.0) < 1.0 ? "badge-rescue" : "badge-pass"}">${brakeLbl} • Rolling DD ${fmtNum(diag.live_dd_pct, 1, "%")}</span>
+        <span style="font-size:11px;color:var(--text-dim);">Brake ทำงานสะสม ${diag.brake_days || 0} วัน • BTC Crash Stop ${diag.btc_stop_count || 0} ครั้ง</span>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:4px;">
+        สัดส่วน 4 Sleeves ล่าสุด: Stocks <strong>${fmtNum(sw.stocks, 1, "%")}</strong> • BTC <strong>${fmtNum(sw.btc, 1, "%")}</strong> • Macro <strong>${fmtNum(sw.macro, 1, "%")}</strong> • SHY <strong>${fmtNum(sw.shy, 1, "%")}</strong>
+      </div>
+      <div style="font-size:11px;color:var(--text-dim);">${holds || "-"}</div>
+    `;
+  }
+
+  if ($("kelly-sleeves-table")) {
+    $("kelly-sleeves-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>เครื่องยนต์ (Multi-Asset Sleeve)</th>
+          <th class="num">กำไรสะสม (Gross + Financing)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sleeves.map((s) => `
+          <tr>
+            <td><strong style="color:${s.color};">${s.label_th}</strong></td>
+            <td class="num ${s.gross_pnl_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(s.gross_pnl_pct, 1, "%")}</strong></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("kelly-yearly-table")) {
+    $("kelly-yearly-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ปี</th>
+          <th class="num">Active Kelly%</th>
+          <th class="num">Safe-Pass 1.5x%</th>
+          <th class="num">SPY%</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${yearly.slice().reverse().map((y) => `
+          <tr>
+            <td class="num"><strong>${y.year}</strong></td>
+            <td class="num ${y.hyper_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(y.hyper_pct, 1, "%")}</strong></td>
+            <td class="num ${y.safepass_pct >= 0 ? "text-cyan" : "text-rose"}">${fmtSigned(y.safepass_pct, 1, "%")}</td>
+            <td class="num ${y.spy_pct >= 0 ? "text-muted" : "text-rose"}">${fmtSigned(y.spy_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-kelly-equity");
+      if (!ch || !(wc.dates || []).length) return;
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
+        },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        grid: { left: 60, right: 16, top: 34, bottom: 28 },
+        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        yAxis: {
+          type: "log",
+          logBase: 10,
+          axisLabel: { color: "#94a3b8", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          { name: "Active Kelly Compounder", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#f43f5e" }, itemStyle: { color: "#f43f5e" }, data: wc.hyper_10k },
+          { name: "Safe-Pass 1.5x (PASS 5/5)", type: "line", showSymbol: false, lineStyle: { width: 2.2, color: "#10b981" }, itemStyle: { color: "#10b981" }, data: wc.safepass_10k },
+          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#f59e0b" }, itemStyle: { color: "#f59e0b" }, data: wc.spy_10k },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("btn-kel-simulate")?.addEventListener("click", async () => {
+  const btn = $("btn-kel-simulate");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังจำลอง 85 สินทรัพย์ + Bootstrap Ruin Audit...";
+  try {
+    const rep = await apiFetch("/api/kelly-compounder/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        max_gross: Number($("kel-max-gross")?.value || 2.0),
+        target_vol: Number($("kel-target-vol")?.value || 34),
+        btc_max: Number($("kel-btc-max")?.value || 55),
+        btc_stop: Number($("kel-btc-stop")?.value || -22),
+        top_k_stocks: Number($("kel-top-k")?.value || 5),
+        dd_brake_1: Number($("kel-dd1")?.value || -16),
+        cost_bps: Number($("kel-cost-bps")?.value || 10),
+      }),
+    });
+    STATE.kellyCompounderReport = rep;
+    renderKellyCompounderReport(rep);
+    if (STATE.rebalanceTracker?.tracks?.kelly_hyper) {
+      const act = rep.active || {};
+      Object.assign(STATE.rebalanceTracker.tracks.kelly_hyper, {
+        cagr_pct: act.cagr_pct,
+        sharpe: act.sharpe,
+        max_drawdown_pct: act.max_drawdown_pct,
+        passed: Boolean(act.passed),
+        monthly_tracker: rep.monthly_tracker || {},
+        protection_events: rep.protection_events || [],
+        protection_summary: rep.protection_summary || {},
+      });
+      if (STATE.trackerTrackId === "kelly_hyper") renderRebalanceTracker();
+    }
+    showToast("จำลอง Kelly Hyper-Compounder ด้วย Python สำเร็จ");
+  } catch (err) {
+    showToast(`จำลอง Kelly Compounder ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+
+$("btn-modal-jump-kelly")?.addEventListener("click", async () => {
+  $("strategy-modal")?.classList.add("hidden");
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.kellyCompounderReport) {
+    await loadKellyCompounderReport();
+  } else {
+    renderKellyCompounderReport(STATE.kellyCompounderReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("kelly-compounder-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+});
+
+// ===========================================================================
+// Monthly Rebalance & DD-Brake Audit Tracker Controller
+// ===========================================================================
+async function loadRebalanceTracker() {
+  if (!STATE.rebalanceTracker && $("tracker-active-badge")) {
+    $("tracker-active-badge").textContent = "⏳ กำลังรวบรวมประวัติปรับสัดส่วน 2012–ปัจจุบัน...";
+  }
+  try {
+    const rep = await apiFetch("/api/rebalance-tracker");
+    STATE.rebalanceTracker = rep;
+    renderRebalanceTracker();
+  } catch (err) {
+    if ($("tracker-active-badge")) {
+      $("tracker-active-badge").className = "badge badge-fail";
+      $("tracker-active-badge").textContent = `โหลด Tracker ไม่สำเร็จ: ${err.message}`;
+    }
+  }
+}
+
+window.jumpToRebalanceTracker = async (trackId) => {
+  if (trackId) STATE.trackerTrackId = trackId;
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn && !factoryBtn.classList.contains("active")) {
+    factoryBtn.click();
+  }
+  if (!STATE.rebalanceTracker) {
+    await loadRebalanceTracker();
+  } else {
+    renderRebalanceTracker();
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("rebalance-tracker-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+};
+
+function _trackerBucketChipHtml(bucketId, pctVal) {
+  const meta = {
+    stocks: ["หุ้น", "#10b981"],
+    indices: ["ดัชนี", "#38bdf8"],
+    btc: ["BTC", "#f97316"],
+    bonds: ["พันธบัตร", "#818cf8"],
+    gold_comm: ["ทอง/Comm", "#eab308"],
+    reit_fx: ["REIT/FX", "#ec4899"],
+    shy: ["SHY", "#94a3b8"],
+  }[bucketId] || [bucketId, "#94a3b8"];
+  if (Math.abs(Number(pctVal || 0)) < 0.5) return "";
+  return `<span class="bucket-mini-chip" style="border-color:${meta[1]};color:${meta[1]};">${meta[0]} ${fmtNum(pctVal, 1, "%")}</span>`;
+}
+
+function _populateTrackerYearOptions(track) {
+  const sel = $("tracker-year-filter");
+  if (!sel) return;
+  const yrs = track?.monthly_tracker?.summary?.available_years || [];
+  const prev = STATE.trackerYear || "recent_24";
+  sel.innerHTML = `<option value="recent_24">ล่าสุด 24 เดือน (Recent 24M)</option>` +
+    `<option value="all">ทุกปี (${yrs.length ? yrs[yrs.length - 1] : 2012}–ปัจจุบัน)</option>` +
+    yrs.map((y) => `<option value="${y}">ปี ${y}</option>`).join("");
+  if ([...sel.options].some((o) => o.value === prev)) {
+    sel.value = prev;
+  } else {
+    sel.value = "recent_24";
+    STATE.trackerYear = "recent_24";
+  }
+}
+
+function renderRebalanceTracker() {
+  const rep = STATE.rebalanceTracker;
+  if (!rep || !rep.tracks) return;
+  const track = rep.tracks[STATE.trackerTrackId] || rep.tracks.kelly_hyper;
+  if (!track) return;
+  STATE.trackerTrackId = track.id;
+
+  document.querySelectorAll("#tracker-strategy-pills .tracker-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.trackId === track.id);
+  });
+
+  if ($("tracker-active-badge")) {
+    $("tracker-active-badge").className = `badge ${track.passed ? "badge-pass" : "badge-rescue"}`;
+    $("tracker-active-badge").textContent = `${track.title_th} • CAGR ${fmtNum(track.cagr_pct, 2, "%")} • Sharpe ${fmtNum(track.sharpe, 2)} • MaxDD ${fmtNum(track.max_drawdown_pct, 2, "%")}`;
+  }
+  if ($("tracker-date-chip")) {
+    const sum = track.monthly_tracker?.summary || {};
+    $("tracker-date-chip").textContent = `ณ ${rep.as_of_date || "-"} • ${sum.total_months || 0} เดือนที่บันทึก`;
+  }
+  if ($("tracker-subtitle")) {
+    $("tracker-subtitle").textContent = track.subtitle_th || "";
+  }
+
+  _populateTrackerYearOptions(track);
+
+  const mSum = track.monthly_tracker?.summary || {};
+  const pSum = track.protection_summary || {};
+  const topEjectHtml = (pSum.top_ejected_tickers || []).slice(0, 3).map((x) => `${x.ticker} (${x.count}x)`).join(", ") || "-";
+  const totalBrakes = Number(pSum.dd_brake_hits || 0) + Number(pSum.btc_stops || 0) + Number(pSum.stock_circuits || 0) + Number(pSum.bear_gate_exits || 0) + Number(pSum.vol_brakes || 0) + Number(pSum.delisted_ejects || 0);
+
+  if ($("tracker-kpi-strip")) {
+    const cards = [
+      ["จำนวนเดือนที่ติดตาม", `${mSum.total_months || 0} เดือน`, `เดือนล่าสุด: ${mSum.latest_month || "-"} • ครอบคลุม ${mSum.tracked_tickers?.length || 0} สินทรัพย์`, "text-cyan"],
+      ["Turnover เฉลี่ยต่อเดือน", `${fmtNum(mSum.avg_monthly_turnover_pct, 1, "%")}`, `คลื่นปรับสัดส่วนข้ามสินทรัพย์ ณ สิ้นเดือน`, "text-emerald"],
+      ["เหตุการณ์ DD Brake / Stop", `${totalBrakes} ครั้ง`, `DD Brake ${pSum.dd_brake_hits || 0} • BTC Stop ${pSum.btc_stops || 0} • Stock/Bear ${Number(pSum.stock_circuits || 0) + Number(pSum.bear_gate_exits || 0)} • Vol ${pSum.vol_brakes || 0}`, "text-rose"],
+      ["สินทรัพย์ที่ถูกเบรก/ตัดออกบ่อย", `${topEjectHtml}`, `รวมเหตุการณ์บันทึกทั้งหมด ${pSum.total_events || 0} รายการ`, "text-amber"],
+    ];
+    $("tracker-kpi-strip").innerHTML = cards.map(([lbl, val, sub, clsTxt]) => `
+      <div class="kpi-card">
+        <div class="kpi-label">${lbl}</div>
+        <div class="kpi-value ${clsTxt}" style="font-size:17px;">${val}</div>
+        <div class="kpi-sub">${sub}</div>
+      </div>
+    `).join("");
+  }
+
+  renderTrackerTimelineChart(track);
+  renderTrackerMonthlyTable(track);
+  renderTrackerBrakeTable(track);
+}
+
+function renderTrackerTimelineChart(track) {
+  if (!$("view-factory")?.classList.contains("active")) return;
+  const tc = track?.monthly_tracker?.timeline_chart || {};
+  const allMonths = tc.months || [];
+  if (!allMonths.length) return;
+
+  const yrFilter = STATE.trackerYear || "recent_24";
+  const keepIdx = [];
+  allMonths.forEach((m, i) => {
+    if (yrFilter === "recent_24") {
+      if (i >= Math.max(0, allMonths.length - 24)) keepIdx.push(i);
+    } else if (yrFilter === "all") {
+      keepIdx.push(i);
+    } else if (String(m).startsWith(String(yrFilter))) {
+      keepIdx.push(i);
+    }
+  });
+
+  const pick = (arr) => keepIdx.map((i) => Number((arr || [])[i] || 0));
+  const months = keepIdx.map((i) => allMonths[i]);
+
+  if ($("tracker-timeline-note")) {
+    $("tracker-timeline-note").textContent = `${months.length} เดือน (${months[0] || "-"} → ${months[months.length - 1] || "-"})`;
+  }
+
+  requestAnimationFrame(() => {
+    const ch = getOrCreateChart("chart-tracker-timeline");
+    if (!ch) return;
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        valueFormatter: (v) => `${Number(v).toFixed(1)}%`,
+      },
+      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+      grid: { left: 48, right: 16, top: 36, bottom: 28 },
+      xAxis: { type: "category", data: months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: {
+        type: "value",
+        axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      },
+      series: [
+        { name: "หุ้น 11 กลุ่ม", type: "bar", stack: "alloc", itemStyle: { color: "#10b981" }, data: pick(tc.stocks) },
+        { name: "ดัชนีหุ้น", type: "bar", stack: "alloc", itemStyle: { color: "#38bdf8" }, data: pick(tc.indices) },
+        { name: "BTC", type: "bar", stack: "alloc", itemStyle: { color: "#f97316" }, data: pick(tc.btc) },
+        { name: "พันธบัตร", type: "bar", stack: "alloc", itemStyle: { color: "#818cf8" }, data: pick(tc.bonds) },
+        { name: "ทอง/โภคภัณฑ์", type: "bar", stack: "alloc", itemStyle: { color: "#eab308" }, data: pick(tc.gold_comm) },
+        { name: "REIT/FX", type: "bar", stack: "alloc", itemStyle: { color: "#ec4899" }, data: pick(tc.reit_fx) },
+        { name: "SHY / Margin", type: "bar", stack: "alloc", itemStyle: { color: "#64748b" }, data: pick(tc.shy) },
+        {
+          name: "Gross Risky %",
+          type: "line",
+          showSymbol: false,
+          lineStyle: { width: 2, type: "dashed", color: "#f8fafc" },
+          itemStyle: { color: "#f8fafc" },
+          data: pick(tc.gross_risky),
+        },
+      ],
+    }, true);
+    ch.resize();
+  });
+}
+
+function _formatDeltaChipHtml(ch) {
+  const act = String(ch.action || "HOLD");
+  const cls = act === "NEW"
+    ? "delta-new"
+    : (act === "INCREASE" ? "delta-inc" : (act === "EXIT" ? "delta-exit" : "delta-dec"));
+  const tag = act === "NEW" ? "เข้าใหม่" : (act === "EXIT" ? "ตัดออก" : fmtSigned(ch.delta_pct, 1, "%"));
+  return `<span class="delta-chip ${cls}" title="${ch.bucket_label_th || ""}"><strong>${ch.ticker}</strong> ${fmtNum(ch.prev_pct, 1, "%")}→${fmtNum(ch.new_pct, 1, "%")} (${tag})</span>`;
+}
+
+function renderTrackerMonthlyTable(track) {
+  const tbl = $("tracker-monthly-table");
+  if (!tbl) return;
+  let rows = track?.monthly_tracker?.monthly_ledger || [];
+
+  const yrFilter = STATE.trackerYear || "recent_24";
+  const bFilter = STATE.trackerBucket || "all";
+  const q = (STATE.trackerTicker || "").trim().toUpperCase();
+
+  if (yrFilter === "recent_24") {
+    rows = rows.slice(0, 24);
+  } else if (yrFilter !== "all") {
+    rows = rows.filter((r) => String(r.year) === String(yrFilter));
+  }
+
+  if (bFilter !== "all") {
+    rows = rows.filter((r) =>
+      Math.abs(Number(r.buckets?.[bFilter] || 0)) >= 0.5 ||
+      (r.changes || []).some((ch) => ch.bucket === bFilter)
+    );
+  }
+  if (q) {
+    rows = rows.filter((r) =>
+      (r.changes || []).some((ch) => ch.ticker.toUpperCase().includes(q)) ||
+      (r.active_holdings || []).some((h) => h.ticker.toUpperCase().includes(q))
+    );
+  }
+
+  if ($("tracker-monthly-count")) {
+    $("tracker-monthly-count").textContent = `แสดง ${rows.length} เดือน`;
+  }
+
+  const filterItem = (ch) => {
+    if (bFilter !== "all" && ch.bucket !== bFilter) return false;
+    if (q && !ch.ticker.toUpperCase().includes(q)) return false;
+    return true;
+  };
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>เดือน (สิ้นเดือน)</th>
+        <th class="num">Gross / SHY</th>
+        <th>สัดส่วนแยกกลุ่ม</th>
+        <th>🟢 เข้าใหม่ / เพิ่มน้ำหนัก (+Δ%)</th>
+        <th>🔴 ลดน้ำหนัก / ตัดออก (-Δ%)</th>
+        <th class="num">Turnover</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.length ? rows.map((r) => {
+        const b = r.buckets || {};
+        const bucketHtml = ["stocks", "indices", "btc", "bonds", "gold_comm", "reit_fx", "shy"]
+          .map((bk) => _trackerBucketChipHtml(bk, b[bk]))
+          .filter(Boolean)
+          .join(" ");
+        const inc = (r.increases || []).filter(filterItem);
+        const dec = (r.decreases || []).filter(filterItem);
+        const incHtml = inc.length
+          ? `<div class="delta-chips-wrap">${inc.slice(0, 8).map(_formatDeltaChipHtml).join("")}${inc.length > 8 ? `<span class="delta-chip">+${inc.length - 8} ตัว</span>` : ""}</div>`
+          : `<span style="color:var(--text-dim);font-size:11px;">- คงสัดส่วนเดิม -</span>`;
+        const decHtml = dec.length
+          ? `<div class="delta-chips-wrap">${dec.slice(0, 8).map(_formatDeltaChipHtml).join("")}${dec.length > 8 ? `<span class="delta-chip">+${dec.length - 8} ตัว</span>` : ""}</div>`
+          : `<span style="color:var(--text-dim);font-size:11px;">- ไม่มีการลด/ตัด -</span>`;
+        const shyColor = r.shy_pct < 0 ? "text-rose" : "text-muted";
+        return `
+          <tr>
+            <td><strong>${r.month}</strong><div style="font-size:10.5px;color:var(--text-dim);">${r.date}</div></td>
+            <td class="num"><strong class="text-cyan">${fmtNum(r.gross_risky_pct, 1, "%")}</strong><div class="${shyColor}" style="font-size:10.5px;">SHY ${fmtNum(r.shy_pct, 1, "%")}</div></td>
+            <td style="min-width:170px;">${bucketHtml || "-"}</td>
+            <td style="min-width:220px;">${incHtml}</td>
+            <td style="min-width:220px;">${decHtml}</td>
+            <td class="num">${fmtNum(r.turnover_pct, 1, "%")}</td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--text-dim);">ไม่พบข้อมูลเดือนที่ตรงกับเงื่อนไขตัวกรอง</td></tr>`}
+    </tbody>
+  `;
+}
+
+function renderTrackerBrakeTable(track) {
+  const tbl = $("tracker-brake-table");
+  if (!tbl) return;
+  let events = track?.protection_events || [];
+
+  const yrFilter = STATE.trackerYear || "recent_24";
+  const bFilter = STATE.trackerBucket || "all";
+  const q = (STATE.trackerTicker || "").trim().toUpperCase();
+  const evFilter = STATE.trackerEventType || "all";
+
+  if (yrFilter !== "recent_24" && yrFilter !== "all") {
+    events = events.filter((e) => String(e.year) === String(yrFilter));
+  }
+  if (evFilter !== "all") {
+    if (evFilter === "DD_BRAKE") {
+      events = events.filter((e) => String(e.event_type || "").startsWith("DD_BRAKE"));
+    } else if (evFilter === "BEAR_GATE_EXIT") {
+      events = events.filter((e) => ["BEAR_GATE_EXIT", "DEFENSIVE_CASCADE"].includes(e.event_type));
+    } else {
+      events = events.filter((e) => e.event_type === evFilter);
+    }
+  }
+  if (bFilter !== "all") {
+    events = events.filter((e) => (e.assets_cut || []).some((a) => a.bucket === bFilter));
+  }
+  if (q) {
+    events = events.filter((e) =>
+      (e.assets_cut || []).some((a) => String(a.ticker || "").toUpperCase().includes(q)) ||
+      String(e.trigger_metric_th || "").toUpperCase().includes(q)
+    );
+  }
+
+  if ($("tracker-brake-count")) {
+    $("tracker-brake-count").textContent = `พบ ${events.length} เหตุการณ์`;
+  }
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>วันที่</th>
+        <th>กลไกที่ทำงาน</th>
+        <th>เงื่อนไข / DD% ที่กระตุ้น</th>
+        <th>สินทรัพย์ที่ถูกเอาออก / หั่นลด (ก่อน → หลัง)</th>
+        <th>Gross ก่อน → หลัง &amp; ปลายทางเงินทุน</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${events.length ? events.map((e) => {
+        const sev = e.severity === "critical"
+          ? "brake-sev-critical"
+          : (e.severity === "recover" ? "brake-sev-recover" : (e.severity === "warn" ? "brake-sev-warn" : "brake-sev-high"));
+        const cuts = (e.assets_cut || []).filter((a) => {
+          if (bFilter !== "all" && a.bucket !== bFilter) return false;
+          if (q && !String(a.ticker || "").toUpperCase().includes(q)) return false;
+          return true;
+        });
+        const displayCuts = cuts.length ? cuts : (e.assets_cut || []);
+        const cutsHtml = displayCuts.length
+          ? `<div class="delta-chips-wrap">${displayCuts.slice(0, 8).map((a) => {
+              const cls = a.delta_pct < 0 ? (a.after_pct <= 0.1 ? "delta-exit" : "delta-cut") : "delta-inc";
+              return `<span class="delta-chip ${cls}"><strong>${a.ticker}</strong> ${fmtNum(a.before_pct, 1, "%")}→${fmtNum(a.after_pct, 1, "%")} (${fmtSigned(a.delta_pct, 1, "%")})</span>`;
+            }).join("")}${displayCuts.length > 8 ? `<span class="delta-chip">+${displayCuts.length - 8} ตัว</span>` : ""}</div>`
+          : `<span style="color:var(--text-dim);font-size:11px;">ปรับลดตามเกณฑ์พอร์ตรวม</span>`;
+        return `
+          <tr>
+            <td><strong>${e.date}</strong></td>
+            <td><span class="brake-sev-badge ${sev}">${e.badge_th}</span></td>
+            <td style="font-size:11.5px;min-width:190px;">${e.trigger_metric_th || "-"}</td>
+            <td style="min-width:240px;">${cutsHtml}</td>
+            <td style="font-size:11.5px;min-width:190px;">
+              <div>Gross: <strong>${fmtNum(e.gross_before_pct, 1, "%")}</strong> → <strong class="text-cyan">${fmtNum(e.gross_after_pct, 1, "%")}</strong></div>
+              <div style="font-size:10.5px;color:var(--text-dim);">${e.destination_th || ""}</div>
+            </td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--text-dim);">ไม่พบเหตุการณ์ DD Brake / Crash Stop ที่ตรงกับตัวกรอง (หมายเหตุ: กลยุทธ์นี้อาจไม่เกิดเหตุการณ์ประเภทดังกล่าวในช่วงที่เลือก)</td></tr>`}
+    </tbody>
+  `;
+}
+
+document.querySelectorAll("#tracker-strategy-pills .tracker-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    STATE.trackerTrackId = btn.dataset.trackId;
+    renderRebalanceTracker();
+  });
+});
+
+$("tracker-year-filter")?.addEventListener("change", (e) => {
+  STATE.trackerYear = e.target.value;
+  renderRebalanceTracker();
+});
+
+$("tracker-bucket-filter")?.addEventListener("change", (e) => {
+  STATE.trackerBucket = e.target.value;
+  renderRebalanceTracker();
+});
+
+$("tracker-event-filter")?.addEventListener("change", (e) => {
+  STATE.trackerEventType = e.target.value;
+  renderRebalanceTracker();
+});
+
+let _trackerSearchTimer = null;
+$("tracker-ticker-search")?.addEventListener("input", (e) => {
+  clearTimeout(_trackerSearchTimer);
+  _trackerSearchTimer = setTimeout(() => {
+    STATE.trackerTicker = e.target.value || "";
+    const track = STATE.rebalanceTracker?.tracks?.[STATE.trackerTrackId];
+    if (track) {
+      renderTrackerMonthlyTable(track);
+      renderTrackerBrakeTable(track);
+    }
+  }, 150);
+});
+
+$("btn-tracker-open-strategy")?.addEventListener("click", () => {
+  const track = STATE.rebalanceTracker?.tracks?.[STATE.trackerTrackId];
+  if (track?.strategy_id) {
+    openStrategyModal(track.strategy_id, "how");
+  }
+});
+
+// ===========================================================================
+// 100% US Stock & ETF Broker Planner & DCA Calculator Controller
+// ===========================================================================
+window.jumpToBrokerPlanner = async () => {
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn && !factoryBtn.classList.contains("active")) {
+    factoryBtn.click();
+  }
+  if (!STATE.brokerPlan) {
+    await loadBrokerPlanner();
+  } else {
+    renderBrokerPlan(STATE.brokerPlan);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("broker-planner-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+};
+
+async function loadBrokerPlanner() {
+  try {
+    const meta = await apiFetch("/api/broker-planner/meta");
+    STATE.brokerPlannerMeta = meta;
+    if ($("bp-fx-rate") && meta.default_fx_rate && !STATE.bpFxUserEdited) {
+      $("bp-fx-rate").value = meta.default_fx_rate;
+    }
+    if (meta.default_plan) {
+      STATE.brokerPlan = meta.default_plan;
+      renderBrokerPlan(meta.default_plan);
+    }
+  } catch (err) {
+    if ($("broker-live-regime-note")) {
+      $("broker-live-regime-note").innerHTML = `<span class="text-rose">โหลด Broker ETF Planner ไม่สำเร็จ: ${err.message}</span>`;
+    }
+  }
+}
+
+async function refreshBrokerPlannerAfterSync() {
+  try {
+    const meta = await apiFetch("/api/broker-planner/meta");
+    STATE.brokerPlannerMeta = meta;
+    if ($("bp-fx-rate") && meta.default_fx_rate && !STATE.bpFxUserEdited) {
+      $("bp-fx-rate").value = meta.default_fx_rate;
+    }
+    await calculateBrokerPlan();
+  } catch (_) {}
+}
+
+async function calculateBrokerPlan() {
+  const btn = $("btn-bp-calculate");
+  if (btn && !btn.dataset.origText) {
+    btn.dataset.origText = btn.textContent;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังคำนวณ...";
+  }
+  try {
+    const plan = await apiFetch("/api/broker-planner/calculate", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_key: $("bp-strategy")?.value || "kelly_etf_1x",
+        basis_mode: $("bp-basis")?.value || "last_active",
+        btc_mode: $("bp-btc-mode")?.value || "ibit",
+        currency: $("bp-currency")?.value || "THB",
+        fx_rate: Number($("bp-fx-rate")?.value || 34.5),
+        initial_capital: Number($("bp-initial")?.value || 0),
+        monthly_dca: Number($("bp-monthly")?.value || 0),
+        dca_mode: $("bp-dca-mode")?.value || "smart_rebalance",
+        allow_fractional: Boolean($("bp-fractional")?.checked ?? true),
+      }),
+    });
+    STATE.brokerPlan = plan;
+    renderBrokerPlan(plan);
+  } catch (err) {
+    showToast(`คำนวณจัดพอร์ตไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.origText || "⚡ คำนวณจัดพอร์ต & DCA";
+    }
+  }
+}
+
+function renderBrokerPlan(plan) {
+  if (!plan || !$("broker-kpi-strip")) return;
+  const st = plan.stats || {};
+  const isThb = plan.currency === "THB";
+  const fmtMoney = (usd, thb) => `<strong>$${Number(usd || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> <span style="color:var(--text-dim);font-size:10.5px;">(฿${Number(thb || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})</span>`;
+
+  if ($("broker-snap-chip")) {
+    $("broker-snap-chip").textContent = plan.snapshot_label_th || `ณ ${plan.snapshot_date || "-"}`;
+  }
+  if ($("broker-etf-badge")) {
+    $("broker-etf-badge").textContent = `${plan.strategy_title_th || "-"} • CAGR ${fmtNum(st.cagr_pct, 2, "%")} • Sharpe ${fmtNum(st.sharpe, 2)}`;
+  }
+
+  if ($("broker-etf-proof-banner")) {
+    const cmp = plan.etf_comparison;
+    if (cmp?.etf_only_1x && cmp?.cash_1x) {
+      const e = cmp.etf_only_1x;
+      const c = cmp.cash_1x;
+      $("broker-etf-proof-banner").innerHTML = `
+        <div>
+          <strong>✅ พิสูจน์ Backtest บนหุ้น &amp; ETF ล้วน (USO + CPER + UUP แทน USOIL/COPPER/USDJPY):</strong>
+          CAGR <strong class="text-emerald">${fmtNum(e.cagr_pct, 2, "%")}</strong> • Sharpe <strong class="text-cyan">${fmtNum(e.sharpe, 2)}</strong> • OOS ${fmtNum(e.oos_sharpe, 2)} • MaxDD <strong class="text-rose">${fmtNum(e.max_drawdown_pct, 2, "%")}</strong> • ${e.passed ? "✓ PASS 5/5 (Grade A)" : `${e.score}/5`}
+        </div>
+        <span style="color:var(--text-dim);">เทียบ FX/Futures เดิม: CAGR ${fmtNum(c.cagr_pct, 2, "%")} • MaxDD ${fmtNum(c.max_drawdown_pct, 2, "%")}</span>
+      `;
+    }
+  }
+
+  if ($("broker-live-regime-note")) {
+    $("broker-live-regime-note").innerHTML = `
+      <div>${plan.live_regime_note_th || ""}</div>
+      ${plan.cash_scaled_note_th ? `<div class="text-amber" style="margin-top:4px;font-size:11.5px;">⚖️ ${plan.cash_scaled_note_th}</div>` : ""}
+    `;
+  }
+
+  const primaryInit = isThb
+    ? `฿${Number(plan.initial_thb || 0).toLocaleString()} ($${Number(plan.initial_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })})`
+    : `$${Number(plan.initial_usd || 0).toLocaleString()} (฿${Number(plan.initial_thb || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})`;
+  const primaryDca = isThb
+    ? `฿${Number(plan.monthly_thb || 0).toLocaleString()} ($${Number(plan.monthly_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })})`
+    : `$${Number(plan.monthly_usd || 0).toLocaleString()} (฿${Number(plan.monthly_thb || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})`;
+
+  const kpis = [
+    ["เงินลงทุนเริ่มต้น (ก้อนแรก)", primaryInit, `อัตราแลกเปลี่ยน ${fmtNum(plan.fx_rate, 2)} บาท/USD • กระจาย ${st.asset_count || 0} ตัว`, "text-emerald"],
+    ["เงินเติมเพิ่มต่อเดือน (DCA)", primaryDca, `โหมด: ${plan.dca_mode === "smart_rebalance" ? "Smart Drift-Fill Rebalance" : "Proportional (%)"}`, "text-cyan"],
+    ["ผลทดสอบย้อนหลัง (CAGR / Sharpe)", `${fmtNum(st.cagr_pct, 2, "%")} / ${fmtNum(st.sharpe, 2)}`, `MaxDD ${fmtNum(st.max_drawdown_pct, 2, "%")} • 100% Cash (ไม่กู้ Margin)`, "text-amber"],
+    ["ตัวแทน Bitcoin & เศษเหลือถ้าซื้อเต็มหุ้น", `${plan.btc_mode === "none" ? "ไม่ถือ Crypto" : plan.btc_mode.toUpperCase()} • เหลือ $${fmtNum(st.whole_leftover_usd, 2)}`, plan.allow_fractional ? "เปิดใช้ Fractional Shares (ซื้อได้ครบทุกบาท)" : "โหมดซื้อเต็มจำนวนหุ้น (Whole Shares)", "text-muted"],
+  ];
+  $("broker-kpi-strip").innerHTML = kpis.map(([lbl, val, sub, clsTxt]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${clsTxt}" style="font-size:16.5px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  renderBrokerAllocChart(plan);
+
+  if ($("broker-proj-grid")) {
+    const projs = plan.projections || [];
+    $("broker-proj-grid").innerHTML = projs.map((pr) => `
+      <div class="broker-proj-card">
+        <div style="font-weight:700;color:var(--text);margin-bottom:4px;">ระยะเวลา ${pr.years} ปี</div>
+        <div style="color:var(--text-dim);">เงินต้นรวม: $${Number(pr.contributed_usd).toLocaleString()} (฿${Number(pr.contributed_thb).toLocaleString()})</div>
+        <div style="margin-top:4px;">อนุรักษนิยม (${pr.conservative_rate_pct}%/ปี): <strong class="text-cyan">$${Number(pr.conservative_usd).toLocaleString()}</strong> <span style="color:var(--text-dim);">(฿${Number(pr.conservative_thb).toLocaleString()})</span></div>
+        <div style="margin-top:2px;">ตามสถิติกลยุทธ์ (${pr.historical_rate_pct}%/ปี): <strong class="text-emerald">$${Number(pr.historical_usd).toLocaleString()}</strong> <span style="color:var(--text-dim);">(฿${Number(pr.historical_thb).toLocaleString()})</span></div>
+      </div>
+    `).join("");
+  }
+
+  if ($("broker-conv-notes")) {
+    const notes = plan.conversion_notes || [];
+    $("broker-conv-notes").innerHTML = notes.length
+      ? `<strong>🔄 รายการแปลงอัตโนมัติในแผนนี้:</strong> ` +
+        notes.map((n) => `<span class="proxy-tag">${n.from_ticker} → ${n.to_ticker}</span>`).join(" ")
+      : `<strong>✓</strong> กลยุทธ์นี้ใช้หุ้น &amp; ETF สหรัฐฯ โดยตรงทั้งหมด ไม่ต้องแปลงสัญลักษณ์`;
+  }
+
+  const iRows = plan.initial_rows || [];
+  if ($("broker-init-summary")) {
+    $("broker-init-summary").textContent = `${iRows.length} หุ้น/ETF • รวม $${Number(plan.initial_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} (฿${Number(plan.initial_thb || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})`;
+  }
+  if ($("broker-initial-table")) {
+    $("broker-initial-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>Ticker หุ้น/ETF</th>
+          <th>แทนที่จาก</th>
+          <th>กลุ่มสินทรัพย์</th>
+          <th class="num">สัดส่วน %</th>
+          <th class="num">ราคาล่าสุด ($)</th>
+          <th class="num">เงินก้อนแรก ($ / ฿)</th>
+          <th class="num">${plan.allow_fractional ? "จำนวนหุ้น (Fractional)" : "จำนวนหุ้นเต็ม (Whole)"}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${iRows.map((r) => `
+          <tr>
+            <td><strong>${r.broker_ticker}</strong>${r.was_converted ? `<span class="proxy-tag">ETF Proxy</span>` : ""}</td>
+            <td style="font-size:11px;color:var(--text-dim);">${(r.orig_tickers || []).join(", ")}</td>
+            <td><span class="bucket-mini-chip" style="border-color:${r.color};color:${r.color};">${r.bucket_label_th}</span></td>
+            <td class="num"><strong>${fmtNum(r.weight_pct, 1, "%")}</strong></td>
+            <td class="num">$${fmtNum(r.price_usd, 2)}</td>
+            <td class="num">${fmtMoney(r.amount_usd, r.amount_thb)}</td>
+            <td class="num">
+              ${plan.allow_fractional
+                ? `<strong class="text-cyan">${fmtNum(r.exact_shares, 3)} หุ้น</strong> <span style="font-size:10.5px;color:var(--text-dim);">(เต็ม ${r.whole_shares})</span>`
+                : `<strong class="text-cyan">${r.whole_shares} หุ้น</strong> <span style="font-size:10.5px;color:var(--text-dim);">(เหลือ $${fmtNum(r.leftover_usd, 2)})</span>`
+              }
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  const mRows = plan.monthly_rows || [];
+  if ($("broker-dca-summary")) {
+    $("broker-dca-summary").textContent = `เติมเดือนละ $${Number(plan.monthly_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} (฿${Number(plan.monthly_thb || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})`;
+  }
+  if ($("broker-monthly-table")) {
+    $("broker-monthly-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>Ticker หุ้น/ETF</th>
+          <th class="num">เป้าหมาย %</th>
+          <th class="num">เติมแบบสัดส่วนคงที่ ($ / ฿)</th>
+          <th class="num">เติมแบบ Smart Drift-Fill ($ / ฿)</th>
+          <th class="num">จำนวนหุ้นที่แนะนำซื้อ/เดือน</th>
+          <th>คำแนะนำปรับสมดุล</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${mRows.map((r) => {
+          const recShares = plan.dca_mode === "smart_rebalance"
+            ? (plan.allow_fractional ? r.smart_exact_shares : r.smart_whole_shares)
+            : (plan.allow_fractional ? r.prop_exact_shares : r.prop_whole_shares);
+          return `
+            <tr>
+              <td><strong>${r.broker_ticker}</strong></td>
+              <td class="num">${fmtNum(r.weight_pct, 1, "%")}</td>
+              <td class="num">${fmtMoney(r.prop_usd, r.prop_thb)}</td>
+              <td class="num">${fmtMoney(r.smart_usd, r.smart_thb)}</td>
+              <td class="num"><strong class="text-emerald">${plan.allow_fractional ? fmtNum(recShares, 3) : recShares} หุ้น</strong></td>
+              <td style="font-size:11.5px;color:var(--text-muted);">${r.drift_action_th}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+  }
+
+  const pRows = plan.proxy_directory || [];
+  if ($("broker-proxy-table")) {
+    $("broker-proxy-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>สัญลักษณ์เดิม (Forex/CFD/Crypto)</th>
+          <th>ETF หลักที่โบรคซื้อได้</th>
+          <th>ทางเลือกอื่น (หุ้น / ETF)</th>
+          <th>ประเภท</th>
+          <th class="num">ราคา ETF ล่าสุด ($)</th>
+          <th>คำอธิบาย</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${pRows.map((p) => `
+          <tr>
+            <td><strong>${p.from_ticker}</strong></td>
+            <td><span class="proxy-tag" style="margin-left:0;">${p.to_etf}</span></td>
+            <td style="font-size:11.5px;color:var(--text-muted);">${p.alt_tickers}</td>
+            <td style="font-size:11px;color:var(--text-dim);">${p.asset_type}</td>
+            <td class="num text-cyan"><strong>${p.etf_price_usd > 0 ? `$${fmtNum(p.etf_price_usd, 2)}` : "-"}</strong></td>
+            <td style="font-size:11.5px;color:var(--text-muted);">${p.name_th}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+function renderBrokerAllocChart(plan) {
+  if (!$("view-factory")?.classList.contains("active")) return;
+  const bs = plan?.bucket_summary || [];
+  if ($("broker-bucket-note")) {
+    $("broker-bucket-note").textContent = bs.map((b) => `${b.label_th.split(" ")[0]} ${fmtNum(b.weight_pct, 0, "%")}`).join(" • ");
+  }
+  requestAnimationFrame(() => {
+    const ch = getOrCreateChart("chart-broker-alloc");
+    if (!ch || !bs.length) return;
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "item",
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        formatter: (p) => `${p.name}: <strong>${Number(p.value).toFixed(1)}%</strong> ($${Number(p.data.usd || 0).toLocaleString()})`,
+      },
+      legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+      series: [
+        {
+          type: "pie",
+          radius: ["45%", "74%"],
+          center: ["34%", "50%"],
+          label: { show: false },
+          data: bs.map((b) => ({
+            name: b.label_th,
+            value: b.weight_pct,
+            usd: b.initial_usd,
+            itemStyle: { color: b.color },
+          })),
+        },
+      ],
+    }, true);
+    ch.resize();
+  });
+}
+
+$("bp-currency")?.addEventListener("change", (e) => {
+  const cur = e.target.value;
+  if ($("bp-cur-lbl-init")) $("bp-cur-lbl-init").textContent = cur;
+  if ($("bp-cur-lbl-dca")) $("bp-cur-lbl-dca").textContent = cur;
+  const fx = Number($("bp-fx-rate")?.value || 34.5);
+  const initEl = $("bp-initial");
+  const dcaEl = $("bp-monthly");
+  if (initEl && dcaEl && fx > 1) {
+    const curInit = Number(initEl.value || 0);
+    const curDca = Number(dcaEl.value || 0);
+    if (cur === "USD" && curInit >= 25000) {
+      initEl.value = Math.round(curInit / fx);
+      dcaEl.value = Math.round(curDca / fx);
+    } else if (cur === "THB" && curInit > 0 && curInit <= 20000) {
+      initEl.value = Math.round((curInit * fx) / 1000) * 1000;
+      dcaEl.value = Math.round((curDca * fx) / 500) * 500;
+    }
+  }
+  calculateBrokerPlan();
+});
+
+["bp-strategy", "bp-basis", "bp-btc-mode", "bp-dca-mode", "bp-fractional"].forEach((id) => {
+  $(id)?.addEventListener("change", calculateBrokerPlan);
+});
+
+$("bp-fx-rate")?.addEventListener("input", () => {
+  STATE.bpFxUserEdited = true;
+});
+$("bp-fx-rate")?.addEventListener("change", calculateBrokerPlan);
+
+$("btn-bp-calculate")?.addEventListener("click", calculateBrokerPlan);
+
+$("btn-bp-open-strategy")?.addEventListener("click", () => {
+  const mapSid = {
+    kelly_etf_1x: "apex_kelly_etf_1x",
+    kelly_cash_1x: "apex_kelly_cash_1x",
+    kelly_safe: "apex_kelly_safe_pass",
+    kelly_hyper: "apex_kelly_hyper_compounder",
+    global_btc: "global_multi_asset_btc_rot",
+    clenow_11sec: "stock_clenow_11sector_adaptive",
+    all_weather: "dalio_all_weather_dynamic",
+  };
+  const sid = mapSid[$("bp-strategy")?.value || "kelly_etf_1x"] || "apex_kelly_etf_1x";
+  openStrategyModal(sid, "how");
+});

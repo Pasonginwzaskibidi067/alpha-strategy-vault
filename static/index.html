@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlphaVault Quant Lab — คลังกลยุทธ์วิจัย &amp; ห้องทดสอบ Python</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/echarts@5.5.0/dist/echarts.min.js';"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-logo">αV</div>
+        <div>
+          <h1 class="brand-title">AlphaVault Quant Lab</h1>
+          <p class="brand-subtitle">รวบรวมงานวิจัยกลยุทธ์ฟรี • ทดสอบใน Python (T+1 ไร้ Look-Ahead) • คัดขึ้นคลัง Strategy Stock</p>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <button class="nav-tab active" data-view="stock">
+          <span class="nav-dot dot-pass"></span>
+          คลังกลยุทธ์ที่ผ่านเกณฑ์ (Strategy Stock)
+          <span class="nav-badge" id="nav-stock-count">0</span>
+        </button>
+        <button class="nav-tab" data-view="lab">
+          <span class="nav-dot dot-lab"></span>
+          ห้องแล็บทดสอบ Python (Validation Lab)
+          <span class="nav-badge" id="nav-lab-count">0</span>
+        </button>
+        <button class="nav-tab" data-view="tiers">
+          <span class="nav-dot dot-tiers"></span>
+          แยกตามความเสี่ยง &amp; DD (Risk Tiers)
+          <span class="nav-badge" id="nav-tiers-count">50</span>
+        </button>
+        <button class="nav-tab" data-view="research">
+          <span class="nav-dot dot-paper"></span>
+          คลังงานวิจัยฟรี (Open-Access Papers)
+        </button>
+        <button class="nav-tab" data-view="sources">
+          <span class="nav-dot dot-sync"></span>
+          แหล่งข้อมูล &amp; ดึงเพิ่มอัตโนมัติ (Data Hub)
+          <span class="nav-badge" id="nav-sources-count">14</span>
+        </button>
+        <button class="nav-tab" data-view="factory">
+          <span class="nav-dot dot-factory"></span>
+          โรงงานพอร์ต &amp; เฝ้าระวัง (Quant Factory)
+          <span class="nav-badge" id="nav-factory-badge">HRP</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" class="auto-sync-pill" id="auto-sync-pill" title="คลิกเพื่อตั้งค่าการอัปเดตข้อมูลอัตโนมัติ (Data Hub)">
+          <span class="pulse-dot" id="auto-sync-dot"></span>
+          <span id="auto-sync-pill-text">Auto-Sync ON</span>
+        </button>
+        <div class="data-pill" id="data-status-pill" title="ช่วงข้อมูลที่ใช้ทดสอบ">
+          <span class="pulse-dot"></span>
+          <span id="data-range-text">กำลังโหลดข้อมูล...</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-rerun-all" title="รัน Python Backtest ทั้งหมดใหม่">
+          ↻ รันทดสอบ Python ใหม่
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Views -->
+    <main class="main-content">
+
+      <!-- =============================================================== -->
+      <!-- VIEW 1: STRATEGY STOCK (PASSED STRATEGIES)                      -->
+      <!-- =============================================================== -->
+      <section id="view-stock" class="view-section active">
+        <!-- KPI Hero Strip -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">ผ่านเกณฑ์ขึ้นคลัง (Pass Rate)</div>
+            <div class="kpi-value" id="kpi-pass-rate">-</div>
+            <div class="kpi-sub" id="kpi-pass-sub">คัดจากงานวิจัยจริง 12 ฉบับ</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Sharpe เฉลี่ยของคลัง Stock</div>
+            <div class="kpi-value text-emerald" id="kpi-avg-sharpe">-</div>
+            <div class="kpi-sub" id="kpi-spy-compare">เทียบ Benchmark SPY</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">กลยุทธ์ Sharpe สูงสุด</div>
+            <div class="kpi-value text-cyan" id="kpi-top-sharpe">-</div>
+            <div class="kpi-sub" id="kpi-top-sharpe-name">-</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">คุม Drawdown ดีที่สุด</div>
+            <div class="kpi-value text-indigo" id="kpi-best-dd">-</div>
+            <div class="kpi-sub" id="kpi-best-dd-name">-</div>
+          </div>
+        </div>
+
+        <!-- 6 Multi-Asset Benchmark Strip -->
+        <div class="section-header-row" style="margin-top: 6px;">
+          <div>
+            <h2>ดัชนีอ้างอิงข้ามสินทรัพย์ (Multi-Asset Benchmarks — คลิกเพื่อเปลี่ยนเกณฑ์เปรียบเทียบ)</h2>
+            <p class="section-desc">เปรียบเทียบกลยุทธ์กับ S&amp;P 500, Nasdaq-100, Dow Jones, ทองคำ, สินค้าโภคภัณฑ์ และน้ำมันดิบ WTI (2012–ปัจจุบัน)</p>
+          </div>
+          <span class="gate-summary-chip" id="active-bench-pill">กำลังเทียบกับ: S&amp;P 500 (SPY)</span>
+        </div>
+        <div class="bench-strip-grid" id="benchmark-strip"></div>
+
+        <!-- 8-Branch Coverage Strip -->
+        <div class="section-header-row">
+          <div>
+            <h2>แขนงกลยุทธ์ทั้งหมด 8 สาขา (Strategy Branches — รวม Commodities &amp; Exness)</h2>
+            <p class="section-desc">คลิกที่แขนงเพื่อกรองดูเฉพาะกลยุทธ์ที่ผ่านเกณฑ์ในสาขานั้น หรือสลับไปหน้า Validation Lab เพื่อดูเหตุผลที่บางกลยุทธ์ไม่ผ่าน</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-clear-branch-filter">แสดงทุกแขนง</button>
+        </div>
+        <div class="branch-grid" id="branch-grid"></div>
+
+        <!-- Risk-Return Frontier + Passed Stock Layout -->
+        <div class="panel-card frontier-panel">
+          <div class="panel-header">
+            <div>
+              <h3>แผนภาพ Risk-Return Frontier (Max Drawdown vs CAGR)</h3>
+              <p class="panel-sub">เปรียบเทียบกลยุทธ์ที่ <span class="text-emerald">ผ่านเกณฑ์ (สีเขียว)</span>, <span class="text-rose">ไม่ผ่านเกณฑ์ (สีแดง)</span> และ 6 Benchmark หลัก <span class="text-amber">★ S&amp;P 500, Nasdaq, Dow, Gold, Commodities, Oil</span> — คลิกที่จุดเพื่อเจาะลึกกลไก</p>
+            </div>
+            <div class="gate-summary-chip" id="gate-summary-chip">Gate: Sharpe ≥ 0.70 • OOS ≥ 0.55 • MaxDD ≥ -25%</div>
+          </div>
+          <div id="chart-frontier" class="echarts-box" style="height: 320px;"></div>
+        </div>
+
+        <!-- Passed Strategy Cards -->
+        <div class="section-header-row" style="margin-top: 24px;">
+          <div>
+            <h2>คลังกลยุทธ์ที่ผ่านการรับรอง (Approved Strategy Stock)</h2>
+            <p class="section-desc" id="stock-filter-label">แสดงเฉพาะกลยุทธ์ที่ผ่านเกณฑ์ครบทั้ง 5 ข้อ พร้อมอธิบายหลักการทำงานและพอร์ตล่าสุด</p>
+          </div>
+          <div class="inline-actions">
+            <button class="btn btn-primary btn-sm" id="btn-jump-all-weather">⚖️ ดูสัดส่วน Ray Dalio All Weather ช่วงนี้ →</button>
+            <button class="btn btn-outline btn-sm" id="btn-jump-exness-nexus">⚡ Exness 5-Engine ไม่สัมพันธ์กัน (Nexus) →</button>
+            <button class="btn btn-outline btn-sm" id="btn-jump-risk-tiers">💎 กลยุทธ์กำไรสูงแยก 6 ระดับความเสี่ยง →</button>
+            <button class="btn btn-outline btn-sm" id="btn-open-custom-lab">+ ทดสอบงานวิจัยใหม่ใน Python</button>
+          </div>
+        </div>
+        <div class="stock-grid" id="stock-grid"></div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 2: VALIDATION LAB (ALL TESTED + CRITERIA TUNER)            -->
+      <!-- =============================================================== -->
+      <section id="view-lab" class="view-section">
+        <div class="panel-card criteria-panel">
+          <div class="panel-header">
+            <div>
+              <h2>เกณฑ์คัดกรองคุณภาพเชิงปริมาณ (Institutional Gate Criteria)</h2>
+              <p class="panel-sub">ปรับเกณฑ์ความเข้มงวดได้แบบเรียลไทม์ ระบบจะประเมินผล Backtest ทั้งหมดใหม่ทันที หรือกดรัน Python ใหม่เพื่อเปลี่ยนต้นทุนเทรด (bps)</p>
+            </div>
+            <div class="inline-actions">
+              <button class="btn btn-ghost btn-sm" id="btn-reset-criteria">ค่ามาตรฐาน</button>
+              <button class="btn btn-primary btn-sm" id="btn-apply-criteria">อัปเดตเกณฑ์คัดกรอง</button>
+            </div>
+          </div>
+          <div class="criteria-inputs-grid">
+            <label class="field-box">
+              <span>Min Sharpe (Full)</span>
+              <input type="number" step="0.05" id="crit-min-sharpe" />
+            </label>
+            <label class="field-box">
+              <span>Min OOS Sharpe (2020+)</span>
+              <input type="number" step="0.05" id="crit-min-oos" />
+            </label>
+            <label class="field-box">
+              <span>Max Drawdown Limit (%)</span>
+              <input type="number" step="1" id="crit-max-dd" />
+            </label>
+            <label class="field-box">
+              <span>Min CAGR (%)</span>
+              <input type="number" step="0.5" id="crit-min-cagr" />
+            </label>
+            <label class="field-box">
+              <span>Min Calmar Ratio</span>
+              <input type="number" step="0.05" id="crit-min-calmar" />
+            </label>
+            <label class="field-box">
+              <span>Trading Cost (bps/side)</span>
+              <input type="number" step="1" min="0" max="50" id="crit-cost-bps" value="10" />
+            </label>
+          </div>
+        </div>
+
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>ตารางเปรียบเทียบผลทดสอบ Python ทุกกลยุทธ์ (Passed &amp; Rejected Diagnostics)</h3>
+              <p class="panel-sub">หักค่าธรรมเนียมซื้อขายและ Slippage 10 bps/side • วัด Sharpe เหนือผลตอบแทนพันธบัตรระยะสั้น SHY • แยกช่วง Out-of-Sample 2020–ปัจจุบัน</p>
+            </div>
+            <div class="filter-pills">
+              <select id="lab-branch-filter" class="select-input">
+                <option value="all">ทุกแขนง (All Branches)</option>
+              </select>
+              <select id="lab-tier-filter" class="select-input">
+                <option value="all">ทุกโปรไฟล์เสี่ยง/DD (All 6 Tiers)</option>
+              </select>
+              <select id="lab-status-filter" class="select-input">
+                <option value="all">ทั้งหมด (Passed &amp; Failed)</option>
+                <option value="pass">เฉพาะที่ผ่านเกณฑ์ (PASS)</option>
+                <option value="fail">เฉพาะที่ไม่ผ่านเกณฑ์ (FAIL)</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="lab-table">
+              <thead>
+                <tr>
+                  <th>กลยุทธ์ &amp; งานวิจัย</th>
+                  <th>แขนง</th>
+                  <th>โปรไฟล์เสี่ยง/DD</th>
+                  <th class="num">CAGR%</th>
+                  <th class="num">Sharpe</th>
+                  <th class="num">OOS Sharpe</th>
+                  <th class="num">Max DD%</th>
+                  <th class="num">Calmar</th>
+                  <th class="num">Turnover</th>
+                  <th>Firewall &amp; Gov</th>
+                  <th>คะแนน 5 เกณฑ์</th>
+                  <th>ผลสรุป &amp; สาเหตุ</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="lab-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 2.5: 6-TIER RISK x DRAWDOWN VAULT & HIGH-RETURN RESCUES    -->
+      <!-- =============================================================== -->
+      <section id="view-tiers" class="view-section">
+        <!-- Rescue Spotlight Banner -->
+        <div class="panel-card tiers-rescue-banner">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-rescue">💎 HIGH-RETURN RESCUE &amp; 6-TIER RISK MATRIX</span>
+                <span class="badge badge-pass" id="tiers-badge-pass">PASS: -</span>
+                <span class="badge badge-rescue" id="tiers-badge-rescued">💎 Rescued: -</span>
+                <span class="badge badge-nearmiss" id="tiers-badge-nearmiss">✨ Near-Miss: -</span>
+                <span class="badge badge-branch" id="tiers-badge-total">ทั้งหมด: -</span>
+              </div>
+              <h2>💎 จัดกลุ่มงานวิจัยทั้งหมดตาม Risk × Max Drawdown (กอบกู้กลยุทธ์กำไรสูงที่เคยถูกปัดตก)</h2>
+              <p class="panel-sub">แยกกลยุทธ์วิจัยทั้ง 50 ตัวตามระดับความผันผวน (Risk) และจุดขาดทุนลึกสุด (Max DD) เพื่อให้เลือกใช้ตามระดับความเสี่ยงที่รับได้จริง พร้อมแนะนำขนาดพอร์ต Satellite (เช่น ≤ 50%) เพื่อคุม DD</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-tiers-show-rescued">💎 ดูเฉพาะกลุ่มกำไรดีที่ถูกปัดตก</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-tiers-show-all">แสดงครบทั้ง 6 กลุ่ม (50)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive 6-Tier Risk x Drawdown Cards -->
+        <div class="section-header-row" style="margin-top: 18px;">
+          <div>
+            <h3>ตารางเมทริกซ์ 6 โปรไฟล์ความเสี่ยง (Risk × Max Drawdown Matrix — คลิกเพื่อกรอง)</h3>
+            <p class="section-desc">แกนความเสี่ยง: Low (&lt; 8.5% Vol), Medium (8.5–11.5% Vol), High (≥ 11.5% Vol) × แกน Max DD: Controlled (≤ 20% DD) vs Deep (&gt; 20% DD)</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-tier-filter">ล้างตัวกรองกลุ่ม</button>
+        </div>
+        <div class="tiers-matrix-grid" id="tiers-matrix-grid"></div>
+
+        <!-- ECharts 6-Zone Quadrant Map -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h3>แผนภาพ 6 โซนความเสี่ยง: ความผันผวนรายปี vs Max Drawdown (ขนาดจุดตามผลตอบแทน CAGR%)</h3>
+              <p class="panel-sub">เส้นประแนวตั้งคือ <span class="text-cyan">MaxDD = 20%</span> (เกณฑ์โซน) และ <span class="text-rose">25%</span> (เกณฑ์ปัดตกเข้มงวด) • เส้นประแนวนอนคือ <span class="text-amber">Vol = 8.5% / 11.5%</span> • คลิกที่จุดเพื่อเปิดรายละเอียด</p>
+            </div>
+          </div>
+          <div id="chart-risk-dd-matrix" class="echarts-box" style="height: 330px;"></div>
+        </div>
+
+        <!-- Filter & Sort Toolbar -->
+        <div class="section-header-row" style="margin-top: 22px;">
+          <div class="filter-pills" id="tiers-mode-pills">
+            <button type="button" class="topic-chip active" data-tier-mode="all">ทุกกลยุทธ์ (แบ่ง 6 กลุ่ม)</button>
+            <button type="button" class="topic-chip" data-tier-mode="rescued">💎 กำไรดีที่เคยถูกปัดตก + เฉียดเกณฑ์</button>
+            <button type="button" class="topic-chip" data-tier-mode="passed">✓ เฉพาะที่ผ่านเกณฑ์ 5 ข้อ</button>
+          </div>
+          <div class="inline-actions">
+            <span class="gate-summary-chip" id="tiers-active-label">แสดงทั้งหมด</span>
+            <select id="tiers-sort-select" class="select-input">
+              <option value="cagr">เรียงตาม CAGR% สูงสุด</option>
+              <option value="sharpe">เรียงตาม Sharpe สูงสุด</option>
+              <option value="oos">เรียงตาม OOS Sharpe (2020+) สูงสุด</option>
+              <option value="dd">เรียงตาม Max DD ต่ำสุด</option>
+              <option value="calmar">เรียงตาม Calmar สูงสุด</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Grouped / Filtered Cards Container -->
+        <div id="tiers-cards-container" style="margin-top: 12px;"></div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 3: OPEN-ACCESS RESEARCH AGGREGATOR                         -->
+      <!-- =============================================================== -->
+      <section id="view-research" class="view-section">
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>ตัวดึงงานวิจัยกลยุทธ์ฟรีแบบเรียลไทม์ (5-Source Open-Access Paper Harvester)</h2>
+              <p class="panel-sub">ค้นหางานวิจัยฟรีพร้อมกันจาก <strong>arXiv (q-fin)</strong>, <strong>OpenAlex</strong>, <strong>DOAJ</strong>, <strong>Zenodo (CERN)</strong> และ <strong>Crossref OA</strong></p>
+            </div>
+          </div>
+
+          <form id="paper-search-form" class="search-bar-row">
+            <input type="text" id="paper-query-input" class="search-input" placeholder="ค้นหางานวิจัย เช่น momentum, pairs trading, volatility targeting, hidden markov..." value="time series momentum" />
+            <select id="paper-source-select" class="select-input">
+              <option value="all">ทุกแหล่งข้อมูลฟรีทั้ง 5 แห่ง (All 5 Sources)</option>
+              <option value="arxiv">arXiv (q-fin)</option>
+              <option value="openalex">OpenAlex (Open Access)</option>
+              <option value="doaj">DOAJ (Open Journals)</option>
+              <option value="zenodo">Zenodo (CERN Open Science)</option>
+              <option value="crossref">Crossref (Open Full-Text)</option>
+            </select>
+            <button type="submit" class="btn btn-primary">ค้นหางานวิจัยฟรี</button>
+          </form>
+
+          <div class="chip-row" id="paper-topic-chips">
+            <button type="button" class="topic-chip" data-q="momentum trading">Momentum Trading</button>
+            <button type="button" class="topic-chip" data-q="mean reversion">Mean Reversion</button>
+            <button type="button" class="topic-chip" data-q="risk parity">Risk Parity</button>
+            <button type="button" class="topic-chip" data-q="pairs trading cointegration">Pairs Trading</button>
+            <button type="button" class="topic-chip" data-q="volatility targeting">Volatility Targeting</button>
+            <button type="button" class="topic-chip" data-q="hidden markov asset allocation">HMM Regime Switching</button>
+          </div>
+
+          <div id="paper-search-status" class="status-line"></div>
+          <div class="paper-grid" id="paper-search-results"></div>
+        </div>
+
+        <!-- Saved Papers Queue -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>คิวงานวิจัยที่บันทึกไว้ (Saved Research Queue)</h3>
+              <p class="panel-sub">งานวิจัยที่คุณเก็บไว้เพื่อนำไปสร้างเป็นกลยุทธ์ทดสอบใน Python</p>
+            </div>
+          </div>
+          <div class="paper-grid" id="saved-papers-grid"></div>
+        </div>
+
+        <!-- Continuous Harvested Catalog -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>คลังงานวิจัยสะสมอัตโนมัติ (Continuous Harvested Catalog) <span class="badge badge-grade" id="catalog-total-badge">0 ฉบับ</span></h3>
+              <p class="panel-sub">งานวิจัยที่ระบบดึงเก็บสะสมลงฐานข้อมูล SQLite อย่างต่อเนื่องจากทั้ง 5 แหล่งฟรี</p>
+            </div>
+            <div class="filter-pills">
+              <select id="catalog-branch-filter" class="select-input">
+                <option value="all">ทุกแขนง</option>
+              </select>
+              <select id="catalog-source-filter" class="select-input">
+                <option value="all">ทุกแหล่ง</option>
+                <option value="arxiv">arXiv q-fin</option>
+                <option value="openalex">OpenAlex OA</option>
+                <option value="doaj">DOAJ</option>
+                <option value="zenodo">Zenodo</option>
+                <option value="crossref">Crossref OA</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-harvest-more">+ ดึงเพิ่มเข้าคลังทันที</button>
+            </div>
+          </div>
+          <div class="paper-grid" id="catalog-papers-grid"></div>
+        </div>
+
+        <!-- Core 16 Curated Academic Library -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>คลังงานวิจัยหลักที่นำมาทดสอบใน Python แล้ว (Curated Open-Access Core)</h3>
+              <p class="panel-sub">ลิงก์งานวิจัยต้นฉบับที่เข้าถึงได้ฟรี พร้อมสถานะหลังผ่านการทดสอบจริงใน Python</p>
+            </div>
+          </div>
+          <div class="paper-grid" id="curated-papers-grid"></div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 4: FREE & SAFE DATA HUB + AUTO-SYNC                        -->
+      <!-- =============================================================== -->
+      <section id="view-sources" class="view-section">
+        <!-- Live Macro & Market Telemetry -->
+        <div class="section-header-row">
+          <div>
+            <h2>สัญญาณตลาดและมหภาคสด (Live Free Macro &amp; Market Telemetry)</h2>
+            <p class="section-desc">ดึงข้อมูลตรงจาก FRED (St. Louis Fed), Binance Public Spot API และ European Central Bank (ECB) ฟรี 100% ไม่ต้องใช้ API Key</p>
+          </div>
+        </div>
+        <div class="telemetry-grid" id="telemetry-grid"></div>
+
+        <!-- Auto-Sync Scheduler & Control Panel -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h2>ระบบดึงข้อมูลและงานวิจัยเพิ่มอัตโนมัติ (Continuous Auto-Sync Engine)</h2>
+              <p class="panel-sub" id="sync-last-run-text">ยังไม่มีประวัติการซิงค์</p>
+              <p class="panel-sub" id="sync-next-run-text" style="color: var(--cyan); margin-top: 2px;">กำลังคำนวณรอบอัปเดตถัดไป...</p>
+            </div>
+            <div class="inline-actions">
+              <button class="btn btn-outline btn-sm" id="btn-sync-now">🔄 ดึงข้อมูล &amp; งานวิจัยใหม่ทันที</button>
+              <button class="btn btn-primary btn-sm" id="btn-sync-and-backtest">↻ ซิงค์ทั้งหมด + รัน Backtest ใหม่</button>
+            </div>
+          </div>
+          <div class="sync-controls-row">
+            <label class="toggle-box">
+              <input type="checkbox" id="sync-enabled-toggle" checked />
+              <span>เปิดการดึงข้อมูลใหม่อัตโนมัติ (Auto-Sync Background)</span>
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="sync-auto-backtest-toggle" checked />
+              <span>รัน Python Backtest ทั้ง 50+ กลยุทธ์อัตโนมัติเมื่อมีข้อมูลใหม่</span>
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="sync-auto-papers-toggle" checked />
+              <span>ดึงงานวิจัยใหม่จาก 5 แหล่งฟรีอัตโนมัติ</span>
+            </label>
+            <label class="field-box" style="min-width: 180px;">
+              <span>ความถี่ในการซิงค์อัตโนมัติ</span>
+              <select id="sync-interval-select" class="select-input">
+                <option value="0.25">ทุก 15 นาที</option>
+                <option value="1">ทุก 1 ชั่วโมง</option>
+                <option value="3">ทุก 3 ชั่วโมง</option>
+                <option value="6">ทุก 6 ชั่วโมง</option>
+                <option value="12">ทุก 12 ชั่วโมง</option>
+                <option value="24">ทุก 24 ชั่วโมง</option>
+              </select>
+            </label>
+            <button class="btn btn-ghost btn-sm" id="btn-save-schedule">บันทึกตั้งค่า Auto-Sync</button>
+          </div>
+        </div>
+
+        <!-- 5 Free Market/Macro/Factor/Crypto Feeds -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>แหล่งข้อมูลตลาด มหภาค แฟกเตอร์ คริปโต หุ้น และโภคภัณฑ์ฟรี (8 Free Institutional Data Feeds)</h3>
+              <p class="panel-sub">เชื่อมต่อโดยตรงกับธนาคารกลางและคลังข้อมูลวิชาการ ปลอดภัย ไม่ต้องใช้คีย์</p>
+            </div>
+          </div>
+          <div class="sources-grid" id="data-sources-grid"></div>
+        </div>
+
+        <!-- 5 Free Open-Access Research Repositories -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>แหล่งงานวิจัยเชิงปริมาณฟรี (5 Open-Access Research Repositories)</h3>
+              <p class="panel-sub">ระบบค้นหาและดึงเปเปอร์ใหม่สะสมเข้า SQLite แบบขนานจากทั้ง 5 แหล่ง</p>
+            </div>
+          </div>
+          <div class="sources-grid" id="paper-sources-grid"></div>
+        </div>
+
+        <!-- Sync History Table -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h3>ประวัติการซิงค์ข้อมูลล่าสุด (Sync Activity Logs)</h3>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table compact">
+              <thead>
+                <tr>
+                  <th>เวลา (UTC)</th>
+                  <th>ประเภท</th>
+                  <th>สถานะ</th>
+                  <th class="num">งานวิจัยใหม่</th>
+                  <th class="num">งานวิจัยสะสม</th>
+                  <th class="num">ใช้เวลา</th>
+                  <th>สรุปแหล่งข้อมูล</th>
+                </tr>
+              </thead>
+              <tbody id="sync-logs-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 5: QUANT FACTORY (OMNI META + HRP BUILDER + GOVERNANCE)    -->
+      <!-- =============================================================== -->
+      <section id="view-factory" class="view-section">
+        <!-- Section 0: Flagship Omni All-Regime Meta-Strategy (5-in-1) -->
+        <div class="panel-card meta-flagship-card">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-pass">★ FLAGSHIP 5-IN-1 META-STRATEGY</span>
+                <span class="badge badge-grade" id="meta-gate-badge">กำลังโหลด...</span>
+                <span class="badge badge-branch" id="meta-netting-badge">Trade Netting</span>
+              </div>
+              <h2>🏛️ กลยุทธ์รวมศูนย์ 5 เครื่องยนต์ข้ามทุกสภาวะตลาด (Omni All-Regime Meta-Strategy)</h2>
+              <p class="panel-sub">รวม 5 เครื่องยนต์ต่างแขนง (Growth/Vol + Macro/Credit + Inflation Canary + HMM/Trend + RSI-2/Kalman Satellite) ด้วย Causal Expanding HRP + 4-Regime Compass + Trade Netting + Vol/DD Control</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('omni_all_regime_meta', 'how')">เจาะลึก 5 แท็บเต็ม →</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="meta-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <!-- Live Regime Compass + 5-Engine Weights -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🧭 เข็มทิศสภาวะตลาดสด (Causal 4-Regime Compass)</h4>
+                <span id="meta-live-regime-pill"></span>
+              </div>
+              <p id="meta-live-regime-desc" class="prose-th" style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;"></p>
+              <div id="meta-live-signals" class="tag-list" style="margin-bottom: 14px;"></div>
+
+              <h4>⚙️ สัดส่วน 5 เครื่องยนต์ปัจจุบัน (Regime-Tilted HRP)</h4>
+              <div id="meta-engine-bars" class="weights-bars" style="margin-top: 8px;"></div>
+
+              <div class="netting-box" id="meta-netting-box" style="margin-top: 14px;"></div>
+            </div>
+
+            <!-- 5-Historical-Regime Stress Scorecard vs SPY -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📊 ผลทดสอบข้าม 5 สภาวะตลาด (Omni Meta vs SPY)</h4>
+                <span class="gate-summary-chip" id="meta-regime-wins-chip">-</span>
+              </div>
+              <div id="chart-meta-regimes" class="echarts-box" style="height: 240px;"></div>
+              <div class="table-wrap" style="margin-top: 10px;">
+                <table class="data-table compact" id="meta-regime-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Meta-Strategy Controls -->
+          <div class="factory-controls-row" style="margin-top: 14px;">
+            <label class="field-box">
+              <span>Target Volatility (%)</span>
+              <input type="number" id="meta-target-vol" value="11.5" min="7" max="18" step="0.5" />
+            </label>
+            <label class="field-box">
+              <span>Regime Tilt Strength (0–1)</span>
+              <input type="number" id="meta-tilt-strength" value="0.7" min="0" max="1" step="0.1" />
+            </label>
+            <label class="field-box">
+              <span>Inertia Buffer (%)</span>
+              <input type="number" id="meta-inertia-buf" value="10" min="0" max="20" step="2" />
+            </label>
+            <label class="field-box">
+              <span>DD Ladder Trigger (%)</span>
+              <input type="number" id="meta-dd-trigger" value="10" min="6" max="18" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="meta-cost-bps" value="10" min="0" max="40" step="1" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-meta-simulate">⚡ จำลองกลยุทธ์รวมศูนย์ด้วย Python</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.5: Ray Dalio All Weather Portfolio (Live Allocation + 9-Metric Macro Watchlist) -->
+        <div class="panel-card all-weather-card" id="all-weather-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">⚖️ RAY DALIO ALL WEATHER</span>
+                <span class="badge badge-grade" id="aw-season-badge">กำลังวิเคราะห์ฤดูเศรษฐกิจ...</span>
+                <span class="badge badge-pass" id="aw-dynamic-gate-badge">Dynamic Risk Parity</span>
+                <span class="badge badge-branch" id="aw-date-badge">ล่าสุด</span>
+              </div>
+              <h2>⚖️ พอร์ต Ray Dalio All Weather — สัดส่วนแนะนำช่วงนี้ &amp; ค่าที่ต้องติดตาม</h2>
+              <p class="panel-sub">เทียบพอร์ต All Weather แบบดั้งเดิม (คงที่ 30/40/15/7.5/7.5) กับแบบ <strong>Dynamic Risk Parity</strong> (ปรับตาม Vol 60d + กรอบดอกเบี้ย FRED DGS10 &amp; Corr(SPY, TLT)) พร้อมตารางเฝ้าระวัง 9 ค่ามหภาคสำคัญ</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('dalio_all_weather_dynamic', 'how')">เจาะลึก Dynamic (PASS) →</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('dalio_all_weather_classic', 'how')">เทียบ Classic (30/40/15)</button>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <!-- Left: 4-Season Economic Matrix + Diagnosis + Backtest Comparison -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🌦️ ฤดูกาลเศรษฐกิจปัจจุบัน (Ray Dalio 4-Season Matrix)</h4>
+              </div>
+              <div class="aw-quadrant-grid" id="aw-quadrant-grid"></div>
+              <p id="aw-diagnosis-text" class="prose-th" style="font-size: 12.2px; color: var(--text-muted); margin: 12px 0 14px;"></p>
+
+              <h4>📈 เทียบผลทดสอบจริงใน Python (2012–ปัจจุบัน • Cost 10 bps)</h4>
+              <div class="aw-bt-compare-grid" id="aw-bt-compare" style="margin-top: 8px;"></div>
+            </div>
+
+            <!-- Right: Live Allocation Grouped Bar Chart + Asset Table -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🥧 สัดส่วนสินทรัพย์ที่ควรจัดช่วงนี้ (Live Recommended Weights)</h4>
+                <span class="gate-summary-chip" id="aw-alloc-mode-note">-</span>
+              </div>
+              <div id="chart-all-weather-alloc" class="echarts-box" style="height: 235px;"></div>
+              <div class="table-wrap" style="margin-top: 10px;">
+                <table class="data-table compact" id="aw-alloc-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 9-Metric Macro & Rebalance Watchlist -->
+          <div style="margin-top: 18px;">
+            <div class="panel-header-mini" style="margin-bottom: 10px;">
+              <h4>🎯 ค่าสำคัญ 9 ตัวที่ควรติดตามสำหรับ All Weather (Macro &amp; Rebalance Watchlist)</h4>
+              <div class="badge-group" id="aw-watchlist-counts"></div>
+            </div>
+            <div class="aw-watchlist-grid" id="aw-watchlist-grid"></div>
+          </div>
+        </div>
+
+        <!-- Section 0.75: Antigravity Uncorrelated 5-Engine Exness CFD Nexus (Long + Short) -->
+        <div class="panel-card exness-nexus-card" id="exness-nexus-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">✦ AI UNCORRELATED EXNESS NEXUS</span>
+                <span class="badge badge-pass" id="nexus-gate-badge">กำลังโหลด...</span>
+                <span class="badge badge-grade" id="nexus-corr-badge">Mean |ρ|: -</span>
+                <span class="badge badge-branch" id="nexus-netting-badge">Trade Netting</span>
+              </div>
+              <h2>⚡ Antigravity Uncorrelated 5-Engine Exness Nexus (Long + Short ข้าม 9 สินทรัพย์)</h2>
+              <p class="panel-sub">รวม 5 เครื่องยนต์ไร้สหสัมพันธ์ข้าม 4 กลุ่มสินทรัพย์บน Exness (ดัชนีหุ้น, ทอง/เงิน, ค่าเงิน G10 ตามดอกเบี้ย, น้ำมันดิบ WTI และ Tech-vs-SP500 Market-Neutral Spread) ด้วย Causal HRP + Trade Netting</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('ai_exness_uncorr_nexus_ls', 'how')">เจาะลึก 5 แท็บ &amp; จำลองบน Exness →</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="nexus-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <!-- Left: 5x5 Engine Correlation Matrix + HRP Engine Weights -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🔗 เมทริกซ์สหสัมพันธ์ 5×5 ระหว่างเครื่องยนต์ (Engine Correlation Heatmap)</h4>
+              </div>
+              <div id="chart-nexus-corr" class="echarts-box" style="height: 245px;"></div>
+              <h4 style="margin-top: 10px;">⚙️ สัดส่วน HRP &amp; ผลงานแยก 5 เครื่องยนต์</h4>
+              <div class="table-wrap" style="margin-top: 8px;">
+                <table class="data-table compact" id="nexus-engines-table"></table>
+              </div>
+            </div>
+
+            <!-- Right: Live Net Exness CFD Positions Across 9 Instruments -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📡 สถานะเทรดสุทธิบน Exness ล่าสุด (Live Net BUY/SELL — 9 สินทรัพย์)</h4>
+                <span class="gate-summary-chip" id="nexus-date-chip">-</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact" id="nexus-positions-table"></table>
+              </div>
+              <div class="netting-box" id="nexus-netting-box" style="margin-top: 12px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.85: Clenow 2.0 Adaptive 11-GICS-Sector Stock Rotation & Auto-Replacement -->
+        <div class="panel-card clenow-adaptive-card" id="clenow-adaptive-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🌟 CLENOW 2.0 • 11 GICS SECTORS</span>
+                <span class="badge badge-pass" id="clenow-gate-badge">กำลังโหลด...</span>
+                <span class="badge badge-grade" id="clenow-status-badge">ACTIVE: - • DEMOTED: -</span>
+                <span class="badge badge-branch" id="clenow-date-chip">Zero Pre-IPO Leak</span>
+              </div>
+              <h2>🚀 Clenow 2.0 Adaptive 11-Sector Stock Rotation (ปลดหุ้นตกชั้น/ล้มละลาย + แทนที่ด้วยผู้นำอนาคต)</h2>
+              <p class="panel-sub">ขยายขอบเขตจาก 22 หุ้น (6 อุตสาหกรรม) สู่ <strong>73 หุ้นสหรัฐฯ ครบทั้ง 11 อุตสาหกรรม GICS</strong> พร้อมระบบปลดหุ้นเสื่อมถอย/ล้มละลายแบบ Causal (เช่น XRX, LUMN, PCG, INTC, AAL, M, VFC, SLG) ส่งหุ้นดาวรุ่งหลังผ่านเกณฑ์ IPO 252 วันเข้าแทน (AVGO, META, CRWD, PLTR, VST, CEG) และ Daily Crash Circuit Breaker</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" onclick="jumpToRebalanceTracker('clenow_11sec')">📋 ติดตามปรับพอร์ต &amp; DD Brake</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('stock_clenow_11sector_adaptive', 'how')">เจาะลึก Clenow 2.0 (11 Sectors) →</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('stock_clenow_mom_rot', 'how')">เทียบ Classic (22 หุ้น / 6 กลุ่ม)</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="clenow-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <!-- Left: 11 GICS Sector Breakdown Chart & Stock Health Inspector -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🏭 สุขภาพรายอุตสาหกรรมทั้ง 11 GICS Sectors (Active / Probation / Demoted / Delisted)</h4>
+              </div>
+              <div id="chart-clenow-sectors" class="echarts-box" style="height: 255px;"></div>
+              <div class="clenow-sector-pills" id="clenow-sector-pills" style="margin: 10px 0 8px;"></div>
+              <div class="table-wrap" style="max-height: 290px; overflow-y: auto;">
+                <table class="data-table compact" id="clenow-sectors-table"></table>
+              </div>
+            </div>
+
+            <!-- Right: Live Market Regime, Ready-to-Buy Leaders & Bankruptcy Stress Test -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4 id="clenow-live-heading">📡 สถานะพอร์ตปัจจุบัน &amp; หุ้นดาวรุ่งอันดับต้น (Top-8 Max 2/Sector)</h4>
+              </div>
+              <div id="clenow-regime-banner" class="fw-note-box" style="margin-bottom: 10px;"></div>
+              <div class="table-wrap" style="max-height: 270px; overflow-y: auto;">
+                <table class="data-table compact" id="clenow-live-table"></table>
+              </div>
+
+              <h4 style="margin-top: 14px;">🧪 Bankruptcy Injection Stress Test (จำลอง 3 หุ้นหลักล้มละลายกลางเดือน ปี 2016 / 2019 / 2023)</h4>
+              <div id="clenow-stress-box" class="clenow-stress-box" style="margin-top: 8px;"></div>
+            </div>
+          </div>
+
+          <!-- Replacement Audit Ledger -->
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🔄 บันทึกการปลดหุ้นตกชั้น/ล้มละลาย และแทนที่ด้วยหุ้นผู้นำ (Causal Lifecycle Replacement Ledger)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">แสดงเหตุการณ์จริงย้อนหลังตั้งแต่ปี 2008–ปัจจุบัน โดยใช้ข้อมูลที่มีในวันนั้นจริง 100% (ไม่มี Future Look-Ahead)</p>
+              </div>
+              <div class="inline-actions" id="clenow-ledger-filters">
+                <button type="button" class="btn btn-primary btn-xs" data-clw-ev="all">ทั้งหมด</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-clw-ev="DEMOTED">ปลดตกชั้น/ล้มละลาย</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-clw-ev="IPO_PROMOTED">IPO เข้าใหม่</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-clw-ev="RECOVERED">ฟื้นตัวกลับชั้น</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 270px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="clenow-ledger-table"></table>
+            </div>
+          </div>
+
+          <!-- Interactive Simulator Controls -->
+          <div class="factory-controls-row" style="margin-top: 14px;">
+            <label class="field-box">
+              <span>Top-K หุ้นในพอร์ต</span>
+              <input type="number" id="clw-top-k" value="8" min="4" max="12" step="1" />
+            </label>
+            <label class="field-box">
+              <span>สูงสุด/อุตสาหกรรม</span>
+              <input type="number" id="clw-max-sec" value="2" min="1" max="4" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Target Volatility (%)</span>
+              <input type="number" id="clw-target-vol" value="14" min="8" max="22" step="1" />
+            </label>
+            <label class="field-box">
+              <span>ปลดตกชั้น 2Y DD (%)</span>
+              <input type="number" id="clw-demote-dd" value="-60" min="-80" max="-35" step="5" />
+            </label>
+            <label class="field-box">
+              <span>Circuit Stop (%)</span>
+              <input type="number" id="clw-circuit-stop" value="-18" min="-30" max="-10" step="2" />
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="clw-cost-bps" value="10" min="0" max="40" step="2" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-clw-simulate">⚡ จำลอง 11 อุตสาหกรรมด้วย Python</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.90: Global Multi-Asset & BTC Max-Sharpe Index Rotation -->
+        <div class="panel-card global-rotation-card" id="global-rotation-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🌍 GLOBAL MULTI-ASSET + BTC ROTATION</span>
+                <span class="badge badge-pass" id="global-gate-badge">กำลังโหลด...</span>
+                <span class="badge badge-grade" id="global-calmar-badge">Calmar - • OOS Sharpe -</span>
+                <span class="badge badge-branch" id="global-date-chip">13 Global Assets / 6 Pillars</span>
+              </div>
+              <h2>🌐 Global Multi-Asset &amp; BTC Max-Sharpe Index Rotation (โยกเงินข้ามดัชนีโลก-ทอง-อสังหา-พันธบัตร-BTC)</h2>
+              <p class="panel-sub">คัด Top-4 ผู้นำข้ามกลุ่มสินทรัพย์ทั่วโลก (<strong>QQQ, SPY, IWM, EFA, EEM, VNQ, GLD, DBC, TLT, IEF, TIP, BTCUSD, SHY</strong>) ด้วย Clenow Slope×R² + Correlation-Adjusted Inverse-Vol + Vol-Budgeted BTC Overlay (≤ 15% พร้อม Crash Guard -20%) และ Safe-Harbor Cascade เพื่อสร้างผลตอบแทนปรับความเสี่ยง (Sharpe &amp; Calmar) สูงสุด</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" onclick="jumpToRebalanceTracker('global_btc')">📋 ติดตามปรับพอร์ต &amp; DD Brake</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('global_multi_asset_btc_rot', 'how')">เจาะลึก 5 แท็บเต็ม →</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="global-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <!-- Left: Sharpe/Calmar Benchmark Chart & Per-Asset Attribution -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📊 เทียบ Sharpe &amp; Calmar กับดัชนีโลก &amp; 60/40 (2012–ปัจจุบัน)</h4>
+              </div>
+              <div id="chart-global-bench" class="echarts-box" style="height: 255px;"></div>
+              <h4 style="margin-top: 10px;">💰 แหล่งกำไรรายสินทรัพย์ (Gross PnL &amp; น้ำหนักเฉลี่ย)</h4>
+              <div class="table-wrap" style="max-height: 255px; overflow-y: auto; margin-top: 6px;">
+                <table class="data-table compact" id="global-attrib-table"></table>
+              </div>
+            </div>
+
+            <!-- Right: Live 13-Asset Scoreboard & Current Holdings -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📡 ตารางคะแนนสดทั้ง 13 ดัชนี &amp; สัดส่วนพอร์ตล่าสุด</h4>
+              </div>
+              <div id="global-live-banner" class="fw-note-box" style="margin-bottom: 10px;">⏳ กำลังคำนวณ Global Multi-Asset + BTC Rotation...</div>
+              <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
+                <table class="data-table compact" id="global-scoreboard-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent 12-Month Rotation History -->
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🧭 ประวัติการโยกสินทรัพย์ 12 เดือนล่าสุด (Monthly Global Rotation Snapshots)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">แสดงจังหวะสลับพอร์ตเข้าสินทรัพย์นำตลาดและโหมดป้องกันความเสี่ยงรายเดือนย้อนหลัง</p>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 240px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="global-rot-history-table"></table>
+            </div>
+          </div>
+
+          <!-- Interactive Simulator Controls -->
+          <div class="factory-controls-row" style="margin-top: 14px;">
+            <label class="field-box">
+              <span>Top-K ดัชนี</span>
+              <input type="number" id="glb-top-k" value="4" min="2" max="6" step="1" />
+            </label>
+            <label class="field-box">
+              <span>จำกัดหุ้น (Max Eq)</span>
+              <input type="number" id="glb-max-eq" value="2" min="1" max="4" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Clenow Window</span>
+              <input type="number" id="glb-slope-win" value="90" min="45" max="150" step="15" />
+            </label>
+            <label class="field-box">
+              <span>Target Vol (%)</span>
+              <input type="number" id="glb-target-vol" value="13" min="8" max="18" step="1" />
+            </label>
+            <label class="field-box">
+              <span>BTC Cap (%)</span>
+              <input type="number" id="glb-btc-cap" value="15" min="0" max="25" step="3" />
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="glb-include-btc" checked />
+              <span>รวม Bitcoin (BTC Overlay)</span>
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="glb-cost-bps" value="10" min="0" max="40" step="2" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-glb-simulate">⚡ จำลองโยกสินทรัพย์โลกด้วย Python</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.95: Apex Fractional-Kelly Hyper-Compounder (Max-CAGR No-Ruin Frontier) -->
+        <div class="panel-card kelly-hyper-card" id="kelly-compounder-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🔥 APEX KELLY HYPER-COMPOUNDER</span>
+                <span class="badge badge-pass" id="kelly-safepass-badge">Safe-Pass 1.5x: PASS 5/5</span>
+                <span class="badge badge-rescue" id="kelly-hyper-badge">Hyper 2.0x: Max-CAGR No-Ruin</span>
+                <span class="badge badge-branch" id="kelly-date-chip">85 Multi-Asset Universe</span>
+              </div>
+              <h2>🚀 Apex Fractional-Kelly Hyper-Compounder (เร่งทบต้นสูงสุด + เบรกเกอร์ 3 ขั้นกันพอร์ตแตก)</h2>
+              <p class="panel-sub">รวม 3 เครื่องยนต์ต่างสินทรัพย์ไม่จำกัดกลุ่ม (<strong>73 หุ้น 11 อุตสาหกรรม GICS + Bitcoin BTCUSD + ทอง/เงิน/น้ำมัน/ทองแดง/USDJPY/TLT/QQQ</strong>) คิดค่าคอมฯ 10 bps และหักดอกเบี้ยกู้เงิน SHY รายวันจริง พร้อม <strong>3-Tier Causal Drawdown Brake</strong> &amp; Daily Crash Stops ที่กันภาวะพอร์ตแตก (Ruin Guard)</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" onclick="jumpToRebalanceTracker('kelly_hyper')">📋 ติดตามปรับพอร์ต &amp; DD Brake</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('apex_kelly_hyper_compounder', 'how')">เจาะลึก Hyper 2.0x →</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('apex_kelly_safe_pass', 'how')">ดูรุ่น Safe-Pass 1.5x (PASS)</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('apex_kelly_cash_1x', 'how')">ดูรุ่น 1.0x Cash</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('apex_kelly_etf_1x', 'how')">ดูรุ่น 1.0x Stock/ETF</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="kelly-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <!-- Left: Log-Scale $10k Wealth Chart + 4 Kelly Throttle Presets -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 การเติบโตของเงินทุน $10,000 (Log Scale: Hyper 2.0x vs Safe-Pass 1.5x vs S&amp;P 500)</h4>
+              </div>
+              <div id="chart-kelly-equity" class="echarts-box" style="height: 265px;"></div>
+              <h4 style="margin-top: 10px;">🎛️ เปรียบเทียบ 4 ระดับคันเร่ง (Kelly Leverage Throttle • คลิกเพื่อโหลดค่า)</h4>
+              <div class="table-wrap" style="margin-top: 6px;">
+                <table class="data-table compact" id="kelly-presets-table"></table>
+              </div>
+            </div>
+
+            <!-- Right: Anti-Ruin Live Telemetry + 4-Sleeve Attribution + Yearly Returns -->
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🛡️ สถานะพอร์ตปัจจุบัน &amp; Anti-Ruin Brake Telemetry</h4>
+              </div>
+              <div id="kelly-live-banner" class="fw-note-box" style="margin-bottom: 10px;">⏳ กำลังคำนวณ Kelly Hyper-Compounder...</div>
+
+              <h4>⚙️ แหล่งกำไร 4 เครื่องยนต์ &amp; ดอกเบี้ย SHY (2012–ปัจจุบัน)</h4>
+              <div class="table-wrap" style="margin-top: 6px; margin-bottom: 12px;">
+                <table class="data-table compact" id="kelly-sleeves-table"></table>
+              </div>
+
+              <h4>📅 ผลตอบแทนรายปีเทียบกับ S&amp;P 500 (2012–2026)</h4>
+              <div class="table-wrap" style="max-height: 215px; overflow-y: auto; margin-top: 6px;">
+                <table class="data-table compact" id="kelly-yearly-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Kelly Throttle Controls -->
+          <div class="factory-controls-row" style="margin-top: 14px;">
+            <label class="field-box">
+              <span>Max Gross Leverage (x)</span>
+              <input type="number" id="kel-max-gross" value="2.0" min="1.0" max="2.4" step="0.1" />
+            </label>
+            <label class="field-box">
+              <span>Target Volatility (%)</span>
+              <input type="number" id="kel-target-vol" value="34" min="14" max="42" step="2" />
+            </label>
+            <label class="field-box">
+              <span>BTC Cap (%)</span>
+              <input type="number" id="kel-btc-max" value="55" min="10" max="65" step="5" />
+            </label>
+            <label class="field-box">
+              <span>BTC Crash Stop (%)</span>
+              <input type="number" id="kel-btc-stop" value="-22" min="-30" max="-10" step="2" />
+            </label>
+            <label class="field-box">
+              <span>Top-K หุ้น 11 กลุ่ม</span>
+              <input type="number" id="kel-top-k" value="5" min="3" max="10" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Brake Tier 1 DD (%)</span>
+              <input type="number" id="kel-dd1" value="-16" min="-25" max="-8" step="2" />
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="kel-cost-bps" value="10" min="0" max="40" step="2" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-kel-simulate">⚡ จำลอง Kelly Hyper-Compounder</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.98: Monthly Rebalance & DD-Brake / Circuit-Breaker Audit Tracker -->
+        <div class="panel-card tracker-audit-card" id="rebalance-tracker-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">📋 MONTHLY REBALANCE &amp; DD-BRAKE AUDIT</span>
+                <span class="badge badge-pass" id="tracker-active-badge">กำลังโหลดบันทึก...</span>
+                <span class="badge badge-branch" id="tracker-date-chip">2012–ปัจจุบัน</span>
+              </div>
+              <h2>📋 ศูนย์ติดตามการปรับสัดส่วนรายเดือน &amp; บันทึกระบบ DD Brake / ตัดสินทรัพย์อัตโนมัติ</h2>
+              <p class="panel-sub" id="tracker-subtitle">ติดตามสัดส่วน <strong>หุ้น 11 กลุ่ม, ดัชนีโลก, BTC, พันธบัตร, ทองคำ/โภคภัณฑ์ และ SHY</strong> แบบเดือนต่อเดือน พร้อมบันทึกการหั่นสัดส่วนและเอาสินทรัพย์ออกเมื่อระบบ DD Brake / Crash Stop ทำงาน</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" onclick="jumpToBrokerPlanner()">💰 คำนวณเงินเริ่มต้น &amp; เติมรายเดือน (Stock/ETF)</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-tracker-open-strategy">เจาะลึกกลยุทธ์ที่เลือก →</button>
+            </div>
+          </div>
+
+          <div class="tracker-pill-row" id="tracker-strategy-pills">
+            <button type="button" class="tracker-pill active" data-track-id="kelly_hyper">🔥 Apex Kelly 2.0x</button>
+            <button type="button" class="tracker-pill" data-track-id="kelly_safe">🛡️ Kelly Safe-Pass 1.5x</button>
+            <button type="button" class="tracker-pill" data-track-id="kelly_cash_1x">💵 1.0x Cash (No Leverage)</button>
+            <button type="button" class="tracker-pill" data-track-id="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only</button>
+            <button type="button" class="tracker-pill" data-track-id="global_btc">🌍 Global Multi-Asset + BTC</button>
+            <button type="button" class="tracker-pill" data-track-id="clenow_11sec">🚀 Clenow 2.0 11-Sector</button>
+          </div>
+
+          <div class="tracker-filter-bar" style="margin-top: 12px;">
+            <label class="field-box">
+              <span>ช่วงปี (Year Filter)</span>
+              <select id="tracker-year-filter" class="select-input">
+                <option value="recent_24">ล่าสุด 24 เดือน (Recent 24M)</option>
+                <option value="all">ทุกปี (2012–ปัจจุบัน)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>กลุ่มสินทรัพย์ (Asset Bucket)</span>
+              <select id="tracker-bucket-filter" class="select-input">
+                <option value="all">ทุกกลุ่มสินทรัพย์</option>
+                <option value="stocks">หุ้นรายตัว (11 กลุ่ม)</option>
+                <option value="indices">ดัชนีหุ้น (Indices)</option>
+                <option value="btc">Bitcoin (BTC)</option>
+                <option value="bonds">พันธบัตร (Bonds)</option>
+                <option value="gold_comm">ทองคำ/โภคภัณฑ์</option>
+                <option value="reit_fx">อสังหาฯ/FX</option>
+                <option value="shy">SHY / เงินสด &amp; Margin</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>ค้นหาสินทรัพย์ (Ticker)</span>
+              <input id="tracker-ticker-search" type="text" placeholder="เช่น BTCUSD, NVDA, QQQ, TLT, GLD..." />
+            </label>
+            <label class="field-box">
+              <span>ประเภทเหตุการณ์ DD Brake / Stop</span>
+              <select id="tracker-event-filter" class="select-input">
+                <option value="all">ทุกกลไกป้องกัน</option>
+                <option value="DD_BRAKE">DD Brake (ลด/คลายคันเร่ง)</option>
+                <option value="BTC_CRASH_STOP">BTC Crash Stop (-20%/-22%)</option>
+                <option value="STOCK_CIRCUIT_EJECT">Stock Crash Circuit Stop</option>
+                <option value="BEAR_GATE_EXIT">SPY Bear Gate / Risk-Off Cascade</option>
+                <option value="VOL_TARGET_BRAKE">Vol Target Brake</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="kpi-grid" id="tracker-kpi-strip" style="margin-top: 14px; margin-bottom: 14px;"></div>
+
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <h4>📊 ไทม์ไลน์การปรับน้ำหนักแยกตามกลุ่มสินทรัพย์รายเดือน (Monthly Stacked Allocation Timeline)</h4>
+              <span class="gate-summary-chip" id="tracker-timeline-note">หุ้น • ดัชนี • BTC • พันธบัตร • ทอง/โภคภัณฑ์ • SHY/Margin</span>
+            </div>
+            <div id="chart-tracker-timeline" class="echarts-box" style="height: 280px;"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>📅 ตารางบันทึกการปรับเพิ่ม/ลดสัดส่วนรายเดือน (Monthly Rebalance Weight Delta Ledger)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">แสดงสัดส่วนเดือนก่อน → เดือนใหม่ (Δ%) ทุกตัวที่มีการขยับสัดส่วน ≥ 0.5% ณ สิ้นเดือน</p>
+              </div>
+              <span class="gate-summary-chip" id="tracker-monthly-count">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 430px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="tracker-monthly-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🛡️ บันทึกการทำงานของ DD Brake &amp; ระบบตัดสินทรัพย์อัตโนมัติ (Ejection Audit Log)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">ระบุวันที่ เหตุการณ์/ระดับ DD% สินทรัพย์ที่ถูกเอาออกหรือหั่นสัดส่วน พร้อมปลายทางเงินทุน (เช่น โยกเข้า SHY หรือลด Margin)</p>
+              </div>
+              <span class="gate-summary-chip" id="tracker-brake-count">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 400px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="tracker-brake-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.99: 100% US Stock & ETF Converter + Initial Capital & Monthly DCA Planner -->
+        <div class="panel-card broker-planner-card" id="broker-planner-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🏦 100% US STOCK &amp; ETF BROKER PLANNER</span>
+                <span class="badge badge-pass" id="broker-etf-badge">No Forex • No Futures • ETF-Ready</span>
+                <span class="badge badge-branch" id="broker-snap-chip">กำลังโหลดข้อมูล...</span>
+              </div>
+              <h2>🏦 ศูนย์แปลงพอร์ตเป็น หุ้น &amp; ETF 100% + คำนวณเงินเริ่มต้น &amp; เติมรายเดือน (DCA Planner)</h2>
+              <p class="panel-sub">แปลงสินทรัพย์ที่ติดข้อจำกัดโบรค (<strong>USOIL → USO</strong>, <strong>COPPER → CPER</strong>, <strong>USDJPY → UUP</strong>, <strong>BTCUSD → IBIT / MSTR</strong>) เป็นหุ้นและ ETF สหรัฐฯ 100% พร้อมคำนวณจำนวนเงินและจำนวนหุ้นสำหรับก้อนแรก + เงินเติมเพิ่มรายเดือน</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-bp-open-strategy">เจาะลึกกลยุทธ์ที่เลือก →</button>
+            </div>
+          </div>
+
+          <div id="broker-etf-proof-banner" class="broker-proof-banner" style="margin-bottom: 10px;">⏳ กำลังเปรียบเทียบผลทดสอบจริง Stock &amp; ETF-Only...</div>
+          <div id="broker-live-regime-note" class="fw-note-box" style="margin-bottom: 14px;">⏳ กำลังตรวจสอบสัญญาณตลาดล่าสุด...</div>
+
+          <div class="broker-controls-grid">
+            <label class="field-box">
+              <span>กลยุทธ์ที่ต้องการจัดพอร์ต</span>
+              <select id="bp-strategy" class="select-input">
+                <option value="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only (No Forex/Futures • แนะนำ)</option>
+                <option value="kelly_cash_1x">💵 1.0x Cash Compounder (แปลง ETF ให้อัตโนมัติ)</option>
+                <option value="global_btc">🌍 Global Multi-Asset + BTC (แปลง BTC เป็น ETF)</option>
+                <option value="clenow_11sec">🚀 Clenow 2.0 11-Sector (หุ้นสหรัฐฯ + GLD + SHY)</option>
+                <option value="all_weather">⚖️ Ray Dalio All Weather Dynamic (ETF 100%)</option>
+                <option value="kelly_safe">🛡️ Kelly Safe-Pass 1.5x (ปรับสเกลเงินสด 100%)</option>
+                <option value="kelly_hyper">🔥 Apex Kelly 2.0x (ปรับสเกลเงินสด 100%)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>อ้างอิงน้ำหนักพอร์ต</span>
+              <select id="bp-basis" class="select-input">
+                <option value="last_active">แผนโหมดลงทุนล่าสุด (Risk-On Active Mix)</option>
+                <option value="live">สัญญาณตลาดจริงวันนี้ (Live Latest)</option>
+                <option value="avg_12m">ค่าเฉลี่ย 12 เดือนล่าสุด (Strategic DCA)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>ตัวแทน Bitcoin สำหรับโบรคหุ้น</span>
+              <select id="bp-btc-mode" class="select-input">
+                <option value="ibit">IBIT (Spot Bitcoin ETF — แนะนำ)</option>
+                <option value="mstr">MSTR (หุ้น Strategy / Nasdaq)</option>
+                <option value="none">ไม่ถือ Crypto (เกลี่ยน้ำหนักเข้าหุ้น/ETF)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>สกุลเงินที่กรอก</span>
+              <select id="bp-currency" class="select-input">
+                <option value="THB">THB (บาทไทย ฿)</option>
+                <option value="USD">USD (ดอลลาร์สหรัฐฯ $)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>เงินลงทุนเริ่มต้น (<span id="bp-cur-lbl-init">THB</span>)</span>
+              <input type="number" id="bp-initial" value="100000" min="0" step="1000" />
+            </label>
+            <label class="field-box">
+              <span>เงินเติมเพิ่มต่อเดือน (<span id="bp-cur-lbl-dca">THB</span>)</span>
+              <input type="number" id="bp-monthly" value="10000" min="0" step="500" />
+            </label>
+            <label class="field-box">
+              <span>วิธีกระจายเงินเติมรายเดือน</span>
+              <select id="bp-dca-mode" class="select-input">
+                <option value="smart_rebalance">Smart Drift-Fill (เติมตัวขาดเป้าก่อน)</option>
+                <option value="proportional">Proportional (แบ่งตามสัดส่วน % คงที่)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>อัตราแลกเปลี่ยน (บาท/USD)</span>
+              <input type="number" id="bp-fx-rate" value="34.50" min="20" max="50" step="0.1" />
+            </label>
+            <label class="toggle-box" style="align-self: end; margin-bottom: 4px;">
+              <input type="checkbox" id="bp-fractional" checked />
+              <span>โบรคซื้อเศษหุ้นได้ (Fractional)</span>
+            </label>
+            <div class="factory-build-btn-wrap" style="grid-column: span 1;">
+              <button type="button" class="btn btn-primary" id="btn-bp-calculate">⚡ คำนวณจัดพอร์ต &amp; DCA</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="broker-kpi-strip" style="margin-top: 14px; margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🥧 สัดส่วนเงินลงทุนแยกตามกลุ่ม (Stock / ETF Buckets)</h4>
+                <span class="gate-summary-chip" id="broker-bucket-note">-</span>
+              </div>
+              <div id="chart-broker-alloc" class="echarts-box" style="height: 250px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 ประมาณการเติบโตเงินทบต้น + DCA (1 / 3 / 5 ปี)</h4>
+                <span class="gate-summary-chip">ประมาณการเพื่อวางแผน</span>
+              </div>
+              <div id="broker-proj-grid" class="broker-proj-grid"></div>
+              <div id="broker-conv-notes" style="margin-top: 10px; font-size: 11.5px; color: var(--text-muted);"></div>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>💰 ตารางจัดสรรเงินก้อนแรก (Initial Lump-Sum Stock &amp; ETF Allocation)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">คำนวณจำนวนเงิน ($) / (฿) และจำนวนหุ้นจากราคาล่าสุด พร้อมระบุ ETF ที่ใช้แทน Forex/Commodities</p>
+              </div>
+              <span class="gate-summary-chip" id="broker-init-summary">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="broker-initial-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>📆 ตารางกระจายเงินเติมเพิ่มรายเดือน (Monthly DCA Distribution Plan)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">เปรียบเทียบ <strong>เติมแบบ Smart Drift-Fill</strong> (อัดเงินเข้าตัวที่สัดส่วนยังต่ำกว่าเป้าโดยไม่ต้องขาย) กับ <strong>แบบสัดส่วนคงที่</strong></p>
+              </div>
+              <span class="gate-summary-chip" id="broker-dca-summary">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="broker-monthly-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🔄 คู่มือเทียบสัญลักษณ์ Forex / Commodity / Crypto → หุ้น &amp; ETF ที่ซื้อได้จริง</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">อ้างอิง ETF ฝั่งสหรัฐฯ (NYSE/NASDAQ) และราคาล่าสุดในระบบ</p>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 290px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="broker-proxy-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 1: Multi-Strategy HRP + Fractional Kelly Portfolio Builder -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h2>🏭 โรงงานประกอบพอร์ตหลายกลยุทธ์ (Multi-Strategy HRP + Fractional Kelly Builder)</h2>
+              <p class="panel-sub">รวมหลายกลยุทธ์ที่ไร้ความสัมพันธ์ด้วย López de Prado Hierarchical Risk Parity (HRP) + Volatility Targeting + Fractional Kelly Cap + Carver Diversification Multiplier</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-preset-stock">เฉพาะกลยุทธ์ที่ผ่าน Stock</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-preset-allweather">All-Weather 4 แขนง (Trend + Vol + HMM + Flow)</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-preset-all">เลือกทั้งหมด</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-preset-clear">ล้าง</button>
+            </div>
+          </div>
+
+          <div class="factory-strat-selector" id="factory-strat-list"></div>
+
+          <div class="factory-controls-row">
+            <label class="field-box">
+              <span>วิธีจัดสรรน้ำหนัก (Allocation Method)</span>
+              <select id="factory-method" class="select-input">
+                <option value="hrp">HRP (Hierarchical Risk Parity)</option>
+                <option value="inverse_vol">Inverse Volatility</option>
+                <option value="equal">Equal Weight (1/N)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Target Volatility (%)</span>
+              <input type="number" id="factory-target-vol" value="12" min="4" max="30" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Fractional Kelly Cap</span>
+              <select id="factory-kelly-frac" class="select-input">
+                <option value="0.5">Half-Kelly (0.50x — แนะนำ)</option>
+                <option value="0.25">Quarter-Kelly (0.25x — อนุรักษนิยม)</option>
+                <option value="1.0">Full Kelly (1.00x — เชิงรุก)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Inertia Buffer (%)</span>
+              <input type="number" id="factory-inertia" value="10" min="0" max="30" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="factory-cost-bps" value="10" min="0" max="50" step="1" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-build-portfolio">⚡ สร้างพอร์ตผสมด้วย Python</button>
+            </div>
+          </div>
+
+          <!-- Portfolio Output Area -->
+          <div id="factory-portfolio-result" class="hidden" style="margin-top: 20px;">
+            <div class="kpi-grid" id="factory-port-kpis"></div>
+
+            <div class="two-col-grid" style="margin-top: 14px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>⚖️ สัดส่วนพอร์ตผสม (Optimal Strategy Weights)</h4>
+                  <span class="gate-summary-chip" id="factory-div-mult">Div Multiplier: -</span>
+                </div>
+                <div id="factory-weights-bars" class="weights-bars"></div>
+
+                <h4 style="margin-top: 18px;">🎯 Kelly &amp; 4-Factor Diagnostics</h4>
+                <div id="factory-kelly-diag" class="sim-delta-grid factory-mini-grid"></div>
+              </div>
+
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>🧩 เมทริกซ์สหสัมพันธ์ระหว่างกลยุทธ์ (Correlation Heatmap)</h4>
+                  <span class="gate-summary-chip">Clustered Order</span>
+                </div>
+                <div id="chart-factory-corr" class="echarts-box" style="height: 330px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-top: 14px;">
+              <div class="panel-header-mini">
+                <h4>📈 กราฟผลตอบแทนพอร์ตผสม (Combined Portfolio vs Equal Weight vs SPY, Base = 100)</h4>
+                <span class="gate-summary-chip" id="factory-bench-compare">-</span>
+              </div>
+              <div id="chart-factory-equity" class="echarts-box" style="height: 300px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Traffic-Light Alpha Decay Governance Dashboard -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <h2>🚦 ศูนย์เฝ้าระวังการเสื่อมของอัลฟา (Traffic-Light Alpha Decay Governance)</h2>
+              <p class="panel-sub">ตรวจจับ Structural Decay ด้วย Page's CUSUM, Wald SPRT, Bayesian Online Change-Point Detection (BOCPD), Deflated Sharpe Ratio (DSR) และ Politis-Romano Block Bootstrap</p>
+            </div>
+            <div class="filter-pills">
+              <select id="gov-tier-filter" class="select-input">
+                <option value="all">ทุกสถานะ (All Tiers)</option>
+                <option value="GREEN">🟢 GREEN (Normal 100%)</option>
+                <option value="YELLOW">🟡 YELLOW (Warning 50%)</option>
+                <option value="RED">🔴 RED (Kill-Switch 0%)</option>
+              </select>
+              <select id="gov-sort-select" class="select-input">
+                <option value="tier">เรียงตามระดับเตือนภัย (RED → GREEN)</option>
+                <option value="dsr">เรียงตาม DSR สูงสุด</option>
+                <option value="cusum">เรียงตาม CUSUM สูงสุด</option>
+                <option value="sharpe">เรียงตาม Sharpe สูงสุด</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-gov">↻ อัปเดตตาราง</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" style="margin-bottom: 16px;">
+            <div class="kpi-card gov-kpi-green-card">
+              <div class="kpi-label">🟢 GREEN — Normal (100% Size)</div>
+              <div class="kpi-value text-emerald" id="gov-kpi-green">-</div>
+              <div class="kpi-sub">สัญญาณปกติ เดินหน้าเต็มขนาด</div>
+            </div>
+            <div class="kpi-card gov-kpi-yellow-card">
+              <div class="kpi-label">🟡 YELLOW — Warning (50% Size)</div>
+              <div class="kpi-value text-amber" id="gov-kpi-yellow">-</div>
+              <div class="kpi-sub">ลดขนาดพอร์ตครึ่งหนึ่ง เฝ้าระวัง Regime</div>
+            </div>
+            <div class="kpi-card gov-kpi-red-card">
+              <div class="kpi-label">🔴 RED — Kill-Switch (0% Quarantine)</div>
+              <div class="kpi-value text-rose" id="gov-kpi-red">-</div>
+              <div class="kpi-sub">พักเข้า Shadow Paper รอตรวจชันสูตร</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">📒 Trial Ledger Total Runs</div>
+              <div class="kpi-value text-cyan" id="gov-kpi-trials">-</div>
+              <div class="kpi-sub">บันทึกทุกการทดสอบเพื่อคำนวณ DSR</div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="gov-table">
+              <thead>
+                <tr>
+                  <th>กลยุทธ์ &amp; แขนง</th>
+                  <th>Governance Tier</th>
+                  <th class="num">Size %</th>
+                  <th class="num">Page's CUSUM</th>
+                  <th>Wald SPRT</th>
+                  <th>BOCPD Change-Point</th>
+                  <th class="num">DSR</th>
+                  <th class="num">Bootstrap DD95%</th>
+                  <th class="num">WFER</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="gov-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 1: STRATEGY DEEP-DIVE (4 TABS)                                -->
+  <!-- =================================================================== -->
+  <div id="strategy-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-shell modal-xl">
+      <div class="modal-header">
+        <div>
+          <div class="modal-badges" id="modal-badges"></div>
+          <h2 id="modal-title-en" class="modal-title">Strategy Name</h2>
+          <p id="modal-title-th" class="modal-subtitle-th">-</p>
+        </div>
+        <div class="inline-actions">
+          <button type="button" class="btn btn-outline btn-xs hidden" id="btn-modal-jump-clenow">🚀 ดูสุขภาพ 11 อุตสาหกรรม &amp; Ledger →</button>
+          <button type="button" class="btn btn-outline btn-xs hidden" id="btn-modal-jump-global">🌍 ดู Global Index + BTC Dashboard →</button>
+          <button type="button" class="btn btn-outline btn-xs hidden" id="btn-modal-jump-kelly">🔥 ดู Kelly Hyper-Compounder &amp; Ruin Audit →</button>
+          <button class="modal-close" id="btn-close-strategy-modal" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-tab="how">1. กลไกการทำงาน (How It Works)</button>
+        <button class="modal-tab" data-tab="perf">2. ผลทดสอบ &amp; กราฟ (Performance)</button>
+        <button class="modal-tab" data-tab="sim">3. ทดลองปรับพารามิเตอร์ (Live Python Lab)</button>
+        <button class="modal-tab" data-tab="code">4. โค้ด Python จริง (Source Code)</button>
+        <button class="modal-tab" data-tab="firewall">5. Anti-Overfitting &amp; Alpha Decay</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- TAB 1: HOW IT WORKS -->
+        <div id="tab-how" class="modal-tab-pane active">
+          <div class="two-col-grid">
+            <div class="subcard">
+              <h4>💡 แนวคิดหลัก (Economic Intuition)</h4>
+              <p id="how-intuition" class="prose-th"></p>
+              <div class="formula-box">
+                <div class="formula-label">สมการคณิตศาสตร์ (Mathematical Rule)</div>
+                <code id="how-formula"></code>
+              </div>
+              <div class="meta-kv">
+                <span>ความถี่การปรับพอร์ต:</span>
+                <strong id="how-rebal-freq"></strong>
+              </div>
+              <div class="meta-kv">
+                <span>สินทรัพย์ที่ใช้ทดสอบ (Universe):</span>
+                <div id="how-universe-tags" class="tag-list"></div>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <h4>📄 งานวิจัยต้นฉบับ (Open-Access Paper)</h4>
+              <div id="how-paper-title" class="paper-cite-title"></div>
+              <div id="how-paper-authors" class="paper-cite-meta"></div>
+              <p id="how-paper-thesis" class="prose-th" style="margin-top: 10px;"></p>
+              <a id="how-paper-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="margin-top: 12px; display: inline-flex;">
+                เปิดอ่านงานวิจัยฟรี ↗
+              </a>
+
+              <h4 style="margin-top: 20px;">📊 สัดส่วนพอร์ตล่าสุด (Latest Live Allocation)</h4>
+              <div id="how-latest-weights" class="weights-bars"></div>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <h4>⚙️ ขั้นตอนการสร้างสัญญาณ (Signal Pipeline Step-by-Step)</h4>
+            <div id="how-signal-steps" class="pipeline-steps"></div>
+          </div>
+
+          <div class="two-col-grid" style="margin-top: 16px;">
+            <div class="subcard">
+              <h4 class="text-emerald">✅ จุดแข็งและสภาวะตลาดที่ได้เปรียบ</h4>
+              <ul id="how-strengths" class="bullet-list"></ul>
+            </div>
+            <div class="subcard">
+              <h4 class="text-rose">⚠️ จุดอ่อนและสภาวะตลาดที่เสี่ยง (Failure Regimes)</h4>
+              <ul id="how-weaknesses" class="bullet-list"></ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: PERFORMANCE & CHARTS -->
+        <div id="tab-perf" class="modal-tab-pane">
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <h4>การตรวจผ่านเกณฑ์ 5 ข้อ (Gate Scorecard)</h4>
+              <span id="perf-verdict-pill"></span>
+            </div>
+            <div id="perf-gate-checks" class="gate-checks-grid"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <h4 id="modal-eq-title">📈 กราฟผลตอบแทนสะสม (Cumulative Equity Curve vs S&amp;P 500, Base = 100)</h4>
+              <div class="inline-actions">
+                <select id="modal-bench-select" class="select-input select-xs" title="เลือก Benchmark เปรียบเทียบ"></select>
+                <button class="btn btn-ghost btn-xs active" id="btn-scale-linear">Linear</button>
+                <button class="btn btn-ghost btn-xs" id="btn-scale-log">Log Scale</button>
+              </div>
+            </div>
+            <div id="chart-modal-equity" class="echarts-box" style="height: 280px;"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <h4>📉 กราฟการขาดทุนจากจุดสูงสุด (Underwater Drawdown %)</h4>
+            <div id="chart-modal-dd" class="echarts-box" style="height: 200px;"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <h4>📊 เปรียบเทียบสถิติ Full Period / In-Sample (2012–2019) / Out-of-Sample (2020+)</h4>
+            <div class="table-wrap">
+              <table class="data-table compact" id="perf-metrics-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard hidden" id="perf-ls-section" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <h4>⇅ สัดส่วนและกำไรแยกฝั่ง BUY (Long) vs SELL (Short)</h4>
+              <span class="gate-summary-chip" id="perf-ls-badge">-</span>
+            </div>
+            <div id="perf-ls-grid" class="sim-delta-grid"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <h4>🏛️ การวิเคราะห์ 4-Factor Attribution (ข้อมูลจริงจาก Kenneth French Dartmouth)</h4>
+              <span class="gate-summary-chip" id="perf-factor-sample">-</span>
+            </div>
+            <div id="perf-factor-grid" class="sim-delta-grid"></div>
+          </div>
+
+          <div class="subcard" style="margin-top: 16px;">
+            <h4>🗓️ ตารางผลตอบแทนรายเดือน (Monthly Returns Heatmap %)</h4>
+            <div class="table-wrap" id="perf-monthly-heatmap"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: LIVE PYTHON SIMULATOR -->
+        <div id="tab-sim" class="modal-tab-pane">
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🧪 ทดลองปรับพารามิเตอร์แล้วรัน Python Backtest จริง</h4>
+                <p class="panel-sub">ปรับค่าแล้วกด Run เพื่อดูความไวของกลยุทธ์ (Parameter Sensitivity) เทียบกับค่าตั้งต้น</p>
+              </div>
+              <div class="inline-actions">
+                <button class="btn btn-outline btn-sm" id="btn-sim-run">▶ รันจำลองใน Python</button>
+                <button class="btn btn-primary btn-sm hidden" id="btn-sim-save">💾 บันทึกค่านี้เป็นค่าหลัก</button>
+              </div>
+            </div>
+            <div id="sim-params-grid" class="criteria-inputs-grid" style="margin-top: 12px;"></div>
+          </div>
+
+          <div id="sim-result-box" class="subcard hidden" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <h4>ผลลัพธ์การจำลองเทียบกับค่าตั้งต้น (Baseline vs Simulated)</h4>
+              <span id="sim-verdict-badge"></span>
+            </div>
+            <div id="sim-delta-grid" class="sim-delta-grid"></div>
+            <div id="chart-sim-equity" class="echarts-box" style="height: 260px; margin-top: 14px;"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: REAL PYTHON SOURCE CODE -->
+        <div id="tab-code" class="modal-tab-pane">
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <h4>🐍 โค้ด Python จริงที่ใช้สร้างสัญญาณ (Zero Look-Ahead)</h4>
+              <button class="btn btn-outline btn-xs" id="btn-copy-code">คัดลอกโค้ด</button>
+            </div>
+            <pre class="code-block"><code id="modal-source-code"></code></pre>
+          </div>
+        </div>
+
+        <!-- TAB 5: ANTI-OVERFITTING FIREWALL & ALPHA DECAY -->
+        <div id="tab-firewall" class="modal-tab-pane">
+          <!-- Anti-Overfitting Firewall Summary -->
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🛡️ Anti-Overfitting Quant Firewall (DSR • Block Bootstrap • Walk-Forward WFER)</h4>
+                <p class="panel-sub">ตรวจจับ Data Snooping ด้วย Bailey &amp; López de Prado DSR, Politis-Romano Block Bootstrap และ Pardo WFER</p>
+              </div>
+              <span id="fw-score-pill"></span>
+            </div>
+            <div id="fw-summary-grid" class="gate-checks-grid fw-four-grid"></div>
+            <div class="two-col-grid" style="margin-top: 12px;">
+              <div class="fw-note-box">
+                <div class="mini-metric-label">คำวินิจฉัย Deflated Sharpe Ratio (DSR)</div>
+                <div id="fw-dsr-verdict" class="prose-th" style="font-size:12.5px;">-</div>
+              </div>
+              <div class="fw-note-box">
+                <div class="mini-metric-label">คำวินิจฉัย Walk-Forward (Rolling vs Anchored WFER)</div>
+                <div id="fw-wfer-diagnosis" class="prose-th" style="font-size:12.5px;">-</div>
+              </div>
+            </div>
+            <div class="table-wrap" style="margin-top: 12px;">
+              <table class="data-table compact" id="fw-wfer-folds"></table>
+            </div>
+          </div>
+
+          <!-- Live CPCV / PBO & Parameter Plateau Audit -->
+          <div class="subcard" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🔬 CPCV / Probability of Backtest Overfitting (PBO) &amp; Parameter Plateau</h4>
+                <p class="panel-sub">สร้างกริดพารามิเตอร์รอบค่าตั้งต้นแล้วทดสอบ 70 Combinatorial Purged Cross-Validation splits (Embargo 10 วัน)</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-run-cpcv">🔍 รัน CPCV / PBO &amp; Parameter Plateau Audit</button>
+            </div>
+            <div id="fw-cpcv-result" class="hidden" style="margin-top: 12px;">
+              <div id="fw-cpcv-kpis" class="gate-checks-grid fw-four-grid"></div>
+              <p id="fw-cpcv-verdict" class="prose-th" style="margin-top: 10px; font-size: 12.5px;"></p>
+              <div class="table-wrap" style="margin-top: 10px;">
+                <table class="data-table compact" id="fw-plateau-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Traffic-Light Alpha Decay Governance Panel -->
+          <div class="subcard" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🚦 Traffic-Light Alpha Decay Governance &amp; 3-Way Forensic Audit</h4>
+                <p class="panel-sub">ระบบแยกแยะ Execution Drag vs Market Regime Shift vs Structural Alpha Decay พร้อมคำแนะนำขนาดพอร์ต</p>
+              </div>
+              <div class="inline-actions">
+                <span id="decay-tier-badge"></span>
+                <span id="decay-size-badge"></span>
+              </div>
+            </div>
+
+            <div id="decay-triggers" class="decay-triggers-box"></div>
+
+            <div class="three-col-grid" id="decay-forensic-grid" style="margin-top: 12px;"></div>
+
+            <div class="two-col-grid" style="margin-top: 14px;">
+              <div>
+                <h4 style="margin-bottom: 8px;">🪜 Gradual Drawdown Ladder (บันไดลดขนาดพอร์ต)</h4>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="decay-ladder-table"></table>
+                </div>
+              </div>
+              <div>
+                <h4 style="margin-bottom: 8px;">💸 Cost-Drag / Implementation Shortfall Audit</h4>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="decay-cost-table"></table>
+                </div>
+                <div id="decay-cost-summary" class="kpi-sub" style="margin-top: 6px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive ECharts Page's CUSUM & BOCPD Chart -->
+          <div class="subcard" style="margin-top: 16px;">
+            <div class="panel-header-mini">
+              <h4>📡 Page's Downside CUSUM &amp; BOCPD Change-Point Probability</h4>
+              <span class="gate-summary-chip" id="decay-sprt-chip">SPRT: -</span>
+            </div>
+            <div id="chart-modal-cusum-bocpd" class="echarts-box" style="height: 270px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 2: CUSTOM PAPER-TO-STRATEGY PYTHON TESTER                     -->
+  <!-- =================================================================== -->
+  <div id="custom-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-shell modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">🔬 ทดสอบไอเดียจากงานวิจัยใน Python (Custom Strategy Lab)</h2>
+          <p class="modal-subtitle-th">เลือกแม่แบบกลยุทธ์ ระบุชุดสินทรัพย์และพารามิเตอร์ เพื่อทดสอบจริงและนำขึ้นคลัง Strategy Stock</p>
+        </div>
+        <button class="modal-close" id="btn-close-custom-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="two-col-grid">
+          <label class="field-box">
+            <span>ชื่อกลยุทธ์ (English)</span>
+            <input type="text" id="cust-name-en" placeholder="เช่น Global ETF TSMOM" />
+          </label>
+          <label class="field-box">
+            <span>ชื่อกลยุทธ์ (ภาษาไทย)</span>
+            <input type="text" id="cust-name-th" placeholder="เช่น โมเมนตัมข้ามสินทรัพย์จากงานวิจัย" />
+          </label>
+          <label class="field-box">
+            <span>แม่แบบอัลกอริทึม Python</span>
+            <select id="cust-template"></select>
+          </label>
+          <label class="field-box">
+            <span>ชุดสินทรัพย์ (คั่นด้วยจุลภาค เช่น XAUUSD,USOIL,US500,EURUSD หรือ CRYPTO:BTC)</span>
+            <input type="text" id="cust-tickers" value="SPY,QQQ,EFA,TLT,GLD" />
+          </label>
+        </div>
+
+        <div class="chip-row" style="margin-top: 8px;">
+          <span style="font-size:11.5px;color:var(--text-dim);align-self:center;">ชุดสินทรัพย์แนะนำ:</span>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="AAPL,MSFT,NVDA,AMZN,GOOGL,JPM,UNH,LLY,XOM,CAT,WMT,HD,INTC,BA,DIS,PFE" data-tmpl="dual_mom_template">US Blue-Chip Stocks (Momentum Rotation)</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="USOIL,XAUUSD,XAGUSD,COPPER,NATGAS,AGRI,DBC" data-tmpl="tsmom_ls_template">Commodities &amp; Oil (Long + Short)</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="XAUUSD,XAGUSD,USOIL,US500,USTEC,EURUSD,USDJPY" data-tmpl="tsmom_ls_template">Exness Multi-Asset (Long + Short)</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="XAUUSD,US500,USTEC,USDJPY,BTCUSD" data-tmpl="tsmom_ls_template">Exness Gold + Indices + BTC (L/S)</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="CRYPTO:BTC,CRYPTO:ETH,CRYPTO:SOL,CRYPTO:BNB" data-tmpl="tsmom_template">Crypto Momentum (Binance)</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="SPY,QQQ,EEM,HYG,TIP,GLD,DBC" data-tmpl="dual_mom_template">Multi-Asset Expanded ETFs</button>
+          <button type="button" class="topic-chip cust-preset-btn" data-tickers="SPY,TLT,IEF,GLD,TIP" data-tmpl="risk_parity_template">All-Weather + TIP (Risk Parity)</button>
+        </div>
+
+        <div class="two-col-grid" style="margin-top: 10px;">
+          <label class="field-box">
+            <span>งานวิจัยอ้างอิง (Paper Title)</span>
+            <input type="text" id="cust-paper-title" placeholder="ชื่อเปเปอร์ที่อ้างอิง" />
+          </label>
+          <label class="field-box">
+            <span>ลิงก์งานวิจัยฟรี (Open-Access URL)</span>
+            <input type="text" id="cust-paper-url" placeholder="https://arxiv.org/..." />
+          </label>
+        </div>
+
+        <label class="field-box" style="margin-top: 10px;">
+          <span>สรุปการทำงานสั้นๆ (ภาษาไทย)</span>
+          <input type="text" id="cust-summary-th" placeholder="อธิบายว่ากลยุทธ์นี้ทำงานอย่างไร..." />
+        </label>
+
+        <div id="cust-params-grid" class="criteria-inputs-grid" style="margin-top: 12px;"></div>
+
+        <div class="inline-actions" style="margin-top: 16px;">
+          <button class="btn btn-outline" id="btn-cust-test">▶ ทดสอบใน Python (Run Backtest)</button>
+          <button class="btn btn-primary hidden" id="btn-cust-promote">★ นำกลยุทธ์นี้ขึ้นคลัง (Promote to Vault)</button>
+        </div>
+
+        <div id="cust-result-box" class="subcard hidden" style="margin-top: 16px;">
+          <div class="panel-header-mini">
+            <h4>ผลการทดสอบ Python จริง</h4>
+            <span id="cust-verdict-badge"></span>
+          </div>
+          <div id="cust-metrics-strip" class="sim-delta-grid"></div>
+          <div id="chart-cust-equity" class="echarts-box" style="height: 240px; margin-top: 12px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
