@@ -155,6 +155,10 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
+function isCompactViewport() {
+  return window.innerWidth <= 768 || (window.innerWidth <= 1024 && window.innerHeight <= 540);
+}
+
 function getOrCreateChart(domId) {
   const el = $(domId);
   if (!el || typeof echarts === "undefined") return null;
@@ -165,7 +169,7 @@ function getOrCreateChart(domId) {
   const origSetOption = chart.setOption;
   chart.setOption = function mobileAwareSetOption(opt, ...rest) {
     let finalOpt = opt;
-    if (window.innerWidth <= 768 && opt && typeof opt === "object" && !Array.isArray(opt)) {
+    if (isCompactViewport() && opt && typeof opt === "object" && !Array.isArray(opt)) {
       finalOpt = { ...opt };
       if (finalOpt.tooltip && typeof finalOpt.tooltip === "object" && !Array.isArray(finalOpt.tooltip)) {
         finalOpt.tooltip = { ...finalOpt.tooltip, confine: true };
@@ -230,7 +234,7 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       }
     }
     resizeVisibleCharts();
-    if (window.innerWidth <= 768) {
+    if (isCompactViewport()) {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
   });
