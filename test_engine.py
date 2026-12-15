@@ -1166,6 +1166,91 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertEqual(r_del.code, 200)
         self.assertTrue(json.loads(r_del.body.decode("utf-8"))["deleted"])
 
+    def test_24_my_portfolios_multi_crud(self) -> None:
+        r_list = self.fetch("/api/my-portfolio/portfolios", request_timeout=30)
+        self.assertEqual(r_list.code, 200)
+        pfs = json.loads(r_list.body.decode("utf-8"))["portfolios"]
+        self.assertTrue(any(p["portfolio_id"] == "pf_main" for p in pfs))
+
+        pf_id = "unittest_pf_2"
+        r_create = self.fetch(
+            "/api/my-portfolio/portfolios",
+            method="POST",
+            body=json.dumps({
+                "portfolio_id": pf_id,
+                "name": "Exness Unittest",
+                "icon": "⚡",
+                "color": "#f59e0b",
+                "default_mode": "cfd",
+                "compare_strategy": "exness_nexus",
+                "note": "unittest multi portfolio",
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_create.code, 200)
+        self.assertEqual(json.loads(r_create.body.decode("utf-8"))["portfolio"]["portfolio_id"], pf_id)
+
+        tid = "unittest_multi_tr_1"
+        r_tr = self.fetch(
+            "/api/my-portfolio/trades",
+            method="POST",
+            body=json.dumps({
+                "trade_id": tid,
+                "portfolio_id": pf_id,
+                "ticker": "XAUUSD",
+                "mode": "cfd",
+                "action": "BUY",
+                "trade_date": "2026-12-05",
+                "price": 3600.0,
+                "qty": 0.05,
+                "amount_usd": 90.0,
+                "fee_usd": 2.0,
+                "leverage": 200,
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_tr.code, 200)
+
+        r_f2 = self.fetch(f"/api/my-portfolio/trades?portfolio_id={pf_id}", request_timeout=30)
+        self.assertEqual(r_f2.code, 200)
+        t_f2 = json.loads(r_f2.body.decode("utf-8"))["trades"]
+        self.assertTrue(any(t["trade_id"] == tid and t["portfolio_id"] == pf_id for t in t_f2))
+
+        r_f1 = self.fetch("/api/my-portfolio/trades?portfolio_id=pf_main", request_timeout=30)
+        self.assertEqual(r_f1.code, 200)
+        t_f1 = json.loads(r_f1.body.decode("utf-8"))["trades"]
+        self.assertFalse(any(t["trade_id"] == tid for t in t_f1))
+
+        # Move trade from unittest_pf_2 to pf_main
+        r_move = self.fetch(
+            "/api/my-portfolio/trades",
+            method="POST",
+            body=json.dumps({
+                "trade_id": tid,
+                "portfolio_id": "pf_main",
+                "ticker": "XAUUSD",
+                "mode": "cfd",
+                "action": "BUY",
+                "trade_date": "2026-12-05",
+                "price": 3600.0,
+                "qty": 0.05,
+                "amount_usd": 90.0,
+                "fee_usd": 2.0,
+                "leverage": 200,
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_move.code, 200)
+        r_f1_after = self.fetch("/api/my-portfolio/trades?portfolio_id=pf_main", request_timeout=30)
+        self.assertTrue(any(t["trade_id"] == tid for t in json.loads(r_f1_after.body.decode("utf-8"))["trades"]))
+
+        r_del_pf = self.fetch(f"/api/my-portfolio/portfolios/{pf_id}", method="DELETE", request_timeout=30)
+        self.assertEqual(r_del_pf.code, 200)
+        self.assertTrue(json.loads(r_del_pf.body.decode("utf-8"))["deleted"])
+
+        r_del_tr = self.fetch(f"/api/my-portfolio/trades/{tid}", method="DELETE", request_timeout=30)
+        self.assertEqual(r_del_tr.code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

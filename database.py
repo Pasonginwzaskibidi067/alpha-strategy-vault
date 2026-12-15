@@ -149,8 +149,23 @@ def init_db() -> None:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS my_portfolios (
+                    portfolio_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    icon TEXT NOT NULL DEFAULT '💼',
+                    color TEXT NOT NULL DEFAULT '#a855f7',
+                    default_mode TEXT NOT NULL DEFAULT 'spot',
+                    compare_strategy TEXT NOT NULL DEFAULT 'none',
+                    note TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS my_portfolio_trades (
                     trade_id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL DEFAULT 'pf_main',
                     ticker TEXT NOT NULL,
                     mode TEXT NOT NULL,
                     action TEXT NOT NULL,
@@ -167,6 +182,23 @@ def init_db() -> None:
                 )
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(my_portfolio_trades)").fetchall()}
+            if "portfolio_id" not in cols:
+                conn.execute(
+                    "ALTER TABLE my_portfolio_trades ADD COLUMN portfolio_id TEXT NOT NULL DEFAULT 'pf_main'"
+                )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_my_portfolio_trades_pf ON my_portfolio_trades(portfolio_id)"
+            )
+            if conn.execute("SELECT 1 FROM my_portfolios LIMIT 1").fetchone() is None:
+                conn.execute(
+                    """
+                    INSERT INTO my_portfolios (
+                        portfolio_id, name, icon, color, default_mode, compare_strategy, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    ("pf_main", "พอร์ตหลัก", "💼", "#a855f7", "spot", "none", "พอร์ตลงทุนหลัก", _utc_now()),
+                )
             if conn.execute("SELECT 1 FROM criteria_settings WHERE id = 1").fetchone() is None:
                 conn.execute(
                     "INSERT INTO criteria_settings (id, json_data, updated_at) VALUES (1, ?, ?)",
@@ -871,9 +903,112 @@ def get_trial_stats(strategy_id: Optional[str] = None) -> dict[str, Any]:
         conn.close()
 
 
+def _row_to_portfolio(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "portfolio_id": row["portfolio_id"],
+        "name": row["name"],
+        "icon": row["icon"] or "💼",
+        "color": row["color"] or "#a855f7",
+        "default_mode": row["default_mode"] or "spot",
+        "compare_strategy": row["compare_strategy"] or "none",
+        "note": row["note"] or "",
+        "created_at": row["created_at"],
+    }
+
+
+def list_my_portfolios() -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM my_portfolios ORDER BY created_at ASC"
+        ).fetchall()
+        if not rows:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO my_portfolios (
+                        portfolio_id, name, icon, color, default_mode, compare_strategy, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    ("pf_main", "พอร์ตหลัก", "💼", "#a855f7", "spot", "none", "พอร์ตลงทุนหลัก", _utc_now()),
+                )
+            rows = conn.execute("SELECT * FROM my_portfolios ORDER BY created_at ASC").fetchall()
+        return [_row_to_portfolio(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def upsert_my_portfolio(pf: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    pid = str(pf.get("portfolio_id") or f"pf_{int(datetime.now(timezone.utc).timestamp() * 1000)}").strip()
+    name = str(pf.get("name") or "").strip()[:80]
+    if not name:
+        raise ValueError("portfolio name is required")
+    icon = str(pf.get("icon") or "💼").strip()[:8] or "💼"
+    color = str(pf.get("color") or "#a855f7").strip()[:24] or "#a855f7"
+    default_mode = str(pf.get("default_mode") or "spot").strip().lower()
+    if default_mode not in ("spot", "cfd"):
+        default_mode = "spot"
+    compare_strategy = str(pf.get("compare_strategy") or "none").strip()[:64] or "none"
+    note = str(pf.get("note") or "").strip()[:200]
+    created_at = str(pf.get("created_at") or _utc_now())
+
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO my_portfolios (
+                    portfolio_id, name, icon, color, default_mode, compare_strategy, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(portfolio_id) DO UPDATE SET
+                    name = excluded.name,
+                    icon = excluded.icon,
+                    color = excluded.color,
+                    default_mode = excluded.default_mode,
+                    compare_strategy = excluded.compare_strategy,
+                    note = excluded.note
+                """,
+                (pid, name, icon, color, default_mode, compare_strategy, note, created_at),
+            )
+        row = conn.execute("SELECT * FROM my_portfolios WHERE portfolio_id = ?", (pid,)).fetchone()
+        return _row_to_portfolio(row)
+    finally:
+        conn.close()
+
+
+def delete_my_portfolio(portfolio_id: str, reassign_to: str | None = None) -> dict[str, Any]:
+    init_db()
+    pid = str(portfolio_id or "").strip()
+    conn = get_connection()
+    try:
+        all_rows = conn.execute("SELECT * FROM my_portfolios ORDER BY created_at ASC").fetchall()
+        if len(all_rows) <= 1:
+            raise ValueError("ต้องมีอย่างน้อย 1 พอร์ต")
+        existing_ids = [r["portfolio_id"] for r in all_rows]
+        if pid not in existing_ids:
+            return {"deleted": False, "portfolio_id": pid, "remaining_portfolios": [_row_to_portfolio(r) for r in all_rows]}
+        with conn:
+            if reassign_to and reassign_to in existing_ids and reassign_to != pid:
+                conn.execute(
+                    "UPDATE my_portfolio_trades SET portfolio_id = ? WHERE portfolio_id = ?",
+                    (reassign_to, pid),
+                )
+            else:
+                conn.execute("DELETE FROM my_portfolio_trades WHERE portfolio_id = ?", (pid,))
+            conn.execute("DELETE FROM my_portfolios WHERE portfolio_id = ?", (pid,))
+        rem = conn.execute("SELECT * FROM my_portfolios ORDER BY created_at ASC").fetchall()
+        return {"deleted": True, "portfolio_id": pid, "remaining_portfolios": [_row_to_portfolio(r) for r in rem]}
+    finally:
+        conn.close()
+
+
 def _row_to_trade(row: sqlite3.Row) -> dict[str, Any]:
+    pf_val = row["portfolio_id"] if "portfolio_id" in row.keys() else "pf_main"
     return {
         "trade_id": row["trade_id"],
+        "portfolio_id": pf_val or "pf_main",
         "ticker": row["ticker"],
         "mode": row["mode"],
         "action": row["action"],
@@ -890,13 +1025,19 @@ def _row_to_trade(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def list_my_portfolio_trades() -> list[dict[str, Any]]:
+def list_my_portfolio_trades(portfolio_id: str | None = None) -> list[dict[str, Any]]:
     init_db()
     conn = get_connection()
     try:
-        rows = conn.execute(
-            "SELECT * FROM my_portfolio_trades ORDER BY trade_date ASC, created_at ASC"
-        ).fetchall()
+        if portfolio_id and portfolio_id != "__ALL__":
+            rows = conn.execute(
+                "SELECT * FROM my_portfolio_trades WHERE portfolio_id = ? ORDER BY trade_date ASC, created_at ASC",
+                (str(portfolio_id),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM my_portfolio_trades ORDER BY trade_date ASC, created_at ASC"
+            ).fetchall()
         return [_row_to_trade(r) for r in rows]
     finally:
         conn.close()
@@ -905,6 +1046,7 @@ def list_my_portfolio_trades() -> list[dict[str, Any]]:
 def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
     init_db()
     tid = str(trade.get("trade_id") or f"tr_{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+    portfolio_id = str(trade.get("portfolio_id") or "pf_main").strip() or "pf_main"
     ticker = str(trade.get("ticker") or "").strip().upper()
     if not ticker:
         raise ValueError("ticker is required")
@@ -931,11 +1073,12 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
             conn.execute(
                 """
                 INSERT INTO my_portfolio_trades (
-                    trade_id, ticker, mode, action, trade_date,
+                    trade_id, portfolio_id, ticker, mode, action, trade_date,
                     price, qty, amount_usd, fee_usd, swap_usd,
                     account_type, leverage, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(trade_id) DO UPDATE SET
+                    portfolio_id = excluded.portfolio_id,
                     ticker = excluded.ticker,
                     mode = excluded.mode,
                     action = excluded.action,
@@ -950,7 +1093,7 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
                     note = excluded.note
                 """,
                 (
-                    tid, ticker, mode, action, trade_date,
+                    tid, portfolio_id, ticker, mode, action, trade_date,
                     price, qty, amount_usd, fee_usd, swap_usd,
                     account_type, leverage, note, created_at,
                 ),
@@ -972,12 +1115,18 @@ def delete_my_portfolio_trade(trade_id: str) -> bool:
         conn.close()
 
 
-def clear_my_portfolio_trades() -> int:
+def clear_my_portfolio_trades(portfolio_id: str | None = None) -> int:
     init_db()
     conn = get_connection()
     try:
         with conn:
-            cur = conn.execute("DELETE FROM my_portfolio_trades")
+            if portfolio_id and portfolio_id != "__ALL__":
+                cur = conn.execute(
+                    "DELETE FROM my_portfolio_trades WHERE portfolio_id = ?",
+                    (str(portfolio_id),),
+                )
+            else:
+                cur = conn.execute("DELETE FROM my_portfolio_trades")
             return int(cur.rowcount)
     finally:
         conn.close()

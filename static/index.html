@@ -1595,7 +1595,16 @@
             </div>
           </div>
 
+          <div class="mp-switcher-bar" id="myport-switcher-bar">
+            <div class="mp-switcher-tabs" id="mp-portfolio-tabs"></div>
+            <div class="mp-switcher-actions">
+              <button type="button" class="btn btn-primary btn-xs" id="btn-mp-new-portfolio">➕ สร้างพอร์ตใหม่</button>
+              <button type="button" class="btn btn-outline btn-xs" id="btn-mp-edit-portfolio">⚙️ แก้ไขพอร์ตนี้</button>
+            </div>
+          </div>
+
           <div class="myport-kpi-grid" id="myport-kpi-grid"></div>
+          <div id="myport-all-breakdown" class="mp-all-breakdown hidden"></div>
         </div>
 
         <!-- Trade Entry Form -->
@@ -1610,6 +1619,10 @@
 
           <input type="hidden" id="mp-edit-id" value="" />
           <div class="myport-form-grid">
+            <label class="field-box">
+              <span>พอร์ตที่บันทึกเข้า (Portfolio)</span>
+              <select id="mp-portfolio-id" class="select-input"></select>
+            </label>
             <label class="field-box">
               <span>ประเภทตลาดที่เทรด</span>
               <select id="mp-mode" class="select-input">
@@ -2130,6 +2143,10 @@
         <input type="hidden" id="mpe-trade-id" value="" />
         <div class="myport-form-grid" id="mpe-form-grid">
           <label class="field-box">
+            <span>สังกัดพอร์ต (ย้ายพอร์ตได้)</span>
+            <select id="mpe-portfolio-id" class="select-input"></select>
+          </label>
+          <label class="field-box">
             <span>ประเภทตลาดที่เทรด</span>
             <select id="mpe-mode" class="select-input">
               <option value="spot">🏦 หุ้น / ETF / Crypto Spot</option>
@@ -2217,6 +2234,108 @@
             <button type="button" class="btn btn-outline btn-sm" id="btn-mpe-apply-px">✓ ใช้ราคาตลาดนี้</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-mpe-reset-px">🔄 กลับราคาอัตโนมัติ</button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 4: CREATE / EDIT / DELETE PORTFOLIO                           -->
+  <!-- =================================================================== -->
+  <div id="myport-manage-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-shell modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="mpf-modal-title" class="modal-title">➕ สร้างพอร์ตลงทุนใหม่</h2>
+          <p id="mpf-modal-sub" class="modal-subtitle-th">แยกพอร์ตตามโบรคเกอร์ กลยุทธ์ หรือเป้าหมาย เช่น พอร์ตหุ้นระยะยาว พอร์ต Exness CFD พอร์ต Crypto</p>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-mpf-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="mpf-presets-wrap" style="margin-bottom: 12px;">
+          <div style="font-size: 11.5px; color: var(--text-dim); margin-bottom: 6px;">แม่แบบแนะนำ (กดเพื่อเติมค่าอัตโนมัติ):</div>
+          <div class="mpf-presets" id="mpf-presets">
+            <button type="button" class="topic-chip mpf-preset-btn" data-name="พอร์ตหุ้น & ETF ระยะยาว" data-icon="🏦" data-color="#38bdf8" data-mode="spot" data-compare="kelly_etf_1x" data-note="ถือยาว 1.0x ไม่ใช้มาร์จิ้น">🏦 หุ้น &amp; ETF ระยะยาว</button>
+            <button type="button" class="topic-chip mpf-preset-btn" data-name="พอร์ตเทรด Exness CFD" data-icon="⚡" data-color="#f59e0b" data-mode="cfd" data-compare="exness_nexus" data-note="เทรด BUY/SELL ใช้ Leverage">⚡ เทรด Exness CFD</button>
+            <button type="button" class="topic-chip mpf-preset-btn" data-name="พอร์ต All Weather / ทองคำ" data-icon="🛡️" data-color="#10b981" data-mode="spot" data-compare="all_weather" data-note="กระจายความเสี่ยง Ray Dalio">🛡️ All Weather / ทองคำ</button>
+            <button type="button" class="topic-chip mpf-preset-btn" data-name="พอร์ต Crypto / BTC" data-icon="₿" data-color="#f43f5e" data-mode="spot" data-compare="global_btc" data-note="สะสม IBIT / BTC / Altcoin">₿ พอร์ต Crypto / BTC</button>
+            <button type="button" class="topic-chip mpf-preset-btn" data-name="พอร์ตซิ่ง Momentum" data-icon="🚀" data-color="#a855f7" data-mode="spot" data-compare="clenow_11sec" data-note="หมุนหุ้นนำตลาด 11 กลุ่ม">🚀 พอร์ตซิ่ง Momentum</button>
+          </div>
+        </div>
+
+        <input type="hidden" id="mpf-id" value="" />
+        <input type="hidden" id="mpf-icon" value="💼" />
+        <input type="hidden" id="mpf-color" value="#a855f7" />
+
+        <div class="two-col-grid">
+          <label class="field-box">
+            <span>ชื่อพอร์ต *</span>
+            <input type="text" id="mpf-name" placeholder="เช่น พอร์ตหุ้นสหรัฐฯ IBKR, พอร์ต Exness ทองคำ" maxlength="80" />
+          </label>
+          <label class="field-box">
+            <span>ตลาดเริ่มต้นของพอร์ตนี้</span>
+            <select id="mpf-default-mode" class="select-input">
+              <option value="spot">🏦 หุ้น / ETF / Crypto Spot</option>
+              <option value="cfd">⚡ Exness CFD (BUY / SELL • Lot)</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span>เทียบสัดส่วนเป้ากับกลยุทธ์ระบบ</span>
+            <select id="mpf-compare-strategy" class="select-input">
+              <option value="none">ไม่เทียบสัดส่วนเป้าหมาย</option>
+              <option value="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only</option>
+              <option value="kelly_cash_1x">💵 1.0x Cash Compounder</option>
+              <option value="global_btc">🌍 Global Multi-Asset + BTC</option>
+              <option value="clenow_11sec">🚀 Clenow 2.0 11-Sector</option>
+              <option value="all_weather">⚖️ Ray Dalio All Weather</option>
+              <option value="exness_nexus">⚡ Exness 5-Engine Nexus</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span>หมายเหตุ / เป้าหมาย / โบรคเกอร์</span>
+            <input type="text" id="mpf-note" placeholder="เช่น บัญชี Exness Standard #1234" maxlength="200" />
+          </label>
+        </div>
+
+        <div class="two-col-grid" style="margin-top: 10px;">
+          <div class="field-box">
+            <span>ไอคอนประจำพอร์ต</span>
+            <div class="mpf-icon-pills" id="mpf-icon-pills">
+              <button type="button" class="mpf-icon-btn active" data-icon="💼">💼</button>
+              <button type="button" class="mpf-icon-btn" data-icon="🏦">🏦</button>
+              <button type="button" class="mpf-icon-btn" data-icon="⚡">⚡</button>
+              <button type="button" class="mpf-icon-btn" data-icon="🛡️">🛡️</button>
+              <button type="button" class="mpf-icon-btn" data-icon="🚀">🚀</button>
+              <button type="button" class="mpf-icon-btn" data-icon="₿">₿</button>
+              <button type="button" class="mpf-icon-btn" data-icon="💎">💎</button>
+              <button type="button" class="mpf-icon-btn" data-icon="📈">📈</button>
+            </div>
+          </div>
+          <div class="field-box">
+            <span>สีประจำพอร์ต</span>
+            <div class="mpf-color-dots" id="mpf-color-dots">
+              <button type="button" class="mpf-color-dot active" data-color="#a855f7" style="background:#a855f7;" aria-label="Purple"></button>
+              <button type="button" class="mpf-color-dot" data-color="#38bdf8" style="background:#38bdf8;" aria-label="Cyan"></button>
+              <button type="button" class="mpf-color-dot" data-color="#10b981" style="background:#10b981;" aria-label="Emerald"></button>
+              <button type="button" class="mpf-color-dot" data-color="#f59e0b" style="background:#f59e0b;" aria-label="Amber"></button>
+              <button type="button" class="mpf-color-dot" data-color="#f43f5e" style="background:#f43f5e;" aria-label="Rose"></button>
+              <button type="button" class="mpf-color-dot" data-color="#6366f1" style="background:#6366f1;" aria-label="Indigo"></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mpf-delete-hint" class="mpf-delete-hint hidden">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
+            <input type="checkbox" id="mpf-move-trades-on-delete" checked />
+            <span id="mpf-move-trades-label">ย้ายรายการซื้อ/ขายในพอร์ตนี้ไปไว้ที่พอร์ตอื่นแทนการลบทิ้ง</span>
+          </label>
+        </div>
+
+        <div class="mp-modal-actions">
+          <button type="button" class="btn btn-primary" id="btn-mpf-save">✓ บันทึกพอร์ต</button>
+          <button type="button" class="btn btn-danger-ghost hidden" id="btn-mpf-delete">🗑️ ลบพอร์ตนี้</button>
+          <button type="button" class="btn btn-ghost" id="btn-mpf-cancel">ยกเลิก</button>
         </div>
       </div>
     </div>

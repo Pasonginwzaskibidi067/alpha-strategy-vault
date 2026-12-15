@@ -1302,9 +1302,46 @@ class PortfolioQuoteHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=404)
 
 
+class MyPortfoliosHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        self.write_json({"portfolios": db.list_my_portfolios(), "storage": "sqlite"})
+
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        try:
+            saved = db.upsert_my_portfolio(body)
+            self.write_json(
+                {
+                    "portfolio": saved,
+                    "portfolios": db.list_my_portfolios(),
+                    "saved": True,
+                    "storage": "sqlite",
+                }
+            )
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class MyPortfolioItemHandler(BaseAPIHandler):
+    async def delete(self, portfolio_id: str) -> None:
+        reassign_to = self.get_argument("reassign_to", "").strip() or None
+        try:
+            res = db.delete_my_portfolio(unquote(portfolio_id), reassign_to=reassign_to)
+            self.write_json(res)
+        except ValueError as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class MyPortfolioTradesHandler(BaseAPIHandler):
     async def get(self) -> None:
-        self.write_json({"trades": db.list_my_portfolio_trades(), "storage": "sqlite"})
+        pf_id = self.get_argument("portfolio_id", "").strip() or None
+        self.write_json(
+            {
+                "trades": db.list_my_portfolio_trades(pf_id),
+                "portfolios": db.list_my_portfolios(),
+                "storage": "sqlite",
+            }
+        )
 
     async def post(self) -> None:
         body = self.parse_json_body()
@@ -1315,8 +1352,9 @@ class MyPortfolioTradesHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
     async def delete(self) -> None:
-        cnt = db.clear_my_portfolio_trades()
-        self.write_json({"deleted": True, "cleared_count": cnt})
+        pf_id = self.get_argument("portfolio_id", "").strip() or None
+        cnt = db.clear_my_portfolio_trades(pf_id)
+        self.write_json({"deleted": True, "cleared_count": cnt, "portfolio_id": pf_id})
 
 
 class MyPortfolioTradeItemHandler(BaseAPIHandler):
@@ -1619,6 +1657,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/exness-planner/calculate", ExnessPlannerCalculateHandler),
             (r"/api/portfolio-prices", PortfolioPricesHandler),
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
+            (r"/api/my-portfolio/portfolios", MyPortfoliosHandler),
+            (r"/api/my-portfolio/portfolios/([^/]+)", MyPortfolioItemHandler),
             (r"/api/my-portfolio/trades", MyPortfolioTradesHandler),
             (r"/api/my-portfolio/trades/([^/]+)", MyPortfolioTradeItemHandler),
             (r"/api/backtest/run-all", RunAllBacktestHandler),

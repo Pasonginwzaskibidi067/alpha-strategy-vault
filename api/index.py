@@ -1065,8 +1065,12 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, status=404)
             return
 
+        if path == "/api/my-portfolio/portfolios":
+            self._send_json({"portfolios": [], "cloud_storage": "localStorage"})
+            return
+
         if path == "/api/my-portfolio/trades":
-            self._send_json({"trades": [], "cloud_storage": "localStorage"})
+            self._send_json({"trades": [], "portfolios": [], "cloud_storage": "localStorage"})
             return
 
         self._send_json({"error": f"Not found: {path}"}, status=404)
@@ -1104,6 +1108,10 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/papers/saved":
             self._send_json({"paper": body, "cloud_note": "Session preview (Cloud snapshot is read-only)"}, status=201)
+            return
+
+        if path == "/api/my-portfolio/portfolios":
+            self._send_json({"portfolio": body, "saved": True, "cloud_storage": "localStorage"})
             return
 
         if path == "/api/my-portfolio/trades":

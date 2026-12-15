@@ -34,6 +34,8 @@ const STATE = {
   exFxUserEdited: false,
   exHistYear: "recent_24",
   exHistSearch: "",
+  myPortfolios: [],
+  myActivePortfolioId: "pf_main",
   myPortfolioTrades: [],
   myPortfolioPrices: null,
   myPortfolioCustomPrices: {},
@@ -5460,8 +5462,79 @@ $("ex-hist-search")?.addEventListener("input", (e) => {
 // ===========================================================================
 const MP_STORAGE_KEY = "alphavault_my_portfolio_v1";
 const MP_CUSTOM_PX_KEY = "alphavault_my_custom_px_v1";
+const MP_PORTFOLIOS_KEY = "alphavault_my_portfolios_v1";
+const MP_ACTIVE_PF_KEY = "alphavault_my_active_pf_v1";
+const MP_ALL_ID = "__ALL__";
+
+function _mpDefaultPortfolio() {
+  return {
+    portfolio_id: "pf_main",
+    name: "พอร์ตหลัก",
+    icon: "💼",
+    color: "#a855f7",
+    default_mode: "spot",
+    compare_strategy: "none",
+    note: "พอร์ตลงทุนหลัก",
+    created_at: new Date().toISOString(),
+  };
+}
+
+function _mpEnsureDefaultPortfolios() {
+  if (!Array.isArray(STATE.myPortfolios) || !STATE.myPortfolios.length) {
+    STATE.myPortfolios = [_mpDefaultPortfolio()];
+  }
+  const seen = new Set();
+  const cleaned = [];
+  for (const p of STATE.myPortfolios) {
+    if (!p || !p.portfolio_id || seen.has(p.portfolio_id)) continue;
+    seen.add(p.portfolio_id);
+    cleaned.push({
+      portfolio_id: String(p.portfolio_id),
+      name: String(p.name || "พอร์ตของฉัน"),
+      icon: String(p.icon || "💼"),
+      color: String(p.color || "#a855f7"),
+      default_mode: p.default_mode === "cfd" ? "cfd" : "spot",
+      compare_strategy: String(p.compare_strategy || "none"),
+      note: String(p.note || ""),
+      created_at: String(p.created_at || new Date().toISOString()),
+    });
+  }
+  STATE.myPortfolios = cleaned.length ? cleaned : [_mpDefaultPortfolio()];
+  const validIds = new Set(STATE.myPortfolios.map((p) => p.portfolio_id));
+  const fallbackId = STATE.myPortfolios[0].portfolio_id;
+  if (!Array.isArray(STATE.myPortfolioTrades)) STATE.myPortfolioTrades = [];
+  STATE.myPortfolioTrades = STATE.myPortfolioTrades.map((t) => ({
+    ...t,
+    portfolio_id: validIds.has(String(t?.portfolio_id || "")) ? String(t.portfolio_id) : fallbackId,
+  }));
+  if (STATE.myActivePortfolioId !== MP_ALL_ID && !validIds.has(STATE.myActivePortfolioId)) {
+    STATE.myActivePortfolioId = fallbackId;
+  }
+}
+
+function _mpGetPortfolioMap() {
+  const m = {};
+  for (const p of STATE.myPortfolios || []) m[p.portfolio_id] = p;
+  return m;
+}
+
+function _mpGetPortfolio(pfId) {
+  return (STATE.myPortfolios || []).find((p) => p.portfolio_id === pfId) || (STATE.myPortfolios || [])[0] || _mpDefaultPortfolio();
+}
 
 function _mpLoadLocal() {
+  try {
+    const pfRaw = localStorage.getItem(MP_PORTFOLIOS_KEY);
+    STATE.myPortfolios = pfRaw ? JSON.parse(pfRaw) : [];
+  } catch (_) {
+    STATE.myPortfolios = [];
+  }
+  try {
+    const actRaw = localStorage.getItem(MP_ACTIVE_PF_KEY);
+    STATE.myActivePortfolioId = actRaw || "pf_main";
+  } catch (_) {
+    STATE.myActivePortfolioId = "pf_main";
+  }
   try {
     const raw = localStorage.getItem(MP_STORAGE_KEY);
     STATE.myPortfolioTrades = raw ? JSON.parse(raw) : [];
@@ -5476,10 +5549,16 @@ function _mpLoadLocal() {
   } catch (_) {
     STATE.myPortfolioCustomPrices = {};
   }
+  _mpEnsureDefaultPortfolios();
+  const activePf = STATE.myActivePortfolioId !== MP_ALL_ID ? _mpGetPortfolio(STATE.myActivePortfolioId) : null;
+  if (activePf?.compare_strategy) STATE.myPortfolioCompare = activePf.compare_strategy;
 }
 
 function _mpSaveLocal() {
+  _mpEnsureDefaultPortfolios();
   try {
+    localStorage.setItem(MP_PORTFOLIOS_KEY, JSON.stringify(STATE.myPortfolios || []));
+    localStorage.setItem(MP_ACTIVE_PF_KEY, String(STATE.myActivePortfolioId || "pf_main"));
     localStorage.setItem(MP_STORAGE_KEY, JSON.stringify(STATE.myPortfolioTrades || []));
     localStorage.setItem(MP_CUSTOM_PX_KEY, JSON.stringify(STATE.myPortfolioCustomPrices || {}));
   } catch (_) {}
@@ -5500,14 +5579,23 @@ async function initMyPortfolio() {
     if (!STATE.autoSyncStatus?.cloud_mode) {
       const res = await apiFetch("/api/my-portfolio/trades");
       const dbTrades = res?.trades || [];
+      const dbPortfolios = res?.portfolios || [];
+      if (dbPortfolios.length > STATE.myPortfolios.length || (dbPortfolios.length > 0 && STATE.myPortfolios.length === 1 && STATE.myPortfolios[0].portfolio_id === "pf_main" && dbPortfolios[0].name !== STATE.myPortfolios[0].name)) {
+        STATE.myPortfolios = dbPortfolios;
+      } else {
+        for (const p of STATE.myPortfolios) {
+          await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(p) });
+        }
+      }
       if (dbTrades.length > 0 && STATE.myPortfolioTrades.length === 0) {
         STATE.myPortfolioTrades = dbTrades;
-        _mpSaveLocal();
       } else if (STATE.myPortfolioTrades.length > 0 && dbTrades.length === 0) {
         for (const t of STATE.myPortfolioTrades) {
           await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
         }
       }
+      _mpEnsureDefaultPortfolios();
+      _mpSaveLocal();
     }
   } catch (_) {}
   renderMyPortfolio();
@@ -5592,6 +5680,8 @@ function _mpPushUndo(label) {
   if (!Array.isArray(STATE.myPortfolioUndoStack)) STATE.myPortfolioUndoStack = [];
   STATE.myPortfolioUndoStack.push({
     label: String(label || "รายการล่าสุด"),
+    portfolios: JSON.parse(JSON.stringify(STATE.myPortfolios || [])),
+    activePortfolioId: STATE.myActivePortfolioId || "pf_main",
     trades: JSON.parse(JSON.stringify(STATE.myPortfolioTrades || [])),
     customPrices: JSON.parse(JSON.stringify(STATE.myPortfolioCustomPrices || {})),
   });
@@ -5604,12 +5694,21 @@ function _mpPushUndo(label) {
 async function undoMyPortfolioAction() {
   if (!STATE.myPortfolioUndoStack?.length) return;
   const snap = STATE.myPortfolioUndoStack.pop();
+  if (Array.isArray(snap.portfolios) && snap.portfolios.length) {
+    STATE.myPortfolios = snap.portfolios;
+  }
+  if (snap.activePortfolioId) {
+    STATE.myActivePortfolioId = snap.activePortfolioId;
+  }
   STATE.myPortfolioTrades = snap.trades || [];
   STATE.myPortfolioCustomPrices = snap.customPrices || {};
   _mpSaveLocal();
   _mpUpdateUndoButton();
   try {
     if (!STATE.autoSyncStatus?.cloud_mode) {
+      for (const p of STATE.myPortfolios) {
+        await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(p) });
+      }
       await apiFetch("/api/my-portfolio/trades", { method: "DELETE" });
       for (const t of STATE.myPortfolioTrades) {
         await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
@@ -5764,6 +5863,7 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
   let totalFeesAllUsd = 0.0;
 
   for (const t of sorted) {
+    const pfId = String(t.portfolio_id || "pf_main");
     const sym = String(t.ticker || "").trim().toUpperCase();
     const mode = String(t.mode || "spot").toLowerCase();
     const action = String(t.action || "BUY").toUpperCase();
@@ -5783,14 +5883,14 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
       const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
       const effLev = spec?.max_leverage ? Math.min(lev, Number(spec.max_leverage)) : lev;
       const sideTarget = action === "SHORT" ? "SHORT" : "BUY";
-      const buyKey = `cfd:${sym}:BUY:${accType}`;
-      const shortKey = `cfd:${sym}:SHORT:${accType}`;
+      const buyKey = `${pfId}:cfd:${sym}:BUY:${accType}`;
+      const shortKey = `${pfId}:cfd:${sym}:SHORT:${accType}`;
 
       if (action === "BUY" || action === "SHORT") {
         const key = action === "SHORT" ? shortKey : buyKey;
         if (!positions[key]) {
           positions[key] = {
-            key, ticker: sym, mode: "cfd", side: sideTarget, account_type: accType, leverage: effLev,
+            key, portfolio_id: pfId, ticker: sym, mode: "cfd", side: sideTarget, account_type: accType, leverage: effLev,
             contract_eff: cSize, quote_mode: spec?.quote_mode || "usd_quote",
             qty: 0.0, weighted_px_sum: 0.0, avg_cost: 0.0, fees_open: 0.0, swaps_open: 0.0,
             first_date: t.trade_date, trades_count: 0,
@@ -5823,10 +5923,10 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
         }
       }
     } else {
-      const key = `spot:${sym}`;
+      const key = `${pfId}:spot:${sym}`;
       if (!positions[key]) {
         positions[key] = {
-          key, ticker: sym, mode: "spot", side: "BUY",
+          key, portfolio_id: pfId, ticker: sym, mode: "spot", side: "BUY",
           qty: 0.0, cost_basis_usd: 0.0, avg_cost: 0.0, fees_open: 0.0, swaps_open: 0.0,
           first_date: t.trade_date, trades_count: 0,
         };
@@ -5851,7 +5951,7 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
       }
     }
 
-    enrichedTrades.push({ ...t, realized_pnl_usd: tradeRealized });
+    enrichedTrades.push({ ...t, portfolio_id: pfId, realized_pnl_usd: tradeRealized });
   }
 
   const holdings = [];
@@ -5985,24 +6085,160 @@ function _mpGetCompareTargetMap(compareId) {
   return m;
 }
 
+function _mpRenderPortfolioControls(perPfStats, allAnalytics) {
+  const portfolios = STATE.myPortfolios || [];
+  const activeId = STATE.myActivePortfolioId || (portfolios[0]?.portfolio_id || "pf_main");
+  const isAll = activeId === MP_ALL_ID;
+
+  const tabsEl = $("mp-portfolio-tabs");
+  if (tabsEl) {
+    const allMkt = allAnalytics.summary.total_market_usd;
+    const allTab = `
+      <button type="button" class="mp-pf-tab ${isAll ? "active" : ""}" data-pf="${MP_ALL_ID}" style="--pf-color:#38bdf8;">
+        <span>🌐 รวมทุกพอร์ต</span>
+        <span class="mp-pf-val">$${Math.round(allMkt).toLocaleString()}</span>
+        <span class="mp-pf-cnt">${portfolios.length} พอร์ต</span>
+      </button>
+    `;
+    const pfTabs = portfolios.map((pf) => {
+      const st = perPfStats[pf.portfolio_id] || { market_usd: 0, open_count: 0 };
+      const act = !isAll && pf.portfolio_id === activeId ? "active" : "";
+      const col = _mpEscHtml(pf.color || "#a855f7");
+      return `
+        <button type="button" class="mp-pf-tab ${act}" data-pf="${_mpEscHtml(pf.portfolio_id)}" style="--pf-color:${col};">
+          <span>${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</span>
+          <span class="mp-pf-val">$${Math.round(st.market_usd).toLocaleString()}</span>
+          <span class="mp-pf-cnt">${st.open_count}</span>
+        </button>
+      `;
+    }).join("");
+    tabsEl.innerHTML = allTab + pfTabs;
+  }
+
+  const editBtn = $("btn-mp-edit-portfolio");
+  if (editBtn) {
+    editBtn.classList.toggle("hidden", isAll);
+  }
+  const clearBtn = $("btn-mp-clear-all");
+  if (clearBtn) {
+    clearBtn.textContent = isAll ? "🗑️ ล้างทุกพอร์ต" : "🗑️ ล้างพอร์ตนี้";
+  }
+
+  // Sync portfolio dropdowns in entry form & quick-edit modal
+  const optsHtml = portfolios.map((pf) =>
+    `<option value="${_mpEscHtml(pf.portfolio_id)}">${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</option>`
+  ).join("");
+  const targetDefaultPf = isAll ? (portfolios[0]?.portfolio_id || "pf_main") : activeId;
+  if ($("mp-portfolio-id")) {
+    const curVal = $("mp-portfolio-id").value;
+    $("mp-portfolio-id").innerHTML = optsHtml;
+    $("mp-portfolio-id").value = !isAll ? activeId : (portfolios.some((p) => p.portfolio_id === curVal) ? curVal : targetDefaultPf);
+  }
+  if ($("mpe-portfolio-id")) {
+    const prevVal = $("mpe-portfolio-id").value;
+    $("mpe-portfolio-id").innerHTML = optsHtml;
+    if (prevVal && portfolios.some((p) => p.portfolio_id === prevVal)) {
+      $("mpe-portfolio-id").value = prevVal;
+    }
+  }
+  if ($("mp-compare-strategy")) {
+    $("mp-compare-strategy").value = STATE.myPortfolioCompare || "none";
+  }
+
+  const breakdownEl = $("myport-all-breakdown");
+  if (breakdownEl) {
+    if (!isAll) {
+      breakdownEl.classList.add("hidden");
+      breakdownEl.innerHTML = "";
+    } else {
+      breakdownEl.classList.remove("hidden");
+      const fx = allAnalytics.fx;
+      breakdownEl.innerHTML = portfolios.map((pf) => {
+        const st = perPfStats[pf.portfolio_id] || { market_usd: 0, cost_usd: 0, net_pnl_usd: 0, net_pct: 0, open_count: 0 };
+        const sharePct = allAnalytics.summary.total_market_usd > 0
+          ? (Math.max(0, st.market_usd) / allAnalytics.summary.total_market_usd) * 100.0
+          : 0.0;
+        const col = _mpEscHtml(pf.color || "#a855f7");
+        const pnlCls = st.net_pnl_usd >= 0 ? "text-emerald" : "text-rose";
+        return `
+          <div class="mp-pf-summary-card" data-pf="${_mpEscHtml(pf.portfolio_id)}" style="--pf-color:${col};">
+            <div class="mp-pf-card-head">
+              <strong>${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</strong>
+              <span class="mp-pf-share">${sharePct.toFixed(1)}% ของรวม</span>
+            </div>
+            <div class="mp-pf-card-val">$${st.market_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span class="mp-pf-thb">≈ ฿${Math.round(st.market_usd * fx).toLocaleString()}</span></div>
+            <div class="mp-pf-card-sub">
+              <span class="${pnlCls}">${st.net_pnl_usd >= 0 ? "+" : "-"}$${Math.abs(st.net_pnl_usd).toFixed(2)} (${fmtSigned(st.net_pct, 1, "%")})</span>
+              <span>${st.open_count} สินทรัพย์</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
+function selectMyPortfolio(portfolioId) {
+  _mpEnsureDefaultPortfolios();
+  const valid = portfolioId === MP_ALL_ID || STATE.myPortfolios.some((p) => p.portfolio_id === portfolioId);
+  STATE.myActivePortfolioId = valid ? portfolioId : STATE.myPortfolios[0].portfolio_id;
+  const activePf = STATE.myActivePortfolioId !== MP_ALL_ID ? _mpGetPortfolio(STATE.myActivePortfolioId) : null;
+  if (activePf) {
+    STATE.myPortfolioCompare = activePf.compare_strategy || "none";
+    if ($("mp-mode") && !Number($("mp-amount")?.value || 0) && !Number($("mp-qty")?.value || 0)) {
+      $("mp-mode").value = activePf.default_mode || "spot";
+      _mpUpdateModeUI();
+    }
+  } else {
+    STATE.myPortfolioCompare = "none";
+  }
+  _mpSaveLocal();
+  renderMyPortfolio();
+}
+
 function renderMyPortfolio() {
-  const analytics = computeMyPortfolioAnalytics(
-    STATE.myPortfolioTrades,
-    STATE.myPortfolioPrices,
-    STATE.myPortfolioCustomPrices
-  );
+  _mpEnsureDefaultPortfolios();
+  const pfMap = _mpGetPortfolioMap();
+  const allTrades = STATE.myPortfolioTrades || [];
+  const allAnalytics = computeMyPortfolioAnalytics(allTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+
+  // Per-portfolio rollup for Switcher Tabs & All-Portfolios summary cards
+  const perPfStats = {};
+  for (const pf of STATE.myPortfolios) {
+    const pfTrades = allTrades.filter((t) => t.portfolio_id === pf.portfolio_id);
+    const pfAn = computeMyPortfolioAnalytics(pfTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+    perPfStats[pf.portfolio_id] = {
+      market_usd: pfAn.summary.total_market_usd,
+      cost_usd: pfAn.summary.total_cost_usd,
+      net_pnl_usd: pfAn.summary.total_net_pnl_usd,
+      net_pct: pfAn.summary.total_unrealized_pct,
+      open_count: pfAn.summary.open_count,
+    };
+  }
+
+  _mpRenderPortfolioControls(perPfStats, allAnalytics);
+
+  const activeId = STATE.myActivePortfolioId;
+  const isAll = activeId === MP_ALL_ID;
+  const viewTrades = isAll ? allTrades : allTrades.filter((t) => t.portfolio_id === activeId);
+  const analytics = isAll
+    ? allAnalytics
+    : computeMyPortfolioAnalytics(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+
   const s = analytics.summary;
   const fx = analytics.fx;
 
   if ($("nav-portfolio-count")) {
-    $("nav-portfolio-count").textContent = String(s.open_count);
+    $("nav-portfolio-count").textContent = String(allAnalytics.summary.open_count);
   }
 
   const kpiEl = $("myport-kpi-grid");
   if (kpiEl) {
+    const activePf = !isAll ? _mpGetPortfolio(activeId) : null;
+    const scopeText = isAll ? `รวม ${STATE.myPortfolios.length} พอร์ต` : `${activePf.icon || "💼"} ${activePf.name}`;
     const kpis = [
       [
-        "มูลค่าพอร์ตปัจจุบัน (Market Value)",
+        `มูลค่าพอร์ตปัจจุบัน (${scopeText})`,
         `$${s.total_market_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         `≈ ฿${Math.round(s.total_market_thb).toLocaleString()} • ถืออยู่ ${s.open_count} รายการ`,
         "text-cyan",
@@ -6034,7 +6270,7 @@ function renderMyPortfolio() {
       [
         "ค่าคอมมิชชันสะสมทั้งหมด (Commissions)",
         `$${s.total_fees_all_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        `≈ ฿${Math.round(s.total_fees_all_thb).toLocaleString()} • จาก ${(STATE.myPortfolioTrades || []).length} รายการ`,
+        `≈ ฿${Math.round(s.total_fees_all_thb).toLocaleString()} • จาก ${viewTrades.length} รายการ`,
         "text-amber",
       ],
     ];
@@ -6052,7 +6288,7 @@ function renderMyPortfolio() {
   const showTarget = STATE.myPortfolioCompare && STATE.myPortfolioCompare !== "none";
   if (hTbl) {
     if (!analytics.holdings.length) {
-      hTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:24px;">ยังไม่มีสินทรัพย์ที่ถืออยู่ — กรอกฟอร์มด้านบนเพื่อเพิ่มรายการ หรือกดปุ่ม <strong>✨ โหลดตัวอย่าง</strong> เพื่อทดลองใช้งาน</td></tr></tbody>`;
+      hTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:24px;">ยังไม่มีสินทรัพย์ที่ถืออยู่ในพอร์ตนี้ — กรอกฟอร์มด้านบนเพื่อเพิ่มรายการ หรือกดปุ่ม <strong>✨ โหลดตัวอย่าง</strong> เพื่อทดลองใช้งาน</td></tr></tbody>`;
     } else {
       hTbl.innerHTML = `
         <thead>
@@ -6080,17 +6316,22 @@ function renderMyPortfolio() {
             const modeBadge = h.mode === "cfd"
               ? `<span class="${h.side === "SHORT" ? "dir-badge-sell" : "dir-badge-buy"}">${h.side === "SHORT" ? "CFD SELL" : "CFD BUY"}</span>`
               : `<span class="badge badge-pass">SPOT</span>`;
+            const pfObj = pfMap[h.portfolio_id] || _mpGetPortfolio(h.portfolio_id);
+            const pfPill = isAll
+              ? `<span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span>`
+              : "";
             const targetW = targetMap[h.ticker] || 0;
             const driftVal = h.weight_pct - targetW;
             const driftCol = Math.abs(driftVal) <= 2 ? "text-emerald" : (driftVal > 0 ? "text-amber" : "text-cyan");
             const symEsc = _mpEscHtml(h.ticker);
             const accType = _mpEscHtml(h.account_type || "standard");
             const sideVal = h.side === "SHORT" ? "SHORT" : "BUY";
-            const holdAttrs = `data-ticker="${symEsc}" data-mode="${_mpEscHtml(h.mode)}" data-side="${sideVal}" data-account="${accType}"`;
+            const pfAttr = _mpEscHtml(h.portfolio_id || "pf_main");
+            const holdAttrs = `data-ticker="${symEsc}" data-mode="${_mpEscHtml(h.mode)}" data-side="${sideVal}" data-account="${accType}" data-pf="${pfAttr}"`;
             return `
               <tr>
                 <td>
-                  <strong>${symEsc}</strong> ${modeBadge}
+                  <strong>${symEsc}</strong> ${modeBadge} ${pfPill}
                   <div style="font-size:10px;color:var(--text-dim);">ถือตั้งแต่ ${h.first_date || "-"}${h.has_custom_px ? " • ราคาที่กรอกเอง" : ""}</div>
                 </td>
                 <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขจำนวน / Lot">${qtyTxt}</td>
@@ -6134,12 +6375,13 @@ function renderMyPortfolio() {
       return true;
     });
     if (!filtered.length) {
-      lTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:18px;">ไม่มีรายการประวัติ</td></tr></tbody>`;
+      lTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:18px;">ไม่มีรายการประวัติในพอร์ตนี้</td></tr></tbody>`;
     } else {
       lTbl.innerHTML = `
         <thead>
           <tr>
             <th>วันที่</th>
+            ${isAll ? `<th>พอร์ต</th>` : ""}
             <th>ตลาด / ฝั่ง</th>
             <th>สินทรัพย์</th>
             <th class="num">ราคา</th>
@@ -6159,9 +6401,11 @@ function renderMyPortfolio() {
               ? `<span style="color:var(--text-dim);">-</span>`
               : `<strong class="${rl >= 0 ? "text-emerald" : "text-rose"}">${rl >= 0 ? "+" : "-"}$${Math.abs(rl).toFixed(2)}</strong>`;
             const tidEsc = _mpEscHtml(t.trade_id);
+            const pfObj = pfMap[t.portfolio_id] || _mpGetPortfolio(t.portfolio_id);
             return `
               <tr>
                 <td class="num" style="white-space:nowrap;">${_mpEscHtml(t.trade_date)}</td>
+                ${isAll ? `<td><span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span></td>` : ""}
                 <td><span class="${actCls}">${t.mode === "cfd" ? `CFD ${_mpEscHtml(t.action)}` : _mpEscHtml(t.action)}</span></td>
                 <td><strong>${_mpEscHtml(t.ticker)}</strong></td>
                 <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขราคา">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>
@@ -6204,7 +6448,14 @@ function renderMyPortfolio() {
             radius: ["44%", "74%"],
             center: ["35%", "50%"],
             label: { show: false },
-            data: analytics.holdings.map((h) => ({ name: `${h.ticker} (${h.mode === "cfd" ? h.side : "SPOT"})`, value: Math.max(0.01, Number(h.market_usd.toFixed(2))) })),
+            data: analytics.holdings.map((h) => {
+              const pfObj = pfMap[h.portfolio_id] || _mpGetPortfolio(h.portfolio_id);
+              const labelBase = `${h.ticker} (${h.mode === "cfd" ? h.side : "SPOT"})`;
+              return {
+                name: isAll ? `${pfObj.icon || "💼"} ${labelBase}` : labelBase,
+                value: Math.max(0.01, Number(h.market_usd.toFixed(2))),
+              };
+            }),
           }],
         }, true);
         chAlloc.resize();
@@ -6282,10 +6533,15 @@ async function saveMyPortfolioTrade() {
 
   const editId = ($("mp-edit-id")?.value || "").trim();
   const existing = editId ? STATE.myPortfolioTrades.find((x) => x.trade_id === editId) : null;
+  const fallbackPf = STATE.myActivePortfolioId !== MP_ALL_ID
+    ? STATE.myActivePortfolioId
+    : (STATE.myPortfolios[0]?.portfolio_id || "pf_main");
+  const portfolio_id = $("mp-portfolio-id")?.value || existing?.portfolio_id || fallbackPf;
   _mpPushUndo(existing ? `แก้ไข ${ticker}` : `เพิ่ม ${action} ${ticker}`);
 
   const trade = {
     trade_id: editId || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    portfolio_id,
     ticker,
     mode,
     action,
@@ -6431,6 +6687,7 @@ function _mpeLoadTradeIntoModal(t) {
   STATE.mpeOriginalTrade = { ...t };
   STATE.mpeTicker = t.ticker;
   if ($("mpe-trade-id")) $("mpe-trade-id").value = t.trade_id;
+  if ($("mpe-portfolio-id")) $("mpe-portfolio-id").value = t.portfolio_id || (STATE.myPortfolios[0]?.portfolio_id || "pf_main");
   if ($("mpe-modal-title")) $("mpe-modal-title").textContent = `✏️ แก้ไขรายการ ${t.ticker} (${t.trade_date || "-"})`;
   if ($("mpe-mode")) $("mpe-mode").value = t.mode || "spot";
   if ($("mpe-input-currency")) $("mpe-input-currency").value = "USD";
@@ -6452,12 +6709,14 @@ function _mpeLoadTradeIntoModal(t) {
   _mpeRenderDiff();
 }
 
-function openEditHoldingModal(ticker, mode, side, accountType, focusMarketPrice = false) {
+function openEditHoldingModal(ticker, mode, side, accountType, focusMarketPrice = false, portfolioId = "") {
   const sym = String(ticker || "").trim().toUpperCase();
   const targetMode = mode ? String(mode).toLowerCase() : "";
   const targetAcc = String(accountType || "standard").toLowerCase();
+  const targetPf = portfolioId || (STATE.myActivePortfolioId !== MP_ALL_ID ? STATE.myActivePortfolioId : "");
   let matched = (STATE.myPortfolioTrades || []).filter((t) => {
     if (String(t.ticker || "").trim().toUpperCase() !== sym) return false;
+    if (targetPf && String(t.portfolio_id || "pf_main") !== targetPf) return false;
     if (!targetMode) return true;
     if (targetMode === "cfd") {
       return String(t.mode || "spot").toLowerCase() === "cfd" && String(t.account_type || "standard").toLowerCase() === targetAcc;
@@ -6495,7 +6754,9 @@ function openEditHoldingModal(ticker, mode, side, accountType, focusMarketPrice 
 window.editMyPortfolioTrade = (tradeId) => {
   const t = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === tradeId);
   if (!t) return;
+  const tPf = t.portfolio_id || "pf_main";
   const siblings = (STATE.myPortfolioTrades || []).filter((x) => {
+    if ((x.portfolio_id || "pf_main") !== tPf) return false;
     if (x.ticker !== t.ticker || (x.mode || "spot") !== (t.mode || "spot")) return false;
     if ((t.mode || "spot") === "cfd") return (x.account_type || "standard") === (t.account_type || "standard");
     return true;
@@ -6514,6 +6775,7 @@ async function saveEditedPortfolioTrade() {
   const existing = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === editId);
   if (!existing) return;
 
+  const portfolio_id = $("mpe-portfolio-id")?.value || existing.portfolio_id || "pf_main";
   const ticker = ($("mpe-ticker")?.value || "").trim().toUpperCase();
   const mode = $("mpe-mode")?.value || "spot";
   const action = $("mpe-action")?.value || "BUY";
@@ -6536,6 +6798,7 @@ async function saveEditedPortfolioTrade() {
 
   const updated = {
     trade_id: editId,
+    portfolio_id,
     ticker,
     mode,
     action,
@@ -6601,7 +6864,180 @@ window.editCustomPortfolioPrice = (ticker) => {
   openEditHoldingModal(ticker, undefined, undefined, undefined, true);
 };
 
-// Delegated click listeners for Holdings & Ledger tables
+// Portfolio Manage Modal (Create / Rename / Customize / Delete)
+function _mpfSetIcon(icon) {
+  if ($("mpf-icon")) $("mpf-icon").value = icon || "💼";
+  document.querySelectorAll("#mpf-icon-pills .mpf-icon-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.icon === icon);
+  });
+}
+
+function _mpfSetColor(color) {
+  if ($("mpf-color")) $("mpf-color").value = color || "#a855f7";
+  document.querySelectorAll("#mpf-color-dots .mpf-color-dot").forEach((b) => {
+    b.classList.toggle("active", b.dataset.color === color);
+  });
+}
+
+function closePortfolioManageModal() {
+  $("myport-manage-modal")?.classList.add("hidden");
+}
+
+function openPortfolioManageModal(editId = null) {
+  _mpEnsureDefaultPortfolios();
+  const existing = editId ? STATE.myPortfolios.find((p) => p.portfolio_id === editId) : null;
+  if ($("mpf-id")) $("mpf-id").value = existing ? existing.portfolio_id : "";
+  if ($("mpf-modal-title")) $("mpf-modal-title").textContent = existing ? `⚙️ แก้ไขพอร์ต: ${existing.name}` : "➕ สร้างพอร์ตลงทุนใหม่";
+  if ($("mpf-name")) $("mpf-name").value = existing ? existing.name : "";
+  if ($("mpf-default-mode")) $("mpf-default-mode").value = existing ? (existing.default_mode || "spot") : "spot";
+  if ($("mpf-compare-strategy")) $("mpf-compare-strategy").value = existing ? (existing.compare_strategy || "none") : "none";
+  if ($("mpf-note")) $("mpf-note").value = existing ? (existing.note || "") : "";
+  _mpfSetIcon(existing ? (existing.icon || "💼") : "💼");
+  _mpfSetColor(existing ? (existing.color || "#a855f7") : "#38bdf8");
+
+  if ($("mpf-presets-wrap")) {
+    $("mpf-presets-wrap").classList.toggle("hidden", Boolean(existing));
+  }
+  const canDelete = Boolean(existing && STATE.myPortfolios.length > 1);
+  $("btn-mpf-delete")?.classList.toggle("hidden", !canDelete);
+  const pfTradesCount = existing ? STATE.myPortfolioTrades.filter((t) => t.portfolio_id === existing.portfolio_id).length : 0;
+  $("mpf-delete-hint")?.classList.toggle("hidden", !(canDelete && pfTradesCount > 0));
+  if (canDelete && pfTradesCount > 0 && $("mpf-move-trades-label")) {
+    const target = STATE.myPortfolios.find((p) => p.portfolio_id !== existing.portfolio_id);
+    $("mpf-move-trades-label").textContent = `ย้ายรายการเทรด ${pfTradesCount} รายการในพอร์ตนี้ไปไว้ที่ "${target?.name || "พอร์ตหลัก"}" แทนการลบทิ้ง`;
+    if ($("mpf-move-trades-on-delete")) $("mpf-move-trades-on-delete").checked = true;
+  }
+
+  $("myport-manage-modal")?.classList.remove("hidden");
+  requestAnimationFrame(() => {
+    $("mpf-name")?.focus();
+    if (existing) $("mpf-name")?.select?.();
+  });
+}
+
+async function savePortfolioManageModal() {
+  const editId = ($("mpf-id")?.value || "").trim();
+  const name = ($("mpf-name")?.value || "").trim();
+  if (!name) {
+    showToast("กรุณาตั้งชื่อพอร์ต");
+    $("mpf-name")?.focus();
+    return;
+  }
+  const icon = $("mpf-icon")?.value || "💼";
+  const color = $("mpf-color")?.value || "#a855f7";
+  const default_mode = $("mpf-default-mode")?.value || "spot";
+  const compare_strategy = $("mpf-compare-strategy")?.value || "none";
+  const note = ($("mpf-note")?.value || "").trim();
+
+  const existing = editId ? STATE.myPortfolios.find((p) => p.portfolio_id === editId) : null;
+  _mpPushUndo(existing ? `แก้ไขพอร์ต ${existing.name}` : `สร้างพอร์ต ${name}`);
+
+  const pf = {
+    portfolio_id: editId || `pf_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    icon,
+    color,
+    default_mode,
+    compare_strategy,
+    note,
+    created_at: existing?.created_at || new Date().toISOString(),
+  };
+
+  if (existing) {
+    STATE.myPortfolios = STATE.myPortfolios.map((p) => (p.portfolio_id === editId ? pf : p));
+  } else {
+    STATE.myPortfolios.push(pf);
+  }
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(pf) });
+    }
+  } catch (_) {}
+
+  closePortfolioManageModal();
+  selectMyPortfolio(pf.portfolio_id);
+  showToast(existing ? `อัปเดตพอร์ต "${name}" แล้ว` : `สร้างพอร์ตใหม่ "${icon} ${name}" แล้ว`);
+}
+
+async function deletePortfolioFromModal() {
+  const editId = ($("mpf-id")?.value || "").trim();
+  if (!editId || STATE.myPortfolios.length <= 1) {
+    showToast("ต้องมีอย่างน้อย 1 พอร์ตในระบบ");
+    return;
+  }
+  const target = STATE.myPortfolios.find((p) => p.portfolio_id === editId);
+  if (!target) return;
+
+  const rem = STATE.myPortfolios.filter((p) => p.portfolio_id !== editId);
+  const moveTarget = rem[0];
+  const shouldMove = $("mpf-move-trades-on-delete")?.checked !== false;
+
+  _mpPushUndo(`ลบพอร์ต ${target.name}`);
+  if (shouldMove) {
+    STATE.myPortfolioTrades = STATE.myPortfolioTrades.map((t) =>
+      t.portfolio_id === editId ? { ...t, portfolio_id: moveTarget.portfolio_id } : t
+    );
+  } else {
+    STATE.myPortfolioTrades = STATE.myPortfolioTrades.filter((t) => t.portfolio_id !== editId);
+  }
+  STATE.myPortfolios = rem;
+  if (STATE.myActivePortfolioId === editId) {
+    STATE.myActivePortfolioId = moveTarget.portfolio_id;
+  }
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      const qs = shouldMove ? `?reassign_to=${encodeURIComponent(moveTarget.portfolio_id)}` : "";
+      await apiFetch(`/api/my-portfolio/portfolios/${encodeURIComponent(editId)}${qs}`, { method: "DELETE" });
+    }
+  } catch (_) {}
+
+  closePortfolioManageModal();
+  renderMyPortfolio();
+  showToast(`ลบพอร์ต "${target.name}" แล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)`);
+}
+
+// Delegated click listeners for Switcher Bar, All-Portfolios cards, Holdings & Ledger tables
+$("mp-portfolio-tabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-pf]");
+  if (btn) selectMyPortfolio(btn.dataset.pf);
+});
+$("myport-all-breakdown")?.addEventListener("click", (e) => {
+  const card = e.target.closest("[data-pf]");
+  if (card) selectMyPortfolio(card.dataset.pf);
+});
+$("btn-mp-new-portfolio")?.addEventListener("click", () => openPortfolioManageModal(null));
+$("btn-mp-edit-portfolio")?.addEventListener("click", () => {
+  const id = STATE.myActivePortfolioId;
+  if (id && id !== MP_ALL_ID) openPortfolioManageModal(id);
+});
+$("btn-close-mpf-modal")?.addEventListener("click", closePortfolioManageModal);
+$("btn-mpf-cancel")?.addEventListener("click", closePortfolioManageModal);
+$("myport-manage-modal")?.addEventListener("click", (e) => {
+  if (e.target === $("myport-manage-modal")) closePortfolioManageModal();
+});
+$("mpf-icon-pills")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-icon]");
+  if (btn) _mpfSetIcon(btn.dataset.icon);
+});
+$("mpf-color-dots")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-color]");
+  if (btn) _mpfSetColor(btn.dataset.color);
+});
+$("mpf-presets")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mpf-preset-btn");
+  if (!btn) return;
+  if ($("mpf-name")) $("mpf-name").value = btn.dataset.name || "";
+  if ($("mpf-default-mode")) $("mpf-default-mode").value = btn.dataset.mode || "spot";
+  if ($("mpf-compare-strategy")) $("mpf-compare-strategy").value = btn.dataset.compare || "none";
+  if ($("mpf-note")) $("mpf-note").value = btn.dataset.note || "";
+  _mpfSetIcon(btn.dataset.icon || "💼");
+  _mpfSetColor(btn.dataset.color || "#38bdf8");
+});
+$("btn-mpf-save")?.addEventListener("click", savePortfolioManageModal);
+$("btn-mpf-delete")?.addEventListener("click", deletePortfolioFromModal);
+
 $("myport-holdings-table")?.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
@@ -6610,13 +7046,16 @@ $("myport-holdings-table")?.addEventListener("click", (e) => {
   const mode = el.dataset.mode;
   const side = el.dataset.side;
   const account = el.dataset.account;
+  const pfId = el.dataset.pf || "";
   if (act === "edit-holding") {
-    openEditHoldingModal(ticker, mode, side, account, false);
+    openEditHoldingModal(ticker, mode, side, account, false, pfId);
   } else if (act === "edit-market-px") {
-    openEditHoldingModal(ticker, mode, side, account, true);
+    openEditHoldingModal(ticker, mode, side, account, true, pfId);
   } else if (act === "quick-buy") {
+    if (pfId && $("mp-portfolio-id")) $("mp-portfolio-id").value = pfId;
     prefillMyPortfolioTrade(ticker, mode, side === "SHORT" ? "SHORT" : "BUY", Number(el.dataset.px || 0));
   } else if (act === "quick-sell") {
+    if (pfId && $("mp-portfolio-id")) $("mp-portfolio-id").value = pfId;
     prefillMyPortfolioTrade(ticker, mode, "SELL", Number(el.dataset.px || 0), Number(el.dataset.qty || 0));
   }
 });
@@ -6638,8 +7077,12 @@ $("myport-edit-modal")?.addEventListener("click", (e) => {
   if (e.target === $("myport-edit-modal")) closeMyPortfolioEditModal();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("myport-edit-modal") && !$("myport-edit-modal").classList.contains("hidden")) {
-    closeMyPortfolioEditModal();
+  if (e.key === "Escape") {
+    if ($("myport-manage-modal") && !$("myport-manage-modal").classList.contains("hidden")) {
+      closePortfolioManageModal();
+    } else if ($("myport-edit-modal") && !$("myport-edit-modal").classList.contains("hidden")) {
+      closeMyPortfolioEditModal();
+    }
   }
 });
 
@@ -6813,30 +7256,52 @@ $("btn-mp-refresh-prices")?.addEventListener("click", async () => {
 });
 
 $("btn-mp-load-demo")?.addEventListener("click", async () => {
-  if ((STATE.myPortfolioTrades || []).length > 0) {
-    _mpPushUndo("โหลดพอร์ตตัวอย่าง");
+  _mpEnsureDefaultPortfolios();
+  const targetPfId = STATE.myActivePortfolioId !== MP_ALL_ID
+    ? STATE.myActivePortfolioId
+    : (STATE.myPortfolios[0]?.portfolio_id || "pf_main");
+  const targetPf = _mpGetPortfolio(targetPfId);
+  const existingInPf = (STATE.myPortfolioTrades || []).filter((t) => t.portfolio_id === targetPfId);
+  if (existingInPf.length > 0) {
+    _mpPushUndo(`โหลดตัวอย่างเข้า ${targetPf.name}`);
   }
   const p = STATE.myPortfolioPrices?.prices || {};
-  const demo = [
-    { trade_id: "demo_nvda_1", ticker: "NVDA", mode: "spot", action: "BUY", trade_date: "2025-11-03", price: Number(((p.NVDA || 120) * 0.86).toFixed(2)), qty: 10, amount_usd: Number(((p.NVDA || 120) * 8.6).toFixed(2)), fee_usd: 1.5, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • หุ้นสหรัฐฯ 11 กลุ่ม" },
-    { trade_id: "demo_gld_1", ticker: "GLD", mode: "spot", action: "BUY", trade_date: "2026-02-02", price: Number(((p.GLD || 330) * 0.91).toFixed(2)), qty: 4, amount_usd: Number(((p.GLD || 330) * 3.64).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • ทองคำ Safe-Haven" },
-    { trade_id: "demo_ibit_1", ticker: "IBIT", mode: "spot", action: "BUY", trade_date: "2026-06-15", price: Number(((p.IBIT || 26) * 0.94).toFixed(2)), qty: 30, amount_usd: Number(((p.IBIT || 26) * 28.2).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • Bitcoin ETF" },
-    { trade_id: "demo_xau_cfd", ticker: "XAUUSD", mode: "cfd", action: "BUY", trade_date: "2026-09-01", price: Number(((p.XAUUSD || 3650) * 0.97).toFixed(2)), qty: 0.02, amount_usd: Number((((p.XAUUSD || 3650) * 0.97 * 2) / 200).toFixed(2)), fee_usd: 2.0, swap_usd: 0, account_type: "standard", leverage: 200, note: "Demo • Exness CFD 1:200" },
-  ];
-  STATE.myPortfolioTrades = demo;
+  const demo = targetPf.default_mode === "cfd"
+    ? [
+        { trade_id: `${targetPfId}_demo_xau`, portfolio_id: targetPfId, ticker: "XAUUSD", mode: "cfd", action: "BUY", trade_date: "2026-08-18", price: Number(((p.XAUUSD || 3650) * 0.96).toFixed(2)), qty: 0.03, amount_usd: Number((((p.XAUUSD || 3650) * 0.96 * 3) / 200).toFixed(2)), fee_usd: 2.5, swap_usd: 0, account_type: "standard", leverage: 200, note: "Demo • Exness ทองคำ BUY" },
+        { trade_id: `${targetPfId}_demo_us500`, portfolio_id: targetPfId, ticker: "US500", mode: "cfd", action: "BUY", trade_date: "2026-09-10", price: Number(((p.US500 || 6400) * 0.97).toFixed(2)), qty: 0.2, amount_usd: Number((((p.US500 || 6400) * 0.97 * 0.2) / 400).toFixed(2)), fee_usd: 1.5, swap_usd: 0, account_type: "standard", leverage: 400, note: "Demo • Exness S&P500 1:400" },
+        { trade_id: `${targetPfId}_demo_btc`, portfolio_id: targetPfId, ticker: "BTCUSD", mode: "cfd", action: "BUY", trade_date: "2026-10-05", price: Number(((p.BTCUSD || 94000) * 0.95).toFixed(2)), qty: 0.02, amount_usd: Number((((p.BTCUSD || 94000) * 0.95 * 0.02) / 400).toFixed(2)), fee_usd: 2.0, swap_usd: 0, account_type: "standard", leverage: 400, note: "Demo • Exness BTCUSD 1:400" },
+      ]
+    : [
+        { trade_id: `${targetPfId}_demo_nvda_1`, portfolio_id: targetPfId, ticker: "NVDA", mode: "spot", action: "BUY", trade_date: "2025-11-03", price: Number(((p.NVDA || 120) * 0.86).toFixed(2)), qty: 10, amount_usd: Number(((p.NVDA || 120) * 8.6).toFixed(2)), fee_usd: 1.5, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • หุ้นสหรัฐฯ 11 กลุ่ม" },
+        { trade_id: `${targetPfId}_demo_gld_1`, portfolio_id: targetPfId, ticker: "GLD", mode: "spot", action: "BUY", trade_date: "2026-02-02", price: Number(((p.GLD || 330) * 0.91).toFixed(2)), qty: 4, amount_usd: Number(((p.GLD || 330) * 3.64).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • ทองคำ Safe-Haven" },
+        { trade_id: `${targetPfId}_demo_ibit_1`, portfolio_id: targetPfId, ticker: "IBIT", mode: "spot", action: "BUY", trade_date: "2026-06-15", price: Number(((p.IBIT || 26) * 0.94).toFixed(2)), qty: 30, amount_usd: Number(((p.IBIT || 26) * 28.2).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • Bitcoin ETF" },
+        { trade_id: `${targetPfId}_demo_xau_cfd`, portfolio_id: targetPfId, ticker: "XAUUSD", mode: "cfd", action: "BUY", trade_date: "2026-09-01", price: Number(((p.XAUUSD || 3650) * 0.97).toFixed(2)), qty: 0.02, amount_usd: Number((((p.XAUUSD || 3650) * 0.97 * 2) / 200).toFixed(2)), fee_usd: 2.0, swap_usd: 0, account_type: "standard", leverage: 200, note: "Demo • Exness CFD 1:200" },
+      ];
+  STATE.myPortfolioTrades = (STATE.myPortfolioTrades || [])
+    .filter((t) => t.portfolio_id !== targetPfId)
+    .concat(demo);
   _mpSaveLocal();
   if (!STATE.autoSyncStatus?.cloud_mode) {
-    try { await apiFetch("/api/my-portfolio/trades", { method: "DELETE" }); } catch (_) {}
+    try { await apiFetch(`/api/my-portfolio/trades?portfolio_id=${encodeURIComponent(targetPfId)}`, { method: "DELETE" }); } catch (_) {}
     for (const d of demo) {
       try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(d) }); } catch (_) {}
     }
   }
   renderMyPortfolio();
-  showToast("โหลดพอร์ตตัวอย่าง 4 รายการ (Spot + Exness CFD) แล้ว");
+  showToast(`โหลดตัวอย่าง ${demo.length} รายการเข้าพอร์ต "${targetPf.name}" แล้ว`);
 });
 
 $("btn-mp-export-json")?.addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ version: 1, exported_at: new Date().toISOString(), trades: STATE.myPortfolioTrades, custom_prices: STATE.myPortfolioCustomPrices }, null, 2)], { type: "application/json" });
+  const payload = {
+    version: 2,
+    exported_at: new Date().toISOString(),
+    portfolios: STATE.myPortfolios,
+    active_portfolio_id: STATE.myActivePortfolioId,
+    trades: STATE.myPortfolioTrades,
+    custom_prices: STATE.myPortfolioCustomPrices,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `alphavault-portfolio-${_mpTodayStr()}.json`;
@@ -6852,17 +7317,30 @@ $("mp-import-file")?.addEventListener("change", async (e) => {
     const arr = Array.isArray(parsed) ? parsed : (parsed.trades || []);
     if (!Array.isArray(arr)) throw new Error("รูปแบบไฟล์ JSON ไม่ถูกต้อง");
     _mpPushUndo("นำเข้า JSON");
-    STATE.myPortfolioTrades = arr;
+    if (Array.isArray(parsed.portfolios) && parsed.portfolios.length) {
+      STATE.myPortfolios = parsed.portfolios;
+    }
+    const targetPfId = STATE.myActivePortfolioId !== MP_ALL_ID
+      ? STATE.myActivePortfolioId
+      : (STATE.myPortfolios[0]?.portfolio_id || "pf_main");
+    STATE.myPortfolioTrades = arr.map((tr) => ({
+      ...tr,
+      portfolio_id: tr.portfolio_id || targetPfId,
+    }));
+    if (parsed.active_portfolio_id) STATE.myActivePortfolioId = parsed.active_portfolio_id;
     if (parsed.custom_prices) STATE.myPortfolioCustomPrices = parsed.custom_prices;
     _mpSaveLocal();
     if (!STATE.autoSyncStatus?.cloud_mode) {
+      for (const p of STATE.myPortfolios) {
+        try { await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(p) }); } catch (_) {}
+      }
       try { await apiFetch("/api/my-portfolio/trades", { method: "DELETE" }); } catch (_) {}
-      for (const tr of arr) {
+      for (const tr of STATE.myPortfolioTrades) {
         try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(tr) }); } catch (_) {}
       }
     }
     renderMyPortfolio();
-    showToast(`นำเข้า ${arr.length} รายการเข้าพอร์ตสำเร็จ`);
+    showToast(`นำเข้า ${STATE.myPortfolios.length} พอร์ต • ${arr.length} รายการสำเร็จ`);
   } catch (err) {
     showToast(`นำเข้าไม่สำเร็จ: ${err.message}`);
   } finally {
@@ -6871,10 +7349,18 @@ $("mp-import-file")?.addEventListener("change", async (e) => {
 });
 
 $("btn-mp-export-csv")?.addEventListener("click", () => {
-  const analytics = computeMyPortfolioAnalytics(STATE.myPortfolioTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
-  const header = ["trade_date", "mode", "action", "ticker", "price", "qty", "amount_usd", "fee_usd", "swap_usd", "leverage", "realized_pnl_usd", "note"];
+  const pfMap = _mpGetPortfolioMap();
+  const isAll = STATE.myActivePortfolioId === MP_ALL_ID;
+  const viewTrades = isAll
+    ? STATE.myPortfolioTrades
+    : (STATE.myPortfolioTrades || []).filter((t) => t.portfolio_id === STATE.myActivePortfolioId);
+  const analytics = computeMyPortfolioAnalytics(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+  const header = ["portfolio", "trade_date", "mode", "action", "ticker", "price", "qty", "amount_usd", "fee_usd", "swap_usd", "leverage", "realized_pnl_usd", "note"];
   const lines = [header.join(",")].concat(
-    analytics.trades.map((t) => header.map((k) => `"${String(t[k] ?? "").replace(/"/g, '""')}"`).join(","))
+    analytics.trades.map((t) => {
+      const row = { ...t, portfolio: pfMap[t.portfolio_id]?.name || t.portfolio_id || "pf_main" };
+      return header.map((k) => `"${String(row[k] ?? "").replace(/"/g, '""')}"`).join(",");
+    })
   );
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
@@ -6884,23 +7370,47 @@ $("btn-mp-export-csv")?.addEventListener("click", () => {
 });
 
 $("btn-mp-clear-all")?.addEventListener("click", async () => {
-  if (!STATE.myPortfolioTrades.length) return;
-  if (!window.confirm("ต้องการล้างรายการทั้งหมดในพอร์ตของฉันใช่หรือไม่? (สามารถกดปุ่ม ↩️ ย้อนกลับ ได้)")) return;
-  _mpPushUndo("ล้างพอร์ตทั้งหมด");
-  STATE.myPortfolioTrades = [];
-  STATE.myPortfolioCustomPrices = {};
+  _mpEnsureDefaultPortfolios();
+  const activeId = STATE.myActivePortfolioId;
+  const isAll = activeId === MP_ALL_ID;
+  const targetTrades = isAll
+    ? (STATE.myPortfolioTrades || [])
+    : (STATE.myPortfolioTrades || []).filter((t) => t.portfolio_id === activeId);
+  if (!targetTrades.length) return;
+  const pfName = isAll ? "ทุกพอร์ต" : _mpGetPortfolio(activeId).name;
+  if (!window.confirm(`ต้องการล้างรายการทั้งหมดใน "${pfName}" ใช่หรือไม่? (สามารถกดปุ่ม ↩️ ย้อนกลับ ได้)`)) return;
+  _mpPushUndo(`ล้างพอร์ต ${pfName}`);
+  if (isAll) {
+    STATE.myPortfolioTrades = [];
+    STATE.myPortfolioCustomPrices = {};
+  } else {
+    STATE.myPortfolioTrades = STATE.myPortfolioTrades.filter((t) => t.portfolio_id !== activeId);
+  }
   _mpSaveLocal();
   try {
     if (!STATE.autoSyncStatus?.cloud_mode) {
-      await apiFetch("/api/my-portfolio/trades", { method: "DELETE" });
+      const qs = isAll ? "" : `?portfolio_id=${encodeURIComponent(activeId)}`;
+      await apiFetch(`/api/my-portfolio/trades${qs}`, { method: "DELETE" });
     }
   } catch (_) {}
   renderMyPortfolio();
-  showToast("ล้างข้อมูลพอร์ตเรียบร้อยแล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)");
+  showToast(`ล้างรายการใน "${pfName}" เรียบร้อยแล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)`);
 });
 
-$("mp-compare-strategy")?.addEventListener("change", (e) => {
+$("mp-compare-strategy")?.addEventListener("change", async (e) => {
   STATE.myPortfolioCompare = e.target.value;
+  if (STATE.myActivePortfolioId && STATE.myActivePortfolioId !== MP_ALL_ID) {
+    const pf = _mpGetPortfolio(STATE.myActivePortfolioId);
+    if (pf) {
+      pf.compare_strategy = e.target.value;
+      _mpSaveLocal();
+      try {
+        if (!STATE.autoSyncStatus?.cloud_mode) {
+          await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(pf) });
+        }
+      } catch (_) {}
+    }
+  }
   renderMyPortfolio();
 });
 $("mp-filter-type")?.addEventListener("change", (e) => {
