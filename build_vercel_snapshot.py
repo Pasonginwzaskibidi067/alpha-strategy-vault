@@ -18,6 +18,7 @@ import global_rotation
 import kelly_hyper_compounder
 import meta_strategy
 import portfolio_optimizer
+import quant_vi_compounder
 import sync_manager
 from config import (
     BENCHMARK_TICKER,
@@ -114,7 +115,20 @@ def build_all_snapshots() -> dict[str, Any]:
         }
     _write_json(SNAP_DIR / "kelly_compounder.json", kel_slim)
 
-    print("[Snapshot] Building 6-track Rebalance Tracker & Broker ETF Planner snapshots...")
+    print("[Snapshot] Building Quant VI Financial-Statement Compounder snapshot...")
+    p_vi = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)
+    vi_rep = quant_vi_compounder.build_quant_vi_report(p_vi)
+    web_app._QUANT_VI_CACHE["default"] = vi_rep
+    vi_slim = {
+        k: v for k, v in vi_rep.items() if k not in ("monthly_tracker", "protection_events")
+    }
+    if isinstance(vi_slim.get("diagnostics"), dict):
+        vi_slim["diagnostics"] = {
+            k: v for k, v in vi_slim["diagnostics"].items() if k not in ("monthly_tracker", "protection_events")
+        }
+    _write_json(SNAP_DIR / "quant_vi.json", vi_slim)
+
+    print("[Snapshot] Building 7-track Rebalance Tracker & Broker ETF Planner snapshots...")
     tracker_rep = web_app._ensure_tracker_payload(force=True)
     _write_json(SNAP_DIR / "rebalance_tracker.json", tracker_rep)
 

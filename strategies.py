@@ -25,6 +25,13 @@ from kelly_hyper_compounder import (
     strat_apex_kelly_hyper_compounder,
     strat_apex_kelly_safe_pass,
 )
+from quant_vi_compounder import (
+    MAGIC_VI_DEFAULT_PARAMS,
+    QUALITY_VI_DEFAULT_PARAMS,
+    QUANT_VI_UNIVERSE,
+    strat_quant_vi_magic_formula,
+    strat_quant_vi_quality_compounder,
+)
 
 
 def _month_end_mask(index: pd.DatetimeIndex) -> np.ndarray:
@@ -5200,6 +5207,82 @@ STRATEGIES: dict[str, dict[str, Any]] = {
             ],
             "strengths_th": ["ทดสอบจริงบน ETF แทนที่ครบถ้วน (USO+CPER+UUP) ทำ CAGR ~21.93% ต่อปี Sharpe ~1.21 OOS Sharpe ~0.83 MaxDD เพียง -20.99% (ต่ำกว่ารุ่น FX/Futures) Calmar ~1.04 ปี 2022 บวก +3.6% และผ่านเกณฑ์ 5/5 (Grade A)"],
             "weaknesses_th": ["ช่วงน้ำมันหรือค่าเงินผันผวนแรง ETF (USO, CPER, UUP) มีค่าธรรมเนียมกองทุน (Expense Ratio) และ Contango Roll เล็กน้อยเมื่อเทียบกับฟิวเจอร์สโดยตรง"],
+        },
+    },
+    "quant_vi_quality_compounder": {
+        "id": "quant_vi_quality_compounder",
+        "name_en": "Quant VI Quality-Value Compounder 1.0x (SEC XBRL • Grade A)",
+        "name_th": "กลยุทธ์ Quant VI แปลงงบการเงิน (Piotroski F + ROIC + EY + Altman Z)",
+        "branch_id": "quant_value_vi",
+        "fn": strat_quant_vi_quality_compounder,
+        "universe": list(QUANT_VI_UNIVERSE),
+        "default_params": dict(QUALITY_VI_DEFAULT_PARAMS),
+        "param_schema": [
+            {"key": "top_k", "label": "จำนวนหุ้น Top-K", "type": "int", "min": 4, "max": 20, "step": 1},
+            {"key": "w_val", "label": "น้ำหนัก Valuation Yield", "type": "float", "min": 0.1, "max": 0.6, "step": 0.05},
+            {"key": "w_qual", "label": "น้ำหนัก Moat Quality (ROIC+GP/A)", "type": "float", "min": 0.1, "max": 0.6, "step": 0.05},
+            {"key": "min_f_score", "label": "Piotroski F-Score ขั้นต่ำ", "type": "float", "min": 3.0, "max": 8.0, "step": 0.5},
+            {"key": "min_z_score", "label": "Altman Z-Score ขั้นต่ำ", "type": "float", "min": 1.0, "max": 3.5, "step": 0.2},
+            {"key": "target_vol", "label": "Target Volatility", "type": "float", "min": 0.10, "max": 0.25, "step": 0.02},
+        ],
+        "paper": {
+            "title": "Quantitative Quality-Value Investing with Point-in-Time SEC XBRL Statements: F-Score, GP/A, ROIC & Bankruptcy Traps",
+            "authors": "Piotroski (2000), Greenblatt (2005), Novy-Marx (2013) & Asness-Frazzini-Pedersen (2019 QMJ)",
+            "year": 2019,
+            "source_badge": "SEC EDGAR 10-K/10-Q Point-in-Time • Grade A",
+            "oa_url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2312432",
+            "thesis_th": "แปลงงบการเงินทางการ SEC EDGAR (10-K/10-Q) แบบ Point-in-Time (อ้างอิงวันที่ยื่นงบ filed ไร้ Look-Ahead) เป็น 5 เสาหลักเชิงคณิตศาสตร์ ได้แก่ Valuation Yield (EBIT/EV & FCF Yield), Moat Profitability (ROIC & Novy-Marx GP/A), Piotroski F-Score 9 ข้อ + Low Accruals, เกราะกันล้มละลาย Altman Z-Score + Buyback Yield และ Regime Shield + 3-Tier DD Brake",
+        },
+        "how_it_works": {
+            "intuition_th": "แทนที่จะซื้อหุ้นถูกแบบหลับตาแล้วติดกับดักหุ้นเน่า (เช่น PCG, AAL, XRX, LUMN) กลยุทธ์จะบังคับกรองงบการเงินทุกเดือนด้วย F-Score ≥ 5.5, Altman Z ≥ 1.8 และ ROIC/CFO > 0 ก่อนจัดอันดับหุ้นคุณภาพดีในราคาเหมาะสม (Quality at a Reasonable Price) สูงสุด 10 ตัว (ไม่เกิน 2 ตัวต่อกลุ่มอุตสาหกรรม) และสลับเข้า GLD/SHY เมื่อตลาดใหญ่เป็นขาลง",
+            "formula_tex": "\\text{VI Score} = 0.30\\,\\text{Val}(EY,FCF,B/M) + 0.35\\,\\text{Qual}(ROIC,GP/A,OM) + 0.20\\,F_9 + 0.15\\,\\text{Fortress}(Z,BB)",
+            "rebalance_freq_th": "คำนวณงบ Point-in-Time & ปรับพอร์ตรายเดือน + Crash Stop (-20%) และ 3-Tier DD Brake รายวัน",
+            "signal_steps": [
+                {"step": "1", "title_th": "อ่านงบ 10-K/10-Q ณ วันยื่นงบจริง", "detail_th": "ดึงงบจาก SEC EDGAR ทั้ง 73 บริษัท ปรับ Stock Split ย้อนหลังครบและใช้เฉพาะงบที่ยื่น (filed <= t) เท่านั้น"},
+                {"step": "2", "title_th": "คัดทิ้งกับดักหุ้นถูก (Value Trap Guard)", "detail_th": "ตัดบริษัทที่ Altman Z < 1.8 (เสี่ยงหนี้/ล้มละลาย), F-Score < 5.5, ROIC ≤ 0 หรือ CFO ติดลบทิ้งอัตโนมัติ"},
+                {"step": "3", "title_th": "จัดพอร์ต 1.0x Cash + เกราะตลาดหมี", "detail_th": "ถ่วงน้ำหนักแบบ Inverse-Vol × VI Score พร้อมลดหุ้นเหลือ 45% → GLD/SHY เมื่อ SPY ต่ำกว่า SMA200"},
+            ],
+            "rules_th": [
+                "Strict Causal Filing Date & Split-Adjusted Market Cap: ใช้ Price × Post-Split SEC Shares ณ วันนั้นจริง",
+                "Zero Leverage (≤ 1.0x Cash) & Sector Cap ≤ 2 หุ้นต่ออุตสาหกรรม",
+            ],
+            "strengths_th": ["คัดหุ้นจริงจากงบ SEC EDGAR ครบทุกบริษัทใน 11 กลุ่ม โดยเฉลี่ยพอร์ตได้ EY ~9.2%, FCF Yield ~10.6%, ROIC ~45%, F-Score ~8.0/9 ผ่านเกณฑ์สถาบัน 5/5 (CAGR ~12.9%, Sharpe ~0.95, OOS ~0.67, MaxDD เพียง -16.15%)"],
+            "weaknesses_th": ["ช่วงตลาดฟื้นแรงเฉพาะหุ้นเทคเติบโตขาดทุนหรือราคาแพงมาก กลยุทธ์เน้นงบกำไรจริงอาจถือหุ้นพลังงาน/ประกัน/Value มากกว่าตลาด"],
+        },
+    },
+    "quant_vi_magic_formula": {
+        "id": "quant_vi_magic_formula",
+        "name_en": "Quant VI Magic Formula 2.0 (Greenblatt EY + ROIC + GP/A)",
+        "name_th": "กลยุทธ์ Quant VI Magic Formula 2.0 (สูตรมหัศจรรย์ + Gross Profitability)",
+        "branch_id": "quant_value_vi",
+        "fn": strat_quant_vi_magic_formula,
+        "universe": list(QUANT_VI_UNIVERSE),
+        "default_params": dict(MAGIC_VI_DEFAULT_PARAMS),
+        "param_schema": [
+            {"key": "top_k", "label": "จำนวนหุ้น Top-K", "type": "int", "min": 5, "max": 20, "step": 1},
+            {"key": "w_val", "label": "น้ำหนัก Earnings & FCF Yield", "type": "float", "min": 0.1, "max": 0.6, "step": 0.05},
+            {"key": "w_qual", "label": "น้ำหนัก ROIC & GP/A", "type": "float", "min": 0.1, "max": 0.6, "step": 0.05},
+            {"key": "min_f_score", "label": "Piotroski F-Score ขั้นต่ำ", "type": "float", "min": 3.0, "max": 7.0, "step": 0.5},
+        ],
+        "paper": {
+            "title": "The Little Book That Still Beats the Market + The Other Side of Value (Novy-Marx GP/A)",
+            "authors": "Joel Greenblatt (2005) & Robert Novy-Marx (2013 JFE)",
+            "year": 2013,
+            "source_badge": "Classic Quant VI • Greenblatt + Novy-Marx",
+            "oa_url": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1572916",
+            "thesis_th": "รวมหลักการ Magic Formula (ซื้อธุรกิจดี ROIC สูงในราคาถูก Earnings Yield สูง) เข้ากับค่าทำกำไรขั้นต้นต่อสินทรัพย์รวม (Novy-Marx GP/A) และ Piotroski F-Score บนงบ SEC EDGAR 10-K/10-Q เต็มเวลาแบบ 100% Equity Bias",
+        },
+        "how_it_works": {
+            "intuition_th": "ให้ค่าน้ำหนักหลักถึง 75% กับคู่ Valuation Yield + Moat Quality (EY + FCF + ROIC + GP/A) และถือหุ้นเต็มพอร์ตต่อเนื่องโดยไม่ใช้ Regime Shield (เหมาะสำหรับนักลงทุน VI ที่ต้องการอยู่ติดตลาดตลอดรอบวัฏจักร)",
+            "formula_tex": "\\text{Score} = 0.35\\,\\text{Val}(EY,FCF,B/M) + 0.40\\,\\text{Qual}(ROIC,GP/A,OM) + 0.15\\,F_9 + 0.10\\,\\text{Fortress}",
+            "rebalance_freq_th": "ปรับพอร์ตรายเดือนจากงบ SEC XBRL ล่าสุด + เบรกเกอร์ DD -16%/-24%/-30%",
+            "signal_steps": [
+                {"step": "1", "title_th": "จัดอันดับ Magic Formula + GP/A", "detail_th": "คำนวณ EBIT/EV, FCF/MktCap, ROIC และ GP/Assets จากงบยื่นจริงทั้ง 73 บริษัท"},
+                {"step": "2", "title_th": "คัด Top-10 หุ้นที่ดีและถูกที่สุด", "detail_th": "กรอง Altman Z ≥ 1.8 และ F-Score ≥ 5.0 เพื่อเลี่ยงหุ้นล้มละลายก่อนลงทุน"},
+            ],
+            "rules_th": ["ไม่จำกัดการถือหุ้นในช่วงตลาดพักฐาน (No Bear Shield) เพื่อรับผลตอบแทนทบต้นเต็มเม็ดเต็มหน่วย"],
+            "strengths_th": ["ผ่านเกณฑ์สถาบัน 5/5 (CAGR ~14.36%, Sharpe ~1.00, MaxDD -19.00%, ปี 2022 -3.5% แข็งแกร่งกว่า SPY -18.2%)"],
+            "weaknesses_th": ["อาจผันผวนสูงกว่าและมี Turnover สูงกว่ารุ่นที่มี Regime Shield"],
         },
     },
 }

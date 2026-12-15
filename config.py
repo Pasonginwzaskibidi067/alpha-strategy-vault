@@ -18,6 +18,8 @@ STOCKS_CACHE_PATH = DATA_DIR / "stocks_cache.csv"
 STOCKS_11SECTOR_CACHE_PATH = DATA_DIR / "stocks_11sector_cache.csv"
 ETF_PROXIES_CACHE_PATH = DATA_DIR / "etf_proxies_cache.csv"
 USDTHB_CACHE_PATH = DATA_DIR / "usdthb_cache.csv"
+SEC_FUNDAMENTALS_CACHE_PATH = DATA_DIR / "sec_fundamentals_cache.csv"
+UNADJ_11SEC_CACHE_PATH = DATA_DIR / "stocks_11sector_unadj_close_cache.csv"
 
 CORE_UNIVERSE = [
     # Core 19 ETFs & Equities
@@ -525,6 +527,7 @@ DEFAULT_SYNC_SETTINGS = {
         "single_stocks_feed",
         "stocks_11sector_feed",
         "etf_proxies_feed",
+        "sec_edgar_fundamentals",
     ],
     "last_sync_at": None,
     "last_backtest_at": None,
@@ -657,6 +660,14 @@ DATA_SOURCES = [
         "license_badge": "Staggered Safe • Hourly Sync",
         "description_th": "ข้อมูลราคาปิดรายวันของ ETF และหุ้นสหรัฐฯ ที่ใช้แทน Forex / Commodity / Spot BTC (UUP, DXJ, FXE, FXB, FXA, CPER, COPX, UNG, IBIT, MSTR) อัปเดตอัตโนมัติพร้อมรอบ Auto-Sync",
     },
+    {
+        "id": "sec_edgar_fundamentals",
+        "name": "US SEC EDGAR XBRL Point-in-Time Financial Statements (10-K / 10-Q)",
+        "category": "Official Point-in-Time Financial Statements",
+        "url": "https://www.sec.gov/edgar/searchedgar/companysearch",
+        "license_badge": "US SEC EDGAR XBRL • 100% Free",
+        "description_th": "งบการเงินทางการ (งบกำไรขาดทุน งบดุล และงบกระแสเงินสด) ของหุ้นสหรัฐฯ ทั้ง 73 บริษัทใน 11 อุตสาหกรรม GICS ตั้งแต่ปี 2009–ปัจจุบัน อ้างอิงวันที่ยื่นงบ (filed) ป้องกัน Look-Ahead Bias 100% สำหรับกลยุทธ์ Quant VI",
+    },
 ]
 
 BRANCHES = [
@@ -723,6 +734,14 @@ BRANCHES = [
         "icon": "flame",
         "color": "#eab308",
         "description_th": "กลยุทธ์เทรดน้ำมันดิบ (USOIL), ทองแดง (COPPER), ก๊าซธรรมชาติ (NATGAS), เกษตร (AGRI), พลังงาน (XLE) และทองคำ เพื่อกระจายความเสี่ยงเงินเฟ้อและทำกำไรนอกตลาดหุ้น",
+    },
+    {
+        "id": "quant_value_vi",
+        "name_th": "เน้นคุณค่าเชิงปริมาณ (Quant VI งบการเงิน)",
+        "name_en": "Quant Value Investing (VI)",
+        "icon": "gem",
+        "color": "#14b8a6",
+        "description_th": "แปลงงบการเงิน SEC EDGAR (10-K/10-Q Point-in-Time ไร้ Look-Ahead) เป็นค่าวัดเชิงปริมาณ: Earnings Yield, FCF Yield, ROIC, Novy-Marx GP/A, Piotroski F-Score, Altman Z-Score และ Buyback Yield เพื่อคัดหุ้นคุณค่าสูงและตัดกับดักหุ้นถูกอัตโนมัติ",
     },
 ]
 

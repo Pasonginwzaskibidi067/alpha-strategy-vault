@@ -21,11 +21,13 @@ from config import (
     KEN_FRENCH_CACHE_PATH,
     PAPER_SOURCES,
     PRICE_CACHE_PATH,
+    SEC_FUNDAMENTALS_CACHE_PATH,
     STOCKS_11SECTOR_CACHE_PATH,
     STOCKS_CACHE_PATH,
     USDTHB_CACHE_PATH,
 )
 import database as db
+import sec_fundamentals
 from data_loader import (
     get_11sector_stock_prices,
     get_commodity_prices,
@@ -71,9 +73,10 @@ _ALL_FEED_CACHES: list[tuple[str, Path]] = [
     ("stocks_11sector", STOCKS_11SECTOR_CACHE_PATH),
     ("etf_proxies", ETF_PROXIES_CACHE_PATH),
     ("usdthb", USDTHB_CACHE_PATH),
+    ("sec_edgar_fundamentals", SEC_FUNDAMENTALS_CACHE_PATH),
 ]
 
-_BACKTEST_FEED_NAMES = {"prices", "fred", "ken_french", "exness_cfd", "commodities", "stocks", "stocks_11sector", "etf_proxies"}
+_BACKTEST_FEED_NAMES = {"prices", "fred", "ken_french", "exness_cfd", "commodities", "stocks", "stocks_11sector", "etf_proxies", "sec_edgar_fundamentals"}
 
 
 def register_post_sync_callback(fn: Callable[[], None]) -> None:
@@ -230,6 +233,8 @@ def run_full_sync(
                     yahoo_steps.append(("etf_proxies_feed", lambda: get_etf_proxy_prices(force_refresh=force_refresh_market)))
                 if "yfinance" in enabled_data or "ecb" in enabled_data:
                     yahoo_steps.append(("usdthb_fx", lambda: get_live_usdthb_rate(force_refresh=force_refresh_market)))
+                if "sec_edgar_fundamentals" in enabled_data or "stocks_11sector_feed" in enabled_data:
+                    http_tasks["sec_edgar_fundamentals"] = lambda: sec_fundamentals.fetch_sec_fundamentals(force_refresh=False)
 
                 def _run_yahoo_group() -> dict[str, str]:
                     out: dict[str, str] = {}
@@ -423,7 +428,7 @@ def ensure_initial_feeds_and_catalog() -> None:
 
     need_market = any(
         statuses.get(k) != "online"
-        for k in ["fred", "ken_french", "binance", "ecb", "exness_cfd", "commodities_feed", "single_stocks_feed", "stocks_11sector_feed", "etf_proxies_feed"]
+        for k in ["fred", "ken_french", "binance", "ecb", "exness_cfd", "commodities_feed", "single_stocks_feed", "stocks_11sector_feed", "etf_proxies_feed", "sec_edgar_fundamentals"]
     )
     need_papers = stats["total"] == 0
 

@@ -28,6 +28,7 @@ from config import (
     FRED_CACHE_PATH,
     KEN_FRENCH_CACHE_PATH,
     PRICE_CACHE_PATH,
+    SEC_FUNDAMENTALS_CACHE_PATH,
     STOCKS_11SECTOR_CACHE_PATH,
     STOCKS_CACHE_PATH,
     USDTHB_CACHE_PATH,
@@ -366,6 +367,7 @@ def get_feed_statuses() -> list[dict[str, Any]]:
         "single_stocks_feed": STOCKS_CACHE_PATH,
         "stocks_11sector_feed": STOCKS_11SECTOR_CACHE_PATH,
         "etf_proxies_feed": ETF_PROXIES_CACHE_PATH,
+        "sec_edgar_fundamentals": SEC_FUNDAMENTALS_CACHE_PATH,
     }
     out = []
     for meta in DATA_SOURCES:

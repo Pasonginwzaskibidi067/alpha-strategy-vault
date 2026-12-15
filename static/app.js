@@ -25,6 +25,9 @@ const STATE = {
   clenowEventFilter: "all",
   globalRotationReport: null,
   kellyCompounderReport: null,
+  quantVIReport: null,
+  viScreenerFilter: "all",
+  viScreenerSearch: "",
   rebalanceTracker: null,
   brokerPlannerMeta: null,
   brokerPlan: null,
@@ -243,6 +246,8 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       else renderGlobalRotationReport(STATE.globalRotationReport);
       if (!STATE.kellyCompounderReport) loadKellyCompounderReport();
       else renderKellyCompounderReport(STATE.kellyCompounderReport);
+      if (!STATE.quantVIReport) loadQuantVIReport();
+      else renderQuantVIReport(STATE.quantVIReport);
       if (!STATE.rebalanceTracker) loadRebalanceTracker();
       else renderRebalanceTracker();
       if (!STATE.brokerPlan) loadBrokerPlanner();
@@ -728,6 +733,10 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
     const jumpKelBtn = $("btn-modal-jump-kelly");
     if (jumpKelBtn) {
       jumpKelBtn.classList.toggle("hidden", !["apex_kelly_hyper_compounder", "apex_kelly_safe_pass", "apex_kelly_cash_1x", "apex_kelly_etf_1x"].includes(meta.id));
+    }
+    const jumpViBtn = $("btn-modal-jump-vi");
+    if (jumpViBtn) {
+      jumpViBtn.classList.toggle("hidden", !["quant_vi_quality_compounder", "quant_vi_magic_formula"].includes(meta.id));
     }
 
     // Tab 1: How It Works
@@ -3303,6 +3312,7 @@ async function pollAutoSyncStatus() {
         loadClenowAdaptiveReport(),
         loadGlobalRotationReport(),
         loadKellyCompounderReport(),
+        loadQuantVIReport(),
         loadRebalanceTracker(),
         refreshBrokerPlannerAfterSync(),
         refreshExnessPlannerAfterSync(),
@@ -3704,6 +3714,7 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
       loadClenowAdaptiveReport(),
       loadGlobalRotationReport(),
       loadKellyCompounderReport(),
+      loadQuantVIReport(),
       pollAutoSyncStatus(),
     ]);
     loadRebalanceTracker();
@@ -4229,6 +4240,358 @@ $("btn-modal-jump-kelly")?.addEventListener("click", async () => {
 });
 
 // ===========================================================================
+// Quant VI Financial-Statement Compounder Dashboard Controller
+// ===========================================================================
+async function loadQuantVIReport() {
+  if (!STATE.quantVIReport && $("vi-live-banner")) {
+    $("vi-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังประมวลผลงบ SEC EDGAR 10-K/10-Q ทั้ง 73 บริษัท (F-Score • ROIC • EY • Altman Z)...</span>`;
+  }
+  try {
+    const rep = await apiFetch("/api/quant-vi/report");
+    STATE.quantVIReport = rep;
+    renderQuantVIReport(rep);
+  } catch (err) {
+    if ($("vi-active-badge")) $("vi-active-badge").textContent = "โหลด Quant VI ไม่สำเร็จ";
+    if ($("vi-live-banner")) {
+      $("vi-live-banner").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="text-rose" style="font-size:12px;">โหลดไม่สำเร็จ: ${err.message}</span>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadQuantVIReport()">↻ ลองโหลดอีกครั้ง</button>
+        </div>
+      `;
+    }
+  }
+}
+
+window.applyQuantVIPreset = function (presetId) {
+  const rep = STATE.quantVIReport;
+  const p = (rep?.presets || []).find((x) => x.id === presetId)?.params;
+  if (!p) return;
+  if ($("vi-top-k")) $("vi-top-k").value = p.top_k || 10;
+  if ($("vi-w-val")) $("vi-w-val").value = Math.round(Number(p.w_val || 0.30) * 100);
+  if ($("vi-w-qual")) $("vi-w-qual").value = Math.round(Number(p.w_qual || 0.35) * 100);
+  if ($("vi-min-f")) $("vi-min-f").value = p.min_f_score ?? 5.5;
+  if ($("vi-min-z")) $("vi-min-z").value = p.min_z_score ?? 1.8;
+  if ($("vi-target-vol")) $("vi-target-vol").value = Math.round(Number(p.target_vol || 0.18) * 100);
+  if ($("vi-dd1")) $("vi-dd1").value = Math.round(Number(p.dd_brake_1 || -0.14) * 100);
+  $("btn-vi-simulate")?.click();
+};
+
+function renderQuantVIScreenerTable() {
+  const tbl = $("vi-screener-table");
+  const rep = STATE.quantVIReport;
+  if (!tbl || !rep) return;
+  const allRows = rep.screener || [];
+  const fMode = STATE.viScreenerFilter || "all";
+  const q = (STATE.viScreenerSearch || "").trim().toUpperCase();
+
+  if ($("vi-cnt-all")) $("vi-cnt-all").textContent = String(allRows.length);
+  if ($("vi-cnt-held")) $("vi-cnt-held").textContent = String(allRows.filter((r) => r.status === "HELD").length);
+  if ($("vi-cnt-pass")) $("vi-cnt-pass").textContent = String(allRows.filter((r) => r.status === "PASS" || r.status === "HELD").length);
+  if ($("vi-cnt-trap")) $("vi-cnt-trap").textContent = String(allRows.filter((r) => r.status === "TRAP").length);
+
+  const filtered = allRows.filter((r) => {
+    if (fMode === "HELD" && r.status !== "HELD") return false;
+    if (fMode === "PASS" && r.status !== "PASS" && r.status !== "HELD") return false;
+    if (fMode === "TRAP" && r.status !== "TRAP") return false;
+    if (q && !(`${r.ticker} ${r.sector_th} ${r.reject_reason || ""}`.toUpperCase().includes(q))) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:18px;">ไม่พบหุ้นที่ตรงกับตัวกรอง</td></tr></tbody>`;
+    return;
+  }
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>หุ้น / กลุ่ม GICS</th>
+        <th>สถานะ VI</th>
+        <th class="num">VI Score</th>
+        <th class="num">F-Score</th>
+        <th class="num">EY%</th>
+        <th class="num">FCF Yield%</th>
+        <th class="num">ROIC%</th>
+        <th class="num">GP/A%</th>
+        <th class="num">Altman Z</th>
+        <th class="num">Buyback%</th>
+        <th>งบยื่นล่าสุด</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${filtered.map((r) => {
+        const stHtml = r.status === "HELD"
+          ? `<span class="vi-pill-held">★ ถือ ${fmtNum(r.weight_pct, 1, "%")}</span>`
+          : (r.status === "PASS"
+              ? `<span class="vi-pill-pass">✓ ผ่านเกณฑ์</span>`
+              : `<span class="vi-pill-trap" title="${_mpEscHtml(r.reject_reason)}">✕ ${_mpEscHtml(r.reject_reason)}</span>`);
+        const fCol = r.f_score >= 7 ? "text-emerald" : (r.f_score >= 5.5 ? "text-cyan" : "text-rose");
+        const zCol = r.altman_z >= 3.0 ? "text-emerald" : (r.altman_z >= 1.8 ? "text-muted" : "text-rose");
+        return `
+          <tr>
+            <td>
+              <strong>${_mpEscHtml(r.ticker)}</strong>
+              <span style="font-size:10px;color:${_mpEscHtml(r.sector_color || "#94a3b8")};display:block;">${_mpEscHtml(r.sector_th)}</span>
+            </td>
+            <td>${stHtml}</td>
+            <td class="num"><strong>${fmtNum(r.vi_score, 1)}</strong></td>
+            <td class="num ${fCol}"><strong>${fmtNum(r.f_score, 1)}</strong>/9</td>
+            <td class="num ${r.ey_pct >= 5 ? "text-emerald" : ""}">${fmtNum(r.ey_pct, 1, "%")}</td>
+            <td class="num ${r.fcf_yield_pct >= 4 ? "text-emerald" : (r.fcf_yield_pct < 0 ? "text-rose" : "")}">${fmtNum(r.fcf_yield_pct, 1, "%")}</td>
+            <td class="num ${r.roic_pct >= 15 ? "text-cyan" : (r.roic_pct <= 0 ? "text-rose" : "")}">${fmtNum(r.roic_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(r.gpa_pct, 1, "%")}</td>
+            <td class="num ${zCol}">${fmtNum(r.altman_z, 2)}</td>
+            <td class="num ${r.buyback_yield_pct > 0 ? "text-emerald" : (r.buyback_yield_pct < -1 ? "text-amber" : "")}">${fmtSigned(r.buyback_yield_pct, 1, "%")}</td>
+            <td style="font-size:11px;color:var(--text-dim);white-space:nowrap;">${_mpEscHtml(r.filed || "-")}</td>
+          </tr>
+        `;
+      }).join("")}
+    </tbody>
+  `;
+}
+
+function renderQuantVIReport(rep) {
+  if (!rep || !$("vi-kpis-grid")) return;
+  const act = rep.active || {};
+  const mag = rep.magic_formula || {};
+  const diag = rep.diagnostics || {};
+  const presets = rep.presets || [];
+  const pillars = rep.pillars || [];
+  const yearly = rep.yearly || [];
+  const wc = rep.wealth_chart || {};
+  const pf = rep.portfolio_fundamentals || {};
+
+  if ($("vi-pass-badge")) {
+    $("vi-pass-badge").textContent = `Active Quant VI: ${act.passed ? "✓ PASS 5/5" : `${act.score}/5`} (Grade ${act.grade || "A"})`;
+  }
+  if ($("vi-active-badge")) {
+    $("vi-active-badge").textContent = `CAGR ${fmtNum(act.cagr_pct, 2, "%")} • Sharpe ${fmtNum(act.sharpe, 2)} • OOS ${fmtNum(act.oos_sharpe, 2)} • MaxDD ${fmtNum(act.max_drawdown_pct, 2, "%")}`;
+  }
+  if ($("vi-date-chip")) {
+    $("vi-date-chip").textContent = `ณ ${rep.as_of_date || "-"} • งบ SEC EDGAR 73 หุ้น`;
+  }
+
+  const kpis = [
+    ["Quant VI CAGR ($10k โตเป็น)", `${fmtNum(act.cagr_pct, 2, "%")} (${fmtNum(act.cum_mult, 1, "×")})`, `$10,000 → $${Number(act.wealth_10k_usd || 0).toLocaleString()} • Sharpe ${fmtNum(act.sharpe, 2)} • OOS ${fmtNum(act.oos_sharpe, 2)}`, "text-emerald"],
+    ["ความเสี่ยง 1.0x Cash & ปีวิกฤต 2022", `MaxDD ${fmtNum(act.max_drawdown_pct, 2, "%")} • Calmar ${fmtNum(act.calmar, 2)}`, `ปี 2022: ${fmtSigned(act.ret_2022_pct, 1, "%")} (SPY -18.2%) • Boot DD95 ${fmtNum(act.boot_dd_95_pct, 1, "%")}`, "text-cyan"],
+    ["คุณภาพงบเฉลี่ยในพอร์ต (SEC XBRL)", `F-Score ${fmtNum(pf.f_score, 1)}/9 • ROIC ${fmtNum(pf.roic_pct, 1, "%")}`, `EY ${fmtNum(pf.ey_pct, 1, "%")} • FCF Yield ${fmtNum(pf.fcf_yield_pct, 1, "%")} • GP/A ${fmtNum(pf.gpa_pct, 1, "%")}`, "text-amber"],
+    ["เกราะกันกับดักหุ้นถูก & Altman Z", `Altman Z ${fmtNum(pf.altman_z, 2)} • Buyback ${fmtSigned(pf.buyback_yield_pct, 1, "%")}`, `คัดผ่าน ${diag.eligible_count || 0}/${diag.universe_covered || 73} บริษัท • ตัดกับดักทิ้ง ${diag.rejected_traps_count || 0} ตัว`, "text-purple"],
+  ];
+  $("vi-kpis-grid").innerHTML = kpis.map(([lbl, val, sub, clsTxt]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${clsTxt}" style="font-size:17.5px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  if ($("vi-presets-table")) {
+    $("vi-presets-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ตำรา Quant VI (คลิกโหลด)</th>
+          <th class="num">CAGR%</th>
+          <th class="num">Sharpe</th>
+          <th class="num">OOS</th>
+          <th class="num">MaxDD%</th>
+          <th class="num">Calmar</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${presets.map((p) => `
+          <tr>
+            <td>
+              <strong>${_mpEscHtml(p.label_en)}</strong>
+              <div style="font-size:10.5px;color:var(--text-dim);">${_mpEscHtml(p.label_th)} • ${p.passed ? "✓ PASS 5/5" : `${p.score}/5`}</div>
+            </td>
+            <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 2, "%")}</strong></td>
+            <td class="num text-cyan">${fmtNum(p.sharpe, 2)}</td>
+            <td class="num">${fmtNum(p.oos_sharpe, 2)}</td>
+            <td class="num text-rose">${fmtNum(p.max_drawdown_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(p.calmar, 2)}</td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="applyQuantVIPreset('${_mpEscHtml(p.id)}')">โหลด</button>
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("vi-live-banner")) {
+    const holds = (diag.current_holdings || []).map((h) => `<strong>${_mpEscHtml(h.ticker)}</strong> ${fmtNum(h.weight_pct, 1, "%")}${h.vi_score ? ` <span style="opacity:.75;">(VI ${h.vi_score})</span>` : ""}`).join(" • ");
+    const brakeLbl = Number(diag.live_brake_mult || 1.0) < 1.0
+      ? `🛡️ DD BRAKE ACTIVE (${diag.live_brake_mult}x)`
+      : (diag.live_regime_bear ? `🛡️ REGIME SHIELD (SPY < SMA200)` : `✓ NORMAL 1.0x RISK-ON`);
+    $("vi-live-banner").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <span class="badge ${Number(diag.live_brake_mult || 1.0) < 1.0 || diag.live_regime_bear ? "badge-rescue" : "badge-pass"}">${brakeLbl} • Rolling DD ${fmtNum(diag.live_dd_pct, 1, "%")}</span>
+        <span style="font-size:11px;color:var(--text-dim);">หุ้นถือจริง <strong>${fmtNum(diag.equity_weight_pct, 1, "%")}</strong> • GLD <strong>${fmtNum(diag.gld_weight_pct, 1, "%")}</strong> • SHY <strong>${fmtNum(diag.shy_weight_pct, 1, "%")}</strong></span>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);">${holds || "-"}</div>
+    `;
+  }
+
+  if ($("vi-pillars-table")) {
+    $("vi-pillars-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>เสาหลัก &amp; สูตรคณิตศาสตร์</th>
+          <th>ค่าเฉลี่ยพอร์ต VI</th>
+          <th>ค่ากลาง 73 หุ้น</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${pillars.map((pl) => `
+          <tr>
+            <td>
+              <strong style="color:${_mpEscHtml(pl.color)};">${_mpEscHtml(pl.name_th)}</strong>
+              <div style="font-size:10px;color:var(--text-dim);">${_mpEscHtml(pl.formula)}</div>
+            </td>
+            <td style="font-size:11.5px;color:#34d399;font-weight:600;">${_mpEscHtml(pl.port_val)}</td>
+            <td style="font-size:11.5px;color:var(--text-dim);">${_mpEscHtml(pl.univ_val)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  if ($("vi-yearly-table")) {
+    $("vi-yearly-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ปี</th>
+          <th class="num">Active VI%</th>
+          <th class="num">Magic Formula%</th>
+          <th class="num">SPY%</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${yearly.slice().reverse().map((y) => `
+          <tr>
+            <td class="num"><strong>${y.year}</strong></td>
+            <td class="num ${y.vi_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(y.vi_pct, 1, "%")}</strong></td>
+            <td class="num ${y.magic_pct >= 0 ? "text-cyan" : "text-rose"}">${fmtSigned(y.magic_pct, 1, "%")}</td>
+            <td class="num ${y.spy_pct >= 0 ? "text-muted" : "text-rose"}">${fmtSigned(y.spy_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  renderQuantVIScreenerTable();
+
+  if ($("view-factory")?.classList.contains("active")) {
+    requestAnimationFrame(() => {
+      const ch = getOrCreateChart("chart-vi-equity");
+      if (!ch || !(wc.dates || []).length) return;
+      const compact = typeof isCompactViewport === "function" && isCompactViewport();
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          confine: true,
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
+        },
+        legend: { top: 0, type: compact ? "scroll" : "plain", textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        grid: { left: compact ? 48 : 60, right: 14, top: 34, bottom: 28 },
+        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        yAxis: {
+          type: "log",
+          logBase: 10,
+          axisLabel: { color: "#94a3b8", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
+          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        },
+        series: [
+          { name: "Active Quant VI", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#14b8a6" }, itemStyle: { color: "#14b8a6" }, data: wc.vi_10k },
+          { name: "Magic Formula 2.0", type: "line", showSymbol: false, lineStyle: { width: 2.1, color: "#38bdf8" }, itemStyle: { color: "#38bdf8" }, data: wc.magic_10k },
+          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#f59e0b" }, itemStyle: { color: "#f59e0b" }, data: wc.spy_10k },
+        ],
+      }, true);
+      ch.resize();
+    });
+  }
+}
+
+$("vi-screener-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-vi-filter]");
+  if (!btn) return;
+  STATE.viScreenerFilter = btn.dataset.viFilter || "all";
+  document.querySelectorAll("#vi-screener-filters [data-vi-filter]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.viFilter === STATE.viScreenerFilter);
+  });
+  renderQuantVIScreenerTable();
+});
+
+$("vi-screener-search")?.addEventListener("input", (e) => {
+  STATE.viScreenerSearch = e.target.value;
+  renderQuantVIScreenerTable();
+});
+
+$("btn-vi-simulate")?.addEventListener("click", async () => {
+  const btn = $("btn-vi-simulate");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังคัดงบ SEC EDGAR 73 บริษัท + Bootstrap Audit...";
+  try {
+    const rep = await apiFetch("/api/quant-vi/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        top_k: Number($("vi-top-k")?.value || 10),
+        w_val: Number($("vi-w-val")?.value || 30),
+        w_qual: Number($("vi-w-qual")?.value || 35),
+        min_f_score: Number($("vi-min-f")?.value || 5.5),
+        min_z_score: Number($("vi-min-z")?.value || 1.8),
+        target_vol: Number($("vi-target-vol")?.value || 18),
+        dd_brake_1: Number($("vi-dd1")?.value || -14),
+        cost_bps: Number($("vi-cost-bps")?.value || 10),
+      }),
+    });
+    STATE.quantVIReport = rep;
+    renderQuantVIReport(rep);
+    if (STATE.rebalanceTracker?.tracks?.quant_vi) {
+      const act = rep.active || {};
+      Object.assign(STATE.rebalanceTracker.tracks.quant_vi, {
+        cagr_pct: act.cagr_pct,
+        sharpe: act.sharpe,
+        max_drawdown_pct: act.max_drawdown_pct,
+        passed: Boolean(act.passed),
+        monthly_tracker: rep.monthly_tracker || {},
+        protection_events: rep.protection_events || [],
+        protection_summary: rep.protection_summary || {},
+      });
+      if (STATE.trackerTrackId === "quant_vi") renderRebalanceTracker();
+    }
+    showToast("จำลอง Quant VI Financial-Statement Compounder สำเร็จ");
+  } catch (err) {
+    showToast(`จำลอง Quant VI ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+
+$("btn-modal-jump-vi")?.addEventListener("click", async () => {
+  $("strategy-modal")?.classList.add("hidden");
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn) factoryBtn.click();
+  if (!STATE.quantVIReport) {
+    await loadQuantVIReport();
+  } else {
+    renderQuantVIReport(STATE.quantVIReport);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("quant-vi-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 140);
+});
+
+// ===========================================================================
 // Monthly Rebalance & DD-Brake Audit Tracker Controller
 // ===========================================================================
 async function loadRebalanceTracker() {
@@ -4627,14 +4990,18 @@ $("btn-tracker-open-strategy")?.addEventListener("click", () => {
 // ===========================================================================
 // 100% US Stock & ETF Broker Planner & DCA Calculator Controller
 // ===========================================================================
-window.jumpToBrokerPlanner = async () => {
+window.jumpToBrokerPlanner = async (strategyKey) => {
   const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
   if (factoryBtn && !factoryBtn.classList.contains("active")) {
     factoryBtn.click();
   }
   if (!STATE.brokerPlan) {
     await loadBrokerPlanner();
-  } else {
+  }
+  if (strategyKey && $("bp-strategy")) {
+    $("bp-strategy").value = strategyKey;
+    await calculateBrokerPlan();
+  } else if (STATE.brokerPlan) {
     renderBrokerPlan(STATE.brokerPlan);
   }
   resizeVisibleCharts();

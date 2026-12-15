@@ -50,6 +50,7 @@ import global_rotation
 import kelly_hyper_compounder
 import meta_strategy
 from paper_harvester import search_open_access_papers
+import quant_vi_compounder
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
 
@@ -61,6 +62,7 @@ _EXNESS_NEXUS_CACHE: dict[str, Any] = {}
 _CLENOW_ADAPTIVE_CACHE: dict[str, Any] = {}
 _GLOBAL_ROTATION_CACHE: dict[str, Any] = {}
 _KELLY_COMPOUNDER_CACHE: dict[str, Any] = {}
+_QUANT_VI_CACHE: dict[str, Any] = {}
 _TRACKER_CACHE: dict[str, Any] = {}
 _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 
@@ -72,6 +74,7 @@ def _invalidate_report_caches() -> None:
     _CLENOW_ADAPTIVE_CACHE.clear()
     _GLOBAL_ROTATION_CACHE.clear()
     _KELLY_COMPOUNDER_CACHE.clear()
+    _QUANT_VI_CACHE.clear()
     _TRACKER_CACHE.clear()
     _EXNESS_PLANNER_CACHE.clear()
 
@@ -946,14 +949,72 @@ class KellyCompounderSimulateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+class QuantVIReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _QUANT_VI_CACHE:
+            self.write_json(_QUANT_VI_CACHE["default"])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)
+            rep = quant_vi_compounder.build_quant_vi_report(prices)
+            _QUANT_VI_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class QuantVISimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params: dict[str, Any] = dict(quant_vi_compounder.QUALITY_VI_DEFAULT_PARAMS)
+        if body.get("top_k") is not None:
+            params["top_k"] = int(body["top_k"])
+        for k in ["w_val", "w_qual", "w_fscore", "w_fortress", "min_f_score", "min_z_score", "target_vol", "dd_brake_1", "dd_brake_2", "dd_brake_3", "stock_crash_stop"]:
+            if k in body and body[k] is not None:
+                v = float(body[k])
+                if k in ("w_val", "w_qual", "w_fscore", "w_fortress", "target_vol") and v > 1.0:
+                    v = v / 100.0
+                elif k in ("dd_brake_1", "dd_brake_2", "dd_brake_3", "stock_crash_stop"):
+                    if v > 1.0:
+                        v = -abs(v) / 100.0
+                    elif v < -1.0:
+                        v = v / 100.0
+                params[k] = v
+        if body.get("trend_filter") is not None:
+            params["trend_filter"] = bool(body["trend_filter"])
+        if body.get("use_regime_shield") is not None:
+            params["use_regime_shield"] = bool(body["use_regime_shield"])
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)
+            return quant_vi_compounder.build_quant_vi_report(prices, params=params, cost_bps=cost_bps)
+
+        try:
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
-    """Build or return cached unified 6-track Rebalance & DD-Brake tracker payload."""
+    """Build or return cached unified 7-track Rebalance & DD-Brake tracker payload."""
     if not force and "default" in _TRACKER_CACHE:
         return _TRACKER_CACHE["default"]
 
     if force or "default" not in _KELLY_COMPOUNDER_CACHE:
         prices_kel = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
         _KELLY_COMPOUNDER_CACHE["default"] = kelly_hyper_compounder.build_kelly_compounder_report(prices_kel)
+    if force or "default" not in _QUANT_VI_CACHE:
+        prices_vi = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)
+        _QUANT_VI_CACHE["default"] = quant_vi_compounder.build_quant_vi_report(prices_vi)
     if force or "default" not in _GLOBAL_ROTATION_CACHE:
         prices_glb = get_prices(STRATEGIES["global_multi_asset_btc_rot"]["universe"])
         _GLOBAL_ROTATION_CACHE["default"] = global_rotation.build_global_rotation_report(prices_glb)
@@ -964,6 +1025,7 @@ def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
         )
 
     kel_rep = _KELLY_COMPOUNDER_CACHE["default"]
+    vi_rep = _QUANT_VI_CACHE["default"]
     glb_rep = _GLOBAL_ROTATION_CACHE["default"]
     clw_rep = _CLENOW_ADAPTIVE_CACHE["default"]
 
@@ -1029,6 +1091,19 @@ def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
             "monthly_tracker": kel_etf_diag.get("monthly_tracker", {}),
             "protection_events": kel_etf_diag.get("protection_events", []),
             "protection_summary": kel_etf_diag.get("protection_summary", {}),
+        },
+        "quant_vi": {
+            "id": "quant_vi",
+            "strategy_id": "quant_vi_quality_compounder",
+            "title_th": "💎 Quant VI Compounder",
+            "subtitle_th": "งบการเงิน SEC XBRL 10-K/10-Q (73 หุ้นสหรัฐฯ • F-Score + ROIC + EY + Altman Z) • Regime Shield & DD Brake",
+            "cagr_pct": vi_rep.get("active", {}).get("cagr_pct"),
+            "sharpe": vi_rep.get("active", {}).get("sharpe"),
+            "max_drawdown_pct": vi_rep.get("active", {}).get("max_drawdown_pct"),
+            "passed": bool(vi_rep.get("active", {}).get("passed", True)),
+            "monthly_tracker": vi_rep.get("monthly_tracker", {}),
+            "protection_events": vi_rep.get("protection_events", []),
+            "protection_summary": vi_rep.get("protection_summary", {}),
         },
         "global_btc": {
             "id": "global_btc",
@@ -1650,6 +1725,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/global-rotation/simulate", GlobalRotationSimulateHandler),
             (r"/api/kelly-compounder/report", KellyCompounderReportHandler),
             (r"/api/kelly-compounder/simulate", KellyCompounderSimulateHandler),
+            (r"/api/quant-vi/report", QuantVIReportHandler),
+            (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),
             (r"/api/broker-planner/meta", BrokerPlannerMetaHandler),
             (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),

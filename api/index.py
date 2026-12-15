@@ -50,6 +50,7 @@ _BTC_SET = {"BTCUSD", "IBIT", "BITO", "MSTR", "COIN"}
 _PLANNER_STRATEGIES = [
     {"id": "kelly_etf_1x", "label_th": "🏦 1.0x Stock & ETF-Only (No Forex/Futures • แนะนำสำหรับโบรคหุ้น/ETF)"},
     {"id": "kelly_cash_1x", "label_th": "💵 1.0x Cash Compounder (แปลงเทียบ ETF ให้อัตโนมัติ)"},
+    {"id": "quant_vi", "label_th": "💎 Quant VI Financial-Statement Compounder (หุ้นสหรัฐฯ งบแกร่ง + GLD/SHY 100%)"},
     {"id": "global_btc", "label_th": "🌍 Global Multi-Asset + BTC (แปลง BTC เป็น ETF)"},
     {"id": "clenow_11sec", "label_th": "🚀 Clenow 2.0 11-Sector (หุ้นสหรัฐฯ + GLD + SHY 100%)"},
     {"id": "all_weather", "label_th": "⚖️ Ray Dalio All Weather Dynamic (ETF ล้วน 100%)"},
@@ -67,6 +68,7 @@ _SNAPSHOT_ROUTES = {
     "/api/clenow-adaptive/report": "clenow_adaptive.json",
     "/api/global-rotation/report": "global_rotation.json",
     "/api/kelly-compounder/report": "kelly_compounder.json",
+    "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
     "/api/exness-planner/meta": "exness_planner_meta.json",

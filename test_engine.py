@@ -153,7 +153,7 @@ class QuantEngineTests(unittest.TestCase):
             )
 
     def test_04_all_50_strategies_valid_firewall_and_decay(self) -> None:
-        self.assertEqual(len(STRATEGIES), 52)
+        self.assertEqual(len(STRATEGIES), 54)
         for sid, meta in STRATEGIES.items():
             self.assertTrue(len(meta["source_code"]) > 40)
             res = run_strategy_backtest(sid, self.prices, trial_source="unit_test")
@@ -1250,6 +1250,41 @@ class WebAPITests(AsyncHTTPTestCase):
 
         r_del_tr = self.fetch(f"/api/my-portfolio/trades/{tid}", method="DELETE", request_timeout=30)
         self.assertEqual(r_del_tr.code, 200)
+
+    def test_25_quant_vi_compounder_api_and_fundamentals(self) -> None:
+        r_vi = self.fetch("/api/quant-vi/report", request_timeout=180)
+        self.assertEqual(r_vi.code, 200)
+        vi_data = json.loads(r_vi.body.decode("utf-8"))
+        self.assertEqual(len(vi_data.get("presets", [])), 4)
+        self.assertEqual(len(vi_data.get("pillars", [])), 5)
+        self.assertGreaterEqual(len(vi_data.get("screener", [])), 60)
+        self.assertTrue(vi_data["active"]["passed"])
+        self.assertGreaterEqual(len(vi_data.get("yearly", [])), 10)
+        self.assertGreaterEqual(len(vi_data.get("wealth_chart", {}).get("dates", [])), 50)
+        sample_scr = vi_data["screener"][0]
+        for k in ("ticker", "vi_score", "f_score", "ey_pct", "roic_pct", "altman_z", "filed"):
+            self.assertIn(k, sample_scr)
+
+        r_trk = self.fetch("/api/rebalance-tracker", request_timeout=180)
+        self.assertEqual(r_trk.code, 200)
+        tracks = json.loads(r_trk.body.decode("utf-8")).get("tracks", {})
+        self.assertIn("quant_vi", tracks)
+
+        r_bp = self.fetch(
+            "/api/broker-planner/calculate",
+            method="POST",
+            body=json.dumps({
+                "strategy_key": "quant_vi",
+                "basis_mode": "last_active",
+                "currency": "THB",
+                "initial_capital": 100000,
+                "monthly_dca": 10000,
+            }),
+            request_timeout=120,
+        )
+        self.assertEqual(r_bp.code, 200)
+        bp_data = json.loads(r_bp.body.decode("utf-8"))
+        self.assertGreaterEqual(len(bp_data.get("initial_rows", [])), 1)
 
 
 if __name__ == "__main__":
