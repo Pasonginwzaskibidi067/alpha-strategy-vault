@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import gzip
 from http.server import BaseHTTPRequestHandler
 import json
@@ -92,6 +93,21 @@ def _load_snap_bytes(filename: str) -> tuple[bytes | None, bytes | None]:
         _RAW_CACHE[filename] = raw
         _GZ_CACHE[filename] = gzip.compress(raw, compresslevel=6) if len(raw) >= 1024 else raw
     return _RAW_CACHE[filename], _GZ_CACHE[filename]
+
+
+def _next_cloud_sync_eta() -> tuple[str, int]:
+    """Compute next GitHub Actions 4h sync slot (UTC 02:30, 06:30, 10:30, 14:30, 18:30, 22:30)."""
+    now = datetime.now(timezone.utc)
+    slot_hours = (2, 6, 10, 14, 18, 22)
+    candidates: list[datetime] = []
+    for day_offset in (0, 1):
+        base = (now + timedelta(days=day_offset)).replace(minute=30, second=0, microsecond=0)
+        for hr in slot_hours:
+            cand = base.replace(hour=hr)
+            if cand > now:
+                candidates.append(cand)
+    nxt = min(candidates)
+    return nxt.isoformat(timespec="seconds"), max(1, int((nxt - now).total_seconds()))
 
 
 def _classify_bucket(ticker: str, stock_set: set[str]) -> tuple[str, str, str]:
@@ -638,8 +654,13 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/auto-sync/status":
             st = dict(_load_snap("auto_sync_status.json") or {})
+            next_iso, next_sec = _next_cloud_sync_eta()
             st["cloud_mode"] = True
-            st["stage_th"] = "Cloud Auto-Sync • อัปเดตอัตโนมัติทุกวันผ่าน GitHub Actions → Vercel"
+            st["interval_hours"] = 4.0
+            st["next_sync_at"] = next_iso
+            st["next_sync_in_sec"] = next_sec
+            st["cloud_schedule_th"] = "ทุก 4 ชม. • จ–อา (รวม BTC 24/7)"
+            st["stage_th"] = "Cloud Auto-Sync • อัปเดตทุก 4 ชม. จ–อา (GitHub Actions → Vercel)"
             self._send_json(st)
             return
 

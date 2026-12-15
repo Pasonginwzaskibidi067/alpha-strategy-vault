@@ -3231,17 +3231,24 @@ function renderAutoSyncPill(st) {
     } else if (!st.enabled) {
       pill.classList.add("paused");
       txt.textContent = "Auto-Sync OFF";
+    } else if (st.cloud_mode) {
+      const rem = st.next_sync_in_sec;
+      txt.textContent = `Cloud 4ชม. • อีก ${formatCountdownTh(rem)}`;
     } else {
       const rem = st.next_sync_in_sec;
       txt.textContent = rem === 0 ? "Auto-Sync: รอบอัปเดตถึงกำหนด" : `Auto-Sync ON • อีก ${formatCountdownTh(rem)}`;
     }
-    pill.title = `${st.feeds_online_count || 0}/${st.feeds_total_count || 10} Data Feeds ONLINE • v${st.data_version || 1} • คลิกเพื่อไปหน้า Data Hub`;
+    pill.title = st.cloud_mode
+      ? `Cloud Auto-Sync ทุก 4 ชม. (จ–อา รวม BTC 24/7) • อัปเดตล่าสุด ${st.last_backtest_at || "-"} • ${st.feeds_online_count || 0}/${st.feeds_total_count || 10} Data Feeds`
+      : `${st.feeds_online_count || 0}/${st.feeds_total_count || 10} Data Feeds ONLINE • v${st.data_version || 1} • คลิกเพื่อไปหน้า Data Hub`;
   }
   if (nextEl) {
     if (st.is_syncing) {
       nextEl.textContent = `สถานะตอนนี้: ${st.stage_th} (v${st.data_version || 1})`;
     } else if (!st.enabled) {
       nextEl.textContent = "ปิด Auto-Sync อัตโนมัติอยู่ (สามารถกดเปิดและบันทึกด้านล่างได้ทันที)";
+    } else if (st.cloud_mode) {
+      nextEl.textContent = `Cloud Auto-Sync (${st.cloud_schedule_th || "ทุก 4 ชม. จ–อา"}) • รอบถัดไปอีก ${formatCountdownTh(st.next_sync_in_sec)} • ผลเทสล่าสุด ${st.latest_market_date || "-"}`;
     } else {
       nextEl.textContent = `รอบอัปเดตถัดไป: อีก ${formatCountdownTh(st.next_sync_in_sec)} • Data v${st.data_version || 1} • Auto-Backtest ${st.auto_rerun_backtests ? "เปิด" : "ปิด"}`;
     }

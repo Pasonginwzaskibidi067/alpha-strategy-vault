@@ -100,6 +100,26 @@ def _download_tickers(tickers: list[str], start: str) -> pd.DataFrame:
         )
     frame = _extract_close_frame(raw, clean)
     available = [t for t in clean if t in frame.columns and frame[t].dropna().shape[0] > 60]
+    missing = [t for t in clean if t not in available]
+    if missing:
+        time.sleep(1.5)
+        try:
+            with _YF_DOWNLOAD_LOCK:
+                raw_retry = yf.download(
+                    missing,
+                    start=start,
+                    progress=False,
+                    auto_adjust=True,
+                    threads=False,
+                )
+            retry_frame = _extract_close_frame(raw_retry, missing)
+            for t in missing:
+                if t in retry_frame.columns and retry_frame[t].dropna().shape[0] > 60:
+                    frame[t] = retry_frame[t]
+            frame = frame.sort_index().ffill()
+            available = [t for t in clean if t in frame.columns and frame[t].dropna().shape[0] > 60]
+        except Exception:
+            pass
     if not available:
         raise ValueError(f"No valid historical price series downloaded for {clean}")
     return frame[available]
@@ -435,7 +455,7 @@ def get_prices(
             if cached is not None and not force_refresh:
                 to_fetch = sorted(set(cached.columns) | set(to_fetch))
             downloaded = _download_tickers(to_fetch, start=DATA_START_DATE)
-            combined = downloaded if (cached is None or force_refresh) else cached.combine_first(downloaded)
+            combined = downloaded if cached is None else downloaded.combine_first(cached)
             combined = combined.sort_index().ffill()
             tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
             combined.to_csv(tmp_path)

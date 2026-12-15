@@ -242,7 +242,7 @@ def run_global_rotation_engine(
                 if len(sel_names) >= 2:
                     h126 = rets[sel_names].iloc[max(0, i - 125) : i + 1].dropna()
                     if len(h126) >= 40:
-                        corr = h126.corr().fillna(0.0).to_numpy(dtype=float)
+                        corr = h126.corr().fillna(0.0).to_numpy(dtype=float, copy=True)
                         np.fill_diagonal(corr, 1.0)
                         avg_pos_c = np.maximum(corr, 0.0).mean(axis=1)
                         inv_v = inv_v / np.maximum(avg_pos_c, 0.30)

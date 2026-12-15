@@ -1,17 +1,24 @@
-name: Daily Market Auto-Sync & Vercel Snapshot
+name: Auto-Sync 4h (24/7 BTC + Markets) & Vercel Snapshot
 
 on:
   schedule:
-    # Mon-Fri 22:30 UTC (after US equity close, 05:30 Bangkok time)
-    - cron: '30 22 * * 1-5'
+    # Every 4 hours, 7 days/week (Mon-Sun including Sat & Sun for 24/7 BTC)
+    # UTC: 02:30, 06:30, 10:30, 14:30, 18:30, 22:30
+    # Bangkok (UTC+7): 09:30, 13:30, 17:30, 21:30, 01:30, 05:30 (right after US market close)
+    - cron: '30 2,6,10,14,18,22 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: alphavault-auto-sync
+  cancel-in-progress: false
+
 jobs:
   sync-and-snapshot:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,7 +35,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-backtest.txt
 
-      - name: Sync 10 data feeds, USD/THB & harvest papers
+      - name: Sync 10 data feeds, USD/THB & harvest papers (full 52-strategy backtest)
         run: |
           python -u sync_manager.py --once --force-backtest
 
@@ -44,6 +51,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No snapshot changes detected."
           else
-            git commit -m "chore(sync): update daily market snapshots & backtests"
-            git push
+            git commit -m "chore(sync): auto-update market snapshots & 52 backtests ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git pull --rebase origin main
+            git push origin main
           fi
