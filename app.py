@@ -41,6 +41,7 @@ import all_weather
 import broker_planner
 import clenow_adaptive
 import exness_nexus
+import exness_trade_planner
 import global_rotation
 import kelly_hyper_compounder
 import meta_strategy
@@ -57,6 +58,7 @@ _CLENOW_ADAPTIVE_CACHE: dict[str, Any] = {}
 _GLOBAL_ROTATION_CACHE: dict[str, Any] = {}
 _KELLY_COMPOUNDER_CACHE: dict[str, Any] = {}
 _TRACKER_CACHE: dict[str, Any] = {}
+_EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -67,6 +69,7 @@ def _invalidate_report_caches() -> None:
     _GLOBAL_ROTATION_CACHE.clear()
     _KELLY_COMPOUNDER_CACHE.clear()
     _TRACKER_CACHE.clear()
+    _EXNESS_PLANNER_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1129,6 +1132,73 @@ class BrokerPlannerCalculateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_exness_tracker_snapshot(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _EXNESS_PLANNER_CACHE:
+        return _EXNESS_PLANNER_CACHE["default"]
+    prices = get_prices()
+    saved = db.get_all_backtest_results()
+    live_fx, fx_date = get_live_usdthb_rate(force_refresh=False)
+    snap = exness_trade_planner.build_exness_tracker_snapshot(
+        prices=prices,
+        saved_backtests=saved,
+        live_fx=live_fx,
+        fx_date=fx_date,
+    )
+    _EXNESS_PLANNER_CACHE["default"] = snap
+    return snap
+
+
+class ExnessPlannerMetaHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_exness_tracker_snapshot(force=force)
+            live_fx, fx_date = get_live_usdthb_rate(force_refresh=False)
+            default_plan = exness_trade_planner.calculate_exness_trade_plan(
+                snap,
+                {
+                    "strategy_id": "ai_exness_uncorr_nexus_ls",
+                    "basis_mode": "live",
+                    "currency": "THB",
+                    "fx_rate": live_fx,
+                    "capital": 100000,
+                    "account_type": "standard",
+                    "broker_leverage": 200,
+                    "sizing_mode": "portfolio_weight",
+                    "exposure_mult": 1.0,
+                    "max_risk_pct": 5.0,
+                    "sl_atr_mult": 2.0,
+                },
+            )
+            return {
+                "strategies": exness_trade_planner.EXNESS_PLANNER_STRATEGIES,
+                "default_fx_rate": live_fx,
+                "fx_as_of_date": fx_date,
+                "contract_specs": snap.get("contract_specs", {}),
+                "default_plan": default_plan,
+            }
+
+        res = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(res)
+
+
+class ExnessPlannerCalculateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+        try:
+            def _work() -> dict[str, Any]:
+                snap = _ensure_exness_tracker_snapshot(force=False)
+                return exness_trade_planner.calculate_exness_trade_plan(snap, body)
+
+            plan = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(plan)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class RunAllBacktestHandler(BaseAPIHandler):
     async def post(self) -> None:
         _invalidate_report_caches()
@@ -1419,6 +1489,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),
             (r"/api/broker-planner/meta", BrokerPlannerMetaHandler),
             (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),
+            (r"/api/exness-planner/meta", ExnessPlannerMetaHandler),
+            (r"/api/exness-planner/calculate", ExnessPlannerCalculateHandler),
             (r"/api/backtest/run-all", RunAllBacktestHandler),
             (r"/api/criteria", CriteriaHandler),
             (r"/api/papers/search", PaperSearchHandler),

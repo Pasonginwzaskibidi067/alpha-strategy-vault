@@ -13,6 +13,7 @@ import app as web_app
 import clenow_adaptive
 import database as db
 import exness_nexus
+import exness_trade_planner
 import global_rotation
 import kelly_hyper_compounder
 import meta_strategy
@@ -140,8 +141,44 @@ def build_all_snapshots() -> dict[str, Any]:
         },
     )
 
-    print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Broker ETF calculation...")
+    print("[Snapshot] Building Exness L/S Live Signal Tracker & Lot Planner snapshots...")
     all_prices = get_prices()
+    saved_all = db.get_all_backtest_results()
+    ex_snap = exness_trade_planner.build_exness_tracker_snapshot(
+        prices=all_prices,
+        saved_backtests=saved_all,
+        live_fx=live_fx,
+        fx_date=fx_date,
+    )
+    _write_json(SNAP_DIR / "exness_tracker.json", ex_snap)
+    ex_default_plan = exness_trade_planner.calculate_exness_trade_plan(
+        ex_snap,
+        {
+            "strategy_id": "ai_exness_uncorr_nexus_ls",
+            "basis_mode": "live",
+            "currency": "THB",
+            "fx_rate": live_fx,
+            "capital": 100000,
+            "account_type": "standard",
+            "broker_leverage": 200,
+            "sizing_mode": "portfolio_weight",
+            "exposure_mult": 1.0,
+            "max_risk_pct": 5.0,
+            "sl_atr_mult": 2.0,
+        },
+    )
+    _write_json(
+        SNAP_DIR / "exness_planner_meta.json",
+        {
+            "strategies": exness_trade_planner.EXNESS_PLANNER_STRATEGIES,
+            "default_fx_rate": live_fx,
+            "fx_as_of_date": fx_date,
+            "contract_specs": ex_snap.get("contract_specs", {}),
+            "default_plan": ex_default_plan,
+        },
+    )
+
+    print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Broker ETF calculation...")
     latest_px: dict[str, float] = {}
     for col in all_prices.columns:
         s = pd.to_numeric(all_prices[col], errors="coerce").dropna()

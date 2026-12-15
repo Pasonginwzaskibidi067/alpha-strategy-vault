@@ -25,6 +25,7 @@ paper_harvester.py
 sync_manager.py
 ai_research_lab.py
 broker_planner.py
+exness_trade_planner.py
 rebalance_tracker.py
 config.py
 metrics.py

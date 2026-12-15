@@ -995,6 +995,107 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertAlmostEqual(sum(r["amount_thb"] for r in bpc["initial_rows"]), 250000.0, delta=5.0)
         self.assertAlmostEqual(sum(r["smart_thb"] for r in bpc["monthly_rows"]), 20000.0, delta=5.0)
 
+        r_exm = self.fetch("/api/exness-planner/meta", request_timeout=60)
+        self.assertEqual(r_exm.code, 200)
+        exm = json.loads(r_exm.body.decode("utf-8"))
+        self.assertEqual(len(exm["strategies"]), 11)
+        self.assertIn("XAUUSD", exm["contract_specs"])
+
+        r_exc = self.fetch(
+            "/api/exness-planner/calculate",
+            method="POST",
+            body=json.dumps({
+                "strategy_id": "ai_exness_uncorr_nexus_ls",
+                "currency": "THB",
+                "fx_rate": 34.0,
+                "capital": 340000,
+                "account_type": "standard",
+                "broker_leverage": 500,
+                "sizing_mode": "portfolio_weight",
+                "exposure_mult": 1.0,
+                "sl_atr_mult": 2.0,
+            }),
+            request_timeout=60,
+        )
+        self.assertEqual(r_exc.code, 200)
+        exc = json.loads(r_exc.body.decode("utf-8"))
+        self.assertEqual(exc["equity_usd"], 10000.0)
+        self.assertGreater(len(exc["orders"]), 0)
+        self.assertGreater(exc["summary"]["total_margin_usd"], 0.0)
+
+    def test_22_exness_trade_planner_and_lot_sizing(self) -> None:
+        import exness_trade_planner
+
+        prices = get_prices()
+        saved = db.get_all_backtest_results()
+        snap = exness_trade_planner.build_exness_tracker_snapshot(prices, saved, live_fx=34.0, fx_date="2026-12-15")
+        self.assertEqual(len(snap["tracks"]), 11)
+        for sym in ("XAUUSD", "XAGUSD", "USOIL", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "US500", "USTEC", "BTCUSD"):
+            self.assertIn(sym, snap["symbol_technicals"])
+            self.assertIn(sym, snap["contract_specs"])
+
+        plan_std_200 = exness_trade_planner.calculate_exness_trade_plan(
+            snap,
+            {
+                "strategy_id": "ai_exness_uncorr_nexus_ls",
+                "currency": "USD",
+                "capital": 20000,
+                "account_type": "standard",
+                "broker_leverage": 200,
+                "sizing_mode": "portfolio_weight",
+                "exposure_mult": 1.0,
+                "sl_atr_mult": 2.0,
+            },
+        )
+        plan_std_1000 = exness_trade_planner.calculate_exness_trade_plan(
+            snap,
+            {
+                "strategy_id": "ai_exness_uncorr_nexus_ls",
+                "currency": "USD",
+                "capital": 20000,
+                "account_type": "standard",
+                "broker_leverage": 1000,
+                "sizing_mode": "portfolio_weight",
+                "exposure_mult": 1.0,
+                "sl_atr_mult": 2.0,
+            },
+        )
+        self.assertGreater(len(plan_std_200["orders"]), 0)
+        # Higher broker leverage preserves exact Lot sizes while reducing required Margin
+        self.assertEqual(plan_std_200["summary"]["total_lots"], plan_std_1000["summary"]["total_lots"])
+        self.assertGreater(plan_std_200["summary"]["total_margin_usd"], plan_std_1000["summary"]["total_margin_usd"])
+
+        # Verify BUY/SELL price ordering, US500/USTEC 400x cap, and Cent account 100x scaling
+        for o in plan_std_1000["orders"]:
+            if o["ticker"] in ("US500", "USTEC", "BTCUSD"):
+                self.assertEqual(o["effective_leverage"], 400)
+                self.assertTrue(o["lev_capped"])
+            if o["direction"] == "BUY":
+                self.assertLess(o["stop_loss_px"], o["current_px"])
+                self.assertLess(o["current_px"], o["tp1_px"])
+                self.assertLess(o["tp1_px"], o["tp2_px"])
+            else:
+                self.assertGreater(o["stop_loss_px"], o["current_px"])
+                self.assertGreater(o["current_px"], o["tp1_px"])
+                self.assertGreater(o["tp1_px"], o["tp2_px"])
+
+        plan_cent = exness_trade_planner.calculate_exness_trade_plan(
+            snap,
+            {
+                "strategy_id": "ai_exness_uncorr_nexus_ls",
+                "currency": "THB",
+                "fx_rate": 34.0,
+                "capital": 10000,
+                "account_type": "cent",
+                "broker_leverage": 500,
+                "sizing_mode": "risk_per_trade",
+                "max_risk_pct": 5.0,
+                "sl_atr_mult": 2.0,
+            },
+        )
+        self.assertGreater(plan_cent["summary"]["active_orders_count"], 0)
+        self.assertLessEqual(plan_cent["summary"]["total_sl_risk_pct"], 5.2)
+
 
 if __name__ == "__main__":
     unittest.main()

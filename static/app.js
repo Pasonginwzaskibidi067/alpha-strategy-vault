@@ -29,6 +29,11 @@ const STATE = {
   brokerPlannerMeta: null,
   brokerPlan: null,
   bpFxUserEdited: false,
+  exnessPlannerMeta: null,
+  exnessPlan: null,
+  exFxUserEdited: false,
+  exHistYear: "recent_24",
+  exHistSearch: "",
   trackerTrackId: "kelly_hyper",
   trackerYear: "recent_24",
   trackerBucket: "all",
@@ -228,6 +233,8 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       else renderRebalanceTracker();
       if (!STATE.brokerPlan) loadBrokerPlanner();
       else renderBrokerPlan(STATE.brokerPlan);
+      if (!STATE.exnessPlan) loadExnessPlanner();
+      else renderExnessPlanner(STATE.exnessPlan);
       if (!STATE.governance) loadGovernanceSummary();
       if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
         buildMultiStrategyPortfolio();
@@ -1671,6 +1678,7 @@ async function triggerFullSync(rerunBacktests = false) {
       loadKellyCompounderReport(),
       loadRebalanceTracker(),
       refreshBrokerPlannerAfterSync(),
+      refreshExnessPlannerAfterSync(),
     ]);
     if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
       buildMultiStrategyPortfolio();
@@ -3278,6 +3286,7 @@ async function pollAutoSyncStatus() {
         loadKellyCompounderReport(),
         loadRebalanceTracker(),
         refreshBrokerPlannerAfterSync(),
+        refreshExnessPlannerAfterSync(),
         loadCatalogPapers(),
       ]);
       if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
@@ -4940,4 +4949,488 @@ $("btn-bp-open-strategy")?.addEventListener("click", () => {
   };
   const sid = mapSid[$("bp-strategy")?.value || "kelly_etf_1x"] || "apex_kelly_etf_1x";
   openStrategyModal(sid, "how");
+});
+
+// ===========================================================================
+// Exness Live Trade Tracker, Entry/Exit & Leverage/Lot-Size Calculator
+// ===========================================================================
+function fmtExPx(val, dec) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
+  const d = Math.max(0, Number(dec ?? 2));
+  return Number(val).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+window.jumpToExnessPlanner = async (strategyId) => {
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn && !factoryBtn.classList.contains("active")) {
+    factoryBtn.click();
+  }
+  if (strategyId && $("ex-strategy")) {
+    $("ex-strategy").value = strategyId;
+  }
+  if (!STATE.exnessPlan) {
+    await loadExnessPlanner();
+    if (strategyId && $("ex-strategy")) {
+      $("ex-strategy").value = strategyId;
+      await calculateExnessPlan();
+    }
+  } else if (strategyId) {
+    await calculateExnessPlan();
+  } else {
+    renderExnessPlanner(STATE.exnessPlan);
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("exness-trade-planner-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 150);
+};
+
+async function loadExnessPlanner() {
+  try {
+    const meta = await apiFetch("/api/exness-planner/meta");
+    STATE.exnessPlannerMeta = meta;
+    if ($("ex-fx-rate") && meta.default_fx_rate && !STATE.exFxUserEdited) {
+      $("ex-fx-rate").value = meta.default_fx_rate;
+    }
+    if (meta.default_plan) {
+      STATE.exnessPlan = meta.default_plan;
+      renderExnessPlanner(meta.default_plan);
+    }
+  } catch (err) {
+    if ($("ex-plan-notice-banner")) {
+      $("ex-plan-notice-banner").innerHTML = `<span class="text-rose">โหลดศูนย์คำนวณ Lot Exness ไม่สำเร็จ: ${err.message}</span>`;
+    }
+  }
+}
+
+async function refreshExnessPlannerAfterSync() {
+  try {
+    const meta = await apiFetch("/api/exness-planner/meta");
+    STATE.exnessPlannerMeta = meta;
+    if ($("ex-fx-rate") && meta.default_fx_rate && !STATE.exFxUserEdited) {
+      $("ex-fx-rate").value = meta.default_fx_rate;
+    }
+    await calculateExnessPlan();
+  } catch (_) {}
+}
+
+function toggleExnessSizingInputs() {
+  const mode = $("ex-sizing-mode")?.value || "portfolio_weight";
+  const expWrap = $("ex-exposure-wrap");
+  const riskWrap = $("ex-risk-wrap");
+  if (expWrap) expWrap.classList.toggle("hidden", mode === "risk_per_trade");
+  if (riskWrap) riskWrap.classList.toggle("hidden", mode !== "risk_per_trade");
+}
+
+async function calculateExnessPlan() {
+  const btn = $("btn-ex-calculate");
+  if (btn && !btn.dataset.origText) {
+    btn.dataset.origText = btn.textContent;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังคำนวณ Lot...";
+  }
+  try {
+    const plan = await apiFetch("/api/exness-planner/calculate", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_id: $("ex-strategy")?.value || "ai_exness_uncorr_nexus_ls",
+        basis_mode: $("ex-basis")?.value || "live",
+        currency: $("ex-currency")?.value || "THB",
+        capital: Number($("ex-capital")?.value || 100000),
+        fx_rate: Number($("ex-fx-rate")?.value || 34.5),
+        account_type: $("ex-account-type")?.value || "standard",
+        broker_leverage: Number($("ex-broker-lev")?.value || 200),
+        sizing_mode: $("ex-sizing-mode")?.value || "portfolio_weight",
+        exposure_mult: Number($("ex-exposure-mult")?.value || 1.0),
+        max_risk_pct: Number($("ex-max-risk-pct")?.value || 5.0),
+        sl_atr_mult: Number($("ex-sl-atr")?.value || 2.0),
+      }),
+    });
+    STATE.exnessPlan = plan;
+    renderExnessPlanner(plan);
+  } catch (err) {
+    showToast(`คำนวณ Lot Exness ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.origText || "⚡ คำนวณ Lot & จุดเข้าออก";
+    }
+  }
+}
+
+window.switchExnessToCentAccount = () => {
+  if ($("ex-account-type")) {
+    $("ex-account-type").value = "cent";
+    calculateExnessPlan();
+  }
+};
+
+function _exTagHtml(tag) {
+  const m = {
+    NEW_BUY: ["เปิด BUY ใหม่", "delta-new"],
+    ADD_BUY: ["เพิ่ม BUY", "delta-inc"],
+    FLIP_BUY: ["กลับฝั่ง → BUY", "delta-new"],
+    NEW_SELL: ["เปิด SELL ใหม่", "delta-exit"],
+    ADD_SELL: ["เพิ่ม SELL", "delta-dec"],
+    FLIP_SELL: ["กลับฝั่ง → SELL", "delta-exit"],
+    TRIM: ["ลดสัดส่วน", "delta-dec"],
+    EXIT: ["ปิดสถานะ (Flat)", "delta-cut"],
+  };
+  const [lbl, cls] = m[tag] || [tag, ""];
+  return [lbl, cls];
+}
+
+function renderExnessHistoryTable() {
+  const plan = STATE.exnessPlan;
+  const tbl = $("ex-history-table");
+  if (!plan || !tbl) return;
+  const ledger = plan.monthly_ledger || [];
+  const yrSel = $("ex-hist-year");
+  if (yrSel && yrSel.dataset.forStrategy !== plan.strategy_id) {
+    const years = Array.from(new Set(ledger.map((r) => r.year))).sort((a, b) => b - a);
+    yrSel.innerHTML = [
+      `<option value="recent_24">24 เดือนล่าสุด</option>`,
+      `<option value="all">ทั้งหมด (${ledger.length} เดือน)</option>`,
+      ...years.map((y) => `<option value="${y}">ปี ${y}</option>`),
+    ].join("");
+    yrSel.dataset.forStrategy = plan.strategy_id;
+    STATE.exHistYear = "recent_24";
+    yrSel.value = "recent_24";
+  }
+
+  const yrFilter = STATE.exHistYear || "recent_24";
+  const q = (STATE.exHistSearch || "").trim().toUpperCase();
+  let rows = ledger.slice();
+  if (yrFilter === "recent_24") rows = rows.slice(0, 24);
+  else if (yrFilter !== "all") rows = rows.filter((r) => String(r.year) === String(yrFilter));
+  if (q) {
+    rows = rows.filter((r) =>
+      (r.opened_or_increased || []).some((x) => x.ticker.includes(q)) ||
+      (r.closed_or_reduced || []).some((x) => x.ticker.includes(q)) ||
+      (r.active_positions || []).some((x) => x.ticker.includes(q))
+    );
+  }
+
+  if (!rows.length) {
+    tbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:16px;">ไม่พบประวัติเดือนที่ตรงเงื่อนไข</td></tr></tbody>`;
+    return;
+  }
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>เดือน (วันที่)</th>
+        <th class="num">Long %</th>
+        <th class="num">Short %</th>
+        <th class="num">Net %</th>
+        <th class="num">Turnover</th>
+        <th>จุดเข้า / เพิ่มสถานะ / กลับฝั่ง (Entry &amp; Flips)</th>
+        <th>จุดออก / ลดสถานะ (Exits &amp; Trims)</th>
+        <th>พอร์ตสิ้นเดือน (Active BUY/SELL)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.slice(0, 60).map((r) => {
+        const incHtml = (r.opened_or_increased || []).map((c) => {
+          const [lbl, cls] = _exTagHtml(c.tag);
+          return `<span class="delta-chip ${cls}">${c.ticker} ${lbl} ${fmtSigned(c.delta_pct, 1, "%")} (${c.curr_pct}%)</span>`;
+        }).join("") || `<span style="color:var(--text-dim);font-size:11px;">-</span>`;
+        const decHtml = (r.closed_or_reduced || []).map((c) => {
+          const [lbl, cls] = _exTagHtml(c.tag);
+          return `<span class="delta-chip ${cls}">${c.ticker} ${lbl} (${c.prev_pct}% → ${c.curr_pct}%)</span>`;
+        }).join("") || `<span style="color:var(--text-dim);font-size:11px;">-</span>`;
+        const actHtml = (r.active_positions || []).slice(0, 5).map((a) =>
+          `<span class="weight-chip ${a.direction === "BUY" ? "is-long" : "is-short"}">${a.ticker} ${a.direction} ${Math.abs(a.weight_pct).toFixed(1)}%</span>`
+        ).join(" ") || `<span style="color:var(--text-dim);font-size:11px;">Flat 0%</span>`;
+        return `
+          <tr>
+            <td style="white-space:nowrap;"><strong>${r.month}</strong><div style="font-size:10px;color:var(--text-dim);">${r.date}</div></td>
+            <td class="num text-emerald">+${fmtNum(r.long_pct, 1, "%")}</td>
+            <td class="num text-rose">-${fmtNum(r.short_pct, 1, "%")}</td>
+            <td class="num">${fmtSigned(r.net_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(r.turnover_pct, 1, "%")}</td>
+            <td style="min-width:210px;"><div class="delta-chips-wrap">${incHtml}</div></td>
+            <td style="min-width:190px;"><div class="delta-chips-wrap">${decHtml}</div></td>
+            <td style="min-width:195px;"><div class="weights-chips">${actHtml}</div></td>
+          </tr>
+        `;
+      }).join("")}
+    </tbody>
+  `;
+}
+
+function renderExnessPlanner(plan) {
+  if (!plan || !$("ex-kpi-strip")) return;
+  const s = plan.summary || {};
+  const st = plan.stats || {};
+  const orders = plan.orders || [];
+  const banner = $("ex-plan-notice-banner");
+  const safetyCls = s.safety_level === "safe" ? "ex-safety-safe" : (s.safety_level === "high_risk" ? "ex-safety-danger" : "ex-safety-mod");
+
+  if ($("ex-plan-safety-badge")) {
+    $("ex-plan-safety-badge").className = `badge ${s.safety_level === "high_risk" ? "badge-fail" : (s.safety_level === "moderate" ? "badge-rescue" : "badge-pass")}`;
+    $("ex-plan-safety-badge").textContent = `${s.safety_label_th || "-"} • Margin Level ${s.margin_level_pct !== null && s.margin_level_pct !== undefined ? fmtNum(s.margin_level_pct, 0, "%") : "∞"}`;
+  }
+  if ($("ex-plan-asof-chip")) {
+    $("ex-plan-asof-chip").textContent = `สัญญาณ ณ ${plan.signal_date || "-"} • 1 USD = ฿${fmtNum(plan.fx_rate, 2)} • ${plan.account_type === "cent" ? "Cent" : "Standard"} 1:${plan.broker_leverage}`;
+  }
+  if (banner) {
+    banner.className = `broker-proof-banner ${safetyCls}`;
+    banner.innerHTML = `
+      <div>${s.notice_th || "-"}</div>
+      ${s.suggest_cent_account ? `<button type="button" class="btn btn-outline btn-xs" onclick="switchExnessToCentAccount()">⚡ สลับเป็นบัญชี Standard Cent (×100 Lots)</button>` : ""}
+    `;
+  }
+  if ($("ex-exit-rule-text")) {
+    $("ex-exit-rule-text").textContent = `กฎจุดออกของกลยุทธ์: ${plan.exit_rule_th || "-"} • รอบปรับพอร์ต: ${plan.rebalance_freq_th || "-"}`;
+  }
+
+  const kpis = [
+    [
+      `เงินทุนพอร์ต (${plan.account_type === "cent" ? "Standard Cent" : "Standard / Raw"})`,
+      `฿${Number(plan.equity_thb || 0).toLocaleString()} ($${Number(plan.equity_usd || 0).toLocaleString()})`,
+      `${plan.strategy_name_en} • CAGR ${fmtNum(st.cagr_pct, 1, "%")} • Sharpe ${fmtNum(st.sharpe, 2)}`,
+      "text-cyan",
+    ],
+    [
+      "ขนาดคำสั่งเปิด & Margin ที่ใช้",
+      `${fmtNum(s.total_lots, 2, " Lots")} (${s.active_orders_count}/${s.signal_legs_count} ขา)`,
+      `ใช้ Margin ฿${Number(s.total_margin_thb || 0).toLocaleString()} ($${fmtNum(s.total_margin_usd, 2)}) • เหลือ Free $${fmtNum(s.free_margin_usd, 2)}`,
+      "text-emerald",
+    ],
+    [
+      "Leverage จริงของพอร์ต vs โบรค",
+      `${fmtNum(s.effective_portfolio_leverage, 2, "x")} Effective (ตั้ง ${plan.broker_leverage}x)`,
+      `Long $${Number(s.long_notional_usd || 0).toLocaleString()} • Short $${Number(s.short_notional_usd || 0).toLocaleString()}`,
+      "text-amber",
+    ],
+    [
+      "ความเสี่ยงรวมหากโดน Stop-Loss ทุกขา",
+      `-${fmtNum(s.total_sl_risk_pct, 2, "%")} พอร์ต (-฿${Number(s.total_sl_risk_thb || 0).toLocaleString()})`,
+      `SL รวม -$${fmtNum(s.total_sl_risk_usd, 2)} • Margin Level ${s.margin_level_pct !== null && s.margin_level_pct !== undefined ? fmtNum(s.margin_level_pct, 0, "%") : "∞"}`,
+      Number(s.total_sl_risk_pct || 0) > 15 ? "text-rose" : "text-indigo",
+    ],
+  ];
+  $("ex-kpi-strip").innerHTML = kpis.map(([lbl, val, sub, cls]) => `
+    <div class="kpi-card">
+      <div class="kpi-label">${lbl}</div>
+      <div class="kpi-value ${cls}" style="font-size:17px;">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  if ($("ex-orders-summary-chip")) {
+    $("ex-orders-summary-chip").textContent = `${s.active_orders_count} Orders เปิดได้ • ข้าม ${s.skipped_below_min || 0} ขา (< 0.01 Lot)`;
+  }
+
+  if ($("ex-orders-table")) {
+    if (!orders.length) {
+      $("ex-orders-table").innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:18px;">สัญญาณวันนี้พักเงินสด (Flat 0%) — ลองเลือก "สัญญาณ Active ล่าสุด (Fallback)" เพื่อดูตัวอย่างระดับ Lot</td></tr></tbody>`;
+    } else {
+      $("ex-orders-table").innerHTML = `
+        <thead>
+          <tr>
+            <th>ทิศทาง</th>
+            <th>สินทรัพย์ (Exness)</th>
+            <th class="num">น้ำหนัก</th>
+            <th class="num">ขนาด Lot แนะนำ</th>
+            <th class="num">จุดเข้า (Market / Pullback)</th>
+            <th class="num">Stop-Loss (SL)</th>
+            <th class="num">จุดออก TP1 / TP2</th>
+            <th class="num">Trailing Exit</th>
+            <th class="num">Margin ใช้ (Lev)</th>
+            <th class="num">เสี่ยงโดน SL (Pip$)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${orders.map((o) => {
+            const isBuy = o.direction === "BUY";
+            const lotBadge = o.below_min_lot
+              ? `<span class="lot-pill is-skipped">0.00 Lot</span><div style="font-size:10px;color:var(--amber);">~${fmtNum(o.exact_lots, 4)} (Cent: ${fmtNum(o.cent_equiv_lots, 2)})</div>`
+              : `<span class="lot-pill">${fmtNum(o.recommended_lots, 2)} Lots</span><div style="font-size:10px;color:var(--text-dim);">Notional $${Number(o.actual_notional_usd || 0).toLocaleString()}</div>`;
+            return `
+              <tr>
+                <td>
+                  <span class="${isBuy ? "dir-badge-buy" : "dir-badge-sell"}">${isBuy ? "▲ BUY" : "▼ SELL"}</span>
+                  <div style="font-size:10px;color:var(--text-dim);margin-top:2px;">เปิดมา ${o.holding_days} วัน (${o.since_date})</div>
+                </td>
+                <td>
+                  <strong>${o.ticker}</strong>
+                  <div style="font-size:10.5px;color:var(--text-dim);">${o.name_th} • PnL สัญญาณ ${fmtSigned(o.unrealized_pnl_pct, 1, "%")}</div>
+                </td>
+                <td class="num"><strong>${fmtSigned(o.weight_pct, 1, "%")}</strong><div style="font-size:10px;color:var(--text-dim);">RSI ${o.rsi_14}</div></td>
+                <td class="num">${lotBadge}</td>
+                <td class="num">
+                  <strong>${fmtExPx(o.current_px, o.decimals)}</strong>
+                  <div style="font-size:10px;color:var(--cyan);">Limit: ${fmtExPx(o.entry_limit_px, o.decimals)}</div>
+                </td>
+                <td class="num text-rose">
+                  <strong>${fmtExPx(o.stop_loss_px, o.decimals)}</strong>
+                  <div style="font-size:10px;color:var(--text-dim);">ATR ${fmtExPx(o.atr_20, o.decimals)} (${o.atr_pct}%)</div>
+                </td>
+                <td class="num text-emerald">
+                  <strong>TP1: ${fmtExPx(o.tp1_px, o.decimals)}</strong> (+$${fmtNum(o.tp1_profit_usd, 1)})
+                  <div style="font-size:10px;color:var(--text-muted);">TP2: ${fmtExPx(o.tp2_px, o.decimals)} (+$${fmtNum(o.tp2_profit_usd, 1)})</div>
+                </td>
+                <td class="num">
+                  <strong>${fmtExPx(o.trailing_exit_px, o.decimals)}</strong>
+                  <div style="font-size:10px;color:var(--text-dim);">${o.trailing_note_th}</div>
+                </td>
+                <td class="num">
+                  <strong>฿${Number(o.margin_thb || 0).toLocaleString()}</strong>
+                  <div style="font-size:10px;color:var(--text-dim);">$${fmtNum(o.margin_usd, 2)} • 1:${o.effective_leverage}${o.lev_capped ? " (Cap)" : ""}</div>
+                </td>
+                <td class="num">
+                  <strong class="${o.sl_risk_pct > 5 ? "text-rose" : "text-amber"}">-${fmtNum(o.sl_risk_pct, 2, "%")} (-฿${Number(o.sl_risk_thb || 0).toLocaleString()})</strong>
+                  <div style="font-size:10px;color:var(--text-dim);">-$${fmtNum(o.sl_risk_usd, 2)} • $${fmtNum(o.pip_value_usd, 2)}/pip</div>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      `;
+    }
+  }
+
+  if ($("ex-exposure-chip")) {
+    $("ex-exposure-chip").textContent = `Gross Notional $${Number(s.total_notional_usd || 0).toLocaleString()}`;
+  }
+  const tl = plan.timeline_chart || {};
+  if ($("ex-timeline-chip")) {
+    const ms = tl.months || [];
+    $("ex-timeline-chip").textContent = ms.length ? `${ms[0]} → ${ms[ms.length - 1]} (${ms.length} เดือน)` : "-";
+  }
+
+  requestAnimationFrame(() => {
+    const chExp = getOrCreateChart("chart-exness-exposure");
+    if (chExp && orders.length) {
+      chExp.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          formatter: (ps) => {
+            const p = ps[0];
+            const o = orders[p.dataIndex];
+            return `${o.ticker} (${o.direction})<br/>Lot: <strong>${o.recommended_lots}</strong> • Margin: $${o.margin_usd}<br/>Notional: $${Number(o.actual_notional_usd || 0).toLocaleString()} (${fmtSigned(o.weight_pct, 1, "%")})`;
+          },
+        },
+        grid: { left: 54, right: 16, top: 18, bottom: 32 },
+        xAxis: { type: "category", data: orders.map((o) => o.ticker), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+        yAxis: {
+          type: "value",
+          splitLine: { lineStyle: { color: "#1e293b" } },
+          axisLabel: { color: "#94a3b8", fontSize: 10.5, formatter: (v) => `${v}%` },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 28,
+            data: orders.map((o) => ({
+              value: o.weight_pct,
+              itemStyle: { color: o.direction === "BUY" ? "#10b981" : "#f43f5e", borderRadius: o.direction === "BUY" ? [4, 4, 0, 0] : [0, 0, 4, 4] },
+            })),
+          },
+        ],
+      }, true);
+      chExp.resize();
+    }
+
+    const chTl = getOrCreateChart("chart-exness-timeline");
+    if (chTl && (tl.months || []).length) {
+      chTl.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        grid: { left: 46, right: 14, top: 32, bottom: 28 },
+        xAxis: { type: "category", data: tl.months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        yAxis: { type: "value", splitLine: { lineStyle: { color: "#1e293b" } }, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` } },
+        series: [
+          { name: "BUY (Long %)", type: "bar", stack: "ex", itemStyle: { color: "#10b981" }, data: tl.long_pct || [] },
+          { name: "SELL (Short %)", type: "bar", stack: "ex", itemStyle: { color: "#f43f5e" }, data: tl.short_pct || [] },
+          { name: "Net Exposure %", type: "line", smooth: true, symbol: "none", lineStyle: { color: "#38bdf8", width: 2 }, data: tl.net_pct || [] },
+        ],
+      }, true);
+      chTl.resize();
+    }
+  });
+
+  renderExnessHistoryTable();
+
+  if ($("ex-specs-table")) {
+    const specsList = plan.contract_specs_list || [];
+    $("ex-specs-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>หมวดสินทรัพย์</th>
+          <th class="num">1 Standard Lot</th>
+          <th class="num">1 Cent Lot</th>
+          <th class="num">Min Lot</th>
+          <th class="num">Max Leverage บน Exness</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${specsList.map((sp) => `
+          <tr>
+            <td><strong>${sp.ticker}</strong> <span style="color:var(--text-dim);font-size:11px;">${sp.name_th}</span></td>
+            <td style="font-size:11.5px;color:var(--text-muted);">${sp.asset_class_th}</td>
+            <td class="num">${Number(sp.contract_size).toLocaleString()} ${sp.unit_label}</td>
+            <td class="num">${Number(sp.contract_size * 0.01).toLocaleString()} ${sp.unit_label}</td>
+            <td class="num">${sp.min_lot} Lot</td>
+            <td class="num">1 : ${sp.max_leverage}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+$("ex-currency")?.addEventListener("change", (e) => {
+  const cur = e.target.value;
+  if ($("ex-cur-lbl")) $("ex-cur-lbl").textContent = cur;
+  const fx = Number($("ex-fx-rate")?.value || 34.5);
+  const capEl = $("ex-capital");
+  if (capEl && fx > 1) {
+    const curVal = Number(capEl.value || 0);
+    if (cur === "USD" && curVal >= 15000) {
+      capEl.value = Math.round(curVal / fx);
+    } else if (cur === "THB" && curVal > 0 && curVal <= 15000) {
+      capEl.value = Math.round((curVal * fx) / 1000) * 1000;
+    }
+  }
+  calculateExnessPlan();
+});
+
+$("ex-sizing-mode")?.addEventListener("change", () => {
+  toggleExnessSizingInputs();
+  calculateExnessPlan();
+});
+
+["ex-strategy", "ex-basis", "ex-account-type", "ex-broker-lev", "ex-sl-atr"].forEach((id) => {
+  $(id)?.addEventListener("change", calculateExnessPlan);
+});
+
+$("ex-fx-rate")?.addEventListener("input", () => {
+  STATE.exFxUserEdited = true;
+});
+$("ex-fx-rate")?.addEventListener("change", calculateExnessPlan);
+$("btn-ex-calculate")?.addEventListener("click", calculateExnessPlan);
+
+$("btn-ex-open-strategy")?.addEventListener("click", () => {
+  const sid = $("ex-strategy")?.value || "ai_exness_uncorr_nexus_ls";
+  openStrategyModal(sid, "how");
+});
+
+$("ex-hist-year")?.addEventListener("change", (e) => {
+  STATE.exHistYear = e.target.value;
+  renderExnessHistoryTable();
+});
+$("ex-hist-search")?.addEventListener("input", (e) => {
+  STATE.exHistSearch = e.target.value;
+  renderExnessHistoryTable();
 });

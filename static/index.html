@@ -156,6 +156,7 @@
           <div class="inline-actions">
             <button class="btn btn-primary btn-sm" id="btn-jump-all-weather">⚖️ ดูสัดส่วน Ray Dalio All Weather ช่วงนี้ →</button>
             <button class="btn btn-outline btn-sm" id="btn-jump-exness-nexus">⚡ Exness 5-Engine ไม่สัมพันธ์กัน (Nexus) →</button>
+            <button class="btn btn-outline btn-sm" onclick="jumpToExnessPlanner('ai_exness_uncorr_nexus_ls')">🎯 คำนวณ Lot &amp; Leverage Exness →</button>
             <button class="btn btn-outline btn-sm" id="btn-jump-risk-tiers">💎 กลยุทธ์กำไรสูงแยก 6 ระดับความเสี่ยง →</button>
             <button class="btn btn-outline btn-sm" id="btn-open-custom-lab">+ ทดสอบงานวิจัยใหม่ใน Python</button>
           </div>
@@ -513,6 +514,7 @@
       <!-- =============================================================== -->
       <section id="view-factory" class="view-section">
         <div class="factory-jump-bar" aria-label="Quant Factory Quick Navigation">
+          <button type="button" class="factory-jump-pill is-highlight" data-jump="#exness-trade-planner-panel">⚡ คำนวณ Lot Exness</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#broker-planner-panel">🏦 คำนวณ DCA &amp; ETF</button>
           <button type="button" class="factory-jump-pill" data-jump="#rebalance-tracker-panel">📋 ปรับพอร์ต &amp; DD Brake</button>
           <button type="button" class="factory-jump-pill" data-jump="#kelly-compounder-panel">🔥 Apex Kelly</button>
@@ -669,6 +671,7 @@
               <p class="panel-sub">รวม 5 เครื่องยนต์ไร้สหสัมพันธ์ข้าม 4 กลุ่มสินทรัพย์บน Exness (ดัชนีหุ้น, ทอง/เงิน, ค่าเงิน G10 ตามดอกเบี้ย, น้ำมันดิบ WTI และ Tech-vs-SP500 Market-Neutral Spread) ด้วย Causal HRP + Trade Netting</p>
             </div>
             <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="jumpToExnessPlanner('ai_exness_uncorr_nexus_ls')">⚡ คำนวณ Lot &amp; จุดเข้า/ออก Exness →</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="openStrategyModal('ai_exness_uncorr_nexus_ls', 'how')">เจาะลึก 5 แท็บ &amp; จำลองบน Exness →</button>
             </div>
           </div>
@@ -1231,6 +1234,174 @@
             </div>
             <div class="table-wrap" style="max-height: 290px; overflow-y: auto; margin-top: 8px;">
               <table class="data-table compact" id="broker-proxy-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.995: Exness Live Signal Tracker, Entry/Exit & Leverage/Lot-Size Calculator -->
+        <div class="panel-card exness-planner-card" id="exness-trade-planner-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ls">⚡ EXNESS LIVE EXECUTION &amp; LOT SIZER</span>
+                <span class="badge badge-pass" id="ex-plan-safety-badge">กำลังโหลด...</span>
+                <span class="badge badge-branch" id="ex-plan-asof-chip">ณ -</span>
+              </div>
+              <h2>⚡ ศูนย์ติดตามสัญญาณเทรด Exness + คำนวณ Lot &amp; Leverage (BUY / SELL • จุดเข้า-ออก SL/TP)</h2>
+              <p class="panel-sub">เลือกกลยุทธ์ Long/Short บน Exness (11 กลยุทธ์ รวมถึง <strong>XAUUSD, XAGUSD, USOIL, USDJPY, EURUSD, GBPUSD, AUDUSD, US500, USTEC, BTCUSD</strong>) ใส่เงินทุน + Leverage แล้วคำนวณขนาด <strong>Lot</strong>, <strong>Margin</strong>, <strong>จุดเข้า (Market/Pullback)</strong>, <strong>Stop-Loss (ATR/Donchian)</strong> และ <strong>จุดออก (TP1/TP2/Trailing)</strong> พร้อมประวัติปรับพอร์ตย้อนหลัง 5 ปี</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-ex-open-strategy">เจาะลึกกลยุทธ์ที่เลือก →</button>
+            </div>
+          </div>
+
+          <div id="ex-plan-notice-banner" class="broker-proof-banner" style="margin-bottom: 12px;">⏳ กำลังโหลดสัญญาณเทรด Exness และสเปก Contract Size...</div>
+
+          <div class="exness-controls-grid">
+            <label class="field-box">
+              <span>กลยุทธ์ Exness L/S ที่ต้องการเทรด</span>
+              <select id="ex-strategy" class="select-input">
+                <option value="ai_exness_uncorr_nexus_ls">⚡ Antigravity 5-Engine Uncorrelated Nexus (PASS 5/5 • แนะนำ)</option>
+                <option value="ai_exness_apex_macro_ls">🏆 Apex Macro Dual-Side L/S 9 สินทรัพย์ (PASS 5/5)</option>
+                <option value="ai_exness_gold_barbell_ls">🥇 XAUUSD Macro Barbell L/S (PASS 5/5)</option>
+                <option value="exness_xau_macro_ls">🪙 Gold &amp; Macro Yield L/S Overlay (PASS 5/5)</option>
+                <option value="ai_exness_fed_carry_ls">🏦 Fed-Rate Carry &amp; Dollar Cycle L/S</option>
+                <option value="exness_ewmac_ls">📈 Carver Multi-Scale EWMAC 10 สินทรัพย์ (+BTC)</option>
+                <option value="exness_tsmom_ls">🔥 Moskowitz TSMOM 10 สินทรัพย์ (+BTC)</option>
+                <option value="exness_donchian_turtle_ls">🐢 Donchian 20/55 Turtle Breakout (+BTC)</option>
+                <option value="exness_fx_cross_ls">💱 G10 FX Cross-Sectional Momentum</option>
+                <option value="exness_mr_zscore_ls">🔁 Short-Term Mean-Reversion Z-Score L/S</option>
+                <option value="ai_exness_hmm_multi_ls">🤖 Causal HMM Multi-Regime 10 สินทรัพย์ (+BTC)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>ชุดสัญญาณที่แสดง</span>
+              <select id="ex-basis" class="select-input">
+                <option value="live">สัญญาณจริงล่าสุด (Live Latest Signal)</option>
+                <option value="last_active">สัญญาณ Active ล่าสุด (Fallback เมื่อ Flat)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>สกุลเงินพอร์ต</span>
+              <select id="ex-currency" class="select-input">
+                <option value="THB">THB (บาทไทย ฿)</option>
+                <option value="USD">USD (ดอลลาร์สหรัฐฯ $)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>เงินทุนในพอร์ต Exness (<span id="ex-cur-lbl">THB</span>)</span>
+              <input type="number" id="ex-capital" value="100000" min="1" step="1000" />
+            </label>
+            <label class="field-box">
+              <span>ประเภทบัญชี Exness</span>
+              <select id="ex-account-type" class="select-input">
+                <option value="standard">Standard / Pro / Raw (1 Lot = มาตรฐาน)</option>
+                <option value="cent">Standard Cent (1 Lot = 1/100 • พอร์ตเล็ก)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Leverage บัญชี Exness</span>
+              <select id="ex-broker-lev" class="select-input">
+                <option value="10">1 : 10 (Ultra Safe)</option>
+                <option value="30">1 : 30 (EU / Conservative)</option>
+                <option value="50">1 : 50</option>
+                <option value="100">1 : 100</option>
+                <option value="200" selected>1 : 200 (แนะนำสมดุล Margin)</option>
+                <option value="500">1 : 500</option>
+                <option value="1000">1 : 1000</option>
+                <option value="2000">1 : 2000 (US500/USTEC/BTC แคป 1:400)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>วิธีคำนวณขนาด Lot</span>
+              <select id="ex-sizing-mode" class="select-input">
+                <option value="portfolio_weight">ตามสัดส่วนพอร์ตกลยุทธ์ × Exposure</option>
+                <option value="risk_per_trade">คุมความเสี่ยงขาดทุนรวมเมื่อโดน SL (%)</option>
+              </select>
+            </label>
+            <label class="field-box" id="ex-exposure-wrap">
+              <span>ตัวคูณ Exposure พอร์ต (x)</span>
+              <input type="number" id="ex-exposure-mult" value="1.0" min="0.1" max="10" step="0.25" />
+            </label>
+            <label class="field-box hidden" id="ex-risk-wrap">
+              <span>งบเสี่ยงขาดทุนรวม SL (% พอร์ต)</span>
+              <input type="number" id="ex-max-risk-pct" value="5.0" min="0.5" max="25" step="0.5" />
+            </label>
+            <label class="field-box">
+              <span>ระยะ Stop-Loss (ATR × N)</span>
+              <select id="ex-sl-atr" class="select-input">
+                <option value="1.5">1.5× ATR (SL แคบ • Lot ใหญ่ขึ้น)</option>
+                <option value="2.0" selected>2.0× ATR (มาตรฐาน — แนะนำ)</option>
+                <option value="2.5">2.5× ATR (SL กว้าง • กันสะบัด)</option>
+                <option value="3.0">3.0× ATR (Swing กว้างพิเศษ)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>อัตราแลกเปลี่ยน (บาท/USD)</span>
+              <input type="number" id="ex-fx-rate" value="34.50" min="20" max="50" step="0.1" />
+            </label>
+            <div class="factory-build-btn-wrap" style="grid-column: span 1;">
+              <button type="button" class="btn btn-primary" id="btn-ex-calculate">⚡ คำนวณ Lot &amp; จุดเข้าออก</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ex-kpi-strip" style="margin-top: 14px; margin-bottom: 14px;"></div>
+
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🎯 ตารางคำสั่งเทรด Exness สด (BUY / SELL • Lot Size • จุดเข้า • SL • TP1/TP2 • Trailing Exit)</h4>
+                <p class="panel-sub" id="ex-exit-rule-text" style="font-size: 11.5px;">-</p>
+              </div>
+              <span class="gate-summary-chip" id="ex-orders-summary-chip">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 440px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="ex-orders-table"></table>
+            </div>
+          </div>
+
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>⚖️ สัดส่วน Long (BUY) vs Short (SELL) &amp; Notional รายสินทรัพย์</h4>
+                <span class="gate-summary-chip" id="ex-exposure-chip">-</span>
+              </div>
+              <div id="chart-exness-exposure" class="echarts-box" style="height: 245px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 ประวัติการสลับสถานะ Long / Short ย้อนหลัง 60 เดือน</h4>
+                <span class="gate-summary-chip" id="ex-timeline-chip">-</span>
+              </div>
+              <div id="chart-exness-timeline" class="echarts-box" style="height: 245px;"></div>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>📜 บันทึกจุดเข้า / เพิ่มสถานะ / ลดสัดส่วน / ปิด-สลับฝั่ง รายเดือน (Exness Position Audit Ledger)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">ติดตามว่ากลยุทธ์ที่เลือกเปิด <strong>BUY</strong>, <strong>SELL</strong>, กลับฝั่ง (<strong>FLIP</strong>) หรือปิดสถานะ (<strong>EXIT</strong>) สินทรัพย์ใดบ้างในแต่ละเดือน</p>
+              </div>
+              <div class="inline-actions">
+                <select id="ex-hist-year" class="select-input select-xs"></select>
+                <input type="text" id="ex-hist-search" class="search-input select-xs" placeholder="ค้นหา เช่น XAUUSD, BTCUSD" style="min-width: 150px;" />
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 390px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="ex-history-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>📋 สเปก Exness Contract Size &amp; Leverage Cap ที่ใช้คำนวณจริง</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">Standard Account (x1) vs Standard Cent (x0.01) • Minimum 0.01 Lot • ดัชนี US500/USTEC และ BTCUSD แคป Leverage ตามเงื่อนไข Exness ที่ 1:400</p>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 280px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="ex-specs-table"></table>
             </div>
           </div>
         </div>

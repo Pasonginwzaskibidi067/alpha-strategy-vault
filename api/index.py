@@ -69,6 +69,7 @@ _SNAPSHOT_ROUTES = {
     "/api/kelly-compounder/report": "kelly_compounder.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
+    "/api/exness-planner/meta": "exness_planner_meta.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
     "/api/papers/saved": "papers_saved.json",
@@ -506,6 +507,287 @@ def _compute_broker_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _compute_exness_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
+    snap = _load_snap("exness_tracker.json") or {}
+    px_snap = _load_snap("latest_prices.json") or {}
+    specs = snap.get("contract_specs") or {}
+    technicals = snap.get("symbol_technicals") or {}
+    tracks = snap.get("tracks") or {}
+
+    strategy_id = str(req.get("strategy_id") or "ai_exness_uncorr_nexus_ls").strip()
+    if strategy_id not in tracks:
+        strategy_id = next(iter(tracks.keys()), "ai_exness_uncorr_nexus_ls")
+    track = tracks.get(strategy_id) or {}
+
+    basis_mode = str(req.get("basis_mode") or "live").strip().lower()
+    if basis_mode not in ("live", "last_active"):
+        basis_mode = "live"
+    currency = str(req.get("currency") or "THB").strip().upper()
+    if currency not in ("THB", "USD"):
+        currency = "THB"
+
+    default_fx = float(snap.get("fx_usdthb") or px_snap.get("fx_usdthb") or 34.5)
+    fx_rate = max(float(req.get("fx_rate") or default_fx), 1.0)
+    raw_cap = max(float(req.get("capital", 100000.0 if currency == "THB" else 3000.0) or 0.0), 1.0)
+    equity_usd = raw_cap / fx_rate if currency == "THB" else raw_cap
+    equity_thb = raw_cap if currency == "THB" else raw_cap * fx_rate
+
+    account_type = str(req.get("account_type") or "standard").strip().lower()
+    if account_type not in ("standard", "cent"):
+        account_type = "standard"
+    lot_mult = 0.01 if account_type == "cent" else 1.0
+
+    broker_lev = int(min(max(int(float(req.get("broker_leverage") or 200)), 10), 2000))
+    sizing_mode = str(req.get("sizing_mode") or "portfolio_weight").strip().lower()
+    if sizing_mode not in ("portfolio_weight", "risk_per_trade"):
+        sizing_mode = "portfolio_weight"
+    exposure_mult = min(max(float(req.get("exposure_mult") or 1.0), 0.1), 10.0)
+    max_risk_pct = min(max(float(req.get("max_risk_pct") or 5.0), 0.5), 25.0)
+    sl_atr_mult = min(max(float(req.get("sl_atr_mult") or 2.0), 1.0), 4.0)
+
+    live_pos = track.get("latest_positions") or []
+    active_fallback = track.get("last_active_positions") or []
+    using_fallback = False
+    if basis_mode == "live" and live_pos:
+        chosen_pos = live_pos
+        signal_date = track.get("latest_date") or snap.get("as_of_date") or ""
+    elif active_fallback:
+        chosen_pos = active_fallback
+        signal_date = track.get("last_active_date") or track.get("latest_date") or ""
+        using_fallback = len(live_pos) == 0
+    else:
+        chosen_pos = []
+        signal_date = track.get("latest_date") or snap.get("as_of_date") or ""
+
+    gross_w_pct = sum(abs(float(p.get("weight_pct") or 0.0)) for p in chosen_pos)
+    orders: list[dict[str, Any]] = []
+    skipped_below_min = 0
+
+    for p in chosen_pos:
+        sym = str(p.get("ticker") or "").upper()
+        spec = specs.get(sym)
+        tech = technicals.get(sym)
+        if not spec or not tech:
+            continue
+
+        wt_pct = float(p.get("weight_pct") or 0.0)
+        abs_wt = abs(wt_pct)
+        direction = "BUY" if wt_pct > 0.0 else "SELL"
+        dec = int(spec["decimals"])
+        px = float(tech["close"])
+        atr = max(float(tech["atr_20"]), float(spec["pip_size"]))
+        sma50 = float(tech.get("sma_50") or px)
+        hi20 = float(tech.get("donchian_hi_20") or px + atr)
+        lo20 = float(tech.get("donchian_lo_20") or px - atr)
+
+        sl_dist = sl_atr_mult * atr
+        if direction == "BUY":
+            if px > lo20 and (1.2 * atr) <= (px - lo20) <= (3.5 * atr):
+                sl_dist = 0.5 * (sl_atr_mult * atr) + 0.5 * (px - lo20)
+            sl_dist = min(max(sl_dist, 1.0 * atr), 4.5 * atr)
+            entry_px = round(px, dec)
+            pullback_px = round(max(lo20, px - 0.5 * atr), dec)
+            sl_px = round(entry_px - sl_dist, dec)
+            if sl_px >= entry_px:
+                sl_px = round(entry_px - float(spec["pip_size"]), dec)
+            tp1_px = round(entry_px + 2.0 * sl_dist, dec)
+            tp2_px = round(entry_px + 3.5 * sl_dist, dec)
+            trailing_px = round(sma50 if sma50 < entry_px and sma50 > sl_px else lo20, dec)
+            trailing_note = "ออกถ้าปิดต่ำกว่า SMA50 / หลุด Low 20D"
+        else:
+            if hi20 > px and (1.2 * atr) <= (hi20 - px) <= (3.5 * atr):
+                sl_dist = 0.5 * (sl_atr_mult * atr) + 0.5 * (hi20 - px)
+            sl_dist = min(max(sl_dist, 1.0 * atr), 4.5 * atr)
+            entry_px = round(px, dec)
+            pullback_px = round(min(hi20, px + 0.5 * atr), dec)
+            sl_px = round(entry_px + sl_dist, dec)
+            if sl_px <= entry_px:
+                sl_px = round(entry_px + float(spec["pip_size"]), dec)
+            tp1_px = round(entry_px - 2.0 * sl_dist, dec)
+            tp2_px = round(entry_px - 3.5 * sl_dist, dec)
+            trailing_px = round(sma50 if sma50 > entry_px and sma50 < sl_px else hi20, dec)
+            trailing_note = "ออกถ้าปิดเหนือ SMA50 / ทะลุ High 20D"
+
+        contract_eff = float(spec["contract_size"]) * lot_mult
+        if spec["quote_mode"] == "usd_base":
+            notional_1lot = contract_eff
+            usd_per_1pt = contract_eff / max(px, 1e-6)
+        else:
+            notional_1lot = contract_eff * px
+            usd_per_1pt = contract_eff
+
+        pip_value_1lot = usd_per_1pt * float(spec["pip_size"])
+        effective_lev = min(broker_lev, int(spec["max_leverage"]))
+
+        if sizing_mode == "risk_per_trade" and gross_w_pct > 0.0:
+            leg_risk_usd = (equity_usd * (max_risk_pct / 100.0)) * (abs_wt / gross_w_pct)
+            exact_lots = leg_risk_usd / max(sl_dist * usd_per_1pt, 1e-6)
+        else:
+            target_notional_usd = equity_usd * (abs_wt / 100.0) * exposure_mult
+            exact_lots = target_notional_usd / max(notional_1lot, 1e-6)
+
+        rec_lots = round(math.floor(exact_lots / 0.01 + 1e-9) * 0.01, 2)
+        below_min = exact_lots > 0.0 and rec_lots < 0.01
+        if below_min:
+            skipped_below_min += 1
+
+        actual_notional_usd = rec_lots * notional_1lot
+        margin_usd = actual_notional_usd / effective_lev
+        margin_thb = margin_usd * fx_rate
+        sl_risk_usd = rec_lots * abs(entry_px - sl_px) * usd_per_1pt
+        sl_risk_thb = sl_risk_usd * fx_rate
+        sl_risk_pct = (sl_risk_usd / equity_usd) * 100.0
+        tp1_usd = rec_lots * abs(tp1_px - entry_px) * usd_per_1pt
+        tp2_usd = rec_lots * abs(tp2_px - entry_px) * usd_per_1pt
+        pip_val_order = rec_lots * pip_value_1lot
+
+        orders.append(
+            {
+                "ticker": sym,
+                "name_th": spec["name_th"],
+                "asset_class_th": spec["asset_class_th"],
+                "direction": direction,
+                "weight_pct": round(wt_pct, 1),
+                "abs_weight_pct": round(abs_wt, 1),
+                "decimals": dec,
+                "current_px": entry_px,
+                "entry_limit_px": pullback_px,
+                "stop_loss_px": sl_px,
+                "tp1_px": tp1_px,
+                "tp2_px": tp2_px,
+                "trailing_exit_px": trailing_px,
+                "trailing_note_th": trailing_note,
+                "atr_20": tech["atr_20"],
+                "atr_pct": tech["atr_pct"],
+                "rsi_14": tech["rsi_14"],
+                "since_date": p.get("since_date") or signal_date,
+                "signal_entry_px": p.get("signal_entry_px") or entry_px,
+                "holding_days": int(p.get("holding_days") or 1),
+                "unrealized_pnl_pct": float(p.get("unrealized_pnl_pct") or 0.0),
+                "contract_size_eff": round(contract_eff, 4),
+                "effective_leverage": effective_lev,
+                "lev_capped": broker_lev > int(spec["max_leverage"]),
+                "exact_lots": round(exact_lots, 4),
+                "recommended_lots": rec_lots,
+                "below_min_lot": below_min,
+                "cent_equiv_lots": round(exact_lots * 100.0, 2) if account_type == "standard" else rec_lots,
+                "min_lot_notional_usd": round(0.01 * notional_1lot, 2),
+                "actual_notional_usd": round(actual_notional_usd, 2),
+                "actual_notional_thb": round(actual_notional_usd * fx_rate, 0),
+                "margin_usd": round(margin_usd, 2),
+                "margin_thb": round(margin_thb, 0),
+                "sl_risk_usd": round(sl_risk_usd, 2),
+                "sl_risk_thb": round(sl_risk_thb, 0),
+                "sl_risk_pct": round(sl_risk_pct, 2),
+                "tp1_profit_usd": round(tp1_usd, 2),
+                "tp2_profit_usd": round(tp2_usd, 2),
+                "pip_value_usd": round(pip_val_order, 3),
+            }
+        )
+
+    long_notional_usd = round(sum(o["actual_notional_usd"] for o in orders if o["direction"] == "BUY"), 2)
+    short_notional_usd = round(sum(o["actual_notional_usd"] for o in orders if o["direction"] == "SELL"), 2)
+    total_notional_usd = round(long_notional_usd + short_notional_usd, 2)
+    total_margin_usd = round(sum(o["margin_usd"] for o in orders), 2)
+    total_margin_thb = round(total_margin_usd * fx_rate, 0)
+    free_margin_usd = round(max(0.0, equity_usd - total_margin_usd), 2)
+    free_margin_thb = round(free_margin_usd * fx_rate, 0)
+    margin_level_pct = round((equity_usd / total_margin_usd) * 100.0, 1) if total_margin_usd > 0.0 else None
+    effective_port_lev = round(total_notional_usd / equity_usd, 2)
+    total_sl_risk_usd = round(sum(o["sl_risk_usd"] for o in orders), 2)
+    total_sl_risk_thb = round(total_sl_risk_usd * fx_rate, 0)
+    total_sl_risk_pct = round((total_sl_risk_usd / equity_usd) * 100.0, 2)
+    total_lots = round(sum(o["recommended_lots"] for o in orders), 2)
+    active_orders_count = sum(1 for o in orders if o["recommended_lots"] >= 0.01)
+
+    if len(orders) == 0:
+        safety_level = "flat"
+        safety_label_th = "พักเงินสด (Flat — ไม่มีสถานะเปิด)"
+    elif total_sl_risk_pct <= 8.0 and effective_port_lev <= 2.5 and (margin_level_pct is None or margin_level_pct >= 500.0):
+        safety_level = "safe"
+        safety_label_th = "ปลอดภัย (Institutional Safe)"
+    elif total_sl_risk_pct <= 18.0 and effective_port_lev <= 5.0 and (margin_level_pct is None or margin_level_pct >= 200.0):
+        safety_level = "moderate"
+        safety_label_th = "ความเสี่ยงปานกลาง (Moderate)"
+    else:
+        safety_level = "high_risk"
+        safety_label_th = "ความเสี่ยงสูง (Over-Leveraged — แนะนำลดตัวคูณ/ความเสี่ยง)"
+
+    if account_type == "standard" and equity_usd < 1000.0 and skipped_below_min > 0:
+        suggest_cent = True
+        notice_th = (
+            f"บัญชี Standard ใช้ขั้นต่ำ 0.01 Lot (~$1,000+ ต่อขา FX) จึงมี {skipped_below_min} สินทรัพย์ที่ Lot คำนวณได้ต่ำกว่า 0.01 "
+            "— แนะนำกดสลับเป็นบัญชี Standard Cent (1 Lot = 1/100) เพื่อเปิดตามสัดส่วนได้ครบทุกขา!"
+        )
+    elif skipped_below_min > 0:
+        suggest_cent = account_type == "standard"
+        notice_th = (
+            f"มี {skipped_below_min} สินทรัพย์ที่ขนาด Lot คำนวณได้เล็กกว่า 0.01 Lot "
+            "(สามารถเพิ่มเงินทุน, เพิ่ม Exposure, หรือใช้บัญชี Standard Cent เพื่อเปิดครบทุกตัว)"
+        )
+    elif using_fallback:
+        suggest_cent = False
+        notice_th = f"สัญญาณล่าสุด ({track.get('latest_date')}) ระบบสั่งพักพอร์ต (Flat 0%) — ด้านล่างแสดงชุดสัญญาณ Active ล่าสุด ณ {signal_date} เพื่อดูตัวอย่าง Lot"
+    else:
+        suggest_cent = False
+        notice_th = (
+            f"พร้อมส่งคำสั่งบน Exness ({'Standard / Raw / Pro' if account_type == 'standard' else 'Standard Cent'}) "
+            f"• Effective Leverage จริงของพอร์ต {effective_port_lev:.2f}x (ใช้ Margin แค่ {((total_margin_usd / equity_usd) * 100.0):.1f}% ของพอร์ต)"
+        )
+
+    contract_specs_list = [{"ticker": k, **v} for k, v in specs.items()]
+
+    return {
+        "strategy_id": strategy_id,
+        "strategy_label_th": track.get("label_th", strategy_id),
+        "strategy_name_en": track.get("name_en", strategy_id),
+        "exit_rule_th": track.get("exit_rule_th", ""),
+        "rebalance_freq_th": track.get("rebalance_freq_th", ""),
+        "stats": track.get("stats") or {},
+        "as_of_date": snap.get("as_of_date") or signal_date,
+        "signal_date": signal_date,
+        "using_fallback_active": using_fallback,
+        "currency": currency,
+        "fx_rate": round(fx_rate, 2),
+        "capital": round(raw_cap, 2),
+        "equity_usd": round(equity_usd, 2),
+        "equity_thb": round(equity_thb, 0),
+        "account_type": account_type,
+        "broker_leverage": broker_lev,
+        "sizing_mode": sizing_mode,
+        "exposure_mult": round(exposure_mult, 2),
+        "max_risk_pct": round(max_risk_pct, 2),
+        "sl_atr_mult": round(sl_atr_mult, 2),
+        "basis_mode": basis_mode,
+        "summary": {
+            "active_orders_count": active_orders_count,
+            "signal_legs_count": len(orders),
+            "skipped_below_min": skipped_below_min,
+            "total_lots": total_lots,
+            "long_notional_usd": long_notional_usd,
+            "short_notional_usd": short_notional_usd,
+            "total_notional_usd": total_notional_usd,
+            "effective_portfolio_leverage": effective_port_lev,
+            "total_margin_usd": total_margin_usd,
+            "total_margin_thb": total_margin_thb,
+            "free_margin_usd": free_margin_usd,
+            "free_margin_thb": free_margin_thb,
+            "margin_level_pct": margin_level_pct,
+            "total_sl_risk_usd": total_sl_risk_usd,
+            "total_sl_risk_thb": total_sl_risk_thb,
+            "total_sl_risk_pct": total_sl_risk_pct,
+            "safety_level": safety_level,
+            "safety_label_th": safety_label_th,
+            "suggest_cent_account": suggest_cent,
+            "notice_th": notice_th,
+        },
+        "orders": orders,
+        "monthly_ledger": track.get("monthly_ledger") or [],
+        "timeline_chart": track.get("timeline_chart") or {},
+        "contract_specs_list": contract_specs_list,
+    }
+
+
 def _reevaluate_overview_stdlib(crit_in: dict[str, Any]) -> dict[str, Any]:
     ov = json.loads(json.dumps(_load_snap("overview.json") or {}))
     crit = dict(ov.get("criteria") or {})
@@ -719,6 +1001,13 @@ class handler(BaseHTTPRequestHandler):
         if path == "/api/broker-planner/calculate":
             try:
                 self._send_json(_compute_broker_plan_stdlib(body))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/exness-planner/calculate":
+            try:
+                self._send_json(_compute_exness_plan_stdlib(body))
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return

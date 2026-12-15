@@ -1900,7 +1900,8 @@ html, body {
 }
 
 @media (max-width: 680px) {
-  .broker-controls-grid {
+  .broker-controls-grid,
+  .exness-controls-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1935,6 +1936,91 @@ html, body {
   background: rgba(16, 185, 129, 0.14);
   color: #6ee7b7;
   margin-left: 4px;
+}
+
+/* Exness Live Trade Tracker, Entry/Exit & Leverage/Lot-Size Calculator */
+.exness-planner-card {
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.08) 0%, var(--card) 18%);
+  border-color: rgba(249, 115, 22, 0.44);
+}
+
+.exness-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 1120px) {
+  .exness-controls-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .exness-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dir-badge-buy {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.dir-badge-sell {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(244, 63, 94, 0.18);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  color: #fda4af;
+  white-space: nowrap;
+}
+
+.lot-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #e0f2fe;
+  white-space: nowrap;
+}
+
+.lot-pill.is-skipped {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--text-muted);
+}
+
+.ex-safety-safe {
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  background: rgba(16, 185, 129, 0.11) !important;
+}
+
+.ex-safety-mod {
+  border-color: rgba(245, 158, 11, 0.48) !important;
+  background: rgba(245, 158, 11, 0.11) !important;
+}
+
+.ex-safety-danger {
+  border-color: rgba(244, 63, 94, 0.55) !important;
+  background: rgba(244, 63, 94, 0.12) !important;
 }
 
 /* ======================================================================= */
@@ -2371,7 +2457,9 @@ html, body {
   #chart-kelly-equity,
   #chart-global-bench,
   #chart-clenow-sectors,
-  #chart-broker-alloc {
+  #chart-broker-alloc,
+  #chart-exness-exposure,
+  #chart-exness-timeline {
     height: 225px !important;
   }
 
@@ -2469,7 +2557,8 @@ html, body {
     font-size: 14.5px;
   }
 
-  .broker-controls-grid {
+  .broker-controls-grid,
+  .exness-controls-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -2650,7 +2739,8 @@ html, body {
     gap: 12px;
   }
 
-  .broker-controls-grid {
+  .broker-controls-grid,
+  .exness-controls-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
@@ -2664,7 +2754,9 @@ html, body {
   #chart-kelly-equity,
   #chart-global-bench,
   #chart-clenow-sectors,
-  #chart-broker-alloc {
+  #chart-broker-alloc,
+  #chart-exness-exposure,
+  #chart-exness-timeline {
     height: 215px !important;
   }
 
