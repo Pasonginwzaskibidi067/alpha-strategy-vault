@@ -44,14 +44,14 @@
           <span class="nav-dot dot-tiers"></span>
           <span class="nav-icon" aria-hidden="true">💎</span>
           <span class="nav-text-full">แยกตามความเสี่ยง &amp; DD (Risk Tiers)</span>
-          <span class="nav-text-short">ความเสี่ยง</span>
+          <span class="nav-text-short">เสี่ยง</span>
           <span class="nav-badge" id="nav-tiers-count">50</span>
         </button>
         <button class="nav-tab" data-view="research">
           <span class="nav-dot dot-paper"></span>
           <span class="nav-icon" aria-hidden="true">📚</span>
           <span class="nav-text-full">คลังงานวิจัยฟรี (Open-Access Papers)</span>
-          <span class="nav-text-short">งานวิจัย</span>
+          <span class="nav-text-short">วิจัย</span>
         </button>
         <button class="nav-tab" data-view="sources">
           <span class="nav-dot dot-sync"></span>
@@ -64,8 +64,15 @@
           <span class="nav-dot dot-factory"></span>
           <span class="nav-icon" aria-hidden="true">🏭</span>
           <span class="nav-text-full">โรงงานพอร์ต &amp; เฝ้าระวัง (Quant Factory)</span>
-          <span class="nav-text-short">พอร์ต/DCA</span>
+          <span class="nav-text-short">โรงงาน</span>
           <span class="nav-badge" id="nav-factory-badge">HRP</span>
+        </button>
+        <button class="nav-tab" data-view="portfolio">
+          <span class="nav-dot dot-portfolio"></span>
+          <span class="nav-icon" aria-hidden="true">💼</span>
+          <span class="nav-text-full">พอร์ตของฉัน (My Portfolio)</span>
+          <span class="nav-text-short">พอร์ต</span>
+          <span class="nav-badge" id="nav-portfolio-count">0</span>
         </button>
       </nav>
 
@@ -1557,6 +1564,193 @@
               </thead>
               <tbody id="gov-table-body"></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 7: MY PORTFOLIO TRACKER & P&L LEDGER                       -->
+      <!-- =============================================================== -->
+      <section id="view-portfolio" class="view-section">
+        <div class="panel-card myport-hero-card">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">💼 MY PORTFOLIO TRACKER</span>
+                <span class="badge badge-pass" id="myport-sync-badge">กำลังซิงก์ราคาล่าสุด...</span>
+                <span class="badge badge-branch" id="myport-storage-badge">บันทึกถาวรบนเครื่อง/เบราว์เซอร์</span>
+              </div>
+              <h2>💼 ระบบบันทึกและติดตามพอร์ตการลงทุนจริง (Holdings, ต้นทุนเฉลี่ย &amp; กำไร-ขาดทุนสด)</h2>
+              <p class="panel-sub">บันทึกการซื้อ/ขายจริงทั้ง <strong>หุ้นสหรัฐฯ / ETF / BTC</strong> และ <strong>Exness CFD (BUY / SELL • Lot • Leverage)</strong> แยกราคาที่ซื้อ เงินลงทุน ค่าคอมมิชชัน และเทียบราคาตลาดล่าสุดแบบเรียลไทม์ พร้อมคำนวณการเปลี่ยนแปลงราคา (%) และ P&amp;L สุทธิ</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-mp-refresh-prices">🔄 รีเฟรชราคาล่าสุด</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-mp-load-demo">✨ โหลดตัวอย่าง</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-export-json">💾 สำรอง JSON</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-import-json">📂 นำเข้า JSON</button>
+              <input type="file" id="mp-import-file" accept=".json,application/json" class="hidden" />
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-export-csv">📊 CSV</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-mp-clear-all">🗑️ ล้างพอร์ต</button>
+            </div>
+          </div>
+
+          <div class="myport-kpi-grid" id="myport-kpi-grid"></div>
+        </div>
+
+        <!-- Trade Entry Form -->
+        <div class="panel-card" id="myport-form-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h3 id="mp-form-title">➕ บันทึกรายการซื้อ / ขายสินทรัพย์เข้าพอร์ต</h3>
+              <p class="panel-sub">กรอก <strong>จำนวนเงินลงทุน</strong> ระบบจะคำนวณจำนวนหุ้น/Lot ให้อัตโนมัติ หรือกรอก <strong>จำนวนหน่วย/Lot</strong> ระบบจะคำนวณเป็นเงินให้ทั้ง USD และบาท</p>
+            </div>
+            <span class="gate-summary-chip" id="mp-fx-chip">1 USD = ฿34.05</span>
+          </div>
+
+          <input type="hidden" id="mp-edit-id" value="" />
+          <div class="myport-form-grid">
+            <label class="field-box">
+              <span>ประเภทตลาดที่เทรด</span>
+              <select id="mp-mode" class="select-input">
+                <option value="spot">🏦 หุ้น / ETF / Crypto Spot</option>
+                <option value="cfd">⚡ Exness CFD (BUY / SELL • Lot)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>ฝั่งคำสั่ง (Action)</span>
+              <select id="mp-action" class="select-input">
+                <option value="BUY">▲ ซื้อเข้า / เปิด BUY</option>
+                <option value="SELL">▼ ขายออก / ปิดสถานะ (รับรู้กำไร)</option>
+                <option value="SHORT">▼ เปิด SELL (Exness Short)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>สินทรัพย์ / Ticker</span>
+              <div class="mp-ticker-row">
+                <input type="text" id="mp-ticker" list="mp-ticker-list" placeholder="เช่น NVDA, XAUUSD, IBIT" autocomplete="off" style="text-transform: uppercase;" />
+                <button type="button" class="btn btn-outline btn-sm" id="btn-mp-fetch-quote" title="ดึงราคาตลาดล่าสุดของสินทรัพย์นี้">🔍 ราคาล่าสุด</button>
+              </div>
+              <datalist id="mp-ticker-list"></datalist>
+            </label>
+            <label class="field-box">
+              <span>วันที่ซื้อ / ขาย</span>
+              <input type="date" id="mp-date" />
+            </label>
+            <label class="field-box">
+              <span>ราคาที่ซื้อ / เปิดออเดอร์ (USD)</span>
+              <input type="number" id="mp-price" step="any" min="0" placeholder="เช่น 123.50" />
+            </label>
+            <label class="field-box">
+              <span>สกุลเงินที่กรอกยอดลงทุน</span>
+              <select id="mp-input-currency" class="select-input">
+                <option value="USD">USD ($)</option>
+                <option value="THB">THB (฿ บาทไทย)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span id="mp-amount-label">จำนวนเงินลงทุน / มูลค่า (<span id="mp-cur-lbl">USD</span>)</span>
+              <input type="number" id="mp-amount" step="any" min="0" placeholder="เช่น 1000" />
+            </label>
+            <label class="field-box">
+              <span id="mp-qty-label">จำนวนหุ้น / หน่วย (Shares)</span>
+              <input type="number" id="mp-qty" step="any" min="0" placeholder="คำนวณอัตโนมัติ หรือพิมพ์เอง" />
+            </label>
+            <label class="field-box">
+              <span>ค่าคอมมิชชัน / ค่าธรรมเนียม (USD $)</span>
+              <input type="number" id="mp-fee" step="0.01" min="0" value="0" />
+            </label>
+            <label class="field-box mp-cfd-only hidden">
+              <span>ประเภทบัญชี Exness</span>
+              <select id="mp-account-type" class="select-input">
+                <option value="standard">Standard / Pro / Raw</option>
+                <option value="cent">Standard Cent (1/100 Lot)</option>
+              </select>
+            </label>
+            <label class="field-box mp-cfd-only hidden">
+              <span>Leverage ที่ใช้</span>
+              <input type="number" id="mp-leverage" value="200" min="1" max="2000" step="10" />
+            </label>
+            <label class="field-box mp-cfd-only hidden">
+              <span>ค่า Swap / Funding สะสม (USD)</span>
+              <input type="number" id="mp-swap" value="0" step="0.01" />
+            </label>
+            <label class="field-box">
+              <span>หมายเหตุ / กลยุทธ์อ้างอิง</span>
+              <input type="text" id="mp-note" placeholder="เช่น ไม้แรก Apex ETF 1x / TP 1:2" />
+            </label>
+            <div class="factory-build-btn-wrap" style="display:flex;gap:8px;align-items:end;">
+              <button type="button" class="btn btn-primary" id="btn-mp-save-trade">+ บันทึกรายการเข้าพอร์ต</button>
+              <button type="button" class="btn btn-ghost hidden" id="btn-mp-cancel-edit">ยกเลิก</button>
+            </div>
+          </div>
+          <div id="mp-form-preview" class="status-line" style="margin: 10px 0 0; font-size: 12px;"></div>
+        </div>
+
+        <!-- Current Holdings Table -->
+        <div class="panel-card" id="myport-holdings-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h3>📊 สินทรัพย์ที่ถือครองอยู่ในพอร์ตตอนนี้ (Live Holdings &amp; P&amp;L)</h3>
+              <p class="panel-sub">คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Weighted Avg Cost), มูลค่าปัจจุบัน, การเปลี่ยนแปลงจากราคาซื้อ (%), กำไร/ขาดทุนสุทธิหลังหักค่าคอม และสัดส่วนพอร์ต</p>
+            </div>
+            <div class="inline-actions">
+              <label class="field-box" style="min-width: 210px;">
+                <span>เทียบสัดส่วนพอร์ตจริงกับกลยุทธ์ระบบ</span>
+                <select id="mp-compare-strategy" class="select-input select-xs">
+                  <option value="none">ไม่เทียบสัดส่วนเป้าหมาย</option>
+                  <option value="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only</option>
+                  <option value="kelly_cash_1x">💵 1.0x Cash Compounder</option>
+                  <option value="global_btc">🌍 Global Multi-Asset + BTC</option>
+                  <option value="clenow_11sec">🚀 Clenow 2.0 11-Sector</option>
+                  <option value="all_weather">⚖️ Ray Dalio All Weather</option>
+                  <option value="exness_nexus">⚡ Exness 5-Engine Nexus</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height: 440px; overflow-y: auto;">
+            <table class="data-table compact" id="myport-holdings-table"></table>
+          </div>
+        </div>
+
+        <!-- Portfolio Charts -->
+        <div class="two-col-grid" style="margin-top: 18px;">
+          <div class="panel-card">
+            <div class="panel-header-mini">
+              <h4>🥧 สัดส่วนมูลค่าพอร์ตปัจจุบัน (Portfolio Allocation)</h4>
+              <span class="gate-summary-chip" id="myport-alloc-chip">-</span>
+            </div>
+            <div id="chart-myport-alloc" class="echarts-box" style="height: 260px;"></div>
+          </div>
+          <div class="panel-card">
+            <div class="panel-header-mini">
+              <h4>📈 กำไร / ขาดทุนสุทธิรายสินทรัพย์ (Unrealized + Realized $)</h4>
+              <span class="gate-summary-chip" id="myport-pnl-chip">-</span>
+            </div>
+            <div id="chart-myport-pnl" class="echarts-box" style="height: 260px;"></div>
+          </div>
+        </div>
+
+        <!-- Trade Transaction History Ledger -->
+        <div class="panel-card" id="myport-ledger-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h3>📒 ประวัติรายการซื้อ / ขาย / ค่าคอมมิชชันทั้งหมด (Transaction Ledger)</h3>
+              <p class="panel-sub">บันทึกครบทุกไม้ที่เคยซื้อ ขาย และปิดทำกำไร สามารถกดแก้ไขหรือลบรายการย้อนหลังได้</p>
+            </div>
+            <div class="inline-actions">
+              <select id="mp-filter-type" class="select-input select-xs">
+                <option value="all">ทุกประเภท</option>
+                <option value="BUY">เฉพาะ BUY</option>
+                <option value="SELL">เฉพาะ SELL (ขายปิด)</option>
+                <option value="SHORT">เฉพาะ Exness SHORT</option>
+                <option value="cfd">เฉพาะ Exness CFD</option>
+              </select>
+              <input type="text" id="mp-filter-search" class="search-input select-xs" placeholder="ค้นหา Ticker / หมายเหตุ" style="min-width: 150px;" />
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height: 420px; overflow-y: auto;">
+            <table class="data-table compact" id="myport-trades-table"></table>
           </div>
         </div>
       </section>

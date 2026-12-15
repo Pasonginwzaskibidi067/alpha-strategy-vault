@@ -147,6 +147,26 @@ def init_db() -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_trial_ledger_strategy ON trial_ledger(strategy_id)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS my_portfolio_trades (
+                    trade_id TEXT PRIMARY KEY,
+                    ticker TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    trade_date TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    qty REAL NOT NULL,
+                    amount_usd REAL NOT NULL,
+                    fee_usd REAL NOT NULL,
+                    swap_usd REAL NOT NULL,
+                    account_type TEXT,
+                    leverage REAL,
+                    note TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
             if conn.execute("SELECT 1 FROM criteria_settings WHERE id = 1").fetchone() is None:
                 conn.execute(
                     "INSERT INTO criteria_settings (id, json_data, updated_at) VALUES (1, ?, ?)",
@@ -847,5 +867,117 @@ def get_trial_stats(strategy_id: Optional[str] = None) -> dict[str, Any]:
             "sharpe_var": sharpe_var,
             "recent_trials": recent_trials,
         }
+    finally:
+        conn.close()
+
+
+def _row_to_trade(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "trade_id": row["trade_id"],
+        "ticker": row["ticker"],
+        "mode": row["mode"],
+        "action": row["action"],
+        "trade_date": row["trade_date"],
+        "price": float(row["price"]),
+        "qty": float(row["qty"]),
+        "amount_usd": float(row["amount_usd"]),
+        "fee_usd": float(row["fee_usd"]),
+        "swap_usd": float(row["swap_usd"]),
+        "account_type": row["account_type"] or "standard",
+        "leverage": float(row["leverage"] or 200.0),
+        "note": row["note"] or "",
+        "created_at": row["created_at"],
+    }
+
+
+def list_my_portfolio_trades() -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM my_portfolio_trades ORDER BY trade_date ASC, created_at ASC"
+        ).fetchall()
+        return [_row_to_trade(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
+    init_db()
+    tid = str(trade.get("trade_id") or f"tr_{int(datetime.now(timezone.utc).timestamp() * 1000)}")
+    ticker = str(trade.get("ticker") or "").strip().upper()
+    if not ticker:
+        raise ValueError("ticker is required")
+    mode = str(trade.get("mode") or "spot").strip().lower()
+    if mode not in ("spot", "cfd"):
+        mode = "spot"
+    action = str(trade.get("action") or "BUY").strip().upper()
+    if action not in ("BUY", "SELL", "SHORT"):
+        action = "BUY"
+    trade_date = str(trade.get("trade_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
+    price = max(float(trade.get("price") or 0.0), 0.0)
+    qty = max(float(trade.get("qty") or 0.0), 0.0)
+    amount_usd = max(float(trade.get("amount_usd") or (price * qty)), 0.0)
+    fee_usd = max(float(trade.get("fee_usd") or 0.0), 0.0)
+    swap_usd = float(trade.get("swap_usd") or 0.0)
+    account_type = str(trade.get("account_type") or "standard").strip().lower()
+    leverage = max(float(trade.get("leverage") or 200.0), 1.0)
+    note = str(trade.get("note") or "").strip()[:300]
+    created_at = str(trade.get("created_at") or _utc_now())
+
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO my_portfolio_trades (
+                    trade_id, ticker, mode, action, trade_date,
+                    price, qty, amount_usd, fee_usd, swap_usd,
+                    account_type, leverage, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(trade_id) DO UPDATE SET
+                    ticker = excluded.ticker,
+                    mode = excluded.mode,
+                    action = excluded.action,
+                    trade_date = excluded.trade_date,
+                    price = excluded.price,
+                    qty = excluded.qty,
+                    amount_usd = excluded.amount_usd,
+                    fee_usd = excluded.fee_usd,
+                    swap_usd = excluded.swap_usd,
+                    account_type = excluded.account_type,
+                    leverage = excluded.leverage,
+                    note = excluded.note
+                """,
+                (
+                    tid, ticker, mode, action, trade_date,
+                    price, qty, amount_usd, fee_usd, swap_usd,
+                    account_type, leverage, note, created_at,
+                ),
+            )
+        row = conn.execute("SELECT * FROM my_portfolio_trades WHERE trade_id = ?", (tid,)).fetchone()
+        return _row_to_trade(row)
+    finally:
+        conn.close()
+
+
+def delete_my_portfolio_trade(trade_id: str) -> bool:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute("DELETE FROM my_portfolio_trades WHERE trade_id = ?", (str(trade_id),))
+            return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def clear_my_portfolio_trades() -> int:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute("DELETE FROM my_portfolio_trades")
+            return int(cur.rowcount)
     finally:
         conn.close()

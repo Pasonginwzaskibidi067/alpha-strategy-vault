@@ -34,6 +34,12 @@ const STATE = {
   exFxUserEdited: false,
   exHistYear: "recent_24",
   exHistSearch: "",
+  myPortfolioTrades: [],
+  myPortfolioPrices: null,
+  myPortfolioCustomPrices: {},
+  myPortfolioCompare: "none",
+  myPortfolioFilterType: "all",
+  myPortfolioFilterSearch: "",
   trackerTrackId: "kelly_hyper",
   trackerYear: "recent_24",
   trackerBucket: "all",
@@ -239,6 +245,10 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
         buildMultiStrategyPortfolio();
       }
+    }
+    if (view === "portfolio") {
+      if (!STATE.myPortfolioPrices) loadMyPortfolioPrices();
+      else renderMyPortfolio();
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -1679,6 +1689,7 @@ async function triggerFullSync(rerunBacktests = false) {
       loadRebalanceTracker(),
       refreshBrokerPlannerAfterSync(),
       refreshExnessPlannerAfterSync(),
+      loadMyPortfolioPrices(),
     ]);
     if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
       buildMultiStrategyPortfolio();
@@ -3287,6 +3298,7 @@ async function pollAutoSyncStatus() {
         loadRebalanceTracker(),
         refreshBrokerPlannerAfterSync(),
         refreshExnessPlannerAfterSync(),
+        loadMyPortfolioPrices(),
         loadCatalogPapers(),
       ]);
       if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
@@ -3688,6 +3700,8 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
     ]);
     loadRebalanceTracker();
     loadBrokerPlanner();
+    loadExnessPlanner();
+    initMyPortfolio();
     setInterval(() => {
       if (!document.hidden) pollAutoSyncStatus();
     }, 20000);
@@ -5433,4 +5447,997 @@ $("ex-hist-year")?.addEventListener("change", (e) => {
 $("ex-hist-search")?.addEventListener("input", (e) => {
   STATE.exHistSearch = e.target.value;
   renderExnessHistoryTable();
+});
+
+// ===========================================================================
+// Personal Portfolio & Holdings Tracker (Spot + Exness CFD + Live P&L)
+// ===========================================================================
+const MP_STORAGE_KEY = "alphavault_my_portfolio_v1";
+const MP_CUSTOM_PX_KEY = "alphavault_my_custom_px_v1";
+
+function _mpLoadLocal() {
+  try {
+    const raw = localStorage.getItem(MP_STORAGE_KEY);
+    STATE.myPortfolioTrades = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(STATE.myPortfolioTrades)) STATE.myPortfolioTrades = [];
+  } catch (_) {
+    STATE.myPortfolioTrades = [];
+  }
+  try {
+    const cpx = localStorage.getItem(MP_CUSTOM_PX_KEY);
+    STATE.myPortfolioCustomPrices = cpx ? JSON.parse(cpx) : {};
+    if (!STATE.myPortfolioCustomPrices || typeof STATE.myPortfolioCustomPrices !== "object") STATE.myPortfolioCustomPrices = {};
+  } catch (_) {
+    STATE.myPortfolioCustomPrices = {};
+  }
+}
+
+function _mpSaveLocal() {
+  try {
+    localStorage.setItem(MP_STORAGE_KEY, JSON.stringify(STATE.myPortfolioTrades || []));
+    localStorage.setItem(MP_CUSTOM_PX_KEY, JSON.stringify(STATE.myPortfolioCustomPrices || {}));
+  } catch (_) {}
+}
+
+function _mpTodayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function initMyPortfolio() {
+  _mpLoadLocal();
+  if ($("mp-date") && !$("mp-date").value) {
+    $("mp-date").value = _mpTodayStr();
+  }
+  _mpUpdateModeUI();
+  await loadMyPortfolioPrices();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      const res = await apiFetch("/api/my-portfolio/trades");
+      const dbTrades = res?.trades || [];
+      if (dbTrades.length > 0 && STATE.myPortfolioTrades.length === 0) {
+        STATE.myPortfolioTrades = dbTrades;
+        _mpSaveLocal();
+      } else if (STATE.myPortfolioTrades.length > 0 && dbTrades.length === 0) {
+        for (const t of STATE.myPortfolioTrades) {
+          await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
+        }
+      }
+    }
+  } catch (_) {}
+  renderMyPortfolio();
+}
+
+async function loadMyPortfolioPrices(forceRefresh = false) {
+  try {
+    const data = await apiFetch(forceRefresh ? "/api/portfolio-prices?refresh=1" : "/api/portfolio-prices");
+    STATE.myPortfolioPrices = data;
+    const dl = $("mp-ticker-list");
+    if (dl && data?.prices) {
+      const syms = Object.keys(data.prices).sort();
+      dl.innerHTML = syms.map((s) => `<option value="${s}">$${data.prices[s]}</option>`).join("");
+    }
+    if ($("mp-fx-chip") && data?.fx_usdthb) {
+      $("mp-fx-chip").textContent = `1 USD = ฿${fmtNum(data.fx_usdthb, 2)} • อัปเดตราคา ${data.as_of_date || "-"}`;
+    }
+    if ($("myport-sync-badge")) {
+      $("myport-sync-badge").textContent = `ราคาตลาด ณ ${data.as_of_date || "-"} • ${Object.keys(data.prices || {}).length} สินทรัพย์`;
+    }
+    if ($("myport-storage-badge")) {
+      $("myport-storage-badge").textContent = STATE.autoSyncStatus?.cloud_mode
+        ? "Cloud Auto-Save (เบราว์เซอร์ถาวร • สำรอง JSON ได้)"
+        : "SQLite + Browser Auto-Save";
+    }
+    renderMyPortfolio();
+  } catch (err) {
+    if ($("myport-sync-badge")) $("myport-sync-badge").textContent = `โหลดราคาไม่สำเร็จ: ${err.message}`;
+  }
+}
+
+function _mpGetContractSpec(ticker) {
+  const specs = STATE.myPortfolioPrices?.contract_specs || STATE.exnessPlan?.contract_specs_list?.reduce((a, r) => { a[r.ticker] = r; return a; }, {}) || {};
+  return specs[String(ticker || "").toUpperCase()] || null;
+}
+
+function _mpUpdateModeUI() {
+  const mode = $("mp-mode")?.value || "spot";
+  const cur = $("mp-input-currency")?.value || "USD";
+  document.querySelectorAll(".mp-cfd-only").forEach((el) => el.classList.toggle("hidden", mode !== "cfd"));
+  if ($("mp-cur-lbl")) $("mp-cur-lbl").textContent = cur;
+  if ($("mp-amount-label")) {
+    $("mp-amount-label").innerHTML = mode === "cfd"
+      ? `Margin ที่วาง (<span id="mp-cur-lbl">${cur}</span>)`
+      : `จำนวนเงินลงทุน / มูลค่า (<span id="mp-cur-lbl">${cur}</span>)`;
+  }
+  if ($("mp-qty-label")) {
+    $("mp-qty-label").textContent = mode === "cfd" ? "ขนาด Lot (Exness Lots)" : "จำนวนหุ้น / หน่วย (Shares)";
+  }
+}
+
+function _mpRecalcFromAmount() {
+  const mode = $("mp-mode")?.value || "spot";
+  const px = Number($("mp-price")?.value || 0);
+  const amtRaw = Number($("mp-amount")?.value || 0);
+  const cur = $("mp-input-currency")?.value || "USD";
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+  const usd = cur === "THB" ? amtRaw / fx : amtRaw;
+  if (px <= 0 || usd <= 0 || !$("mp-qty")) {
+    _mpUpdateFormPreview();
+    return;
+  }
+  if (mode === "cfd") {
+    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
+    const spec = _mpGetContractSpec(sym);
+    const accMult = ($("mp-account-type")?.value || "standard") === "cent" ? 0.01 : 1.0;
+    const rawLev = Math.max(1, Number($("mp-leverage")?.value || 200));
+    const maxLev = spec?.max_leverage ? Number(spec.max_leverage) : 2000;
+    const effLev = Math.min(rawLev, maxLev);
+    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+    const notional1 = spec?.quote_mode === "usd_base" ? cSize : cSize * px;
+    const lots = (usd * effLev) / Math.max(notional1, 1e-6);
+    $("mp-qty").value = lots.toFixed(4).replace(/\.?0+$/, "");
+  } else {
+    $("mp-qty").value = (usd / px).toFixed(4).replace(/\.?0+$/, "");
+  }
+  _mpUpdateFormPreview();
+}
+
+function _mpRecalcFromQty() {
+  const mode = $("mp-mode")?.value || "spot";
+  const px = Number($("mp-price")?.value || 0);
+  const qty = Number($("mp-qty")?.value || 0);
+  const cur = $("mp-input-currency")?.value || "USD";
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+  if (px <= 0 || qty <= 0 || !$("mp-amount")) {
+    _mpUpdateFormPreview();
+    return;
+  }
+  let usd = qty * px;
+  if (mode === "cfd") {
+    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
+    const spec = _mpGetContractSpec(sym);
+    const accMult = ($("mp-account-type")?.value || "standard") === "cent" ? 0.01 : 1.0;
+    const rawLev = Math.max(1, Number($("mp-leverage")?.value || 200));
+    const maxLev = spec?.max_leverage ? Number(spec.max_leverage) : 2000;
+    const effLev = Math.min(rawLev, maxLev);
+    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+    const notional1 = spec?.quote_mode === "usd_base" ? cSize : cSize * px;
+    usd = (qty * notional1) / effLev;
+  }
+  const out = cur === "THB" ? usd * fx : usd;
+  $("mp-amount").value = (Math.round(out * 100) / 100);
+  _mpUpdateFormPreview();
+}
+
+function _mpUpdateFormPreview() {
+  const el = $("mp-form-preview");
+  if (!el) return;
+  const px = Number($("mp-price")?.value || 0);
+  const qty = Number($("mp-qty")?.value || 0);
+  const fee = Number($("mp-fee")?.value || 0);
+  const mode = $("mp-mode")?.value || "spot";
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+  if (px <= 0 || qty <= 0) {
+    el.textContent = "กรอกราคา + จำนวนเงิน (หรือจำนวนหน่วย/Lot) เพื่อดูมูลค่าคำนวณก่อนบันทึก";
+    return;
+  }
+  if (mode === "cfd") {
+    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
+    const spec = _mpGetContractSpec(sym);
+    const accMult = ($("mp-account-type")?.value || "standard") === "cent" ? 0.01 : 1.0;
+    const rawLev = Math.max(1, Number($("mp-leverage")?.value || 200));
+    const effLev = spec?.max_leverage ? Math.min(rawLev, Number(spec.max_leverage)) : rawLev;
+    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+    const notional = (spec?.quote_mode === "usd_base" ? cSize : cSize * px) * qty;
+    const marginUsd = notional / effLev;
+    el.innerHTML = `ตัวอย่างคำสั่ง Exness: <strong>${qty} Lots</strong> • Notional <strong>$${notional.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong> • Margin ใช้จริง <strong>$${marginUsd.toFixed(2)} (฿${Math.round(marginUsd * fx).toLocaleString()})</strong> @ 1:${effLev} • ค่าคอม $${fee.toFixed(2)}`;
+  } else {
+    const usd = px * qty;
+    el.innerHTML = `ตัวอย่างรายการ Spot: <strong>${qty} หน่วย</strong> @ <strong>$${px}</strong> = <strong>$${usd.toLocaleString(undefined, { maximumFractionDigits: 2 })} (฿${Math.round(usd * fx).toLocaleString()})</strong> • รวมค่าคอมทั้งหมด <strong>$${(usd + fee).toFixed(2)}</strong>`;
+  }
+}
+
+async function fetchMyPortfolioTickerQuote(overrideTicker) {
+  const sym = (overrideTicker || $("mp-ticker")?.value || "").trim().toUpperCase();
+  if (!sym) return;
+  const btn = $("btn-mp-fetch-quote");
+  if (btn && !btn.dataset.origText) btn.dataset.origText = btn.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳...";
+  }
+  try {
+    const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
+    if (q?.price > 0) {
+      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, fx_usdthb: 34.5 };
+      STATE.myPortfolioPrices.prices[sym] = q.price;
+      if (q.prev_close) STATE.myPortfolioPrices.prev_prices[sym] = q.prev_close;
+      if (q.day_chg_pct !== undefined) STATE.myPortfolioPrices.day_chg_pct[sym] = q.day_chg_pct;
+      if ($("mp-price")) {
+        $("mp-price").value = q.price;
+        if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
+        else if (Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+      }
+      if (!overrideTicker) showToast(`ดึงราคาล่าสุด ${sym} = $${q.price} (${fmtSigned(q.day_chg_pct, 2, "%")} วันนี้)`);
+      renderMyPortfolio();
+    }
+  } catch (err) {
+    if (!overrideTicker) showToast(`ไม่พบราคา ${sym}: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.origText || "🔍 ราคาล่าสุด";
+    }
+  }
+}
+
+function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
+  const prices = priceData?.prices || {};
+  const chgMap = priceData?.day_chg_pct || {};
+  const fx = Number(priceData?.fx_usdthb || 34.5);
+
+  const sorted = (trades || []).slice().sort((a, b) => {
+    const d = String(a.trade_date || "").localeCompare(String(b.trade_date || ""));
+    if (d !== 0) return d;
+    return String(a.created_at || "").localeCompare(String(b.created_at || ""));
+  });
+
+  const positions = {};
+  const realizedByTicker = {};
+  const enrichedTrades = [];
+  let totalRealizedUsd = 0.0;
+  let totalFeesAllUsd = 0.0;
+
+  for (const t of sorted) {
+    const sym = String(t.ticker || "").trim().toUpperCase();
+    const mode = String(t.mode || "spot").toLowerCase();
+    const action = String(t.action || "BUY").toUpperCase();
+    const px = Number(t.price || 0);
+    const qty = Number(t.qty || 0);
+    const fee = Number(t.fee_usd || 0);
+    const swap = Number(t.swap_usd || 0);
+    const accType = String(t.account_type || "standard").toLowerCase();
+    const lev = Math.max(1, Number(t.leverage || 200));
+
+    totalFeesAllUsd += fee;
+    let tradeRealized = null;
+
+    if (mode === "cfd") {
+      const spec = _mpGetContractSpec(sym);
+      const accMult = accType === "cent" ? 0.01 : 1.0;
+      const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+      const effLev = spec?.max_leverage ? Math.min(lev, Number(spec.max_leverage)) : lev;
+      const sideTarget = action === "SHORT" ? "SHORT" : "BUY";
+      const buyKey = `cfd:${sym}:BUY:${accType}`;
+      const shortKey = `cfd:${sym}:SHORT:${accType}`;
+
+      if (action === "BUY" || action === "SHORT") {
+        const key = action === "SHORT" ? shortKey : buyKey;
+        if (!positions[key]) {
+          positions[key] = {
+            key, ticker: sym, mode: "cfd", side: sideTarget, account_type: accType, leverage: effLev,
+            contract_eff: cSize, quote_mode: spec?.quote_mode || "usd_quote",
+            qty: 0.0, weighted_px_sum: 0.0, avg_cost: 0.0, fees_open: 0.0, swaps_open: 0.0,
+            first_date: t.trade_date, trades_count: 0,
+          };
+        }
+        const pos = positions[key];
+        pos.qty += qty;
+        pos.weighted_px_sum += qty * px;
+        pos.avg_cost = pos.qty > 0 ? pos.weighted_px_sum / pos.qty : px;
+        pos.fees_open += fee;
+        pos.swaps_open += swap;
+        pos.leverage = effLev;
+        pos.trades_count += 1;
+      } else if (action === "SELL") {
+        const pos = positions[buyKey]?.qty > 1e-8 ? positions[buyKey] : (positions[shortKey]?.qty > 1e-8 ? positions[shortKey] : null);
+        if (pos && pos.qty > 1e-8) {
+          const closeQty = Math.min(qty, pos.qty);
+          const dir = pos.side === "BUY" ? 1 : -1;
+          const usdPer1Pt = pos.quote_mode === "usd_base" ? (pos.contract_eff / Math.max(px, 1e-6)) : pos.contract_eff;
+          const grossRealized = (px - pos.avg_cost) * dir * closeQty * usdPer1Pt;
+          const feeShare = pos.fees_open * (closeQty / pos.qty);
+          const swapShare = pos.swaps_open * (closeQty / pos.qty);
+          tradeRealized = grossRealized - feeShare - fee - swapShare - swap;
+          totalRealizedUsd += tradeRealized;
+          realizedByTicker[sym] = (realizedByTicker[sym] || 0.0) + tradeRealized;
+          pos.qty -= closeQty;
+          pos.weighted_px_sum = pos.avg_cost * pos.qty;
+          pos.fees_open = Math.max(0.0, pos.fees_open - feeShare);
+          pos.swaps_open = Math.max(0.0, pos.swaps_open - swapShare);
+        }
+      }
+    } else {
+      const key = `spot:${sym}`;
+      if (!positions[key]) {
+        positions[key] = {
+          key, ticker: sym, mode: "spot", side: "BUY",
+          qty: 0.0, cost_basis_usd: 0.0, avg_cost: 0.0, fees_open: 0.0, swaps_open: 0.0,
+          first_date: t.trade_date, trades_count: 0,
+        };
+      }
+      const pos = positions[key];
+      if (action === "BUY") {
+        pos.qty += qty;
+        pos.cost_basis_usd += qty * px;
+        pos.avg_cost = pos.qty > 0 ? pos.cost_basis_usd / pos.qty : px;
+        pos.fees_open += fee;
+        pos.trades_count += 1;
+      } else if (action === "SELL" && pos.qty > 1e-8) {
+        const sellQty = Math.min(qty, pos.qty);
+        const grossRealized = (px - pos.avg_cost) * sellQty;
+        const feeShare = pos.fees_open * (sellQty / pos.qty);
+        tradeRealized = grossRealized - feeShare - fee;
+        totalRealizedUsd += tradeRealized;
+        realizedByTicker[sym] = (realizedByTicker[sym] || 0.0) + tradeRealized;
+        pos.qty -= sellQty;
+        pos.cost_basis_usd = pos.avg_cost * pos.qty;
+        pos.fees_open = Math.max(0.0, pos.fees_open - feeShare);
+      }
+    }
+
+    enrichedTrades.push({ ...t, realized_pnl_usd: tradeRealized });
+  }
+
+  const holdings = [];
+  let totalMarketUsd = 0.0;
+  let totalCostUsd = 0.0;
+  let totalUnrealizedGrossUsd = 0.0;
+  let totalUnrealizedNetUsd = 0.0;
+  let totalOpenFeesUsd = 0.0;
+  let totalDayChgUsd = 0.0;
+
+  for (const pos of Object.values(positions)) {
+    if (pos.qty <= 1e-7) continue;
+    const sym = pos.ticker;
+    const hasCustom = customPrices[sym] !== undefined && Number(customPrices[sym]) > 0;
+    const curPx = hasCustom ? Number(customPrices[sym]) : (prices[sym] !== undefined ? Number(prices[sym]) : pos.avg_cost);
+    const dayPct = chgMap[sym] !== undefined ? Number(chgMap[sym]) : 0.0;
+    const dir = pos.side === "SHORT" ? -1 : 1;
+    const priceChgPct = pos.avg_cost > 0 ? ((curPx / pos.avg_cost) - 1.0) * 100.0 * dir : 0.0;
+
+    let costUsd = 0.0;
+    let marketUsd = 0.0;
+    let grossUnrUsd = 0.0;
+    let notionalUsd = 0.0;
+    let dayChgUsd = 0.0;
+
+    if (pos.mode === "cfd") {
+      const notionalNow = (pos.quote_mode === "usd_base" ? pos.contract_eff : pos.contract_eff * curPx) * pos.qty;
+      const marginNow = notionalNow / Math.max(1, pos.leverage);
+      const usdPer1Pt = pos.quote_mode === "usd_base" ? (pos.contract_eff / Math.max(curPx, 1e-6)) : pos.contract_eff;
+      grossUnrUsd = (curPx - pos.avg_cost) * dir * pos.qty * usdPer1Pt;
+      costUsd = marginNow;
+      marketUsd = marginNow + grossUnrUsd - pos.fees_open - pos.swaps_open;
+      notionalUsd = notionalNow;
+      const prevPxEst = curPx / (1.0 + dayPct / 100.0);
+      dayChgUsd = (curPx - prevPxEst) * dir * pos.qty * usdPer1Pt;
+    } else {
+      costUsd = pos.cost_basis_usd;
+      marketUsd = pos.qty * curPx;
+      grossUnrUsd = marketUsd - costUsd;
+      notionalUsd = marketUsd;
+      dayChgUsd = marketUsd - marketUsd / (1.0 + dayPct / 100.0);
+    }
+
+    const netUnrUsd = grossUnrUsd - pos.fees_open - (pos.swaps_open || 0.0);
+    const netPct = costUsd > 0 ? (netUnrUsd / costUsd) * 100.0 : 0.0;
+
+    totalCostUsd += costUsd;
+    totalMarketUsd += marketUsd;
+    totalUnrealizedGrossUsd += grossUnrUsd;
+    totalUnrealizedNetUsd += netUnrUsd;
+    totalOpenFeesUsd += pos.fees_open;
+    totalDayChgUsd += dayChgUsd;
+
+    holdings.push({
+      ...pos,
+      current_px: curPx,
+      has_custom_px: hasCustom,
+      day_chg_pct: dayPct,
+      price_chg_pct: priceChgPct,
+      cost_usd: costUsd,
+      cost_thb: costUsd * fx,
+      market_usd: marketUsd,
+      market_thb: marketUsd * fx,
+      notional_usd: notionalUsd,
+      gross_unrealized_usd: grossUnrUsd,
+      net_unrealized_usd: netUnrUsd,
+      net_unrealized_thb: netUnrUsd * fx,
+      net_pct: netPct,
+      day_chg_usd: dayChgUsd,
+      day_chg_thb: dayChgUsd * fx,
+      realized_usd: realizedByTicker[sym] || 0.0,
+    });
+  }
+
+  for (const h of holdings) {
+    h.weight_pct = totalMarketUsd > 0 ? (Math.max(0, h.market_usd) / totalMarketUsd) * 100.0 : 0.0;
+  }
+  holdings.sort((a, b) => b.market_usd - a.market_usd);
+
+  const totalNetAllPnlUsd = totalUnrealizedNetUsd + totalRealizedUsd;
+  const totalUnrPct = totalCostUsd > 0 ? (totalUnrealizedNetUsd / totalCostUsd) * 100.0 : 0.0;
+  const totalDayPct = (totalMarketUsd - totalDayChgUsd) > 0 ? (totalDayChgUsd / (totalMarketUsd - totalDayChgUsd)) * 100.0 : 0.0;
+
+  return {
+    fx,
+    holdings,
+    trades: enrichedTrades.reverse(),
+    realizedByTicker,
+    summary: {
+      total_market_usd: totalMarketUsd,
+      total_market_thb: totalMarketUsd * fx,
+      total_cost_usd: totalCostUsd,
+      total_cost_thb: totalCostUsd * fx,
+      total_unrealized_net_usd: totalUnrealizedNetUsd,
+      total_unrealized_net_thb: totalUnrealizedNetUsd * fx,
+      total_unrealized_pct: totalUnrPct,
+      total_realized_usd: totalRealizedUsd,
+      total_realized_thb: totalRealizedUsd * fx,
+      total_net_pnl_usd: totalNetAllPnlUsd,
+      total_net_pnl_thb: totalNetAllPnlUsd * fx,
+      total_day_chg_usd: totalDayChgUsd,
+      total_day_chg_thb: totalDayChgUsd * fx,
+      total_day_chg_pct: totalDayPct,
+      total_fees_all_usd: totalFeesAllUsd,
+      total_fees_all_thb: totalFeesAllUsd * fx,
+      open_count: holdings.length,
+    },
+  };
+}
+
+function _mpGetCompareTargetMap(compareId) {
+  if (!compareId || compareId === "none") return {};
+  if (compareId === "exness_nexus") {
+    const pos = STATE.exnessNexusReport?.live_positions || [];
+    const m = {};
+    for (const p of pos) m[String(p.ticker).toUpperCase()] = Number(p.weight_pct || 0);
+    return m;
+  }
+  if (compareId === "all_weather") {
+    const al = STATE.allWeatherReport?.allocations || [];
+    const m = {};
+    for (const a of al) m[String(a.ticker).toUpperCase()] = Number(a.dynamic_cash_pct || 0);
+    return m;
+  }
+  const tr = STATE.rebalanceTracker?.tracks?.[compareId];
+  const row = tr?.monthly_tracker?.monthly_ledger?.[0];
+  const m = {};
+  if (row?.active_holdings) {
+    for (const h of row.active_holdings) m[String(h.ticker).toUpperCase()] = Number(h.weight_pct || 0);
+  }
+  return m;
+}
+
+function renderMyPortfolio() {
+  const analytics = computeMyPortfolioAnalytics(
+    STATE.myPortfolioTrades,
+    STATE.myPortfolioPrices,
+    STATE.myPortfolioCustomPrices
+  );
+  const s = analytics.summary;
+  const fx = analytics.fx;
+
+  if ($("nav-portfolio-count")) {
+    $("nav-portfolio-count").textContent = String(s.open_count);
+  }
+
+  const kpiEl = $("myport-kpi-grid");
+  if (kpiEl) {
+    const kpis = [
+      [
+        "มูลค่าพอร์ตปัจจุบัน (Market Value)",
+        `$${s.total_market_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `≈ ฿${Math.round(s.total_market_thb).toLocaleString()} • ถืออยู่ ${s.open_count} รายการ`,
+        "text-cyan",
+      ],
+      [
+        "เงินต้นลงทุนสุทธิ (Cost / Margin)",
+        `$${s.total_cost_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `≈ ฿${Math.round(s.total_cost_thb).toLocaleString()} • 1 USD = ฿${fx.toFixed(2)}`,
+        "",
+      ],
+      [
+        "กำไร / ขาดทุนที่ถืออยู่ (Unrealized Net)",
+        `${s.total_unrealized_net_usd >= 0 ? "+" : "-"}$${Math.abs(s.total_unrealized_net_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${fmtSigned(s.total_unrealized_pct, 2, "%")})`,
+        `≈ ${s.total_unrealized_net_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(s.total_unrealized_net_thb)).toLocaleString()} (หักค่าคอมแล้ว)`,
+        s.total_unrealized_net_usd >= 0 ? "text-emerald" : "text-rose",
+      ],
+      [
+        "กำไร / ขาดทุนที่ขายรับรู้แล้ว (Realized)",
+        `${s.total_realized_usd >= 0 ? "+" : "-"}$${Math.abs(s.total_realized_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `≈ ${s.total_realized_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(s.total_realized_thb)).toLocaleString()} • รวมสุทธิทั้งพอร์ต ${s.total_net_pnl_usd >= 0 ? "+" : "-"}$${Math.abs(s.total_net_pnl_usd).toFixed(2)}`,
+        s.total_realized_usd >= 0 ? "text-emerald" : "text-rose",
+      ],
+      [
+        "การเปลี่ยนแปลงวันนี้ (Today 1D)",
+        `${s.total_day_chg_usd >= 0 ? "+" : "-"}$${Math.abs(s.total_day_chg_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${fmtSigned(s.total_day_chg_pct, 2, "%")})`,
+        `≈ ${s.total_day_chg_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(s.total_day_chg_thb)).toLocaleString()} เทียบราคาปิดก่อนหน้า`,
+        s.total_day_chg_usd >= 0 ? "text-emerald" : "text-rose",
+      ],
+      [
+        "ค่าคอมมิชชันสะสมทั้งหมด (Commissions)",
+        `$${s.total_fees_all_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `≈ ฿${Math.round(s.total_fees_all_thb).toLocaleString()} • จาก ${(STATE.myPortfolioTrades || []).length} รายการ`,
+        "text-amber",
+      ],
+    ];
+    kpiEl.innerHTML = kpis.map(([lbl, val, sub, cls]) => `
+      <div class="kpi-card">
+        <div class="kpi-label">${lbl}</div>
+        <div class="kpi-value ${cls}" style="font-size:18px;">${val}</div>
+        <div class="kpi-sub">${sub}</div>
+      </div>
+    `).join("");
+  }
+
+  const hTbl = $("myport-holdings-table");
+  const targetMap = _mpGetCompareTargetMap(STATE.myPortfolioCompare);
+  const showTarget = STATE.myPortfolioCompare && STATE.myPortfolioCompare !== "none";
+  if (hTbl) {
+    if (!analytics.holdings.length) {
+      hTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:24px;">ยังไม่มีสินทรัพย์ที่ถืออยู่ — กรอกฟอร์มด้านบนเพื่อเพิ่มรายการ หรือกดปุ่ม <strong>✨ โหลดตัวอย่าง</strong> เพื่อทดลองใช้งาน</td></tr></tbody>`;
+    } else {
+      hTbl.innerHTML = `
+        <thead>
+          <tr>
+            <th>สินทรัพย์</th>
+            <th class="num">จำนวน / Lot</th>
+            <th class="num">ราคาซื้อเฉลี่ย</th>
+            <th class="num">ราคาตลาดล่าสุด</th>
+            <th class="num">เปลี่ยนจากทุน</th>
+            <th class="num">วันนี้ (1D)</th>
+            <th class="num">เงินลงทุน (Cost)</th>
+            <th class="num">มูลค่าปัจจุบัน</th>
+            <th class="num">ค่าคอม</th>
+            <th class="num">P&amp;L สุทธิ</th>
+            <th class="num">สัดส่วน</th>
+            ${showTarget ? `<th class="num">เทียบเป้า (Drift)</th>` : ""}
+            <th>จัดการ</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${analytics.holdings.map((h) => {
+            const qtyTxt = h.mode === "cfd"
+              ? `${Number(h.qty).toFixed(2)} Lots<div style="font-size:10px;color:var(--text-dim);">${h.account_type === "cent" ? "Cent" : "Std"} 1:${h.leverage}</div>`
+              : `${Number(h.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
+            const modeBadge = h.mode === "cfd"
+              ? `<span class="${h.side === "SHORT" ? "dir-badge-sell" : "dir-badge-buy"}">${h.side === "SHORT" ? "CFD SELL" : "CFD BUY"}</span>`
+              : `<span class="badge badge-pass">SPOT</span>`;
+            const targetW = targetMap[h.ticker] || 0;
+            const driftVal = h.weight_pct - targetW;
+            const driftCol = Math.abs(driftVal) <= 2 ? "text-emerald" : (driftVal > 0 ? "text-amber" : "text-cyan");
+            return `
+              <tr>
+                <td>
+                  <strong>${h.ticker}</strong> ${modeBadge}
+                  <div style="font-size:10px;color:var(--text-dim);">ถือตั้งแต่ ${h.first_date || "-"}${h.has_custom_px ? " • ราคาที่กรอกเอง" : ""}</div>
+                </td>
+                <td class="num">${qtyTxt}</td>
+                <td class="num">$${fmtExPx(h.avg_cost, h.avg_cost < 10 ? 4 : 2)}</td>
+                <td class="num">
+                  <strong>$${fmtExPx(h.current_px, h.current_px < 10 ? 4 : 2)}</strong>
+                  <button type="button" class="btn btn-ghost btn-xs" title="แก้ไขราคาปัจจุบันเอง" onclick="editCustomPortfolioPrice('${h.ticker}', ${h.current_px})" style="padding:1px 5px;margin-left:3px;">✏️</button>
+                </td>
+                <td class="num ${h.price_chg_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(h.price_chg_pct, 2, "%")}</strong></td>
+                <td class="num ${h.day_chg_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(h.day_chg_pct, 2, "%")}</td>
+                <td class="num">$${h.cost_usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}<div style="font-size:10px;color:var(--text-dim);">฿${Math.round(h.cost_thb).toLocaleString()}</div></td>
+                <td class="num"><strong>$${h.market_usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><div style="font-size:10px;color:var(--text-dim);">฿${Math.round(h.market_thb).toLocaleString()}</div></td>
+                <td class="num text-amber">$${h.fees_open.toFixed(2)}</td>
+                <td class="num ${h.net_unrealized_usd >= 0 ? "text-emerald" : "text-rose"}">
+                  <strong>${h.net_unrealized_usd >= 0 ? "+" : "-"}$${Math.abs(h.net_unrealized_usd).toFixed(2)}</strong>
+                  <div style="font-size:10px;">${fmtSigned(h.net_pct, 2, "%")} • ${h.net_unrealized_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(h.net_unrealized_thb)).toLocaleString()}</div>
+                </td>
+                <td class="num"><strong>${h.weight_pct.toFixed(1)}%</strong></td>
+                ${showTarget ? `<td class="num ${driftCol}">เป้า ${targetW.toFixed(1)}%<div style="font-size:10px;">${fmtSigned(driftVal, 1, "%")}</div></td>` : ""}
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-outline btn-xs" onclick="prefillMyPortfolioTrade('${h.ticker}', '${h.mode}', '${h.side === "SHORT" ? "SHORT" : "BUY"}', ${h.current_px})">+</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" onclick="prefillMyPortfolioTrade('${h.ticker}', '${h.mode}', 'SELL', ${h.current_px}, ${h.qty})">ขาย</button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      `;
+    }
+  }
+
+  const lTbl = $("myport-trades-table");
+  if (lTbl) {
+    const fType = STATE.myPortfolioFilterType || "all";
+    const fq = (STATE.myPortfolioFilterSearch || "").trim().toUpperCase();
+    const filtered = analytics.trades.filter((t) => {
+      if (fType === "cfd" && t.mode !== "cfd") return false;
+      if (fType !== "all" && fType !== "cfd" && t.action !== fType) return false;
+      if (fq && !(`${t.ticker} ${t.note || ""}`.toUpperCase().includes(fq))) return false;
+      return true;
+    });
+    if (!filtered.length) {
+      lTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:18px;">ไม่มีรายการประวัติ</td></tr></tbody>`;
+    } else {
+      lTbl.innerHTML = `
+        <thead>
+          <tr>
+            <th>วันที่</th>
+            <th>ตลาด / ฝั่ง</th>
+            <th>สินทรัพย์</th>
+            <th class="num">ราคา</th>
+            <th class="num">จำนวน / Lot</th>
+            <th class="num">ยอดเงิน ($)</th>
+            <th class="num">ค่าคอม ($)</th>
+            <th class="num">Realized P&amp;L</th>
+            <th>หมายเหตุ</th>
+            <th>จัดการ</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered.map((t) => {
+            const actCls = t.action === "BUY" ? "dir-badge-buy" : "dir-badge-sell";
+            const rl = t.realized_pnl_usd;
+            const rlHtml = rl === null || rl === undefined
+              ? `<span style="color:var(--text-dim);">-</span>`
+              : `<strong class="${rl >= 0 ? "text-emerald" : "text-rose"}">${rl >= 0 ? "+" : "-"}$${Math.abs(rl).toFixed(2)}</strong>`;
+            return `
+              <tr>
+                <td class="num" style="white-space:nowrap;">${t.trade_date}</td>
+                <td><span class="${actCls}">${t.mode === "cfd" ? `CFD ${t.action}` : t.action}</span></td>
+                <td><strong>${t.ticker}</strong></td>
+                <td class="num">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>
+                <td class="num">${t.mode === "cfd" ? `${Number(t.qty).toFixed(2)} Lots` : Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                <td class="num">$${Number(t.amount_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                <td class="num text-amber">$${Number(t.fee_usd || 0).toFixed(2)}</td>
+                <td class="num">${rlHtml}</td>
+                <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${t.note || "-"}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="editMyPortfolioTrade('${t.trade_id}')">แก้</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteMyPortfolioTrade('${t.trade_id}')">ลบ</button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      `;
+    }
+  }
+
+  if ($("myport-alloc-chip")) {
+    $("myport-alloc-chip").textContent = `${analytics.holdings.length} Holdings • $${Math.round(s.total_market_usd).toLocaleString()}`;
+  }
+  if ($("myport-pnl-chip")) {
+    $("myport-pnl-chip").textContent = `รวมสุทธิ ${s.total_net_pnl_usd >= 0 ? "+" : "-"}$${Math.abs(s.total_net_pnl_usd).toFixed(2)}`;
+  }
+
+  requestAnimationFrame(() => {
+    const chAlloc = getOrCreateChart("chart-myport-alloc");
+    if (chAlloc) {
+      if (!analytics.holdings.length) {
+        chAlloc.clear();
+      } else {
+        chAlloc.setOption({
+          backgroundColor: "transparent",
+          tooltip: { trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 }, formatter: (p) => `${p.name}: <strong>${Number(p.percent).toFixed(1)}%</strong> ($${Number(p.value).toLocaleString(undefined, { maximumFractionDigits: 2 })})` },
+          legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+          series: [{
+            type: "pie",
+            radius: ["44%", "74%"],
+            center: ["35%", "50%"],
+            label: { show: false },
+            data: analytics.holdings.map((h) => ({ name: `${h.ticker} (${h.mode === "cfd" ? h.side : "SPOT"})`, value: Math.max(0.01, Number(h.market_usd.toFixed(2))) })),
+          }],
+        }, true);
+        chAlloc.resize();
+      }
+    }
+
+    const chPnl = getOrCreateChart("chart-myport-pnl");
+    if (chPnl) {
+      const symsSet = Array.from(new Set([...analytics.holdings.map((h) => h.ticker), ...Object.keys(analytics.realizedByTicker)]));
+      if (!symsSet.length) {
+        chPnl.clear();
+      } else {
+        const pnlSeries = symsSet.map((sym) => {
+          const unr = analytics.holdings.filter((h) => h.ticker === sym).reduce((acc, h) => acc + h.net_unrealized_usd, 0);
+          const rl = analytics.realizedByTicker[sym] || 0;
+          return { sym, val: Number((unr + rl).toFixed(2)) };
+        });
+        chPnl.setOption({
+          backgroundColor: "transparent",
+          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 }, formatter: (ps) => `${ps[0].name}: <strong>${ps[0].value >= 0 ? "+" : "-"}$${Math.abs(ps[0].value).toFixed(2)}</strong>` },
+          grid: { left: 52, right: 16, top: 18, bottom: 28 },
+          xAxis: { type: "category", data: pnlSeries.map((x) => x.sym), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+          yAxis: { type: "value", splitLine: { lineStyle: { color: "#1e293b" } }, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` } },
+          series: [{
+            type: "bar",
+            barMaxWidth: 32,
+            data: pnlSeries.map((x) => ({
+              value: x.val,
+              itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] },
+            })),
+          }],
+        }, true);
+        chPnl.resize();
+      }
+    }
+  });
+}
+
+function _mpResetForm() {
+  if ($("mp-edit-id")) $("mp-edit-id").value = "";
+  if ($("mp-form-title")) $("mp-form-title").textContent = "➕ บันทึกรายการซื้อ / ขายสินทรัพย์เข้าพอร์ต";
+  if ($("btn-mp-save-trade")) $("btn-mp-save-trade").textContent = "+ บันทึกรายการเข้าพอร์ต";
+  $("btn-mp-cancel-edit")?.classList.add("hidden");
+  if ($("mp-amount")) $("mp-amount").value = "";
+  if ($("mp-qty")) $("mp-qty").value = "";
+  if ($("mp-fee")) $("mp-fee").value = "0";
+  if ($("mp-swap")) $("mp-swap").value = "0";
+  if ($("mp-note")) $("mp-note").value = "";
+  _mpUpdateFormPreview();
+}
+
+async function saveMyPortfolioTrade() {
+  const ticker = ($("mp-ticker")?.value || "").trim().toUpperCase();
+  const mode = $("mp-mode")?.value || "spot";
+  const action = $("mp-action")?.value || "BUY";
+  const trade_date = $("mp-date")?.value || _mpTodayStr();
+  const price = Number($("mp-price")?.value || 0);
+  const qty = Number($("mp-qty")?.value || 0);
+  const fee_usd = Math.max(0, Number($("mp-fee")?.value || 0));
+  const swap_usd = Number($("mp-swap")?.value || 0);
+  const account_type = $("mp-account-type")?.value || "standard";
+  const leverage = Math.max(1, Number($("mp-leverage")?.value || 200));
+  const note = ($("mp-note")?.value || "").trim();
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+
+  if (!ticker || price <= 0 || qty <= 0) {
+    showToast("กรุณากรอกชื่อสินทรัพย์ ราคา และจำนวนเงิน/จำนวนหน่วยให้ครบ");
+    return;
+  }
+
+  let amount_usd = price * qty;
+  if (mode === "cfd") {
+    const spec = _mpGetContractSpec(ticker);
+    const accMult = account_type === "cent" ? 0.01 : 1.0;
+    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+    const effLev = spec?.max_leverage ? Math.min(leverage, Number(spec.max_leverage)) : leverage;
+    const notional = (spec?.quote_mode === "usd_base" ? cSize : cSize * price) * qty;
+    amount_usd = notional / effLev;
+  } else if ($("mp-input-currency")?.value === "THB" && Number($("mp-amount")?.value || 0) > 0) {
+    amount_usd = Number($("mp-amount").value) / fx;
+  }
+
+  const editId = ($("mp-edit-id")?.value || "").trim();
+  const existing = editId ? STATE.myPortfolioTrades.find((x) => x.trade_id === editId) : null;
+  const trade = {
+    trade_id: editId || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ticker,
+    mode,
+    action,
+    trade_date,
+    price,
+    qty,
+    amount_usd: Number(amount_usd.toFixed(4)),
+    fee_usd,
+    swap_usd,
+    account_type,
+    leverage,
+    note,
+    created_at: existing?.created_at || new Date().toISOString(),
+  };
+
+  if (existing) {
+    STATE.myPortfolioTrades = STATE.myPortfolioTrades.map((x) => (x.trade_id === editId ? trade : x));
+  } else {
+    STATE.myPortfolioTrades.push(trade);
+  }
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(trade) });
+    }
+  } catch (_) {}
+
+  _mpResetForm();
+  renderMyPortfolio();
+  if (!STATE.myPortfolioPrices?.prices?.[ticker]) {
+    fetchMyPortfolioTickerQuote(ticker);
+  }
+  showToast(existing ? `อัปเดตรายการ ${ticker} เรียบร้อย` : `บันทึก ${action} ${ticker} เข้าพอร์ตแล้ว`);
+}
+
+window.editMyPortfolioTrade = (tradeId) => {
+  const t = STATE.myPortfolioTrades.find((x) => x.trade_id === tradeId);
+  if (!t) return;
+  if ($("mp-edit-id")) $("mp-edit-id").value = t.trade_id;
+  if ($("mp-mode")) $("mp-mode").value = t.mode || "spot";
+  _mpUpdateModeUI();
+  if ($("mp-action")) $("mp-action").value = t.action || "BUY";
+  if ($("mp-ticker")) $("mp-ticker").value = t.ticker;
+  if ($("mp-date")) $("mp-date").value = t.trade_date || _mpTodayStr();
+  if ($("mp-price")) $("mp-price").value = t.price;
+  if ($("mp-input-currency")) $("mp-input-currency").value = "USD";
+  if ($("mp-amount")) $("mp-amount").value = t.amount_usd;
+  if ($("mp-qty")) $("mp-qty").value = t.qty;
+  if ($("mp-fee")) $("mp-fee").value = t.fee_usd || 0;
+  if ($("mp-account-type")) $("mp-account-type").value = t.account_type || "standard";
+  if ($("mp-leverage")) $("mp-leverage").value = t.leverage || 200;
+  if ($("mp-swap")) $("mp-swap").value = t.swap_usd || 0;
+  if ($("mp-note")) $("mp-note").value = t.note || "";
+  if ($("mp-form-title")) $("mp-form-title").textContent = `✏️ แก้ไขรายการ ${t.ticker} (${t.trade_date})`;
+  if ($("btn-mp-save-trade")) $("btn-mp-save-trade").textContent = "✓ บันทึกการแก้ไข";
+  $("btn-mp-cancel-edit")?.classList.remove("hidden");
+  _mpUpdateFormPreview();
+  $("myport-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+window.deleteMyPortfolioTrade = async (tradeId) => {
+  STATE.myPortfolioTrades = STATE.myPortfolioTrades.filter((x) => x.trade_id !== tradeId);
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch(`/api/my-portfolio/trades/${encodeURIComponent(tradeId)}`, { method: "DELETE" });
+    }
+  } catch (_) {}
+  renderMyPortfolio();
+  showToast("ลบรายการออกจากพอร์ตแล้ว");
+};
+
+window.prefillMyPortfolioTrade = (ticker, mode, action, px, qty) => {
+  _mpResetForm();
+  if ($("mp-mode")) $("mp-mode").value = mode || "spot";
+  _mpUpdateModeUI();
+  if ($("mp-action")) $("mp-action").value = action || "BUY";
+  if ($("mp-ticker")) $("mp-ticker").value = ticker;
+  if ($("mp-date")) $("mp-date").value = _mpTodayStr();
+  if ($("mp-price")) $("mp-price").value = px || "";
+  if (qty && $("mp-qty")) {
+    $("mp-qty").value = qty;
+    _mpRecalcFromQty();
+  }
+  $("myport-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+window.editCustomPortfolioPrice = (ticker, curPx) => {
+  const val = window.prompt(`กรอกราคาตลาดปัจจุบัน (USD) สำหรับ ${ticker} (เว้นว่างเพื่อใช้ราคาอัตโนมัติ):`, String(curPx || ""));
+  if (val === null) return;
+  if (val.trim() === "") {
+    delete STATE.myPortfolioCustomPrices[ticker];
+  } else {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) {
+      showToast("กรุณากรอกตัวเลขราคาที่มากกว่า 0");
+      return;
+    }
+    STATE.myPortfolioCustomPrices[ticker] = num;
+  }
+  _mpSaveLocal();
+  renderMyPortfolio();
+};
+
+$("mp-mode")?.addEventListener("change", () => {
+  _mpUpdateModeUI();
+  _mpRecalcFromAmount();
+});
+$("mp-input-currency")?.addEventListener("change", () => {
+  _mpUpdateModeUI();
+  _mpRecalcFromQty();
+});
+$("mp-amount")?.addEventListener("input", _mpRecalcFromAmount);
+$("mp-qty")?.addEventListener("input", _mpRecalcFromQty);
+["mp-price", "mp-fee", "mp-leverage", "mp-account-type"].forEach((id) => {
+  $(id)?.addEventListener("input", () => {
+    if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
+    else _mpUpdateFormPreview();
+  });
+});
+$("mp-ticker")?.addEventListener("change", () => {
+  const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
+  if (!sym) return;
+  $("mp-ticker").value = sym;
+  const known = STATE.myPortfolioPrices?.prices?.[sym];
+  if (known && !Number($("mp-price")?.value || 0)) {
+    $("mp-price").value = known;
+    if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
+    else if (Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+  }
+});
+$("btn-mp-fetch-quote")?.addEventListener("click", () => fetchMyPortfolioTickerQuote());
+$("btn-mp-save-trade")?.addEventListener("click", saveMyPortfolioTrade);
+$("btn-mp-cancel-edit")?.addEventListener("click", _mpResetForm);
+
+$("btn-mp-refresh-prices")?.addEventListener("click", async () => {
+  await loadMyPortfolioPrices(true);
+  showToast("อัปเดตราคาตลาดล่าสุดครบแล้ว");
+});
+
+$("btn-mp-load-demo")?.addEventListener("click", async () => {
+  const p = STATE.myPortfolioPrices?.prices || {};
+  const demo = [
+    { trade_id: "demo_nvda_1", ticker: "NVDA", mode: "spot", action: "BUY", trade_date: "2025-11-03", price: Number(((p.NVDA || 120) * 0.86).toFixed(2)), qty: 10, amount_usd: Number(((p.NVDA || 120) * 8.6).toFixed(2)), fee_usd: 1.5, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • หุ้นสหรัฐฯ 11 กลุ่ม" },
+    { trade_id: "demo_gld_1", ticker: "GLD", mode: "spot", action: "BUY", trade_date: "2026-02-02", price: Number(((p.GLD || 330) * 0.91).toFixed(2)), qty: 4, amount_usd: Number(((p.GLD || 330) * 3.64).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • ทองคำ Safe-Haven" },
+    { trade_id: "demo_ibit_1", ticker: "IBIT", mode: "spot", action: "BUY", trade_date: "2026-06-15", price: Number(((p.IBIT || 26) * 0.94).toFixed(2)), qty: 30, amount_usd: Number(((p.IBIT || 26) * 28.2).toFixed(2)), fee_usd: 1.0, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • Bitcoin ETF" },
+    { trade_id: "demo_xau_cfd", ticker: "XAUUSD", mode: "cfd", action: "BUY", trade_date: "2026-09-01", price: Number(((p.XAUUSD || 3650) * 0.97).toFixed(2)), qty: 0.02, amount_usd: Number((((p.XAUUSD || 3650) * 0.97 * 2) / 200).toFixed(2)), fee_usd: 2.0, swap_usd: 0, account_type: "standard", leverage: 200, note: "Demo • Exness CFD 1:200" },
+  ];
+  STATE.myPortfolioTrades = demo;
+  _mpSaveLocal();
+  if (!STATE.autoSyncStatus?.cloud_mode) {
+    for (const d of demo) {
+      try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(d) }); } catch (_) {}
+    }
+  }
+  renderMyPortfolio();
+  showToast("โหลดพอร์ตตัวอย่าง 4 รายการ (Spot + Exness CFD) แล้ว");
+});
+
+$("btn-mp-export-json")?.addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({ version: 1, exported_at: new Date().toISOString(), trades: STATE.myPortfolioTrades, custom_prices: STATE.myPortfolioCustomPrices }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `alphavault-portfolio-${_mpTodayStr()}.json`;
+  a.click();
+});
+
+$("btn-mp-import-json")?.addEventListener("click", () => $("mp-import-file")?.click());
+$("mp-import-file")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const arr = Array.isArray(parsed) ? parsed : (parsed.trades || []);
+    if (!Array.isArray(arr)) throw new Error("รูปแบบไฟล์ JSON ไม่ถูกต้อง");
+    STATE.myPortfolioTrades = arr;
+    if (parsed.custom_prices) STATE.myPortfolioCustomPrices = parsed.custom_prices;
+    _mpSaveLocal();
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      for (const tr of arr) {
+        try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(tr) }); } catch (_) {}
+      }
+    }
+    renderMyPortfolio();
+    showToast(`นำเข้า ${arr.length} รายการเข้าพอร์ตสำเร็จ`);
+  } catch (err) {
+    showToast(`นำเข้าไม่สำเร็จ: ${err.message}`);
+  } finally {
+    e.target.value = "";
+  }
+});
+
+$("btn-mp-export-csv")?.addEventListener("click", () => {
+  const analytics = computeMyPortfolioAnalytics(STATE.myPortfolioTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+  const header = ["trade_date", "mode", "action", "ticker", "price", "qty", "amount_usd", "fee_usd", "swap_usd", "leverage", "realized_pnl_usd", "note"];
+  const lines = [header.join(",")].concat(
+    analytics.trades.map((t) => header.map((k) => `"${String(t[k] ?? "").replace(/"/g, '""')}"`).join(","))
+  );
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `alphavault-trades-${_mpTodayStr()}.csv`;
+  a.click();
+});
+
+$("btn-mp-clear-all")?.addEventListener("click", async () => {
+  if (!STATE.myPortfolioTrades.length) return;
+  if (!window.confirm("ต้องการล้างรายการทั้งหมดในพอร์ตของฉันใช่หรือไม่?")) return;
+  STATE.myPortfolioTrades = [];
+  STATE.myPortfolioCustomPrices = {};
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/trades", { method: "DELETE" });
+    }
+  } catch (_) {}
+  renderMyPortfolio();
+  showToast("ล้างข้อมูลพอร์ตเรียบร้อยแล้ว");
+});
+
+$("mp-compare-strategy")?.addEventListener("change", (e) => {
+  STATE.myPortfolioCompare = e.target.value;
+  renderMyPortfolio();
+});
+$("mp-filter-type")?.addEventListener("change", (e) => {
+  STATE.myPortfolioFilterType = e.target.value;
+  renderMyPortfolio();
+});
+$("mp-filter-search")?.addEventListener("input", (e) => {
+  STATE.myPortfolioFilterSearch = e.target.value;
+  renderMyPortfolio();
 });

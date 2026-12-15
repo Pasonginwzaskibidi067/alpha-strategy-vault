@@ -23,6 +23,7 @@ from config import (
     BENCHMARK_TICKER,
     BRANCH_MAP,
     BROKER_ETF_PROXY_MAP,
+    EXNESS_CONTRACT_SPECS,
     RISK_FREE_TICKER,
     RISK_TIER_THRESHOLDS,
     STOCK_11SECTOR_UNIVERSE,
@@ -178,13 +179,20 @@ def build_all_snapshots() -> dict[str, Any]:
         },
     )
 
-    print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Broker ETF calculation...")
+    print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Portfolio valuation...")
     latest_px: dict[str, float] = {}
+    prev_px: dict[str, float] = {}
+    day_chg: dict[str, float] = {}
     for col in all_prices.columns:
         s = pd.to_numeric(all_prices[col], errors="coerce").dropna()
         s = s[s > 0.0]
         if len(s) > 0:
-            latest_px[str(col).upper()] = round(float(s.iloc[-1]), 4)
+            sym = str(col).upper()
+            last_v = float(s.iloc[-1])
+            prev_v = float(s.iloc[-2]) if len(s) >= 2 else last_v
+            latest_px[sym] = round(last_v, 5)
+            prev_px[sym] = round(prev_v, 5)
+            day_chg[sym] = round(((last_v / prev_v) - 1.0) * 100.0, 2) if prev_v > 0.0 else 0.0
     _write_json(
         SNAP_DIR / "latest_prices.json",
         {
@@ -192,6 +200,9 @@ def build_all_snapshots() -> dict[str, Any]:
             "fx_usdthb": live_fx,
             "fx_date": fx_date,
             "prices": latest_px,
+            "prev_prices": prev_px,
+            "day_chg_pct": day_chg,
+            "contract_specs": EXNESS_CONTRACT_SPECS,
             "proxy_map": BROKER_ETF_PROXY_MAP,
             "stock_11sector_universe": list(STOCK_11SECTOR_UNIVERSE),
         },

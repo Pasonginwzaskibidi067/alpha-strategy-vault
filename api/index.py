@@ -70,6 +70,7 @@ _SNAPSHOT_ROUTES = {
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
     "/api/exness-planner/meta": "exness_planner_meta.json",
+    "/api/portfolio-prices": "latest_prices.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
     "/api/papers/saved": "papers_saved.json",
@@ -857,6 +858,71 @@ def _search_papers_stdlib(q: str, source: str, limit: int) -> dict[str, Any]:
     return {"query": q, "count": len(results), "papers": results[:limit]}
 
 
+_EXNESS_YF_MAP = {
+    "XAUUSD": "GC=F",
+    "XAGUSD": "SI=F",
+    "USOIL": "CL=F",
+    "EURUSD": "EURUSD=X",
+    "GBPUSD": "GBPUSD=X",
+    "USDJPY": "USDJPY=X",
+    "AUDUSD": "AUDUSD=X",
+    "US500": "ES=F",
+    "USTEC": "NQ=F",
+    "BTCUSD": "BTC-USD",
+}
+
+
+def _fetch_yahoo_quote_stdlib(ticker: str) -> dict[str, Any]:
+    sym = str(ticker or "").strip().upper()
+    if not sym:
+        raise ValueError("ticker is required")
+    yf_sym = _EXNESS_YF_MAP.get(sym, sym)
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=5d&interval=1d"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = (payload.get("chart") or {}).get("result") or []
+        if res:
+            meta = res[0].get("meta") or {}
+            closes = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+            clean_c = [float(x) for x in closes if x is not None and float(x) > 0.0]
+            px = float(meta.get("regularMarketPrice") or (clean_c[-1] if clean_c else 0.0))
+            prev = float(meta.get("chartPreviousClose") or (clean_c[-2] if len(clean_c) >= 2 else px))
+            if px > 0.0:
+                chg = round(((px / prev) - 1.0) * 100.0, 2) if prev > 0.0 else 0.0
+                return {
+                    "ticker": sym,
+                    "yf_symbol": yf_sym,
+                    "price": round(px, 5),
+                    "prev_close": round(prev, 5),
+                    "day_chg_pct": chg,
+                    "currency": str(meta.get("currency") or "USD"),
+                    "source": "yahoo_live",
+                }
+    except Exception:
+        pass
+
+    px_snap = _load_snap("latest_prices.json") or {}
+    prices = px_snap.get("prices") or {}
+    prevs = px_snap.get("prev_prices") or {}
+    chgs = px_snap.get("day_chg_pct") or {}
+    if sym in prices:
+        px = float(prices[sym])
+        prev = float(prevs.get(sym) or px)
+        chg = float(chgs.get(sym) or (round(((px / prev) - 1.0) * 100.0, 2) if prev > 0.0 else 0.0))
+        return {
+            "ticker": sym,
+            "yf_symbol": yf_sym,
+            "price": round(px, 5),
+            "prev_close": round(prev, 5),
+            "day_chg_pct": chg,
+            "currency": "USD",
+            "source": "snapshot",
+        }
+    raise ValueError(f"ไม่พบราคาของ {sym} ในระบบหรือ Yahoo Finance")
+
+
 class handler(BaseHTTPRequestHandler):
     """Vercel Python Serverless entrypoint + local stdlib HTTP compatibility handler."""
 
@@ -991,6 +1057,18 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(_search_papers_stdlib(q, source, limit))
             return
 
+        if path == "/api/portfolio-prices/quote":
+            ticker = (qs.get("ticker") or [""])[0]
+            try:
+                self._send_json(_fetch_yahoo_quote_stdlib(ticker))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=404)
+            return
+
+        if path == "/api/my-portfolio/trades":
+            self._send_json({"trades": [], "cloud_storage": "localStorage"})
+            return
+
         self._send_json({"error": f"Not found: {path}"}, status=404)
 
     def do_POST(self) -> None:
@@ -1026,6 +1104,10 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/papers/saved":
             self._send_json({"paper": body, "cloud_note": "Session preview (Cloud snapshot is read-only)"}, status=201)
+            return
+
+        if path == "/api/my-portfolio/trades":
+            self._send_json({"trade": body, "saved": True, "cloud_storage": "localStorage"})
             return
 
         if path == "/api/sources/schedule":

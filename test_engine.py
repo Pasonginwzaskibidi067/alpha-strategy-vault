@@ -1096,6 +1096,47 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertGreater(plan_cent["summary"]["active_orders_count"], 0)
         self.assertLessEqual(plan_cent["summary"]["total_sl_risk_pct"], 5.2)
 
+    def test_23_my_portfolio_api_and_prices(self) -> None:
+        r_px = self.fetch("/api/portfolio-prices", request_timeout=60)
+        self.assertEqual(r_px.code, 200)
+        px_data = json.loads(r_px.body.decode("utf-8"))
+        self.assertGreaterEqual(len(px_data["prices"]), 100)
+        self.assertIn("NVDA", px_data["prices"])
+        self.assertIn("XAUUSD", px_data["prices"])
+        self.assertIn("prev_prices", px_data)
+        self.assertIn("day_chg_pct", px_data)
+        self.assertIn("contract_specs", px_data)
+
+        tid = "unittest_myport_trade_1"
+        r_post = self.fetch(
+            "/api/my-portfolio/trades",
+            method="POST",
+            body=json.dumps({
+                "trade_id": tid,
+                "ticker": "NVDA",
+                "mode": "spot",
+                "action": "BUY",
+                "trade_date": "2026-12-01",
+                "price": 115.0,
+                "qty": 10.0,
+                "amount_usd": 1150.0,
+                "fee_usd": 1.5,
+                "note": "unittest",
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_post.code, 200)
+        self.assertTrue(json.loads(r_post.body.decode("utf-8"))["saved"])
+
+        r_get = self.fetch("/api/my-portfolio/trades", request_timeout=30)
+        self.assertEqual(r_get.code, 200)
+        trades = json.loads(r_get.body.decode("utf-8"))["trades"]
+        self.assertTrue(any(t["trade_id"] == tid and t["ticker"] == "NVDA" for t in trades))
+
+        r_del = self.fetch(f"/api/my-portfolio/trades/{tid}", method="DELETE", request_timeout=30)
+        self.assertEqual(r_del.code, 200)
+        self.assertTrue(json.loads(r_del.body.decode("utf-8"))["deleted"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1901,7 +1901,8 @@ html, body {
 
 @media (max-width: 680px) {
   .broker-controls-grid,
-  .exness-controls-grid {
+  .exness-controls-grid,
+  .myport-form-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -2021,6 +2022,47 @@ html, body {
 .ex-safety-danger {
   border-color: rgba(244, 63, 94, 0.55) !important;
   background: rgba(244, 63, 94, 0.12) !important;
+}
+
+/* My Portfolio & Holdings Tracker */
+.dot-portfolio { background: #a855f7; }
+
+.myport-hero-card {
+  background: linear-gradient(180deg, rgba(168, 85, 247, 0.08) 0%, var(--card) 26%);
+  border-color: rgba(168, 85, 247, 0.4);
+}
+
+.myport-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.myport-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.mp-ticker-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.mp-ticker-row input {
+  flex: 1;
+  min-width: 0;
+}
+.mp-ticker-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 1120px) {
+  .myport-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ======================================================================= */
@@ -2146,9 +2188,9 @@ html, body {
     right: 0;
     z-index: 80;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 2px;
-    padding: 5px 4px calc(6px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 1px;
+    padding: 5px 2px calc(6px + env(safe-area-inset-bottom));
     background: rgba(8, 12, 20, 0.95);
     backdrop-filter: blur(18px);
     border: none;
@@ -2178,13 +2220,13 @@ html, body {
 
   .nav-icon {
     display: block;
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1;
   }
 
   .nav-text-short {
     display: block;
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -2195,12 +2237,18 @@ html, body {
   .nav-badge {
     position: absolute;
     top: 2px;
-    right: 3px;
-    font-size: 9px;
-    padding: 0 4px;
+    right: 1px;
+    font-size: 8.5px;
+    padding: 0 3px;
     line-height: 1.35;
     background: rgba(56, 189, 248, 0.22);
     color: #bae6fd;
+  }
+
+  .myport-kpi-grid,
+  .myport-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .nav-tab.active {
@@ -2459,7 +2507,9 @@ html, body {
   #chart-clenow-sectors,
   #chart-broker-alloc,
   #chart-exness-exposure,
-  #chart-exness-timeline {
+  #chart-exness-timeline,
+  #chart-myport-alloc,
+  #chart-myport-pnl {
     height: 225px !important;
   }
 
@@ -2558,7 +2608,8 @@ html, body {
   }
 
   .broker-controls-grid,
-  .exness-controls-grid {
+  .exness-controls-grid,
+  .myport-form-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -2740,7 +2791,9 @@ html, body {
   }
 
   .broker-controls-grid,
-  .exness-controls-grid {
+  .exness-controls-grid,
+  .myport-form-grid,
+  .myport-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
@@ -2756,7 +2809,9 @@ html, body {
   #chart-clenow-sectors,
   #chart-broker-alloc,
   #chart-exness-exposure,
-  #chart-exness-timeline {
+  #chart-exness-timeline,
+  #chart-myport-alloc,
+  #chart-myport-pnl {
     height: 215px !important;
   }
 

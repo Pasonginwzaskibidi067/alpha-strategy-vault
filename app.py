@@ -8,7 +8,8 @@ import json
 import re
 import time
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote_plus, unquote
+import urllib.request
 
 import tornado.ioloop
 import tornado.web
@@ -16,6 +17,7 @@ import tornado.web
 import database as db
 import portfolio_optimizer
 import quant_firewall
+import pandas as pd
 from backtester import (
     get_strategy_metadata,
     reevaluate_saved_results,
@@ -30,6 +32,8 @@ from config import (
     DEFAULT_COST_BPS,
     DEFAULT_EVAL_START,
     DEFAULT_OOS_START,
+    EXNESS_CONTRACT_SPECS,
+    EXNESS_SYMBOL_MAP,
     RISK_FREE_TICKER,
     RISK_TIER_THRESHOLDS,
     RISK_TIERS,
@@ -1199,6 +1203,128 @@ class ExnessPlannerCalculateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _fetch_live_quote_yahoo(ticker: str) -> dict[str, Any]:
+    sym = str(ticker or "").strip().upper()
+    if not sym:
+        raise ValueError("ticker is required")
+    yf_sym = EXNESS_SYMBOL_MAP.get(sym, sym)
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=5d&interval=1d"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = (payload.get("chart") or {}).get("result") or []
+        if res:
+            meta = res[0].get("meta") or {}
+            closes = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+            clean_c = [float(x) for x in closes if x is not None and float(x) > 0.0]
+            px = float(meta.get("regularMarketPrice") or (clean_c[-1] if clean_c else 0.0))
+            prev = float(meta.get("chartPreviousClose") or (clean_c[-2] if len(clean_c) >= 2 else px))
+            if px > 0.0:
+                chg = round(((px / prev) - 1.0) * 100.0, 2) if prev > 0.0 else 0.0
+                return {
+                    "ticker": sym,
+                    "yf_symbol": yf_sym,
+                    "price": round(px, 5),
+                    "prev_close": round(prev, 5),
+                    "day_chg_pct": chg,
+                    "currency": str(meta.get("currency") or "USD"),
+                    "source": "yahoo_live",
+                }
+    except Exception:
+        pass
+
+    prices = get_prices()
+    if sym in prices.columns:
+        s = pd.to_numeric(prices[sym], errors="coerce").dropna()
+        s = s[s > 0.0]
+        if len(s) > 0:
+            last_v = float(s.iloc[-1])
+            prev_v = float(s.iloc[-2]) if len(s) >= 2 else last_v
+            chg = round(((last_v / prev_v) - 1.0) * 100.0, 2) if prev_v > 0.0 else 0.0
+            return {
+                "ticker": sym,
+                "yf_symbol": yf_sym,
+                "price": round(last_v, 5),
+                "prev_close": round(prev_v, 5),
+                "day_chg_pct": chg,
+                "currency": "USD",
+                "source": "local_cache",
+            }
+    raise ValueError(f"ไม่พบราคาของ {sym} ในระบบหรือ Yahoo Finance")
+
+
+class PortfolioPricesHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            all_prices = get_prices(force_refresh=force)
+            live_fx, fx_date = get_live_usdthb_rate(force_refresh=force)
+            latest_px: dict[str, float] = {}
+            prev_px: dict[str, float] = {}
+            day_chg: dict[str, float] = {}
+            for col in all_prices.columns:
+                s = pd.to_numeric(all_prices[col], errors="coerce").dropna()
+                s = s[s > 0.0]
+                if len(s) > 0:
+                    sym = str(col).upper()
+                    last_v = float(s.iloc[-1])
+                    prev_v = float(s.iloc[-2]) if len(s) >= 2 else last_v
+                    latest_px[sym] = round(last_v, 5)
+                    prev_px[sym] = round(prev_v, 5)
+                    day_chg[sym] = round(((last_v / prev_v) - 1.0) * 100.0, 2) if prev_v > 0.0 else 0.0
+            return sanitize_json(
+                {
+                    "as_of_date": all_prices.index[-1].strftime("%Y-%m-%d") if len(all_prices) else "",
+                    "fx_usdthb": live_fx,
+                    "fx_date": fx_date,
+                    "prices": latest_px,
+                    "prev_prices": prev_px,
+                    "day_chg_pct": day_chg,
+                    "contract_specs": EXNESS_CONTRACT_SPECS,
+                }
+            )
+
+        res = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(res)
+
+
+class PortfolioQuoteHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        ticker = self.get_argument("ticker", "")
+        loop = asyncio.get_running_loop()
+        try:
+            res = await loop.run_in_executor(EXECUTOR, lambda: _fetch_live_quote_yahoo(ticker))
+            self.write_json(res)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=404)
+
+
+class MyPortfolioTradesHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        self.write_json({"trades": db.list_my_portfolio_trades(), "storage": "sqlite"})
+
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        try:
+            saved = db.upsert_my_portfolio_trade(body)
+            self.write_json({"trade": saved, "saved": True, "storage": "sqlite"})
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+    async def delete(self) -> None:
+        cnt = db.clear_my_portfolio_trades()
+        self.write_json({"deleted": True, "cleared_count": cnt})
+
+
+class MyPortfolioTradeItemHandler(BaseAPIHandler):
+    async def delete(self, trade_id: str) -> None:
+        ok = db.delete_my_portfolio_trade(unquote(trade_id))
+        self.write_json({"deleted": ok, "trade_id": unquote(trade_id)})
+
+
 class RunAllBacktestHandler(BaseAPIHandler):
     async def post(self) -> None:
         _invalidate_report_caches()
@@ -1491,6 +1617,10 @@ def make_app() -> tornado.web.Application:
             (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),
             (r"/api/exness-planner/meta", ExnessPlannerMetaHandler),
             (r"/api/exness-planner/calculate", ExnessPlannerCalculateHandler),
+            (r"/api/portfolio-prices", PortfolioPricesHandler),
+            (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
+            (r"/api/my-portfolio/trades", MyPortfolioTradesHandler),
+            (r"/api/my-portfolio/trades/([^/]+)", MyPortfolioTradeItemHandler),
             (r"/api/backtest/run-all", RunAllBacktestHandler),
             (r"/api/criteria", CriteriaHandler),
             (r"/api/papers/search", PaperSearchHandler),
