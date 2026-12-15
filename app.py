@@ -46,6 +46,7 @@ import all_weather
 import broker_planner
 import clenow_adaptive
 import exness_nexus
+import exness_mt5_bots
 import exness_trade_planner
 import global_rotation
 import kelly_hyper_compounder
@@ -67,6 +68,7 @@ _KELLY_COMPOUNDER_CACHE: dict[str, Any] = {}
 _QUANT_VI_CACHE: dict[str, Any] = {}
 _TRACKER_CACHE: dict[str, Any] = {}
 _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
+_MT5_BOTS_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -79,6 +81,7 @@ def _invalidate_report_caches() -> None:
     _QUANT_VI_CACHE.clear()
     _TRACKER_CACHE.clear()
     _EXNESS_PLANNER_CACHE.clear()
+    _MT5_BOTS_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1280,6 +1283,90 @@ class ExnessPlannerCalculateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_mt5_bots_report(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _MT5_BOTS_CACHE:
+        return _MT5_BOTS_CACHE["default"]
+    rep = exness_mt5_bots.build_mt5_bots_report(include_all_modes=True, force_refresh_ohlc=force)
+    _MT5_BOTS_CACHE["default"] = rep
+    return rep
+
+
+class MT5BotsReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _MT5_BOTS_CACHE:
+            self.write_json(_MT5_BOTS_CACHE["default"])
+            return
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_mt5_bots_report(force=force))
+        self.write_json(rep)
+
+
+class MT5BotsSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+        try:
+            def _work() -> dict[str, Any]:
+                risk_mode = str(body.get("risk_mode") or "balanced").strip().lower()
+                initial_capital = max(float(body.get("initial_capital") or 10000.0), 10.0)
+                leverage = max(float(body.get("leverage") or 200.0), 1.0)
+                account_type = str(body.get("account_type") or "standard").strip().lower()
+                spread_mult = max(float(body.get("spread_mult") or 1.0), 0.1)
+                swap_free = bool(body.get("swap_free", True))
+                magic_base = int(body.get("magic_number") or 202600)
+                return exness_mt5_bots.build_mt5_bots_report(
+                    risk_mode=risk_mode,
+                    initial_capital=initial_capital,
+                    leverage=leverage,
+                    account_type=account_type,
+                    spread_mult=spread_mult,
+                    swap_free=swap_free,
+                    magic_base=magic_base,
+                    include_all_modes=True,
+                )
+
+            rep = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class MT5BotsDownloadHandler(tornado.web.RequestHandler):
+    async def get(self) -> None:
+        sym = self.get_argument("symbol", "XAUUSD").strip().upper()
+        risk_mode = self.get_argument("risk_mode", "balanced").strip().lower()
+        fmt = self.get_argument("fmt", "mq5").strip().lower()
+        leverage = max(float(self.get_argument("leverage", "200") or 200.0), 1.0)
+        account_type = self.get_argument("account_type", "standard").strip().lower()
+        swap_free = self.get_argument("swap_free", "1").strip().lower() not in ("0", "false", "no")
+        magic = int(self.get_argument("magic", "202601") or 202601)
+
+        rm = exness_mt5_bots.MT5_RISK_MODES.get(risk_mode, exness_mt5_bots.MT5_RISK_MODES["balanced"])
+        if fmt == "master":
+            content = exness_mt5_bots.generate_master_exness_mql5(
+                rm, leverage=leverage, account_type=account_type, magic_base=magic, swap_free=swap_free
+            )
+            fname = f"AlphaVault_Exness_Master_{rm['id']}.mq5"
+        elif fmt == "set":
+            cfg = exness_mt5_bots.MT5_ASSET_PROFILES.get(sym, exness_mt5_bots.MT5_ASSET_PROFILES["XAUUSD"])
+            content = exness_mt5_bots.generate_mt5_set_file(
+                sym, cfg, rm, leverage=leverage, account_type=account_type, magic=magic, swap_free=swap_free
+            )
+            fname = f"AlphaVault_{sym}_{rm['id']}.set"
+        else:
+            cfg = exness_mt5_bots.MT5_ASSET_PROFILES.get(sym, exness_mt5_bots.MT5_ASSET_PROFILES["XAUUSD"])
+            content = exness_mt5_bots.generate_single_asset_mql5(
+                sym, cfg, rm, leverage=leverage, account_type=account_type, magic=magic, swap_free=swap_free
+            )
+            fname = f"AlphaVault_{sym}_MT5.mq5"
+
+        self.set_header("Content-Type", "text/plain; charset=utf-8")
+        self.set_header("Content-Disposition", f'attachment; filename="{fname}"')
+        self.set_header("Cache-Control", "no-store")
+        self.write(content)
+
+
 def _fetch_yahoo_splits_for_symbol(yf_sym: str, min_date: str = "2015-01-01") -> list[list[Any]]:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=10y&interval=3mo&events=split"
     try:
@@ -1769,6 +1856,9 @@ def make_app() -> tornado.web.Application:
             (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),
             (r"/api/exness-planner/meta", ExnessPlannerMetaHandler),
             (r"/api/exness-planner/calculate", ExnessPlannerCalculateHandler),
+            (r"/api/mt5-bots/report", MT5BotsReportHandler),
+            (r"/api/mt5-bots/simulate", MT5BotsSimulateHandler),
+            (r"/api/mt5-bots/download", MT5BotsDownloadHandler),
             (r"/api/portfolio-prices", PortfolioPricesHandler),
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
             (r"/api/my-portfolio/portfolios", MyPortfoliosHandler),

@@ -1347,6 +1347,92 @@ class WebAPITests(AsyncHTTPTestCase):
                 self.assertLessEqual(float(ratio.max()), 3.5, f"Unexpected upward share spike in {sym}: {float(ratio.max())}")
                 self.assertGreaterEqual(float(ratio.min()), 0.30, f"Unexpected downward share drop in {sym}: {float(ratio.min())}")
 
+    def test_27_exness_mt5_bots_and_mql5(self) -> None:
+        import exness_mt5_bots
+
+        # 1. Verify full 10-asset report & all 3 risk modes pass Monte Carlo Ruin Audit
+        rep = exness_mt5_bots.build_mt5_bots_report(include_all_modes=True)
+        self.assertEqual(len(rep["asset_order"]), 10)
+        self.assertEqual(set(rep["bundles"].keys()), {"safe", "balanced", "max_profit"})
+        for mkey, bundle in rep["bundles"].items():
+            m = bundle["master"]
+            self.assertEqual(m["mc_audit"]["ruin_prob_pct"], 0.0, f"Ruin prob > 0 in {mkey}")
+            self.assertEqual(m["total_margin_calls"], 0, f"Margin calls > 0 in {mkey}")
+            self.assertGreaterEqual(m["min_margin_level_pct"], 200.0, f"Low margin level in {mkey}")
+            self.assertGreater(m["full"]["cagr_pct"], 5.0)
+            self.assertGreater(m["full"]["sharpe"], 0.7)
+
+            # Check Master EA MQL5 structural & brace integrity
+            master_code = bundle["master_mq5_code"]
+            self.assertEqual(master_code.count("{"), master_code.count("}"))
+            self.assertEqual(master_code.count("("), master_code.count(")"))
+            for kw in (
+                "#property strict",
+                "#include <Trade\\Trade.mqh>",
+                "int OnInit()",
+                "void OnDeinit(",
+                "void OnTick()",
+                "double OnTester()",
+                "IndicatorRelease(",
+                "CalculateSafeLots(",
+                "GetDrawdownMultiplier(",
+                "MQL_TESTER",
+                "StringFind(uSym,",
+            ):
+                self.assertIn(kw, master_code, f"Master EA missing {kw}")
+
+            for sym, a in bundle["assets"].items():
+                self.assertGreater(a["profit_factor"], 0.5, f"Invalid PF for {sym}")
+                code = a["mq5_code"]
+                self.assertEqual(code.count("{"), code.count("}"), f"Unbalanced braces in {sym}")
+                self.assertEqual(code.count("("), code.count(")"), f"Unbalanced parens in {sym}")
+                self.assertIn("#property strict", code)
+                self.assertIn("OnTick()", code)
+                self.assertIn("OnTester()", code)
+                self.assertIn("InpMagicNumber=", a["set_code"])
+
+        # 2. Verify zero look-ahead bias on single-asset MT5 simulator
+        ohlc = exness_mt5_bots.get_exness_ohlc()
+        cutoff = pd.Timestamp("2022-06-30")
+        df_orig = ohlc["XAUUSD"].copy()
+        df_pert = df_orig.copy()
+        after = df_pert.index > cutoff
+        df_pert.loc[after, ["Open", "High", "Low", "Close"]] *= 1.35
+        r_orig = exness_mt5_bots.simulate_asset_mt5_bot(df_orig, "XAUUSD", exness_mt5_bots.MT5_ASSET_PROFILES["XAUUSD"])
+        r_pert = exness_mt5_bots.simulate_asset_mt5_bot(df_pert, "XAUUSD", exness_mt5_bots.MT5_ASSET_PROFILES["XAUUSD"])
+        diff = (r_orig["_daily_series"].loc[:cutoff] - r_pert["_daily_series"].loc[:cutoff]).abs().max()
+        self.assertLess(float(diff), 1e-6, "Look-ahead leakage in MT5 bot simulator!")
+
+        # 3. Verify HTTP GET /api/mt5-bots/report, POST /api/mt5-bots/simulate, and GET /api/mt5-bots/download
+        r_rep = self.fetch("/api/mt5-bots/report", request_timeout=120)
+        self.assertEqual(r_rep.code, 200)
+        d_rep = json.loads(r_rep.body.decode("utf-8"))
+        self.assertEqual(len(d_rep["asset_order"]), 10)
+
+        r_sim = self.fetch(
+            "/api/mt5-bots/simulate",
+            method="POST",
+            body=json.dumps({
+                "risk_mode": "max_profit",
+                "initial_capital": 25000,
+                "leverage": 400,
+                "account_type": "standard",
+                "swap_free": True,
+                "magic_number": 777000,
+            }),
+            request_timeout=120,
+        )
+        self.assertEqual(r_sim.code, 200)
+        d_sim = json.loads(r_sim.body.decode("utf-8"))
+        self.assertEqual(d_sim["params"]["risk_mode"], "max_profit")
+        self.assertIn("777000", d_sim["active"]["master_mq5_code"])
+
+        for fmt_arg in ("mq5", "master", "set"):
+            r_dl = self.fetch(f"/api/mt5-bots/download?symbol=BTCUSD&risk_mode=balanced&fmt={fmt_arg}&leverage=400&magic=555000", request_timeout=60)
+            self.assertEqual(r_dl.code, 200)
+            body_txt = r_dl.body.decode("utf-8")
+            self.assertIn("555000", body_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

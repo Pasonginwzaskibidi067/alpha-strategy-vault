@@ -2498,9 +2498,150 @@ html, body {
   color: #fde68a;
   white-space: nowrap;
 }
+
+/* Exness MT5 Bot Factory Styles */
+.mt5-bot-card {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(14, 116, 144, 0.08));
+}
+.mt5-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mt5-mode-card {
+  padding: 12px 13px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.mt5-mode-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+.mt5-mode-card.active {
+  border-color: var(--cyan);
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+.mt5-mode-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.mt5-mode-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cyan);
+  margin-bottom: 4px;
+}
+.mt5-mode-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.mt5-asset-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.mt5-asset-row:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+.mt5-asset-row.active {
+  background: rgba(56, 189, 248, 0.15);
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+.mt5-tier-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mt5-tier-s {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.mt5-tier-a {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+}
+.mt5-tier-b {
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.42);
+  color: #d8b4fe;
+}
+.mt5-telemetry-grid,
+.mt5-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mt5-mini-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(8, 12, 20, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.mt5-mini-lbl {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+.mt5-mini-val {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.mt5-code-panel {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.mt5-code-box {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: #060a12;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.48;
+  max-height: 410px;
+  overflow: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.mt5-install-guide {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
 @media (max-width: 768px) {
-  .mp-split-inputs-row {
+  .mp-split-inputs-row,
+  .mt5-telemetry-grid,
+  .mt5-diag-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mt5-mode-grid {
+    grid-template-columns: 1fr;
+  }
+  #chart-mt5-equity,
+  #chart-mt5-compare {
+    height: 235px !important;
   }
 }
 

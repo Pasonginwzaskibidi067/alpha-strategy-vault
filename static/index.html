@@ -163,6 +163,7 @@
           <div class="inline-actions">
             <button class="btn btn-primary btn-sm" id="btn-jump-all-weather">⚖️ ดูสัดส่วน Ray Dalio All Weather ช่วงนี้ →</button>
             <button class="btn btn-outline btn-sm" id="btn-jump-exness-nexus">⚡ Exness 5-Engine ไม่สัมพันธ์กัน (Nexus) →</button>
+            <button class="btn btn-outline btn-sm" onclick="jumpToMT5BotFactory()">🤖 บอท Exness MT5 (.mq5) →</button>
             <button class="btn btn-outline btn-sm" onclick="jumpToExnessPlanner('ai_exness_uncorr_nexus_ls')">🎯 คำนวณ Lot &amp; Leverage Exness →</button>
             <button class="btn btn-outline btn-sm" id="btn-jump-risk-tiers">💎 กลยุทธ์กำไรสูงแยก 6 ระดับความเสี่ยง →</button>
             <button class="btn btn-outline btn-sm" id="btn-open-custom-lab">+ ทดสอบงานวิจัยใหม่ใน Python</button>
@@ -521,6 +522,7 @@
       <!-- =============================================================== -->
       <section id="view-factory" class="view-section">
         <div class="factory-jump-bar" aria-label="Quant Factory Quick Navigation">
+          <button type="button" class="factory-jump-pill is-highlight" data-jump="#mt5-bot-panel">🤖 บอท Exness MT5 (.mq5)</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#exness-trade-planner-panel">⚡ คำนวณ Lot Exness</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#broker-planner-panel">🏦 คำนวณ DCA &amp; ETF</button>
           <button type="button" class="factory-jump-pill" data-jump="#rebalance-tracker-panel">📋 ปรับพอร์ต &amp; DD Brake</button>
@@ -1529,6 +1531,165 @@
             </div>
             <div class="table-wrap" style="max-height: 280px; overflow-y: auto; margin-top: 8px;">
               <table class="data-table compact" id="ex-specs-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 0.99: Exness MetaTrader 5 (MT5) Ruin-Proof Bot Factory & MQL5 Generator -->
+        <div class="panel-card mt5-bot-card" id="mt5-bot-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🤖 EXNESS MT5 BOT FACTORY</span>
+                <span class="badge badge-pass" id="mt5-mode-badge">กำลังโหลดบอท MT5...</span>
+                <span class="badge badge-grade" id="mt5-ruin-badge">Monte Carlo Ruin Audit</span>
+                <span class="badge badge-branch" id="mt5-date-badge">OHLC ล่าสุด</span>
+              </div>
+              <h2>🤖 โรงงานบอท Exness MT5 (.mq5) รายสินทรัพย์ — กำไรสูงสุด + เกราะกันพอร์ตแตก 0%</h2>
+              <p class="panel-sub">กลยุทธ์ 5 เอนจินระดับสถาบัน (<strong>Turtle Donchian, Metals Momentum, IBS/RSI(2) Pullback, Carver EWMAC, FX Exhaustion Reversal</strong>) ปรับจูนเฉพาะทางครบทั้ง <strong>10 สินทรัพย์ Exness</strong> • วางตำแหน่งด้วย Vol-Targeting + Risk% + <strong>3-Tier Drawdown Brake</strong> + Hard Margin Cap • กดคัดลอกหรือดาวน์โหลดไฟล์ <code>.mq5</code> / <code>.set</code> ไปคอมไพล์ใน MT5 Strategy Tester ได้ทันที</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="jumpToExnessPlanner()">🎯 ไปตัวคำนวณ Lot →</button>
+            </div>
+          </div>
+
+          <!-- 3 Risk Mode Presets -->
+          <div class="mt5-mode-grid" id="mt5-mode-cards"></div>
+
+          <!-- Interactive Account & Execution Controls -->
+          <div class="exness-controls-grid" style="margin-top: 12px;">
+            <label class="field-box">
+              <span>เงินทุนเริ่มต้นในพอร์ต (USD)</span>
+              <input type="number" id="mt5-capital" value="10000" min="50" step="500" />
+            </label>
+            <label class="field-box">
+              <span>ประเภทบัญชี Exness</span>
+              <select id="mt5-account-type" class="select-input">
+                <option value="standard" selected>Standard / Raw / Pro (x1.00)</option>
+                <option value="cent">Standard Cent (x0.01 สำหรับทุนเริ่มต้น)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Leverage บัญชี Exness</span>
+              <select id="mt5-leverage" class="select-input">
+                <option value="200" selected>1 : 200 (มาตรฐานแนะนำ)</option>
+                <option value="400">1 : 400 (Cap ดัชนี &amp; BTC)</option>
+                <option value="500">1 : 500</option>
+                <option value="1000">1 : 1000</option>
+                <option value="2000">1 : 2000</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>โหมด Swap ข้ามคืน</span>
+              <select id="mt5-swap-mode" class="select-input">
+                <option value="1" selected>Extended Swap-Free (Exness)</option>
+                <option value="0">Standard Swap (คิดดอกเบี้ยข้ามคืน)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Magic Number ตั้งต้น</span>
+              <input type="number" id="mt5-magic" value="202600" min="100" max="9999999" step="1" />
+            </label>
+            <div class="factory-build-btn-wrap" style="grid-column: span 1;">
+              <button type="button" class="btn btn-primary" id="btn-mt5-simulate">⚡ จำลองบอท MT5 ใหม่</button>
+            </div>
+          </div>
+
+          <!-- Master Portfolio KPI Strip -->
+          <div class="kpi-grid" id="mt5-kpi-grid" style="margin-top: 14px; margin-bottom: 14px;"></div>
+
+          <!-- 10-Asset MT5 Bot Scoreboard Table -->
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🏆 ตารางผลรันเทส &amp; สถิติบอท MT5 รายสินทรัพย์ทั้ง 10 ตัว (คลิกแถวเพื่อเจาะลึกและดูโค้ด .mq5 เฉพาะตัว)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">จำลองย้อนหลัง D1 แท่งปิด (Zero Look-Ahead) + หัก Spread จริง + เกราะกันพอร์ตแตก 3 ระดับ — Margin Call = 0 ครั้ง</p>
+              </div>
+              <span class="gate-summary-chip" id="mt5-active-asset-chip">กำลังเลือก: XAUUSD</span>
+            </div>
+            <div class="table-wrap" style="max-height: 410px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="mt5-assets-table"></table>
+            </div>
+          </div>
+
+          <!-- 2-Col Charts: Equity/Drawdown & 10-Asset Comparison -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <div>
+                  <h4>📈 กราฟการเติบโต &amp; Drawdown (Equity &amp; Underwater %)</h4>
+                  <p class="panel-sub" style="font-size: 11px;">เทียบเส้นทุนของบอทกับ S&amp;P 500 (SPY)</p>
+                </div>
+                <div class="filter-pills" id="mt5-chart-scope-pills">
+                  <button type="button" class="topic-chip active" data-scope="portfolio">🌐 พอร์ตรวม 10 บอท</button>
+                  <button type="button" class="topic-chip" data-scope="asset">🎯 สินทรัพย์ที่เลือก</button>
+                </div>
+              </div>
+              <div id="chart-mt5-equity" class="echarts-box" style="height: 265px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <div>
+                  <h4>📊 เปรียบเทียบ Sharpe, OOS Sharpe &amp; Profit Factor รายสินทรัพย์</h4>
+                  <p class="panel-sub" style="font-size: 11px;">เรียงตามประสิทธิภาพปรับความเสี่ยงตลอดช่วงทดสอบ 2012–ปัจจุบัน</p>
+                </div>
+                <span class="gate-summary-chip" id="mt5-compare-chip">10 Assets</span>
+              </div>
+              <div id="chart-mt5-compare" class="echarts-box" style="height: 265px;"></div>
+            </div>
+          </div>
+
+          <!-- Selected Asset Live Telemetry, Trade Stats & Yearly Performance -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard" id="mt5-telemetry-card">
+              <div class="panel-header-mini">
+                <h4 id="mt5-asset-detail-title">🔍 เจาะลึกบอท &amp; สัญญาณสด D1: XAUUSD</h4>
+                <span class="gate-summary-chip" id="mt5-asset-signal-chip">-</span>
+              </div>
+              <p id="mt5-asset-rules" class="prose-th" style="font-size: 12px; color: var(--text-muted); margin: 6px 0 10px;">-</p>
+              <div class="mt5-telemetry-grid" id="mt5-telemetry-grid"></div>
+              <div class="mt5-diag-grid" id="mt5-diagnostics-grid" style="margin-top: 10px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📅 ผลตอบแทนรายปี (Yearly Return % &amp; MaxDD %) — <span id="mt5-yearly-scope-lbl">XAUUSD</span></h4>
+                <span class="gate-summary-chip" id="mt5-mc-chip">MC Ruin 0.0%</span>
+              </div>
+              <div class="table-wrap" style="max-height: 270px; overflow-y: auto; margin-top: 6px;">
+                <table class="data-table compact" id="mt5-yearly-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- MQL5 Source Code Viewer & Exporter -->
+          <div class="subcard mt5-code-panel" id="mt5-code-panel" style="margin-top: 14px;">
+            <div class="panel-header-mini" style="flex-wrap: wrap; gap: 8px;">
+              <div>
+                <h4>💻 โค้ด MQL5 สำหรับ MetaTrader 5 (พร้อมก็อปไปวางใน MetaEditor แล้วกด F7 Compile ได้ทันที)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">โค้ดใช้ Standard Library <code>Trade.mqh</code> + อินดิเคเตอร์มาตรฐาน MT5 เท่านั้น (No DLL) • รองรับทั้ง <code>XAUUSD</code>, <code>XAUUSDm</code>, <code>XAUUSDc</code></p>
+              </div>
+              <div class="inline-actions" style="flex-wrap: wrap;">
+                <span class="gate-summary-chip" id="mt5-code-filename">AlphaVault_XAUUSD_MT5.mq5</span>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-mt5-copy-code">📋 คัดลอกโค้ดทั้งหมด</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-mt5-download-mq5">⬇️ ดาวน์โหลด .mq5</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5-download-set">⚙️ ดาวน์โหลด .set</button>
+              </div>
+            </div>
+
+            <div class="filter-pills" id="mt5-code-tabs" style="margin: 8px 0;">
+              <button type="button" class="topic-chip active" data-ctab="single">📄 โค้ดบอทเฉพาะสินทรัพย์ (.mq5)</button>
+              <button type="button" class="topic-chip" data-ctab="master">🌐 โค้ด Master 10 สินทรัพย์ในไฟล์เดียว (.mq5)</button>
+              <button type="button" class="topic-chip" data-ctab="set">⚙️ ไฟล์พารามิเตอร์ MT5 Tester (.set)</button>
+            </div>
+
+            <pre class="mt5-code-box"><code id="mt5-code-output">// กำลังสร้างโค้ด MQL5...</code></pre>
+
+            <div class="mt5-install-guide">
+              <strong>วิธีนำไปทดสอบ Backtest &amp; รันจริงใน MT5 Exness (4 ขั้นตอน):</strong>
+              1) เปิด Exness MT5 → กด <code>F4</code> (เปิด MetaEditor) → New → Expert Advisor (Template) → วางโค้ดทั้งหมดทับแล้วกด <code>F7</code> (Compile ให้ขึ้น 0 errors) •
+              2) กด <code>Ctrl+R</code> เปิด Strategy Tester เลือก Timeframe <strong>D1 (Daily)</strong> และ Modeling <strong>Every tick / Open prices</strong> •
+              3) หากใช้ <strong>Master EA</strong> ให้เลือก <strong>1 ไฟล์เดียว</strong> แปะได้ครบทุกคู่ (ระบบตรวจชื่อ Symbol ให้อัตโนมัติแม้มีต่อท้าย <code>m</code> หรือ <code>c</code>) •
+              4) ควรทดลองในบัญชี <strong>Demo / Standard Cent</strong> ก่อนลงทุนจริงเสมอ
             </div>
           </div>
         </div>

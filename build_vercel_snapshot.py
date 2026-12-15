@@ -13,6 +13,7 @@ import app as web_app
 import clenow_adaptive
 import database as db
 import exness_nexus
+import exness_mt5_bots
 import exness_trade_planner
 import global_rotation
 import kelly_hyper_compounder
@@ -193,6 +194,10 @@ def build_all_snapshots() -> dict[str, Any]:
             "default_plan": ex_default_plan,
         },
     )
+
+    print("[Snapshot] Building Exness MT5 Bot Factory snapshot (10 assets x 3 risk modes + MQL5 code)...")
+    mt5_rep = exness_mt5_bots.build_mt5_bots_report(include_all_modes=True)
+    _write_json(SNAP_DIR / "mt5_bots.json", mt5_rep)
 
     print("[Snapshot] Writing latest_prices.json for live Vercel DCA & Portfolio valuation...")
     latest_px: dict[str, float] = {}

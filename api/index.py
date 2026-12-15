@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler
 import json
 import math
 from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 import urllib.request
@@ -72,6 +73,7 @@ _SNAPSHOT_ROUTES = {
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
     "/api/exness-planner/meta": "exness_planner_meta.json",
+    "/api/mt5-bots/report": "mt5_bots.json",
     "/api/portfolio-prices": "latest_prices.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
@@ -961,6 +963,121 @@ def _fetch_yahoo_quote_stdlib(ticker: str) -> dict[str, Any]:
     raise ValueError(f"ไม่พบราคาของ {sym} ในระบบหรือ Yahoo Finance")
 
 
+def _mt5_patch_mql5_inputs(code: str, overrides: dict[str, Any]) -> str:
+    """Pure-stdlib regex patcher for MQL5 `input ... = ...;` defaults."""
+    out = str(code or "")
+    for key, val in overrides.items():
+        if isinstance(val, bool):
+            rep_val = "true" if val else "false"
+        elif isinstance(val, int):
+            rep_val = str(val)
+        elif isinstance(val, float):
+            rep_val = f"{val:.1f}"
+        else:
+            rep_val = str(val)
+        pat = re.compile(rf"(input\s+\w+\s+{re.escape(key)}\s*=\s*)([^;]+)(;)")
+        out = pat.sub(rf"\g<1>{rep_val}\g<3>", out, count=1)
+    return out
+
+
+def _mt5_patch_set_inputs(set_text: str, overrides: dict[str, Any]) -> str:
+    out = str(set_text or "")
+    for key, val in overrides.items():
+        rep_val = ("true" if val else "false") if isinstance(val, bool) else (f"{val:.1f}" if isinstance(val, float) else str(val))
+        pat = re.compile(rf"^({re.escape(key)}=)(.*)$", flags=re.MULTILINE)
+        out = pat.sub(rf"\g<1>{rep_val}", out, count=1)
+    return out
+
+
+def _compute_mt5_sim_stdlib(req: dict[str, Any]) -> dict[str, Any]:
+    base_snap = _load_snap("mt5_bots.json")
+    if not base_snap:
+        raise ValueError("MT5 bots snapshot missing")
+    snap = json.loads(json.dumps(base_snap))
+    risk_mode = str(req.get("risk_mode") or "balanced").strip().lower()
+    if risk_mode not in (snap.get("bundles") or {}):
+        risk_mode = "balanced"
+    initial_capital = max(float(req.get("initial_capital") or 10000.0), 10.0)
+    leverage = max(float(req.get("leverage") or 200.0), 1.0)
+    account_type = str(req.get("account_type") or "standard").strip().lower()
+    if account_type not in ("standard", "cent"):
+        account_type = "standard"
+    swap_free = bool(req.get("swap_free", True))
+    magic_base = int(req.get("magic_number") or 202600)
+
+    base_params = snap.get("params") or {}
+    base_cap = max(float(base_params.get("initial_capital") or 10000.0), 1.0)
+    base_lev = max(float(base_params.get("leverage") or 200.0), 1.0)
+    cap_scale = initial_capital / base_cap
+    acc_idx = 1 if account_type == "cent" else 0
+    acc_lot_scale = 100.0 if account_type == "cent" else 1.0
+    px_snap = _load_snap("latest_prices.json") or {}
+    specs = px_snap.get("contract_specs") or {}
+
+    for bkey, bundle in (snap.get("bundles") or {}).items():
+        m = bundle.get("master") or {}
+        if m.get("final_equity_usd") is not None:
+            m["final_equity_usd"] = round(float(m["final_equity_usd"]) * cap_scale, 2)
+        if m.get("total_live_margin_usd") is not None:
+            m["total_live_margin_usd"] = round(float(m["total_live_margin_usd"]) * cap_scale * (base_lev / leverage), 2)
+        if m.get("total_live_risk_usd") is not None:
+            m["total_live_risk_usd"] = round(float(m["total_live_risk_usd"]) * cap_scale, 2)
+        ch = m.get("chart") or {}
+        if ch.get("equity"):
+            ch["equity"] = [round(float(v) * cap_scale, 2) for v in ch["equity"]]
+        if ch.get("spy_equity"):
+            ch["spy_equity"] = [round(float(v) * cap_scale, 2) for v in ch["spy_equity"]]
+        bundle["master_mq5_code"] = _mt5_patch_mql5_inputs(
+            bundle.get("master_mq5_code", ""),
+            {
+                "InpMagicNumber": magic_base,
+                "InpAccountType": acc_idx,
+                "InpBrokerLeverage": leverage,
+                "InpSwapFree": swap_free,
+            },
+        )
+        for idx_s, (sym, a) in enumerate((bundle.get("assets") or {}).items(), start=1):
+            sp = specs.get(sym) or {}
+            max_cap_lev = float(sp.get("max_leverage") or 2000.0)
+            eff_lev = min(leverage, max_cap_lev)
+            a["eff_leverage"] = int(eff_lev)
+            if a.get("final_equity_usd") is not None:
+                a["final_equity_usd"] = round(float(a["final_equity_usd"]) * cap_scale, 2)
+            for kf in ("avg_win_usd", "avg_loss_usd", "expectancy_usd"):
+                if a.get(kf) is not None:
+                    a[kf] = round(float(a[kf]) * cap_scale, 2)
+            ach = a.get("chart") or {}
+            if ach.get("equity"):
+                ach["equity"] = [round(float(v) * cap_scale, 2) for v in ach["equity"]]
+            lv = a.get("live") or {}
+            if lv.get("rec_lots"):
+                lv["rec_lots"] = round(max(0.01, float(lv["rec_lots"]) * cap_scale * acc_lot_scale), 2)
+            if lv.get("req_margin_usd"):
+                lv["req_margin_usd"] = round(float(lv["req_margin_usd"]) * cap_scale * (min(base_lev, max_cap_lev) / max(eff_lev, 1.0)), 2)
+            if lv.get("est_risk_usd"):
+                lv["est_risk_usd"] = round(float(lv["est_risk_usd"]) * cap_scale, 2)
+            ov = {
+                "InpMagicNumber": magic_base + idx_s,
+                "InpAccountType": acc_idx,
+                "InpBrokerLeverage": eff_lev,
+                "InpSwapFree": swap_free,
+            }
+            a["mq5_code"] = _mt5_patch_mql5_inputs(a.get("mq5_code", ""), ov)
+            a["set_code"] = _mt5_patch_set_inputs(a.get("set_code", ""), ov)
+
+    snap["params"] = {
+        "risk_mode": risk_mode,
+        "initial_capital": initial_capital,
+        "leverage": leverage,
+        "account_type": account_type,
+        "spread_mult": float(req.get("spread_mult") or 1.0),
+        "swap_free": swap_free,
+        "magic_base": magic_base,
+    }
+    snap["active"] = snap["bundles"][risk_mode]
+    return snap
+
+
 class handler(BaseHTTPRequestHandler):
     """Vercel Python Serverless entrypoint + local stdlib HTTP compatibility handler."""
 
@@ -1103,6 +1220,43 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, status=404)
             return
 
+        if path == "/api/mt5-bots/download":
+            sym = ((qs.get("symbol") or ["XAUUSD"])[0]).strip().upper()
+            risk_mode = ((qs.get("risk_mode") or ["balanced"])[0]).strip().lower()
+            fmt = ((qs.get("fmt") or ["mq5"])[0]).strip().lower()
+            leverage = max(float((qs.get("leverage") or ["200"])[0] or 200.0), 1.0)
+            account_type = ((qs.get("account_type") or ["standard"])[0]).strip().lower()
+            swap_free = ((qs.get("swap_free") or ["1"])[0]).strip().lower() not in ("0", "false", "no")
+            magic = int((qs.get("magic") or ["202600"])[0] or 202600)
+            sim = _compute_mt5_sim_stdlib({
+                "risk_mode": risk_mode,
+                "leverage": leverage,
+                "account_type": account_type,
+                "swap_free": swap_free,
+                "magic_number": magic,
+            })
+            bundle = sim["active"]
+            if fmt == "master":
+                text = bundle.get("master_mq5_code", "")
+                fname = f"AlphaVault_Exness_Master_{risk_mode}.mq5"
+            elif fmt == "set":
+                a = (bundle.get("assets") or {}).get(sym) or next(iter((bundle.get("assets") or {}).values()))
+                text = a.get("set_code", "")
+                fname = f"AlphaVault_{sym}_{risk_mode}.set"
+            else:
+                a = (bundle.get("assets") or {}).get(sym) or next(iter((bundle.get("assets") or {}).values()))
+                text = a.get("mq5_code", "")
+                fname = f"AlphaVault_{sym}_MT5.mq5"
+            raw_b = text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(raw_b)))
+            self.end_headers()
+            self.wfile.write(raw_b)
+            return
+
         if path == "/api/my-portfolio/portfolios":
             self._send_json({"portfolios": [], "cloud_storage": "localStorage"})
             return
@@ -1128,6 +1282,13 @@ class handler(BaseHTTPRequestHandler):
         if path == "/api/exness-planner/calculate":
             try:
                 self._send_json(_compute_exness_plan_stdlib(body))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/mt5-bots/simulate":
+            try:
+                self._send_json(_compute_mt5_sim_stdlib(body))
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
             return

@@ -219,6 +219,10 @@ def run_full_sync(
                     yahoo_steps.append(("yfinance", lambda: get_prices(CORE_UNIVERSE, force_refresh=force_refresh_market)))
                 if "exness_cfd" in enabled_data or "yfinance" in enabled_data:
                     yahoo_steps.append(("exness_cfd", lambda: get_exness_cfd_prices(force_refresh=force_refresh_market)))
+                    def _sync_mt5_ohlc() -> Any:
+                        import exness_mt5_bots
+                        return exness_mt5_bots.get_exness_ohlc(force_refresh=force_refresh_market)
+                    yahoo_steps.append(("exness_mt5_ohlc", _sync_mt5_ohlc))
                 if "commodities_feed" in enabled_data or "yfinance" in enabled_data:
                     yahoo_steps.append(("commodities_feed", lambda: get_commodity_prices(force_refresh=force_refresh_market)))
                 if "single_stocks_feed" in enabled_data or "yfinance" in enabled_data:

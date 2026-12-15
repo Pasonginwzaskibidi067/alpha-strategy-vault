@@ -37,6 +37,11 @@ const STATE = {
   exFxUserEdited: false,
   exHistYear: "recent_24",
   exHistSearch: "",
+  mt5BotsReport: null,
+  mt5RiskMode: "balanced",
+  mt5SelectedAsset: "XAUUSD",
+  mt5ChartScope: "portfolio",
+  mt5CodeTab: "single",
   myPortfolios: [],
   myActivePortfolioId: "pf_main",
   myPortfolioTrades: [],
@@ -256,6 +261,8 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       else renderBrokerPlan(STATE.brokerPlan);
       if (!STATE.exnessPlan) loadExnessPlanner();
       else renderExnessPlanner(STATE.exnessPlan);
+      if (!STATE.mt5BotsReport) loadMT5BotsReport();
+      else renderMT5BotsDashboard();
       if (!STATE.governance) loadGovernanceSummary();
       if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
         buildMultiStrategyPortfolio();
@@ -5824,6 +5831,480 @@ $("ex-hist-year")?.addEventListener("change", (e) => {
 $("ex-hist-search")?.addEventListener("input", (e) => {
   STATE.exHistSearch = e.target.value;
   renderExnessHistoryTable();
+});
+
+// ===========================================================================
+// Exness MetaTrader 5 (MT5) Bot Factory & MQL5 Generator Controller
+// ===========================================================================
+async function loadMT5BotsReport(forceRefresh = false) {
+  if (!STATE.mt5BotsReport && $("mt5-mode-badge")) {
+    $("mt5-mode-badge").textContent = "⏳ กำลังจำลองบอท MT5 10 สินทรัพย์...";
+  }
+  try {
+    const rep = await apiFetch(forceRefresh ? "/api/mt5-bots/report?refresh=1" : "/api/mt5-bots/report");
+    STATE.mt5BotsReport = rep;
+    if (rep?.params?.risk_mode) STATE.mt5RiskMode = rep.params.risk_mode;
+    renderMT5BotsDashboard();
+  } catch (err) {
+    if ($("mt5-mode-badge")) {
+      $("mt5-mode-badge").className = "badge badge-fail";
+      $("mt5-mode-badge").textContent = `โหลดบอท MT5 ไม่สำเร็จ: ${err.message}`;
+    }
+  }
+}
+
+window.jumpToMT5BotFactory = async (sym) => {
+  if (sym) STATE.mt5SelectedAsset = String(sym).toUpperCase();
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn && !factoryBtn.classList.contains("active")) {
+    factoryBtn.click();
+  }
+  if (!STATE.mt5BotsReport) {
+    await loadMT5BotsReport();
+  } else {
+    renderMT5BotsDashboard();
+  }
+  resizeVisibleCharts();
+  setTimeout(() => {
+    $("mt5-bot-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 150);
+};
+
+async function simulateMT5Bots() {
+  const btn = $("btn-mt5-simulate");
+  const orig = btn?.textContent || "⚡ จำลองบอท MT5 ใหม่";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังคำนวณ...";
+  }
+  try {
+    const rep = await apiFetch("/api/mt5-bots/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        risk_mode: STATE.mt5RiskMode || "balanced",
+        initial_capital: Number($("mt5-capital")?.value || 10000),
+        account_type: $("mt5-account-type")?.value || "standard",
+        leverage: Number($("mt5-leverage")?.value || 200),
+        swap_free: ($("mt5-swap-mode")?.value || "1") === "1",
+        magic_number: Number($("mt5-magic")?.value || 202600),
+      }),
+    });
+    STATE.mt5BotsReport = rep;
+    renderMT5BotsDashboard();
+    showToast(`อัปเดตผลบอท Exness MT5 (${rep.active?.mode_meta?.short_th || STATE.mt5RiskMode}) เรียบร้อย`);
+  } catch (err) {
+    showToast(`จำลองบอท MT5 ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  }
+}
+
+function renderMT5BotsDashboard() {
+  const rep = STATE.mt5BotsReport;
+  if (!rep || !rep.bundles) return;
+  const activeKey = rep.bundles[STATE.mt5RiskMode] ? STATE.mt5RiskMode : (rep.params?.risk_mode || "balanced");
+  STATE.mt5RiskMode = activeKey;
+  const bundle = rep.bundles[activeKey] || rep.active;
+  if (!bundle) return;
+
+  const rm = bundle.mode_meta || {};
+  const m = bundle.master || {};
+  const mc = m.mc_audit || {};
+
+  if ($("mt5-mode-badge")) {
+    $("mt5-mode-badge").className = "badge badge-pass";
+    $("mt5-mode-badge").textContent = `${rm.short_th || activeKey} • 10 บอท MT5 พร้อมรัน`;
+  }
+  if ($("mt5-ruin-badge")) {
+    const ruinOk = Number(mc.ruin_prob_pct || 0) === 0.0;
+    $("mt5-ruin-badge").className = `badge ${ruinOk ? "badge-pass" : "badge-warn"}`;
+    $("mt5-ruin-badge").textContent = `MC Ruin ${fmtNum(mc.ruin_prob_pct, 1, "%")} • Margin Calls ${m.total_margin_calls || 0}`;
+  }
+  if ($("mt5-date-badge")) {
+    $("mt5-date-badge").textContent = `OHLC ถึง ${rep.as_of_date || "-"} • เลเวอเรจ 1:${rep.params?.leverage || 200}`;
+  }
+
+  // Render 3 Risk Mode Preset Cards
+  const modeCardsEl = $("mt5-mode-cards");
+  if (modeCardsEl) {
+    const modesList = rep.risk_modes || [];
+    modeCardsEl.innerHTML = modesList.map((modeMeta) => {
+      const b = rep.bundles[modeMeta.id];
+      const bm = b?.master || {};
+      const bmc = bm.mc_audit || {};
+      const isAct = modeMeta.id === activeKey;
+      return `
+        <button type="button" class="mt5-mode-card ${isAct ? "active" : ""}" data-mt5-mode="${_mpEscHtml(modeMeta.id)}">
+          <div class="mt5-mode-title">${_mpEscHtml(modeMeta.label_th)}</div>
+          <div class="mt5-mode-stats">
+            <span>CAGR ${fmtNum(bm.full?.cagr_pct, 1, "%")}</span>
+            <span>Sharpe ${fmtNum(bm.full?.sharpe, 2)}</span>
+            <span class="text-rose">MaxDD ${fmtNum(bm.full?.max_drawdown_pct, 1, "%")}</span>
+            <span class="text-emerald">Ruin ${fmtNum(bmc.ruin_prob_pct, 1, "%")}</span>
+          </div>
+          <div class="mt5-mode-desc">${_mpEscHtml(modeMeta.desc_th)}</div>
+        </button>
+      `;
+    }).join("");
+  }
+
+  // Master Portfolio KPI Strip
+  const kpiEl = $("mt5-kpi-grid");
+  if (kpiEl) {
+    const cap = Number(rep.params?.initial_capital || 10000);
+    const finEq = Number(m.final_equity_usd || cap);
+    const cards = [
+      ["พอร์ตรวม 10 บอท (CAGR / เติบโต)", `${fmtNum(m.full?.cagr_pct, 2, "%")}`, `จาก $${cap.toLocaleString()} → $${Math.round(finEq).toLocaleString()} (${(finEq / Math.max(cap, 1)).toFixed(1)}x)`, "text-emerald"],
+      ["Sharpe / OOS Sharpe (2020+)", `${fmtNum(m.full?.sharpe, 2)} / ${fmtNum(m.oos?.sharpe, 2)}`, `Sortino ${fmtNum(m.full?.sortino, 2)} • Calmar ${fmtNum(m.full?.calmar, 2)}`, "text-cyan"],
+      ["Max Drawdown & Monte Carlo P99", `${fmtNum(m.full?.max_drawdown_pct, 2, "%")}`, `1,000 Paths 3Y P99 DD: ${fmtNum(mc.p99_max_dd_pct, 1, "%")} • Ruin: ${fmtNum(mc.ruin_prob_pct, 1, "%")}`, "text-rose"],
+      ["ความปลอดภัยพอร์ต (Min Margin Level)", `${Number(m.min_margin_level_pct || 0).toLocaleString()}%`, `Margin Calls: ${m.total_margin_calls || 0} ครั้ง • โอกาสกำไร 3 ปี: ${fmtNum(mc.prob_profit_3y_pct, 1, "%")}`, "text-emerald"],
+      ["สัญญาณสดวันนี้ & Margin ใช้จริง", `${m.active_signals || 0} / 10 บอทเปิดอยู่`, `Margin $${fmtNum(m.total_live_margin_usd, 1)} • Risk SL รวม $${fmtNum(m.total_live_risk_usd, 1)}`, "text-amber"],
+    ];
+    kpiEl.innerHTML = cards.map(([lbl, val, sub, cls]) => `
+      <div class="kpi-card">
+        <div class="kpi-label">${lbl}</div>
+        <div class="kpi-value ${cls}" style="font-size:18px;">${val}</div>
+        <div class="kpi-sub">${sub}</div>
+      </div>
+    `).join("");
+  }
+
+  // Ensure valid selected asset
+  const order = rep.asset_order || Object.keys(bundle.assets || {});
+  if (!bundle.assets?.[STATE.mt5SelectedAsset]) {
+    STATE.mt5SelectedAsset = order[0] || "XAUUSD";
+  }
+  if ($("mt5-active-asset-chip")) {
+    $("mt5-active-asset-chip").textContent = `กำลังเลือก: ${STATE.mt5SelectedAsset}`;
+  }
+
+  // Render 10-Asset Table
+  const tbl = $("mt5-assets-table");
+  if (tbl) {
+    tbl.innerHTML = `
+      <thead>
+        <tr>
+          <th>สินทรัพย์ Exness</th>
+          <th>Tier &amp; กลยุทธ์บอท MT5</th>
+          <th class="num">สัดส่วน</th>
+          <th class="num">CAGR%</th>
+          <th class="num">OOS CAGR%</th>
+          <th class="num">Sharpe</th>
+          <th class="num">OOS Sh</th>
+          <th class="num">MaxDD%</th>
+          <th class="num">Profit Factor</th>
+          <th class="num">Win% / N</th>
+          <th class="num">Min ML%</th>
+          <th>สัญญาณสด &amp; Lot</th>
+          <th>โค้ด</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${order.map((sym) => {
+          const a = bundle.assets[sym];
+          if (!a) return "";
+          const isAct = sym === STATE.mt5SelectedAsset;
+          const tierCls = a.tier === "S" ? "mt5-tier-s" : (a.tier === "A" ? "mt5-tier-a" : "mt5-tier-b");
+          const lv = a.live || {};
+          const sigBadge = lv.dir_num === 1
+            ? `<span class="dir-badge-buy">BUY ${lv.rec_lots}L</span>`
+            : (lv.dir_num === -1 ? `<span class="dir-badge-sell">SELL ${lv.rec_lots}L</span>` : `<span style="color:var(--text-dim);font-size:11px;">FLAT</span>`);
+          const symEsc = _mpEscHtml(sym);
+          return `
+            <tr class="mt5-asset-row ${isAct ? "active" : ""}" data-mt5-sym="${symEsc}">
+              <td><strong>${symEsc}</strong><div style="font-size:10px;color:var(--text-dim);">${_mpEscHtml(a.name_th)}</div></td>
+              <td>
+                <span class="mt5-tier-badge ${tierCls}">${_mpEscHtml(a.tier_label_th)}</span>
+                <div style="font-size:11px;margin-top:2px;">${_mpEscHtml(a.engine_name_th)}</div>
+              </td>
+              <td class="num">${fmtNum(a.portfolio_weight_pct, 0, "%")}</td>
+              <td class="num ${a.full.cagr_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(a.full.cagr_pct, 1, "%")}</strong></td>
+              <td class="num ${a.oos.cagr_pct >= 0 ? "text-cyan" : "text-rose"}">${fmtSigned(a.oos.cagr_pct, 1, "%")}</td>
+              <td class="num">${fmtNum(a.full.sharpe, 2)}</td>
+              <td class="num">${fmtNum(a.oos.sharpe, 2)}</td>
+              <td class="num text-rose">${fmtNum(a.full.max_drawdown_pct, 1, "%")}</td>
+              <td class="num ${a.profit_factor >= 1.2 ? "text-emerald" : "text-amber"}"><strong>${fmtNum(a.profit_factor, 2)}</strong></td>
+              <td class="num">${fmtNum(a.win_rate_pct, 1, "%")} <span style="color:var(--text-dim);font-size:10px;">(${a.total_trades})</span></td>
+              <td class="num text-emerald">${Number(a.min_margin_level_pct || 0).toLocaleString()}%</td>
+              <td style="white-space:nowrap;">${sigBadge}</td>
+              <td><button type="button" class="btn btn-outline btn-xs" data-mt5-pick="${symEsc}">📋 โค้ด</button></td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+  }
+
+  renderMT5SelectedAssetDetails();
+  renderMT5Charts();
+  renderMT5CodeViewer();
+}
+
+function renderMT5SelectedAssetDetails() {
+  const rep = STATE.mt5BotsReport;
+  const bundle = rep?.bundles?.[STATE.mt5RiskMode];
+  const sym = STATE.mt5SelectedAsset;
+  const a = bundle?.assets?.[sym];
+  if (!a) return;
+
+  const lv = a.live || {};
+  if ($("mt5-asset-detail-title")) {
+    $("mt5-asset-detail-title").textContent = `🔍 เจาะลึกบอท & สัญญาณสด D1: ${sym} (${a.engine})`;
+  }
+  if ($("mt5-asset-signal-chip")) {
+    $("mt5-asset-signal-chip").textContent = `${lv.signal} • ทุนปลายทาง $${Number(a.final_equity_usd || 0).toLocaleString()}`;
+  }
+  if ($("mt5-asset-rules")) {
+    $("mt5-asset-rules").textContent = a.rules_th || "-";
+  }
+  if ($("mt5-telemetry-grid")) {
+    const tCards = [
+      ["ราคาปิดล่าสุด (Close[1])", `${lv.close}`, `ATR(14): ${lv.atr14} • Vol 20D: ${lv.vol20_ann_pct}%`, "text-cyan"],
+      ["ขนาด Lot แนะนำ & Margin", `${lv.rec_lots} Lots`, `Margin $${lv.req_margin_usd} • Risk SL $${lv.est_risk_usd}`, "text-emerald"],
+      ["Stop-Loss ป้องกันพอร์ต", `${lv.sl_px}`, `Lev แคป 1:${a.eff_leverage} • Max Consec Loss: ${a.max_consec_losses}`, "text-rose"],
+    ];
+    $("mt5-telemetry-grid").innerHTML = tCards.map(([lbl, val, sub, cls]) => `
+      <div class="mt5-mini-box">
+        <div class="mt5-mini-lbl">${lbl}</div>
+        <div class="mt5-mini-val ${cls}">${val}</div>
+        <div style="font-size:10px;color:var(--text-dim);">${sub}</div>
+      </div>
+    `).join("");
+  }
+  if ($("mt5-diagnostics-grid")) {
+    const dCards = [
+      ["Payoff Ratio / Expectancy", `${fmtNum(a.payoff_ratio, 2)}x`, `$${fmtNum(a.expectancy_usd, 2)} / ไม้ (AvgWin $${a.avg_win_usd})`],
+      ["Long vs Short P&L (% ทุน)", `${fmtSigned(a.long_pnl_pct, 1, "%")} / ${fmtSigned(a.short_pnl_pct, 1, "%")}`, `ถือเฉลี่ย ${a.avg_hold_days} วัน • ตลาด ${a.time_in_market_pct}%`],
+      ["เกราะ DD Brake & อินดิเคเตอร์", `${a.dd_brake_days} วันเบรก`, `RSI2=${lv.rsi2} • IBS=${lv.ibs} • 6M ROC=${lv.roc126_pct}%`],
+    ];
+    $("mt5-diagnostics-grid").innerHTML = dCards.map(([lbl, val, sub]) => `
+      <div class="mt5-mini-box">
+        <div class="mt5-mini-lbl">${lbl}</div>
+        <div class="mt5-mini-val">${val}</div>
+        <div style="font-size:10px;color:var(--text-dim);">${sub}</div>
+      </div>
+    `).join("");
+  }
+
+  // Yearly Table (switches between portfolio and selected asset via mt5ChartScope)
+  const usePort = STATE.mt5ChartScope === "portfolio";
+  const yRows = (usePort ? bundle.master?.yearly : a.yearly) || [];
+  const mc = bundle.master?.mc_audit || {};
+  if ($("mt5-yearly-scope-lbl")) {
+    $("mt5-yearly-scope-lbl").textContent = usePort ? "พอร์ตรวม 10 บอท" : sym;
+  }
+  if ($("mt5-mc-chip")) {
+    $("mt5-mc-chip").textContent = `MC 3Y Median +${fmtNum(mc.median_3y_return_pct, 0, "%")} • Ruin ${fmtNum(mc.ruin_prob_pct, 1, "%")}`;
+  }
+  if ($("mt5-yearly-table")) {
+    $("mt5-yearly-table").innerHTML = `
+      <thead><tr><th>ปี</th><th class="num">Return %</th><th class="num">Intra-Year MaxDD %</th></tr></thead>
+      <tbody>
+        ${yRows.slice().reverse().map((r) => `
+          <tr>
+            <td><strong>${r.year}</strong></td>
+            <td class="num ${r.return_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.return_pct, 2, "%")}</strong></td>
+            <td class="num text-rose">${fmtNum(r.max_dd_pct, 2, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+function renderMT5Charts() {
+  if (!$("view-factory")?.classList.contains("active")) return;
+  const rep = STATE.mt5BotsReport;
+  const bundle = rep?.bundles?.[STATE.mt5RiskMode];
+  if (!bundle) return;
+
+  const isPort = STATE.mt5ChartScope !== "asset";
+  const sym = STATE.mt5SelectedAsset;
+  const srcObj = isPort ? bundle.master : bundle.assets?.[sym];
+  const chData = srcObj?.chart || {};
+
+  document.querySelectorAll("#mt5-chart-scope-pills .topic-chip").forEach((b) => {
+    b.classList.toggle("active", b.dataset.scope === (isPort ? "portfolio" : "asset"));
+  });
+
+  requestAnimationFrame(() => {
+    const chEq = getOrCreateChart("chart-mt5-equity");
+    if (chEq && (chData.dates || []).length) {
+      const eqSeries = [
+        {
+          name: isPort ? "พอร์ตรวม 10 บอท MT5 ($)" : `${sym} Bot ($)`,
+          type: "line",
+          showSymbol: false,
+          lineStyle: { width: 2.3, color: "#10b981" },
+          areaStyle: { color: "rgba(16, 185, 129, 0.10)" },
+          data: chData.equity || [],
+        },
+        {
+          name: "Drawdown %",
+          type: "line",
+          yAxisIndex: 1,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#f43f5e", type: "dashed" },
+          areaStyle: { color: "rgba(244, 63, 94, 0.12)" },
+          data: chData.drawdown_pct || [],
+        },
+      ];
+      if (isPort && (bundle.master?.chart?.spy_equity || []).length) {
+        eqSeries.push({
+          name: "S&P 500 (SPY $)",
+          type: "line",
+          showSymbol: false,
+          lineStyle: { width: 1.5, color: "#f59e0b", type: "dotted" },
+          data: bundle.master.chart.spy_equity,
+        });
+      }
+      chEq.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        grid: { left: 56, right: 44, top: 32, bottom: 26 },
+        xAxis: { type: "category", data: chData.dates || [], axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+        yAxis: [
+          { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${v >= 1000 ? (v / 1000).toFixed(0) + "k" : v}` }, splitLine: { lineStyle: { color: "#1e293b" } } },
+          { type: "value", max: 0, axisLabel: { color: "#fda4af", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+        ],
+        series: eqSeries,
+      }, true);
+      chEq.resize();
+    }
+
+    const chCmp = getOrCreateChart("chart-mt5-compare");
+    if (chCmp) {
+      const order = rep.asset_order || Object.keys(bundle.assets || {});
+      chCmp.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        grid: { left: 42, right: 16, top: 32, bottom: 32 },
+        xAxis: { type: "category", data: order, axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 22 } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b" } } },
+        series: [
+          { name: "Sharpe (Full)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.full?.sharpe || 0)), itemStyle: { color: "#38bdf8", borderRadius: [3, 3, 0, 0] } },
+          { name: "OOS Sharpe (2020+)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.oos?.sharpe || 0)), itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] } },
+        ],
+      }, true);
+      chCmp.resize();
+    }
+  });
+}
+
+function renderMT5CodeViewer() {
+  const rep = STATE.mt5BotsReport;
+  const bundle = rep?.bundles?.[STATE.mt5RiskMode];
+  if (!bundle) return;
+  const sym = STATE.mt5SelectedAsset || "XAUUSD";
+  const a = bundle.assets?.[sym];
+  const tab = STATE.mt5CodeTab || "single";
+
+  document.querySelectorAll("#mt5-code-tabs .topic-chip").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ctab === tab);
+  });
+
+  let code = "";
+  let fname = `AlphaVault_${sym}_MT5.mq5`;
+  if (tab === "master") {
+    code = bundle.master_mq5_code || "";
+    fname = `AlphaVault_Exness_Master_${STATE.mt5RiskMode}.mq5`;
+  } else if (tab === "set") {
+    code = a?.set_code || "";
+    fname = `AlphaVault_${sym}_${STATE.mt5RiskMode}.set`;
+  } else {
+    code = a?.mq5_code || "";
+    fname = `AlphaVault_${sym}_MT5.mq5`;
+  }
+
+  if ($("mt5-code-filename")) $("mt5-code-filename").textContent = fname;
+  if ($("mt5-code-output")) $("mt5-code-output").textContent = code;
+}
+
+function _mt5TriggerBlobDownload(filename, content) {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+$("mt5-mode-cards")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-mt5-mode]");
+  if (!btn) return;
+  STATE.mt5RiskMode = btn.dataset.mt5Mode;
+  renderMT5BotsDashboard();
+});
+
+$("mt5-assets-table")?.addEventListener("click", (e) => {
+  const pickBtn = e.target.closest("[data-mt5-pick]");
+  const row = e.target.closest("[data-mt5-sym]");
+  const sym = pickBtn?.dataset.mt5Pick || row?.dataset.mt5Sym;
+  if (!sym) return;
+  STATE.mt5SelectedAsset = sym;
+  renderMT5BotsDashboard();
+  if (pickBtn) {
+    $("mt5-code-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+
+$("mt5-chart-scope-pills")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-scope]");
+  if (!btn) return;
+  STATE.mt5ChartScope = btn.dataset.scope;
+  renderMT5Charts();
+  renderMT5SelectedAssetDetails();
+});
+
+$("mt5-code-tabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-ctab]");
+  if (!btn) return;
+  STATE.mt5CodeTab = btn.dataset.ctab;
+  renderMT5CodeViewer();
+});
+
+$("btn-mt5-simulate")?.addEventListener("click", simulateMT5Bots);
+
+$("btn-mt5-copy-code")?.addEventListener("click", async () => {
+  const text = $("mt5-code-output")?.textContent || "";
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  showToast(`คัดลอกโค้ด ${$("mt5-code-filename")?.textContent || ".mq5"} แล้ว — นำไปวางใน MetaEditor (F4 → F7) ได้เลย`);
+});
+
+$("btn-mt5-download-mq5")?.addEventListener("click", () => {
+  const bundle = STATE.mt5BotsReport?.bundles?.[STATE.mt5RiskMode];
+  if (!bundle) return;
+  const sym = STATE.mt5SelectedAsset || "XAUUSD";
+  const isMaster = STATE.mt5CodeTab === "master";
+  const code = isMaster ? (bundle.master_mq5_code || "") : (bundle.assets?.[sym]?.mq5_code || "");
+  const fname = isMaster ? `AlphaVault_Exness_Master_${STATE.mt5RiskMode}.mq5` : `AlphaVault_${sym}_MT5.mq5`;
+  _mt5TriggerBlobDownload(fname, code);
+  showToast(`ดาวน์โหลด ${fname} เรียบร้อย`);
+});
+
+$("btn-mt5-download-set")?.addEventListener("click", () => {
+  const bundle = STATE.mt5BotsReport?.bundles?.[STATE.mt5RiskMode];
+  const sym = STATE.mt5SelectedAsset || "XAUUSD";
+  const setText = bundle?.assets?.[sym]?.set_code || "";
+  if (!setText) return;
+  const fname = `AlphaVault_${sym}_${STATE.mt5RiskMode}.set`;
+  _mt5TriggerBlobDownload(fname, setText);
+  showToast(`ดาวน์โหลด ${fname} เรียบร้อย`);
 });
 
 // ===========================================================================
