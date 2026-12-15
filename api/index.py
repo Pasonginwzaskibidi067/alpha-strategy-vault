@@ -874,11 +874,46 @@ _EXNESS_YF_MAP = {
 }
 
 
+def _fetch_yahoo_splits_stdlib(yf_sym: str, min_date: str = "2015-01-01") -> list[list[Any]]:
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=10y&interval=3mo&events=split"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = (payload.get("chart") or {}).get("result") or []
+        if not res:
+            return []
+        sp_map = (res[0].get("events") or {}).get("splits") or {}
+        out: list[list[Any]] = []
+        for ev in sp_map.values():
+            ts = ev.get("date")
+            num = float(ev.get("numerator") or 0.0)
+            den = float(ev.get("denominator") or 0.0)
+            if ts is None or den <= 0.0 or num <= 0.0:
+                continue
+            dt_str = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+            ratio = round(num / den, 6)
+            if dt_str >= min_date and abs(ratio - 1.0) > 1e-4:
+                out.append([dt_str, ratio])
+        out.sort(key=lambda x: x[0])
+        return out
+    except Exception:
+        return []
+
+
 def _fetch_yahoo_quote_stdlib(ticker: str) -> dict[str, Any]:
     sym = str(ticker or "").strip().upper()
     if not sym:
         raise ValueError("ticker is required")
     yf_sym = _EXNESS_YF_MAP.get(sym, sym)
+    px_snap = _load_snap("latest_prices.json") or {}
+    known_splits = px_snap.get("splits") or {}
+    known_universe = set(px_snap.get("stock_11sector_universe") or [])
+    if sym in known_splits or sym in known_universe:
+        splits_list = known_splits.get(sym, [])
+    else:
+        splits_list = _fetch_yahoo_splits_stdlib(yf_sym)
+
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=5d&interval=1d"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
@@ -901,11 +936,11 @@ def _fetch_yahoo_quote_stdlib(ticker: str) -> dict[str, Any]:
                     "day_chg_pct": chg,
                     "currency": str(meta.get("currency") or "USD"),
                     "source": "yahoo_live",
+                    "splits": splits_list,
                 }
     except Exception:
         pass
 
-    px_snap = _load_snap("latest_prices.json") or {}
     prices = px_snap.get("prices") or {}
     prevs = px_snap.get("prev_prices") or {}
     chgs = px_snap.get("day_chg_pct") or {}
@@ -921,6 +956,7 @@ def _fetch_yahoo_quote_stdlib(ticker: str) -> dict[str, Any]:
             "day_chg_pct": chg,
             "currency": "USD",
             "source": "snapshot",
+            "splits": splits_list,
         }
     raise ValueError(f"ไม่พบราคาของ {sym} ในระบบหรือ Yahoo Finance")
 

@@ -38,6 +38,7 @@ from config import (
     RISK_TIER_THRESHOLDS,
     RISK_TIERS,
     STATIC_DIR,
+    STOCK_11SECTOR_UNIVERSE,
 )
 from data_loader import get_data_info, get_live_usdthb_rate, get_prices
 from metrics import classify_risk_profile, compute_period_metrics, downsample_series, sanitize_json
@@ -51,6 +52,7 @@ import kelly_hyper_compounder
 import meta_strategy
 from paper_harvester import search_open_access_papers
 import quant_vi_compounder
+from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
 
@@ -1278,11 +1280,43 @@ class ExnessPlannerCalculateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _fetch_yahoo_splits_for_symbol(yf_sym: str, min_date: str = "2015-01-01") -> list[list[Any]]:
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=10y&interval=3mo&events=split"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = (payload.get("chart") or {}).get("result") or []
+        if not res:
+            return []
+        sp_map = (res[0].get("events") or {}).get("splits") or {}
+        out: list[list[Any]] = []
+        for ev in sp_map.values():
+            ts = ev.get("date")
+            num = float(ev.get("numerator") or 0.0)
+            den = float(ev.get("denominator") or 0.0)
+            if ts is None or den <= 0.0 or num <= 0.0:
+                continue
+            dt_str = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+            ratio = round(num / den, 6)
+            if dt_str >= min_date and abs(ratio - 1.0) > 1e-4:
+                out.append([dt_str, ratio])
+        out.sort(key=lambda x: x[0])
+        return out
+    except Exception:
+        return []
+
+
 def _fetch_live_quote_yahoo(ticker: str) -> dict[str, Any]:
     sym = str(ticker or "").strip().upper()
     if not sym:
         raise ValueError("ticker is required")
     yf_sym = EXNESS_SYMBOL_MAP.get(sym, sym)
+    known_splits = get_known_splits_map()
+    if sym in known_splits or sym in STOCK_11SECTOR_UNIVERSE:
+        splits_list = known_splits.get(sym, [])
+    else:
+        splits_list = _fetch_yahoo_splits_for_symbol(yf_sym)
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=5d&interval=1d"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"})
@@ -1305,6 +1339,7 @@ def _fetch_live_quote_yahoo(ticker: str) -> dict[str, Any]:
                     "day_chg_pct": chg,
                     "currency": str(meta.get("currency") or "USD"),
                     "source": "yahoo_live",
+                    "splits": splits_list,
                 }
     except Exception:
         pass
@@ -1325,6 +1360,7 @@ def _fetch_live_quote_yahoo(ticker: str) -> dict[str, Any]:
                 "day_chg_pct": chg,
                 "currency": "USD",
                 "source": "local_cache",
+                "splits": splits_list,
             }
     raise ValueError(f"ไม่พบราคาของ {sym} ในระบบหรือ Yahoo Finance")
 
@@ -1359,6 +1395,7 @@ class PortfolioPricesHandler(BaseAPIHandler):
                     "prev_prices": prev_px,
                     "day_chg_pct": day_chg,
                     "contract_specs": EXNESS_CONTRACT_SPECS,
+                    "splits": get_known_splits_map(),
                 }
             )
 

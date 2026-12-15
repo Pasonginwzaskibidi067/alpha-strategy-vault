@@ -31,6 +31,7 @@ from config import (
 )
 from data_loader import get_live_usdthb_rate, get_prices
 from metrics import classify_risk_profile, sanitize_json
+from sec_fundamentals import get_known_splits_map
 from strategies import STRATEGIES
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -219,6 +220,7 @@ def build_all_snapshots() -> dict[str, Any]:
             "contract_specs": EXNESS_CONTRACT_SPECS,
             "proxy_map": BROKER_ETF_PROXY_MAP,
             "stock_11sector_universe": list(STOCK_11SECTOR_UNIVERSE),
+            "splits": get_known_splits_map(),
         },
     )
 

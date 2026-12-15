@@ -954,7 +954,7 @@ class WebAPITests(AsyncHTTPTestCase):
         trk_rep = json.loads(r_trk.body.decode("utf-8"))
         self.assertEqual(
             set(trk_rep["tracks"].keys()),
-            {"kelly_hyper", "kelly_safe", "kelly_cash_1x", "kelly_etf_1x", "global_btc", "clenow_11sec"},
+            {"kelly_hyper", "kelly_safe", "kelly_cash_1x", "kelly_etf_1x", "quant_vi", "global_btc", "clenow_11sec"},
         )
         for tid, tr in trk_rep["tracks"].items():
             self.assertGreaterEqual(len(tr["monthly_tracker"]["monthly_ledger"]), 100, tid)
@@ -1285,6 +1285,67 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertEqual(r_bp.code, 200)
         bp_data = json.loads(r_bp.body.decode("utf-8"))
         self.assertGreaterEqual(len(bp_data.get("initial_rows", [])), 1)
+
+    def test_26_stock_splits_support(self) -> None:
+        import pandas as pd
+
+        # 1. Verify /api/portfolio-prices exposes merged stock & ETF split history
+        r_px = self.fetch("/api/portfolio-prices", request_timeout=60)
+        self.assertEqual(r_px.code, 200)
+        px_data = json.loads(r_px.body.decode("utf-8"))
+        splits = px_data.get("splits") or {}
+        for sym in ("NVDA", "BKNG", "NFLX", "CMG", "AVGO", "WMT", "MSTR", "XLE", "XLK"):
+            self.assertIn(sym, splits, f"Missing split history for {sym}")
+        self.assertTrue(any(d == "2024-06-10" and abs(r - 10.0) < 1e-4 for d, r in splits["NVDA"]))
+        self.assertTrue(any(d == "2026-04-06" and abs(r - 25.0) < 1e-4 for d, r in splits["BKNG"]))
+
+        # 2. Verify /api/portfolio-prices/quote returns splits alongside live price
+        r_q = self.fetch("/api/portfolio-prices/quote?ticker=NVDA", request_timeout=30)
+        self.assertEqual(r_q.code, 200)
+        q_data = json.loads(r_q.body.decode("utf-8"))
+        self.assertGreater(q_data["price"], 0.0)
+        self.assertTrue(any(d == "2024-06-10" and abs(r - 10.0) < 1e-4 for d, r in (q_data.get("splits") or [])))
+
+        # 3. Verify SPLIT action CRUD in /api/my-portfolio/trades
+        sp_tid = "unittest_split_nvda_1"
+        r_sp = self.fetch(
+            "/api/my-portfolio/trades",
+            method="POST",
+            body=json.dumps({
+                "trade_id": sp_tid,
+                "portfolio_id": "pf_main",
+                "ticker": "NVDA",
+                "mode": "spot",
+                "action": "SPLIT",
+                "trade_date": "2024-06-10",
+                "price": 0.0,
+                "qty": 10.0,
+                "amount_usd": 0.0,
+                "fee_usd": 0.0,
+                "note": "unittest 10:1 split",
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_sp.code, 200)
+        saved_tr = json.loads(r_sp.body.decode("utf-8"))["trade"]
+        self.assertEqual(saved_tr["action"], "SPLIT")
+        self.assertEqual(saved_tr["qty"], 10.0)
+        self.assertEqual(saved_tr["price"], 0.0)
+        self.assertEqual(saved_tr["amount_usd"], 0.0)
+
+        r_del = self.fetch(f"/api/my-portfolio/trades/{sp_tid}", method="DELETE", request_timeout=30)
+        self.assertEqual(r_del.code, 200)
+        self.assertTrue(json.loads(r_del.body.decode("utf-8"))["deleted"])
+
+        # 4. Verify sec_fundamentals_cache has zero double-counting share spikes on split tickers
+        sec_df = pd.read_csv("data/sec_fundamentals_cache.csv")
+        for sym in ("GOOGL", "NFLX", "SHW", "FCX", "DUK", "CMG", "BKNG", "MNST", "NVDA", "AVGO", "WMT"):
+            grp = sec_df[sec_df["ticker"] == sym].sort_values(["filed", "period_end"])
+            sh = pd.to_numeric(grp["shares_split_adj"], errors="coerce")
+            ratio = (sh / sh.shift(1)).dropna()
+            if len(ratio):
+                self.assertLessEqual(float(ratio.max()), 3.5, f"Unexpected upward share spike in {sym}: {float(ratio.max())}")
+                self.assertGreaterEqual(float(ratio.min()), 0.30, f"Unexpected downward share drop in {sym}: {float(ratio.min())}")
 
 
 if __name__ == "__main__":

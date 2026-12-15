@@ -215,6 +215,94 @@ def fetch_unadj_close_and_splits(
     return close_df, splits_out
 
 
+_ETF_SPLIT_WATCHLIST: list[str] = [
+    "SPY", "QQQ", "DIA", "IWM", "TLT", "IEF", "SHY", "GLD", "SLV",
+    "USO", "CPER", "UUP", "DBC", "VNQ", "EFA", "EEM", "IBIT", "MSTR",
+    "BITO", "TIP", "XLE", "XLF", "XLK",
+]
+
+
+def get_known_splits_map(
+    min_date: str = "2015-01-01",
+    force_refresh_etfs: bool = False,
+) -> dict[str, list[list[Any]]]:
+    """Return merged stock & ETF split history (date >= min_date) cached cleanly on disk."""
+    data_dir = UNADJ_11SEC_CACHE_PATH.parent
+    stock_splits_path = data_dir / "stocks_11sector_splits.json"
+    etf_splits_path = data_dir / "etf_splits.json"
+
+    merged_raw: dict[str, list[tuple[str, float]]] = {}
+    if stock_splits_path.exists():
+        try:
+            raw_st = json.loads(stock_splits_path.read_text(encoding="utf-8"))
+            for sym, evs in raw_st.items():
+                merged_raw[str(sym).upper()] = [(str(d), float(r)) for d, r in (evs or [])]
+        except Exception:
+            pass
+
+    etf_splits: dict[str, list[tuple[str, float]]] = {}
+    if etf_splits_path.exists():
+        try:
+            raw_etf = json.loads(etf_splits_path.read_text(encoding="utf-8"))
+            for sym, evs in raw_etf.items():
+                etf_splits[str(sym).upper()] = [(str(d), float(r)) for d, r in (evs or [])]
+        except Exception:
+            etf_splits = {}
+
+    if force_refresh_etfs or not _cache_is_fresh(etf_splits_path, 168.0) or not etf_splits:
+        try:
+            dl = yf.download(
+                _ETF_SPLIT_WATCHLIST,
+                start="2014-01-01",
+                auto_adjust=False,
+                actions=True,
+                progress=False,
+                threads=True,
+            )
+            if isinstance(dl, pd.DataFrame) and not dl.empty and "Stock Splits" in dl:
+                sp_df = dl["Stock Splits"]
+                if isinstance(sp_df, pd.Series):
+                    sp_df = sp_df.to_frame(name=_ETF_SPLIT_WATCHLIST[0])
+                fresh: dict[str, list[tuple[str, float]]] = {}
+                for col in sp_df.columns:
+                    s = pd.to_numeric(sp_df[col], errors="coerce").dropna()
+                    s = s[s > 0.0]
+                    if len(s) > 0:
+                        fresh[str(col).upper()] = [
+                            (pd.Timestamp(dt).strftime("%Y-%m-%d"), round(float(val), 6))
+                            for dt, val in s.items()
+                        ]
+                if fresh:
+                    etf_splits = fresh
+                    data_dir.mkdir(parents=True, exist_ok=True)
+                    etf_splits_path.write_text(json.dumps(etf_splits, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    for sym, evs in etf_splits.items():
+        if sym not in merged_raw or not merged_raw[sym]:
+            merged_raw[sym] = list(evs)
+        else:
+            existing_dates = {d for d, _ in merged_raw[sym]}
+            for d, r in evs:
+                if d not in existing_dates:
+                    merged_raw[sym].append((d, r))
+
+    out: dict[str, list[list[Any]]] = {}
+    for sym, evs in sorted(merged_raw.items()):
+        cleaned = sorted(
+            [
+                [str(d), round(float(r), 6)]
+                for d, r in evs
+                if str(d) >= min_date and r > 0.0 and abs(float(r) - 1.0) > 1e-4
+            ],
+            key=lambda x: x[0],
+        )
+        if cleaned:
+            out[sym] = cleaned
+    return out
+
+
 def _extract_flow_values(gaap: dict[str, Any], tags: list[str]) -> tuple[dict[tuple[str, str], tuple[str, float]], dict[str, tuple[str, float]]]:
     """Extract quarterly standalone (de-cumulating YTD if needed) & annual flows keyed by period_end."""
     # Map (start, end, form) -> earliest (filed, val)
@@ -382,26 +470,59 @@ def _parse_company_facts_for_ticker(
     filing_anchors: dict[str, tuple[str, str]] = {}
     for end, (filed, _) in instants["assets"].items():
         if filed >= "2009-01-01":
+            try:
+                lag_days = (datetime.strptime(filed, "%Y-%m-%d") - datetime.strptime(end, "%Y-%m-%d")).days
+            except Exception:
+                continue
+            if lag_days < -5 or lag_days > 150:
+                continue
             prev = filing_anchors.get(end)
             if prev is None or filed < prev[0]:
                 filing_anchors[end] = (filed, "10-Q")
     ni_q, ni_a = flows["ni"]
     for end, (filed, _) in ni_a.items():
         if filed >= "2009-01-01":
+            try:
+                lag_days = (datetime.strptime(filed, "%Y-%m-%d") - datetime.strptime(end, "%Y-%m-%d")).days
+            except Exception:
+                continue
+            if lag_days < -5 or lag_days > 150:
+                continue
             prev = filing_anchors.get(end)
             if prev is None or filed <= prev[0]:
                 filing_anchors[end] = (filed, "10-K")
     for end, (filed, _, _) in ni_q.items():
         if filed >= "2009-01-01" and end not in filing_anchors:
+            try:
+                lag_days = (datetime.strptime(filed, "%Y-%m-%d") - datetime.strptime(end, "%Y-%m-%d")).days
+            except Exception:
+                continue
+            if lag_days < -5 or lag_days > 150:
+                continue
             filing_anchors[end] = (filed, "10-Q")
 
-    def _split_adj(shares_raw: float, measure_date: str) -> float:
+    def _split_adj(
+        shares_raw: float,
+        measure_date: str,
+        filed_date: str,
+        prev_raw: Optional[float] = None,
+    ) -> float:
         if shares_raw <= 0 or not math.isfinite(shares_raw):
             return np.nan
         mult = 1.0
         for s_dt, ratio in splits:
-            if s_dt > measure_date and ratio > 0:
+            if ratio <= 0:
+                continue
+            if s_dt > filed_date:
                 mult *= ratio
+            elif measure_date < s_dt <= filed_date:
+                # Split occurred between period_end and filing date (ASC 260 retroactive reporting).
+                # Causally compare against prior filing's raw shares to avoid double-multiplying.
+                if prev_raw is not None and prev_raw > 0 and math.isfinite(prev_raw):
+                    dist_pre = abs(math.log(max(shares_raw / prev_raw, 1e-9)))
+                    dist_post = abs(math.log(max(shares_raw / (prev_raw * ratio), 1e-9)))
+                    if dist_pre < dist_post:
+                        mult *= ratio
         return float(shares_raw * mult)
 
     # All share observations list: (measure_date, filed, raw_shares, priority)
@@ -423,7 +544,11 @@ def _parse_company_facts_for_ticker(
             return float(cands[-1][1])
         return float("nan")
 
-    def _pick_shares(target_end: str, target_filed: str) -> tuple[float, float]:
+    def _pick_shares(
+        target_end: str,
+        target_filed: str,
+        prev_raw: Optional[float] = None,
+    ) -> tuple[float, float]:
         # Prefer share measurement matching the filing date window (within 35 days after period_end and filed <= target_filed)
         cands = [x for x in sh_obs if x[1] <= target_filed]
         if not cands:
@@ -433,15 +558,18 @@ def _parse_company_facts_for_ticker(
         if same_filing:
             same_filing.sort(key=lambda x: (x[3], -abs((datetime.strptime(target_end, "%Y-%m-%d") - datetime.strptime(x[0], "%Y-%m-%d")).days)))
             m_dt, _, raw_s, _ = same_filing[0]
-            return float(raw_s), _split_adj(raw_s, m_dt)
+            return float(raw_s), _split_adj(raw_s, m_dt, target_filed, prev_raw=prev_raw)
         # Fallback: latest prior share observation
         cands.sort(key=lambda x: (x[0], -x[3]))
         m_dt, _, raw_s, _ = cands[-1]
-        return float(raw_s), _split_adj(raw_s, m_dt)
+        return float(raw_s), _split_adj(raw_s, m_dt, target_filed, prev_raw=prev_raw)
 
     rows: list[dict[str, Any]] = []
-    for end in sorted(filing_anchors.keys()):
-        filed, form = filing_anchors[end]
+    ordered_anchors = sorted(filing_anchors.items(), key=lambda kv: (kv[1][0], kv[0]))
+    prev_raw_valid: Optional[float] = None
+    prev_adj_valid: Optional[float] = None
+
+    for end, (filed, form) in ordered_anchors:
         rev = _compute_ttm_at_end(flows["rev"][0], flows["rev"][1], end, filed)
         cost_rev = _compute_ttm_at_end(flows["cost_of_rev"][0], flows["cost_of_rev"][1], end, filed)
         gp = _compute_ttm_at_end(flows["gp"][0], flows["gp"][1], end, filed)
@@ -459,12 +587,32 @@ def _parse_company_facts_for_ticker(
         lt_debt = _pick_instant(instants["lt_debt"], end, filed)
         st_debt = _pick_instant(instants["st_debt"], end, filed)
         re_val = _pick_instant(instants["re"], end, filed)
-        sh_raw, sh_adj = _pick_shares(end, filed)
+        sh_raw, sh_adj = _pick_shares(end, filed, prev_raw=prev_raw_valid)
 
         if not math.isfinite(assets) or assets <= 0 or not math.isfinite(sh_adj) or sh_adj <= 0:
             continue
         if rev is None and ebit is None and ni is None:
             continue
+
+        # Strictly causal share-count XBRL unit-scale & outlier guard (zero look-ahead)
+        if prev_adj_valid is not None and prev_adj_valid > 0 and (
+            sh_adj < prev_adj_valid * 0.125 or sh_adj > prev_adj_valid * 8.0
+        ):
+            fixed_adj: Optional[float] = None
+            for scale_f in (1e3, 1e6, 1e-3, 1e-6):
+                cand_adj = sh_adj * scale_f
+                if prev_adj_valid * 0.55 <= cand_adj <= prev_adj_valid * 1.80:
+                    fixed_adj = cand_adj
+                    sh_raw = sh_raw * scale_f
+                    break
+            if fixed_adj is not None:
+                sh_adj = fixed_adj
+            elif sh_adj < prev_adj_valid * 0.10 or sh_adj > prev_adj_valid * 10.0:
+                sh_adj = prev_adj_valid
+
+        prev_adj_valid = float(sh_adj)
+        if math.isfinite(sh_raw) and sh_raw > 0:
+            prev_raw_valid = float(sh_raw)
 
         if gp is None or not math.isfinite(gp):
             if rev is not None and cost_rev is not None:

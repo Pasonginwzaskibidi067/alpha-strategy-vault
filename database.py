@@ -1054,14 +1054,21 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
     if mode not in ("spot", "cfd"):
         mode = "spot"
     action = str(trade.get("action") or "BUY").strip().upper()
-    if action not in ("BUY", "SELL", "SHORT"):
+    if action not in ("BUY", "SELL", "SHORT", "SPLIT"):
         action = "BUY"
     trade_date = str(trade.get("trade_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
     price = max(float(trade.get("price") or 0.0), 0.0)
     qty = max(float(trade.get("qty") or 0.0), 0.0)
-    amount_usd = max(float(trade.get("amount_usd") or (price * qty)), 0.0)
+    if action == "SPLIT":
+        if qty <= 0.0:
+            raise ValueError("split ratio must be > 0")
+        price = 0.0
+        amount_usd = 0.0
+        swap_usd = 0.0
+    else:
+        amount_usd = max(float(trade.get("amount_usd") or (price * qty)), 0.0)
+        swap_usd = float(trade.get("swap_usd") or 0.0)
     fee_usd = max(float(trade.get("fee_usd") or 0.0), 0.0)
-    swap_usd = float(trade.get("swap_usd") or 0.0)
     account_type = str(trade.get("account_type") or "standard").strip().lower()
     leverage = max(float(trade.get("leverage") or 200.0), 1.0)
     note = str(trade.get("note") or "").strip()[:300]

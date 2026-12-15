@@ -42,6 +42,8 @@ const STATE = {
   myPortfolioTrades: [],
   myPortfolioPrices: null,
   myPortfolioCustomPrices: {},
+  myPortfolioDismissedSplits: {},
+  mpFetchedSplitTickers: new Set(),
   myPortfolioCompare: "none",
   myPortfolioFilterType: "all",
   myPortfolioFilterSearch: "",
@@ -5831,6 +5833,7 @@ const MP_STORAGE_KEY = "alphavault_my_portfolio_v1";
 const MP_CUSTOM_PX_KEY = "alphavault_my_custom_px_v1";
 const MP_PORTFOLIOS_KEY = "alphavault_my_portfolios_v1";
 const MP_ACTIVE_PF_KEY = "alphavault_my_active_pf_v1";
+const MP_DISMISSED_SPLITS_KEY = "alphavault_my_portfolio_dismissed_splits_v1";
 const MP_ALL_ID = "__ALL__";
 
 function _mpDefaultPortfolio() {
@@ -5916,6 +5919,13 @@ function _mpLoadLocal() {
   } catch (_) {
     STATE.myPortfolioCustomPrices = {};
   }
+  try {
+    const dsp = localStorage.getItem(MP_DISMISSED_SPLITS_KEY);
+    STATE.myPortfolioDismissedSplits = dsp ? JSON.parse(dsp) : {};
+    if (!STATE.myPortfolioDismissedSplits || typeof STATE.myPortfolioDismissedSplits !== "object") STATE.myPortfolioDismissedSplits = {};
+  } catch (_) {
+    STATE.myPortfolioDismissedSplits = {};
+  }
   _mpEnsureDefaultPortfolios();
   const activePf = STATE.myActivePortfolioId !== MP_ALL_ID ? _mpGetPortfolio(STATE.myActivePortfolioId) : null;
   if (activePf?.compare_strategy) STATE.myPortfolioCompare = activePf.compare_strategy;
@@ -5928,6 +5938,7 @@ function _mpSaveLocal() {
     localStorage.setItem(MP_ACTIVE_PF_KEY, String(STATE.myActivePortfolioId || "pf_main"));
     localStorage.setItem(MP_STORAGE_KEY, JSON.stringify(STATE.myPortfolioTrades || []));
     localStorage.setItem(MP_CUSTOM_PX_KEY, JSON.stringify(STATE.myPortfolioCustomPrices || {}));
+    localStorage.setItem(MP_DISMISSED_SPLITS_KEY, JSON.stringify(STATE.myPortfolioDismissedSplits || {}));
   } catch (_) {}
 }
 
@@ -5989,9 +6000,64 @@ async function loadMyPortfolioPrices(forceRefresh = false) {
         : "SQLite + Browser Auto-Save";
     }
     renderMyPortfolio();
+    _mpEnsureCustomTickerSplits();
   } catch (err) {
     if ($("myport-sync-badge")) $("myport-sync-badge").textContent = `โหลดราคาไม่สำเร็จ: ${err.message}`;
   }
+}
+
+function _mpFormatSplitRatio(ratio) {
+  const r = Number(ratio || 1);
+  if (!Number.isFinite(r) || r <= 0) return "1:1";
+  if (Math.abs(r - Math.round(r)) < 1e-4 && r >= 1) {
+    return `${Math.round(r)}:1`;
+  }
+  if (r < 1) {
+    const inv = 1.0 / r;
+    if (Math.abs(inv - Math.round(inv)) < 1e-3) {
+      return `1:${Math.round(inv)} (รวมพาร์)`;
+    }
+    return `1:${inv.toFixed(2).replace(/\.?0+$/, "")} (รวมพาร์)`;
+  }
+  for (const den of [2, 3, 4, 5, 8, 10]) {
+    const num = r * den;
+    if (Math.abs(num - Math.round(num)) < 1e-3) {
+      return `${Math.round(num)}:${den}`;
+    }
+  }
+  return `${r.toFixed(3).replace(/\.?0+$/, "")}:1`;
+}
+
+async function _mpEnsureCustomTickerSplits() {
+  const priceData = STATE.myPortfolioPrices;
+  if (!priceData) return;
+  if (!priceData.splits || typeof priceData.splits !== "object") priceData.splits = {};
+  const needed = Array.from(new Set(
+    (STATE.myPortfolioTrades || [])
+      .filter((t) => String(t.mode || "spot").toLowerCase() === "spot" && t.action !== "SPLIT")
+      .map((t) => String(t.ticker || "").trim().toUpperCase())
+      .filter((sym) => sym && priceData.splits[sym] === undefined && !STATE.mpFetchedSplitTickers.has(sym))
+  ));
+  if (!needed.length) return;
+  let updatedAny = false;
+  for (const sym of needed.slice(0, 6)) {
+    STATE.mpFetchedSplitTickers.add(sym);
+    try {
+      const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
+      if (q && Array.isArray(q.splits)) {
+        priceData.splits[sym] = q.splits;
+        if (q.splits.length > 0) updatedAny = true;
+      }
+      if (q?.price > 0 && !priceData.prices?.[sym]) {
+        if (!priceData.prices) priceData.prices = {};
+        priceData.prices[sym] = q.price;
+        if (q.prev_close) priceData.prev_prices[sym] = q.prev_close;
+        if (q.day_chg_pct !== undefined) priceData.day_chg_pct[sym] = q.day_chg_pct;
+        updatedAny = true;
+      }
+    } catch (_) {}
+  }
+  if (updatedAny) renderMyPortfolio();
 }
 
 function _mpGetContractSpec(ticker) {
@@ -6051,6 +6117,7 @@ function _mpPushUndo(label) {
     activePortfolioId: STATE.myActivePortfolioId || "pf_main",
     trades: JSON.parse(JSON.stringify(STATE.myPortfolioTrades || [])),
     customPrices: JSON.parse(JSON.stringify(STATE.myPortfolioCustomPrices || {})),
+    dismissedSplits: JSON.parse(JSON.stringify(STATE.myPortfolioDismissedSplits || {})),
   });
   if (STATE.myPortfolioUndoStack.length > 15) {
     STATE.myPortfolioUndoStack.shift();
@@ -6069,6 +6136,9 @@ async function undoMyPortfolioAction() {
   }
   STATE.myPortfolioTrades = snap.trades || [];
   STATE.myPortfolioCustomPrices = snap.customPrices || {};
+  if (snap.dismissedSplits) {
+    STATE.myPortfolioDismissedSplits = snap.dismissedSplits;
+  }
   _mpSaveLocal();
   _mpUpdateUndoButton();
   try {
@@ -6088,8 +6158,26 @@ async function undoMyPortfolioAction() {
 
 function _mpSyncModeGrid(prefix) {
   const mode = $(`${prefix}-mode`)?.value || "spot";
+  const action = $(`${prefix}-action`)?.value || "BUY";
+  const isSplit = action === "SPLIT";
   const cur = $(`${prefix}-input-currency`)?.value || "USD";
-  document.querySelectorAll(`.${prefix}-cfd-only`).forEach((el) => el.classList.toggle("hidden", mode !== "cfd"));
+
+  document.querySelectorAll(`.${prefix}-cfd-only`).forEach((el) => el.classList.toggle("hidden", isSplit || mode !== "cfd"));
+  [
+    `${prefix}-mode`,
+    `${prefix}-price`,
+    `${prefix}-input-currency`,
+    `${prefix}-amount`,
+    `${prefix}-fee`,
+  ].forEach((id) => {
+    const box = $(id)?.closest(".field-box");
+    if (box) box.classList.toggle("hidden", isSplit);
+  });
+
+  if (isSplit && $(`${prefix}-mode`) && $(`${prefix}-mode`).value !== "spot") {
+    $(`${prefix}-mode`).value = "spot";
+  }
+
   if ($(`${prefix}-cur-lbl`)) $(`${prefix}-cur-lbl`).textContent = cur;
   if ($(`${prefix}-amount-label`)) {
     $(`${prefix}-amount-label`).innerHTML = mode === "cfd"
@@ -6097,7 +6185,12 @@ function _mpSyncModeGrid(prefix) {
       : `จำนวนเงินลงทุน / มูลค่า (<span id="${prefix}-cur-lbl">${cur}</span>)`;
   }
   if ($(`${prefix}-qty-label`)) {
-    $(`${prefix}-qty-label`).textContent = mode === "cfd" ? "ขนาด Lot (Exness Lots)" : "จำนวนหุ้น / หน่วย (Shares)";
+    $(`${prefix}-qty-label`).textContent = isSplit
+      ? "อัตราแตกพาร์ (เช่น 10 = 10:1, 0.1 = รวม 1:10)"
+      : (mode === "cfd" ? "ขนาด Lot (Exness Lots)" : "จำนวนหุ้น / หน่วย (Shares)");
+  }
+  if (prefix === "mp" && $("mp-qty")) {
+    $("mp-qty").placeholder = isSplit ? "เช่น 10 (แตก 10:1) หรือ 0.2 (รวม 1:5)" : "คำนวณอัตโนมัติ หรือพิมพ์เอง";
   }
 }
 
@@ -6153,8 +6246,16 @@ function _mpRecalcFromQty() {
 function _mpUpdateFormPreview() {
   const el = $("mp-form-preview");
   if (!el) return;
-  const px = Number($("mp-price")?.value || 0);
+  const action = $("mp-action")?.value || "BUY";
   const qty = Number($("mp-qty")?.value || 0);
+  if (action === "SPLIT") {
+    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase() || "หุ้น";
+    el.innerHTML = qty > 0
+      ? `✂️ ตัวอย่างแตกพาร์ <strong>${_mpEscHtml(sym)}</strong>: อัตรา <strong>${_mpEscHtml(_mpFormatSplitRatio(qty))}</strong> (จำนวนหุ้น ×${qty}, ราคาทุนเฉลี่ย ÷${qty}, เงินต้นสุทธิคงเดิม)`
+      : "กรอกอัตราแตกพาร์ (เช่น 10 สำหรับ 10:1 หรือ 0.1 สำหรับรวมพาร์ 1:10)";
+    return;
+  }
+  const px = Number($("mp-price")?.value || 0);
   const fee = Number($("mp-fee")?.value || 0);
   const mode = $("mp-mode")?.value || "spot";
   const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
@@ -6190,10 +6291,13 @@ async function fetchMyPortfolioTickerQuote(overrideTicker) {
   try {
     const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
     if (q?.price > 0) {
-      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, fx_usdthb: 34.5 };
+      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, splits: {}, fx_usdthb: 34.5 };
+      if (!STATE.myPortfolioPrices.splits) STATE.myPortfolioPrices.splits = {};
       STATE.myPortfolioPrices.prices[sym] = q.price;
       if (q.prev_close) STATE.myPortfolioPrices.prev_prices[sym] = q.prev_close;
       if (q.day_chg_pct !== undefined) STATE.myPortfolioPrices.day_chg_pct[sym] = q.day_chg_pct;
+      if (Array.isArray(q.splits)) STATE.myPortfolioPrices.splits[sym] = q.splits;
+      STATE.mpFetchedSplitTickers.add(sym);
       if ($("mp-price")) {
         $("mp-price").value = q.price;
         if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
@@ -6220,6 +6324,8 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
   const sorted = (trades || []).slice().sort((a, b) => {
     const d = String(a.trade_date || "").localeCompare(String(b.trade_date || ""));
     if (d !== 0) return d;
+    const spOrd = (a.action === "SPLIT" ? 0 : 1) - (b.action === "SPLIT" ? 0 : 1);
+    if (spOrd !== 0) return spOrd;
     return String(a.created_at || "").localeCompare(String(b.created_at || ""));
   });
 
@@ -6288,6 +6394,14 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
           pos.fees_open = Math.max(0.0, pos.fees_open - feeShare);
           pos.swaps_open = Math.max(0.0, pos.swaps_open - swapShare);
         }
+      } else if (action === "SPLIT" && qty > 0) {
+        [positions[buyKey], positions[shortKey]].forEach((pos) => {
+          if (pos && pos.qty > 1e-8) {
+            pos.qty = pos.qty * qty;
+            pos.avg_cost = pos.avg_cost / qty;
+            pos.weighted_px_sum = pos.avg_cost * pos.qty;
+          }
+        });
       }
     } else {
       const key = `${pfId}:spot:${sym}`;
@@ -6295,7 +6409,7 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
         positions[key] = {
           key, portfolio_id: pfId, ticker: sym, mode: "spot", side: "BUY",
           qty: 0.0, cost_basis_usd: 0.0, avg_cost: 0.0, fees_open: 0.0, swaps_open: 0.0,
-          first_date: t.trade_date, trades_count: 0,
+          first_date: t.trade_date, trades_count: 0, splits_applied: [],
         };
       }
       const pos = positions[key];
@@ -6315,6 +6429,14 @@ function computeMyPortfolioAnalytics(trades, priceData, customPrices) {
         pos.qty -= sellQty;
         pos.cost_basis_usd = pos.avg_cost * pos.qty;
         pos.fees_open = Math.max(0.0, pos.fees_open - feeShare);
+      } else if (action === "SPLIT" && pos.qty > 1e-8 && qty > 0) {
+        pos.qty = pos.qty * qty;
+        pos.avg_cost = pos.qty > 0 ? pos.cost_basis_usd / pos.qty : pos.avg_cost;
+        pos.splits_applied.push({
+          date: t.trade_date,
+          ratio: qty,
+          label: _mpFormatSplitRatio(qty),
+        });
       }
     }
 
@@ -6563,6 +6685,146 @@ function selectMyPortfolio(portfolioId) {
   renderMyPortfolio();
 }
 
+function _mpDetectPendingSplits(viewTrades, priceData, customPrices) {
+  const splitsMap = priceData?.splits || {};
+  const prices = priceData?.prices || {};
+  const dismissed = STATE.myPortfolioDismissedSplits || {};
+  const sorted = (viewTrades || [])
+    .filter((t) => String(t.mode || "spot").toLowerCase() === "spot")
+    .slice()
+    .sort((a, b) => {
+      const d = String(a.trade_date || "").localeCompare(String(b.trade_date || ""));
+      if (d !== 0) return d;
+      return (a.action === "SPLIT" ? 0 : 1) - (b.action === "SPLIT" ? 0 : 1);
+    });
+
+  // Group trades by (pfId, ticker)
+  const groups = {};
+  for (const t of sorted) {
+    const pfId = String(t.portfolio_id || "pf_main");
+    const sym = String(t.ticker || "").trim().toUpperCase();
+    if (!sym || !Array.isArray(splitsMap[sym]) || !splitsMap[sym].length) continue;
+    const gKey = `${pfId}:${sym}`;
+    if (!groups[gKey]) groups[gKey] = { pfId, sym, trades: [] };
+    groups[gKey].trades.push(t);
+  }
+
+  const pending = [];
+  const DAY_MS = 86400 * 1000;
+  for (const g of Object.values(groups)) {
+    const evs = splitsMap[g.sym] || [];
+    const manualSplits = g.trades.filter((t) => String(t.action || "").toUpperCase() === "SPLIT");
+    for (const [splitDate, rawRatio] of evs) {
+      const ratio = Number(rawRatio || 1);
+      if (!splitDate || ratio <= 0 || Math.abs(ratio - 1.0) <= 1e-4) continue;
+      const disKey = `${g.pfId}:${g.sym}:${splitDate}`;
+      if (dismissed[disKey]) continue;
+
+      const spTs = Date.parse(splitDate);
+      const hasSplitNear = manualSplits.some((t) => {
+        const tTs = Date.parse(t.trade_date || "");
+        return Number.isFinite(spTs) && Number.isFinite(tTs) && Math.abs(tTs - spTs) <= 14 * DAY_MS;
+      });
+      if (hasSplitNear) continue;
+
+      // Simulate position strictly BEFORE splitDate
+      let qty = 0.0;
+      let costBasis = 0.0;
+      let avgCost = 0.0;
+      for (const t of g.trades) {
+        if (String(t.trade_date || "") >= splitDate) break;
+        const act = String(t.action || "").toUpperCase();
+        const tq = Number(t.qty || 0);
+        const tp = Number(t.price || 0);
+        if (act === "BUY") {
+          qty += tq;
+          costBasis += tq * tp;
+          avgCost = qty > 0 ? costBasis / qty : tp;
+        } else if (act === "SELL" && qty > 1e-8) {
+          const sq = Math.min(tq, qty);
+          qty -= sq;
+          costBasis = avgCost * qty;
+        } else if (act === "SPLIT" && qty > 1e-8 && tq > 0) {
+          qty *= tq;
+          avgCost = qty > 0 ? costBasis / qty : avgCost;
+        }
+      }
+      if (qty <= 1e-7 || avgCost <= 0) continue;
+
+      const hasCustom = customPrices?.[g.sym] !== undefined && Number(customPrices[g.sym]) > 0;
+      const curPx = hasCustom ? Number(customPrices[g.sym]) : Number(prices[g.sym] || avgCost);
+      const likelyUnadjusted =
+        (ratio > 1 && avgCost > curPx * Math.max(1.5, ratio * 0.35)) ||
+        (ratio < 1 && curPx > avgCost * Math.max(1.5, (1.0 / ratio) * 0.35));
+
+      pending.push({
+        key: disKey,
+        portfolio_id: g.pfId,
+        ticker: g.sym,
+        split_date: splitDate,
+        ratio,
+        ratio_label: _mpFormatSplitRatio(ratio),
+        qty_before: qty,
+        qty_after: qty * ratio,
+        avg_before: avgCost,
+        avg_after: avgCost / ratio,
+        cost_basis: costBasis,
+        current_px: curPx,
+        likely_unadjusted: likelyUnadjusted,
+      });
+    }
+  }
+  return pending;
+}
+
+function renderMyPortfolioSplitAlert(pendingSplits, pfMap) {
+  const el = $("myport-split-alert");
+  if (!el) return;
+  if (!pendingSplits || !pendingSplits.length) {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+    return;
+  }
+  el.classList.remove("hidden");
+  const multiBtn = pendingSplits.length > 1
+    ? `<button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-all">✂️ ปรับแตกพาร์ทั้งหมด (${pendingSplits.length})</button>`
+    : "";
+  el.innerHTML = `
+    <div class="mp-split-alert-head">
+      <div>
+        <div class="mp-split-alert-title">✂️ ตรวจพบหุ้นในพอร์ตที่ซื้อก่อนวันแตกพาร์ / รวมพาร์ (${pendingSplits.length} รายการ)</div>
+        <div class="mp-split-alert-sub">ระบบจะปรับเฉพาะ <strong>จำนวนหุ้น</strong> และ <strong>ราคาทุนเฉลี่ย</strong> (เงินต้นลงทุนสุทธิคงเดิม ไม่เกิดกำไร/ขาดทุนหลอก) — หากคุณกรอกราคาหลังแตกพาร์ไว้แล้วสามารถกดข้ามได้</div>
+      </div>
+      ${multiBtn}
+    </div>
+    <div class="mp-split-alert-list">
+      ${pendingSplits.map((p) => {
+        const pfObj = pfMap[p.portfolio_id] || _mpGetPortfolio(p.portfolio_id);
+        const pfTag = STATE.myActivePortfolioId === MP_ALL_ID
+          ? ` <span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span>`
+          : "";
+        const hintBadge = p.likely_unadjusted
+          ? `<span class="badge badge-warn" style="margin-left:6px;">⚠️ ทุนเดิม ($${fmtExPx(p.avg_before, 2)}) ห่างราคาตลาด ($${fmtExPx(p.current_px, 2)}) — แนะนำปรับ</span>`
+          : "";
+        return `
+          <div class="mp-split-alert-row">
+            <div class="mp-split-alert-info">
+              <strong>${_mpEscHtml(p.ticker)}</strong>${pfTag} • <span class="mp-split-badge">✂️ ${_mpEscHtml(p.ratio_label)}</span> ณ <strong>${_mpEscHtml(p.split_date)}</strong>${hintBadge}
+              <div style="color:var(--text-muted);margin-top:2px;">
+                จาก ${_mpFormatQty(p.qty_before, "spot")} หุ้น @ $${fmtExPx(p.avg_before, 2)} → <strong class="text-cyan">${_mpFormatQty(p.qty_after, "spot")} หุ้น @ $${fmtExPx(p.avg_after, p.avg_after < 10 ? 4 : 2)}</strong> (ทุนรวม $${p.cost_basis.toLocaleString(undefined, { maximumFractionDigits: 2 })} เท่าเดิม)
+              </div>
+            </div>
+            <div class="mp-split-alert-actions">
+              <button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-one" data-pf="${_mpEscHtml(p.portfolio_id)}" data-ticker="${_mpEscHtml(p.ticker)}" data-date="${_mpEscHtml(p.split_date)}" data-ratio="${p.ratio}">✂️ ปรับตัวนี้</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-sp-act="dismiss-one" data-key="${_mpEscHtml(p.key)}">ข้าม (กรอกหลังแตกพาร์แล้ว)</button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 function renderMyPortfolio() {
   _mpEnsureDefaultPortfolios();
   const pfMap = _mpGetPortfolioMap();
@@ -6651,6 +6913,8 @@ function renderMyPortfolio() {
   }
 
   const hTbl = $("myport-holdings-table");
+  const pendingSplits = _mpDetectPendingSplits(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+  renderMyPortfolioSplitAlert(pendingSplits, pfMap);
   const targetMap = _mpGetCompareTargetMap(STATE.myPortfolioCompare);
   const showTarget = STATE.myPortfolioCompare && STATE.myPortfolioCompare !== "none";
   if (hTbl) {
@@ -6687,6 +6951,9 @@ function renderMyPortfolio() {
             const pfPill = isAll
               ? `<span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span>`
               : "";
+            const splitBadge = h.splits_applied?.length
+              ? `<span class="mp-split-badge" title="${_mpEscHtml(h.splits_applied.map((sp) => `${sp.label} (${sp.date})`).join(", "))}">✂️ ${_mpEscHtml(h.splits_applied.map((sp) => sp.label).join(" × "))}</span>`
+              : "";
             const targetW = targetMap[h.ticker] || 0;
             const driftVal = h.weight_pct - targetW;
             const driftCol = Math.abs(driftVal) <= 2 ? "text-emerald" : (driftVal > 0 ? "text-amber" : "text-cyan");
@@ -6698,7 +6965,7 @@ function renderMyPortfolio() {
             return `
               <tr>
                 <td>
-                  <strong>${symEsc}</strong> ${modeBadge} ${pfPill}
+                  <strong>${symEsc}</strong> ${modeBadge} ${splitBadge} ${pfPill}
                   <div style="font-size:10px;color:var(--text-dim);">ถือตั้งแต่ ${h.first_date || "-"}${h.has_custom_px ? " • ราคาที่กรอกเอง" : ""}</div>
                 </td>
                 <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขจำนวน / Lot">${qtyTxt}</td>
@@ -6720,6 +6987,7 @@ function renderMyPortfolio() {
                 ${showTarget ? `<td class="num ${driftCol}">เป้า ${targetW.toFixed(1)}%<div style="font-size:10px;">${fmtSigned(driftVal, 1, "%")}</div></td>` : ""}
                 <td style="white-space:nowrap;">
                   <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-holding" ${holdAttrs} title="แก้ไขราคา จำนวน หรือค่าคอม">✏️ แก้ไข</button>
+                  ${h.mode === "spot" ? `<button type="button" class="btn btn-outline btn-xs mp-btn-split" data-action="split-holding" ${holdAttrs} title="บันทึกแตกพาร์ / รวมพาร์">✂️ แตกพาร์</button>` : ""}
                   <button type="button" class="btn btn-outline btn-xs" data-action="quick-buy" ${holdAttrs} data-px="${h.current_px}" title="ซื้อเพิ่ม / DCA">+</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="quick-sell" ${holdAttrs} data-px="${h.current_px}" data-qty="${h.qty}">ขาย</button>
                 </td>
@@ -6762,22 +7030,34 @@ function renderMyPortfolio() {
         </thead>
         <tbody>
           ${filtered.map((t) => {
-            const actCls = t.action === "BUY" ? "dir-badge-buy" : "dir-badge-sell";
+            const isSplit = t.action === "SPLIT";
+            const actBadge = isSplit
+              ? `<span class="mp-split-badge">✂️ SPLIT ${_mpEscHtml(_mpFormatSplitRatio(t.qty))}</span>`
+              : `<span class="${t.action === "BUY" ? "dir-badge-buy" : "dir-badge-sell"}">${t.mode === "cfd" ? `CFD ${_mpEscHtml(t.action)}` : _mpEscHtml(t.action)}</span>`;
             const rl = t.realized_pnl_usd;
             const rlHtml = rl === null || rl === undefined
               ? `<span style="color:var(--text-dim);">-</span>`
               : `<strong class="${rl >= 0 ? "text-emerald" : "text-rose"}">${rl >= 0 ? "+" : "-"}$${Math.abs(rl).toFixed(2)}</strong>`;
             const tidEsc = _mpEscHtml(t.trade_id);
             const pfObj = pfMap[t.portfolio_id] || _mpGetPortfolio(t.portfolio_id);
+            const pxCell = isSplit
+              ? `<td class="num" style="color:var(--text-dim);">-</td>`
+              : `<td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขราคา">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>`;
+            const qtyCell = isSplit
+              ? `<td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขอัตราแตกพาร์">×${Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })} <span style="color:var(--text-dim);font-size:10.5px;">(${_mpEscHtml(_mpFormatSplitRatio(t.qty))})</span></td>`
+              : `<td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขจำนวน / Lot">${t.mode === "cfd" ? `${Number(t.qty).toFixed(2)} Lots` : Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>`;
+            const amtCell = isSplit
+              ? `<td class="num" style="color:var(--text-dim);">-</td>`
+              : `<td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขยอดเงิน">$${Number(t.amount_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>`;
             return `
               <tr>
                 <td class="num" style="white-space:nowrap;">${_mpEscHtml(t.trade_date)}</td>
                 ${isAll ? `<td><span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span></td>` : ""}
-                <td><span class="${actCls}">${t.mode === "cfd" ? `CFD ${_mpEscHtml(t.action)}` : _mpEscHtml(t.action)}</span></td>
+                <td>${actBadge}</td>
                 <td><strong>${_mpEscHtml(t.ticker)}</strong></td>
-                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขราคา">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>
-                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขจำนวน / Lot">${t.mode === "cfd" ? `${Number(t.qty).toFixed(2)} Lots` : Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
-                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขยอดเงิน">$${Number(t.amount_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                ${pxCell}
+                ${qtyCell}
+                ${amtCell}
                 <td class="num text-amber mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขค่าคอม">$${Number(t.fee_usd || 0).toFixed(2)}</td>
                 <td class="num">${rlHtml}</td>
                 <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${_mpEscHtml(t.note || "-")}</td>
@@ -6876,25 +7156,32 @@ function _mpResetForm() {
 
 async function saveMyPortfolioTrade() {
   const ticker = ($("mp-ticker")?.value || "").trim().toUpperCase();
-  const mode = $("mp-mode")?.value || "spot";
   const action = $("mp-action")?.value || "BUY";
+  const isSplit = action === "SPLIT";
+  const mode = isSplit ? "spot" : ($("mp-mode")?.value || "spot");
   const trade_date = $("mp-date")?.value || _mpTodayStr();
-  const price = Number($("mp-price")?.value || 0);
+  const price = isSplit ? 0.0 : Number($("mp-price")?.value || 0);
   const qty = Number($("mp-qty")?.value || 0);
-  const fee_usd = Math.max(0, Number($("mp-fee")?.value || 0));
-  const swap_usd = Number($("mp-swap")?.value || 0);
+  const fee_usd = isSplit ? 0.0 : Math.max(0, Number($("mp-fee")?.value || 0));
+  const swap_usd = isSplit ? 0.0 : Number($("mp-swap")?.value || 0);
   const account_type = $("mp-account-type")?.value || "standard";
   const leverage = Math.max(1, Number($("mp-leverage")?.value || 200));
-  const note = ($("mp-note")?.value || "").trim();
+  const rawNote = ($("mp-note")?.value || "").trim();
+  const note = rawNote || (isSplit ? `แตกพาร์ ${_mpFormatSplitRatio(qty)}` : "");
   const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
 
-  if (!ticker || price <= 0 || qty <= 0) {
+  if (isSplit) {
+    if (!ticker || !Number.isFinite(qty) || qty <= 0) {
+      showToast("กรุณากรอกชื่อหุ้นและอัตราแตกพาร์ (มากกว่า 0)");
+      return;
+    }
+  } else if (!ticker || price <= 0 || qty <= 0) {
     showToast("กรุณากรอกชื่อสินทรัพย์ ราคา และจำนวนเงิน/จำนวนหน่วยให้ครบ");
     return;
   }
 
-  let amount_usd = _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
-  if (mode === "spot" && $("mp-input-currency")?.value === "THB" && Number($("mp-amount")?.value || 0) > 0) {
+  let amount_usd = isSplit ? 0.0 : _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
+  if (!isSplit && mode === "spot" && $("mp-input-currency")?.value === "THB" && Number($("mp-amount")?.value || 0) > 0) {
     amount_usd = Number($("mp-amount").value) / fx;
   }
 
@@ -6937,12 +7224,14 @@ async function saveMyPortfolioTrade() {
   } catch (_) {}
 
   _mpResetForm();
+  if ($("mp-action")) $("mp-action").value = "BUY";
+  _mpSyncModeGrid("mp");
   STATE.mpFormLastField = "amount";
   renderMyPortfolio();
   if (!STATE.myPortfolioPrices?.prices?.[ticker]) {
     fetchMyPortfolioTickerQuote(ticker);
   }
-  showToast(existing ? `อัปเดตรายการ ${ticker} เรียบร้อย` : `บันทึก ${action} ${ticker} เข้าพอร์ตแล้ว`);
+  showToast(existing ? `อัปเดตรายการ ${ticker} เรียบร้อย` : (isSplit ? `บันทึกแตกพาร์ ${ticker} (${_mpFormatSplitRatio(qty)}) แล้ว` : `บันทึก ${action} ${ticker} เข้าพอร์ตแล้ว`));
 }
 
 function closeMyPortfolioEditModal() {
@@ -6995,14 +7284,73 @@ function _mpeUpdateMarketPriceCard(ticker) {
   }
 }
 
+function _mpeRenderSplitPreview() {
+  const el = $("mpe-split-preview");
+  if (!el) return;
+  const sym = ($("mpe-ticker")?.value || STATE.mpeTicker || "").trim().toUpperCase();
+  const pfId = $("mpe-portfolio-id")?.value || STATE.mpeOriginalTrade?.portfolio_id || "pf_main";
+  const nNew = Number($("mpe-split-new")?.value || 0);
+  const nOld = Number($("mpe-split-old")?.value || 0);
+  const ratio = nNew > 0 && nOld > 0 ? nNew / nOld : 0;
+  if (!sym || ratio <= 0) {
+    el.textContent = "กรอกอัตราส่วน หุ้นใหม่ : หุ้นเดิม (เช่น 10 : 1 หรือ 1 : 5 สำหรับรวมพาร์)";
+    return;
+  }
+  const pfTrades = (STATE.myPortfolioTrades || []).filter((t) => (t.portfolio_id || "pf_main") === pfId && t.ticker === sym);
+  const an = computeMyPortfolioAnalytics(pfTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+  const h = an.holdings.find((x) => x.mode === "spot" && x.ticker === sym);
+  const ratioTxt = _mpFormatSplitRatio(ratio);
+  if (!h || h.qty <= 1e-8) {
+    el.innerHTML = `อัตราคูณ: <strong>×${ratio.toFixed(4).replace(/\.?0+$/, "")}</strong> (${_mpEscHtml(ratioTxt)})`;
+    return;
+  }
+  const newQty = h.qty * ratio;
+  const newAvg = h.avg_cost / ratio;
+  el.innerHTML = `อัตรา <strong>${_mpEscHtml(ratioTxt)}</strong> (×${ratio.toFixed(4).replace(/\.?0+$/, "")}): ถือ <strong>${_mpFormatQty(h.qty, "spot")}</strong> @ $${fmtExPx(h.avg_cost, 2)} → <strong class="text-cyan">${_mpFormatQty(newQty, "spot")} หุ้น @ $${fmtExPx(newAvg, newAvg < 10 ? 4 : 2)}</strong> (ทุนรวม $${h.cost_usd.toFixed(2)} เท่าเดิม)`;
+}
+
+function _mpeUpdateSplitCard(ticker, mode) {
+  const card = $("mpe-split-card");
+  if (!card) return;
+  const sym = String(ticker || "").trim().toUpperCase();
+  const isSpot = String(mode || "spot").toLowerCase() === "spot";
+  card.classList.toggle("hidden", !isSpot);
+  if (!isSpot) return;
+  if ($("mpe-split-ticker-chip")) {
+    $("mpe-split-ticker-chip").textContent = sym ? `${sym} • ปรับจำนวนหุ้น & ทุนเฉลี่ย` : "ปรับจำนวนหุ้น & ทุนเฉลี่ย";
+  }
+  if ($("mpe-split-date") && !$("mpe-split-date").value) {
+    $("mpe-split-date").value = _mpTodayStr();
+  }
+  const knownWrap = $("mpe-known-splits");
+  const evs = STATE.myPortfolioPrices?.splits?.[sym] || [];
+  if (knownWrap) {
+    if (!evs.length) {
+      knownWrap.classList.add("hidden");
+      knownWrap.innerHTML = "";
+    } else {
+      knownWrap.classList.remove("hidden");
+      knownWrap.innerHTML = `<span style="color:var(--text-dim);">ประวัติแตกพาร์ของ ${sym}:</span>` + evs.map(([dt, r]) =>
+        `<button type="button" class="topic-chip mpe-known-sp-btn" data-date="${_mpEscHtml(dt)}" data-ratio="${r}">${_mpEscHtml(dt)} (${_mpEscHtml(_mpFormatSplitRatio(r))})</button>`
+      ).join("");
+    }
+  }
+  _mpeRenderSplitPreview();
+}
+
 function _mpeRenderDiff() {
   const box = $("mpe-diff-box");
   const orig = STATE.mpeOriginalTrade;
   if (!box || !orig) return;
+  const action = $("mpe-action")?.value || "BUY";
   const sym = ($("mpe-ticker")?.value || "").trim().toUpperCase() || orig.ticker;
+  const qty = Number($("mpe-qty")?.value || 0);
+  if (action === "SPLIT") {
+    box.innerHTML = `<div><span style="color:var(--cyan);font-weight:600;">รายการแตกพาร์:</span> <strong>${_mpEscHtml(sym)}</strong> • อัตรา <strong>${_mpEscHtml(_mpFormatSplitRatio(qty))}</strong> (×${qty || 0}) วันที่ <strong>${_mpEscHtml($("mpe-date")?.value || orig.trade_date)}</strong></div>`;
+    return;
+  }
   const mode = $("mpe-mode")?.value || "spot";
   const px = Number($("mpe-price")?.value || 0);
-  const qty = Number($("mpe-qty")?.value || 0);
   const fee = Math.max(0, Number($("mpe-fee")?.value || 0));
   const cur = $("mpe-input-currency")?.value || "USD";
   const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
@@ -7070,9 +7418,11 @@ function _mpeLoadTradeIntoModal(t) {
   if ($("mpe-leverage")) $("mpe-leverage").value = t.leverage || 200;
   if ($("mpe-swap")) $("mpe-swap").value = t.swap_usd || 0;
   if ($("mpe-note")) $("mpe-note").value = t.note || "";
+  _mpSyncModeGrid("mpe");
   _mpeSetLockMode("qty");
   _mpeRenderTradePills(t.trade_id);
   _mpeUpdateMarketPriceCard(t.ticker);
+  _mpeUpdateSplitCard(t.ticker, t.mode || "spot");
   _mpeRenderDiff();
 }
 
@@ -7103,11 +7453,15 @@ function openEditHoldingModal(ticker, mode, side, accountType, focusMarketPrice 
     return String(b.created_at || "").localeCompare(String(a.created_at || ""));
   });
   STATE.mpeContextTrades = matched;
-  const preferred = matched.find((x) => x.action !== "SELL") || matched[0];
+  const preferred = matched.find((x) => x.action !== "SELL" && x.action !== "SPLIT") || matched[0];
   _mpeLoadTradeIntoModal(preferred);
   $("myport-edit-modal")?.classList.remove("hidden");
   requestAnimationFrame(() => {
-    if (focusMarketPrice) {
+    if (focusMarketPrice === "split") {
+      $("mpe-split-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      $("mpe-split-new")?.focus();
+      $("mpe-split-new")?.select?.();
+    } else if (focusMarketPrice === true || focusMarketPrice === "market_price") {
       $("mpe-mpx-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
       $("mpe-custom-px")?.focus();
       $("mpe-custom-px")?.select?.();
@@ -7144,23 +7498,29 @@ async function saveEditedPortfolioTrade() {
 
   const portfolio_id = $("mpe-portfolio-id")?.value || existing.portfolio_id || "pf_main";
   const ticker = ($("mpe-ticker")?.value || "").trim().toUpperCase();
-  const mode = $("mpe-mode")?.value || "spot";
   const action = $("mpe-action")?.value || "BUY";
+  const isSplit = action === "SPLIT";
+  const mode = isSplit ? "spot" : ($("mpe-mode")?.value || "spot");
   const trade_date = $("mpe-date")?.value || _mpTodayStr();
-  const price = Number($("mpe-price")?.value || 0);
+  const price = isSplit ? 0.0 : Number($("mpe-price")?.value || 0);
   const qty = Number($("mpe-qty")?.value || 0);
-  const fee_usd = Math.max(0, Number($("mpe-fee")?.value || 0));
-  const swap_usd = Number($("mpe-swap")?.value || 0);
+  const fee_usd = isSplit ? 0.0 : Math.max(0, Number($("mpe-fee")?.value || 0));
+  const swap_usd = isSplit ? 0.0 : Number($("mpe-swap")?.value || 0);
   const account_type = $("mpe-account-type")?.value || "standard";
   const leverage = Math.max(1, Number($("mpe-leverage")?.value || 200));
-  const note = ($("mpe-note")?.value || "").trim();
+  const note = ($("mpe-note")?.value || "").trim() || (isSplit ? `แตกพาร์ ${_mpFormatSplitRatio(qty)}` : "");
 
-  if (!ticker || price <= 0 || qty <= 0) {
+  if (isSplit) {
+    if (!ticker || !Number.isFinite(qty) || qty <= 0) {
+      showToast("กรุณากรอกชื่อหุ้นและอัตราแตกพาร์ที่มากกว่า 0");
+      return;
+    }
+  } else if (!ticker || price <= 0 || qty <= 0) {
     showToast("กรุณากรอกชื่อสินทรัพย์ ราคา และจำนวนหน่วย/Lot ที่มากกว่า 0");
     return;
   }
 
-  const amount_usd = _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
+  const amount_usd = isSplit ? 0.0 : _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
   _mpPushUndo(`แก้ไข ${ticker}`);
 
   const updated = {
@@ -7418,6 +7778,8 @@ $("myport-holdings-table")?.addEventListener("click", (e) => {
     openEditHoldingModal(ticker, mode, side, account, false, pfId);
   } else if (act === "edit-market-px") {
     openEditHoldingModal(ticker, mode, side, account, true, pfId);
+  } else if (act === "split-holding") {
+    openEditHoldingModal(ticker, mode, side, account, "split", pfId);
   } else if (act === "quick-buy") {
     if (pfId && $("mp-portfolio-id")) $("mp-portfolio-id").value = pfId;
     prefillMyPortfolioTrade(ticker, mode, side === "SHORT" ? "SHORT" : "BUY", Number(el.dataset.px || 0));
@@ -7493,9 +7855,17 @@ $("mpe-qty")?.addEventListener("input", () => {
 });
 ["mpe-fee", "mpe-swap", "mpe-date", "mpe-action", "mpe-ticker", "mpe-note"].forEach((id) => {
   $(id)?.addEventListener("input", () => {
-    if (id === "mpe-ticker") _mpeUpdateMarketPriceCard($("mpe-ticker")?.value);
+    if (id === "mpe-ticker") {
+      _mpeUpdateMarketPriceCard($("mpe-ticker")?.value);
+      _mpeUpdateSplitCard($("mpe-ticker")?.value, $("mpe-mode")?.value);
+    }
+    if (id === "mpe-action") _mpSyncModeGrid("mpe");
     _mpeRenderDiff();
   });
+});
+$("mpe-action")?.addEventListener("change", () => {
+  _mpSyncModeGrid("mpe");
+  _mpeRenderDiff();
 });
 $("mpe-diff-box")?.addEventListener("click", (e) => {
   if (e.target.id === "btn-mpe-sync-amt") {
@@ -7515,14 +7885,18 @@ $("btn-mpe-fetch-quote")?.addEventListener("click", async () => {
   try {
     const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
     if (q?.price > 0) {
-      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, fx_usdthb: 34.5 };
+      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, splits: {}, fx_usdthb: 34.5 };
+      if (!STATE.myPortfolioPrices.splits) STATE.myPortfolioPrices.splits = {};
       STATE.myPortfolioPrices.prices[sym] = q.price;
       if (q.prev_close) STATE.myPortfolioPrices.prev_prices[sym] = q.prev_close;
       if (q.day_chg_pct !== undefined) STATE.myPortfolioPrices.day_chg_pct[sym] = q.day_chg_pct;
+      if (Array.isArray(q.splits)) STATE.myPortfolioPrices.splits[sym] = q.splits;
+      STATE.mpFetchedSplitTickers.add(sym);
       if ($("mpe-price")) $("mpe-price").value = q.price;
       if (STATE.mpeLockMode === "qty") _mpRecalcPair("mpe", "fromQty");
       else if (STATE.mpeLockMode === "amount") _mpRecalcPair("mpe", "fromAmount");
       _mpeUpdateMarketPriceCard(sym);
+      _mpeUpdateSplitCard(sym, $("mpe-mode")?.value);
       _mpeRenderDiff();
       renderMyPortfolio();
       showToast(`ดึงราคาล่าสุด ${sym} = $${q.price}`);
@@ -7568,7 +7942,169 @@ $("btn-mpe-reset-px")?.addEventListener("click", () => {
   showToast(`กลับไปใช้ราคาตลาดอัตโนมัติสำหรับ ${sym} แล้ว`);
 });
 
+// Quick-Edit Modal Stock Split Controls & Auto-Split Banner Actions
+$("mpe-split-presets")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mpe-sp-preset");
+  if (!btn) return;
+  if ($("mpe-split-new")) $("mpe-split-new").value = btn.dataset.new || "2";
+  if ($("mpe-split-old")) $("mpe-split-old").value = btn.dataset.old || "1";
+  _mpeRenderSplitPreview();
+});
+$("mpe-known-splits")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mpe-known-sp-btn");
+  if (!btn) return;
+  const r = Number(btn.dataset.ratio || 1);
+  if ($("mpe-split-date") && btn.dataset.date) $("mpe-split-date").value = btn.dataset.date;
+  if (r >= 1) {
+    if ($("mpe-split-new")) $("mpe-split-new").value = String(Number(r.toFixed(4)));
+    if ($("mpe-split-old")) $("mpe-split-old").value = "1";
+  } else if (r > 0) {
+    if ($("mpe-split-new")) $("mpe-split-new").value = "1";
+    if ($("mpe-split-old")) $("mpe-split-old").value = String(Number((1 / r).toFixed(4)));
+  }
+  _mpeRenderSplitPreview();
+});
+["mpe-split-new", "mpe-split-old", "mpe-portfolio-id"].forEach((id) => {
+  $(id)?.addEventListener("input", _mpeRenderSplitPreview);
+  $(id)?.addEventListener("change", _mpeRenderSplitPreview);
+});
+$("btn-mpe-apply-split")?.addEventListener("click", async () => {
+  const sym = ($("mpe-ticker")?.value || STATE.mpeTicker || "").trim().toUpperCase();
+  const pfId = $("mpe-portfolio-id")?.value || STATE.mpeOriginalTrade?.portfolio_id || "pf_main";
+  const nNew = Number($("mpe-split-new")?.value || 0);
+  const nOld = Number($("mpe-split-old")?.value || 0);
+  const ratio = nNew > 0 && nOld > 0 ? nNew / nOld : 0;
+  const spDate = $("mpe-split-date")?.value || _mpTodayStr();
+  if (!sym || !Number.isFinite(ratio) || ratio <= 0) {
+    showToast("กรุณากรอกอัตราส่วนแตกพาร์ หุ้นใหม่ : หุ้นเดิม ให้ถูกต้อง");
+    return;
+  }
+  const ratioLabel = _mpFormatSplitRatio(ratio);
+  _mpPushUndo(`แตกพาร์ ${sym} ${ratioLabel}`);
+  const spTrade = {
+    trade_id: `sp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    portfolio_id: pfId,
+    ticker: sym,
+    mode: "spot",
+    action: "SPLIT",
+    trade_date: spDate,
+    price: 0.0,
+    qty: Number(ratio.toFixed(6)),
+    amount_usd: 0.0,
+    fee_usd: 0.0,
+    swap_usd: 0.0,
+    account_type: "standard",
+    leverage: 1,
+    note: `แตกพาร์ ${ratioLabel}`,
+    created_at: new Date().toISOString(),
+  };
+  STATE.myPortfolioTrades.push(spTrade);
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(spTrade) });
+    }
+  } catch (_) {}
+  closeMyPortfolioEditModal();
+  renderMyPortfolio();
+  showToast(`ปรับแตกพาร์ ${sym} (${ratioLabel}) วันที่ ${spDate} สำเร็จ`);
+});
+
+$("myport-split-alert")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-sp-act]");
+  if (!btn) return;
+  const act = btn.dataset.spAct;
+  if (act === "dismiss-one") {
+    const k = btn.dataset.key;
+    if (!k) return;
+    _mpPushUndo("ข้ามการแตกพาร์");
+    STATE.myPortfolioDismissedSplits[k] = true;
+    _mpSaveLocal();
+    renderMyPortfolio();
+    showToast("ข้ามรายการแตกพาร์นี้แล้ว (กด ↩️ ย้อนกลับ ได้)");
+    return;
+  }
+  if (act === "apply-one") {
+    const pfId = btn.dataset.pf || "pf_main";
+    const sym = btn.dataset.ticker;
+    const spDate = btn.dataset.date;
+    const ratio = Number(btn.dataset.ratio || 0);
+    if (!sym || !spDate || ratio <= 0) return;
+    const ratioLabel = _mpFormatSplitRatio(ratio);
+    _mpPushUndo(`ปรับแตกพาร์ ${sym} ${ratioLabel}`);
+    const spTrade = {
+      trade_id: `sp_${pfId}_${sym}_${spDate}`,
+      portfolio_id: pfId,
+      ticker: sym,
+      mode: "spot",
+      action: "SPLIT",
+      trade_date: spDate,
+      price: 0.0,
+      qty: Number(ratio.toFixed(6)),
+      amount_usd: 0.0,
+      fee_usd: 0.0,
+      swap_usd: 0.0,
+      account_type: "standard",
+      leverage: 1,
+      note: `Auto Split ${ratioLabel}`,
+      created_at: new Date().toISOString(),
+    };
+    STATE.myPortfolioTrades.push(spTrade);
+    _mpSaveLocal();
+    try {
+      if (!STATE.autoSyncStatus?.cloud_mode) {
+        await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(spTrade) });
+      }
+    } catch (_) {}
+    renderMyPortfolio();
+    showToast(`ปรับแตกพาร์ ${sym} (${ratioLabel}) อัตโนมัติแล้ว`);
+    return;
+  }
+  if (act === "apply-all") {
+    const viewTrades = STATE.myActivePortfolioId === MP_ALL_ID
+      ? (STATE.myPortfolioTrades || [])
+      : (STATE.myPortfolioTrades || []).filter((t) => t.portfolio_id === STATE.myActivePortfolioId);
+    const pending = _mpDetectPendingSplits(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+    if (!pending.length) return;
+    _mpPushUndo(`ปรับแตกพาร์ ${pending.length} รายการ`);
+    const created = [];
+    for (const p of pending) {
+      const spTrade = {
+        trade_id: `sp_${p.portfolio_id}_${p.ticker}_${p.split_date}`,
+        portfolio_id: p.portfolio_id,
+        ticker: p.ticker,
+        mode: "spot",
+        action: "SPLIT",
+        trade_date: p.split_date,
+        price: 0.0,
+        qty: Number(p.ratio.toFixed(6)),
+        amount_usd: 0.0,
+        fee_usd: 0.0,
+        swap_usd: 0.0,
+        account_type: "standard",
+        leverage: 1,
+        note: `Auto Split ${p.ratio_label}`,
+        created_at: new Date().toISOString(),
+      };
+      STATE.myPortfolioTrades.push(spTrade);
+      created.push(spTrade);
+    }
+    _mpSaveLocal();
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      for (const spTrade of created) {
+        try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(spTrade) }); } catch (_) {}
+      }
+    }
+    renderMyPortfolio();
+    showToast(`ปรับแตกพาร์ครบ ${created.length} รายการเรียบร้อย`);
+  }
+});
+
 // Top entry form smart recalc listeners
+$("mp-action")?.addEventListener("change", () => {
+  _mpUpdateModeUI();
+  _mpUpdateFormPreview();
+});
 $("mp-mode")?.addEventListener("change", () => {
   _mpUpdateModeUI();
   if (STATE.mpFormLastField === "qty" && Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
@@ -7667,6 +8203,7 @@ $("btn-mp-export-json")?.addEventListener("click", () => {
     active_portfolio_id: STATE.myActivePortfolioId,
     trades: STATE.myPortfolioTrades,
     custom_prices: STATE.myPortfolioCustomPrices,
+    dismissed_splits: STATE.myPortfolioDismissedSplits,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -7696,6 +8233,7 @@ $("mp-import-file")?.addEventListener("change", async (e) => {
     }));
     if (parsed.active_portfolio_id) STATE.myActivePortfolioId = parsed.active_portfolio_id;
     if (parsed.custom_prices) STATE.myPortfolioCustomPrices = parsed.custom_prices;
+    if (parsed.dismissed_splits) STATE.myPortfolioDismissedSplits = parsed.dismissed_splits;
     _mpSaveLocal();
     if (!STATE.autoSyncStatus?.cloud_mode) {
       for (const p of STATE.myPortfolios) {
