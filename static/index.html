@@ -1590,6 +1590,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-import-json">📂 นำเข้า JSON</button>
               <input type="file" id="mp-import-file" accept=".json,application/json" class="hidden" />
               <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-export-csv">📊 CSV</button>
+              <button type="button" class="btn btn-outline btn-sm hidden" id="btn-mp-undo" title="ย้อนกลับการแก้ไขหรือลบล่าสุด">↩️ ย้อนกลับ</button>
               <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-mp-clear-all">🗑️ ล้างพอร์ต</button>
             </div>
           </div>
@@ -1691,7 +1692,7 @@
           <div class="panel-header">
             <div>
               <h3>📊 สินทรัพย์ที่ถือครองอยู่ในพอร์ตตอนนี้ (Live Holdings &amp; P&amp;L)</h3>
-              <p class="panel-sub">คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Weighted Avg Cost), มูลค่าปัจจุบัน, การเปลี่ยนแปลงจากราคาซื้อ (%), กำไร/ขาดทุนสุทธิหลังหักค่าคอม และสัดส่วนพอร์ต</p>
+              <p class="panel-sub">คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Weighted Avg Cost), มูลค่าปัจจุบัน, การเปลี่ยนแปลงจากราคาซื้อ (%), กำไร/ขาดทุนสุทธิหลังหักค่าคอม และสัดส่วนพอร์ต • คลิกปุ่ม <strong>✏️ แก้ไข</strong> หรือคลิกตัวเลขในตารางเพื่อแก้ราคาซื้อ/จำนวน/ค่าคอมได้ทันที</p>
             </div>
             <div class="inline-actions">
               <label class="field-box" style="min-width: 210px;">
@@ -2095,6 +2096,127 @@
           </div>
           <div id="cust-metrics-strip" class="sim-delta-grid"></div>
           <div id="chart-cust-equity" class="echarts-box" style="height: 240px; margin-top: 12px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 3: QUICK-EDIT PORTFOLIO TRADE & CUSTOM MARKET PRICE           -->
+  <!-- =================================================================== -->
+  <div id="myport-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-shell modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="mpe-modal-title" class="modal-title">✏️ แก้ไขตัวเลขในพอร์ต</h2>
+          <p id="mpe-modal-sub" class="modal-subtitle-th">แก้ราคาซื้อ จำนวนหน่วย/Lot เงินลงทุน ค่าคอม หรือราคาตลาดได้ทันทีโดยไม่ต้องลบกรอกใหม่</p>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-mpe-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="mpe-trade-pills-wrap" class="hidden" style="margin-bottom: 10px;">
+          <div style="font-size: 11.5px; color: var(--text-dim); margin-bottom: 4px;">เลือกไม้/รายการที่ต้องการแก้ไข:</div>
+          <div id="mpe-trade-pills" class="mp-trade-pills"></div>
+        </div>
+
+        <div id="mpe-lock-bar" class="mp-lock-bar">
+          <span class="mp-lock-label">เมื่อแก้ราคาซื้อให้:</span>
+          <button type="button" class="mp-lock-btn active" data-lock="qty">🔒 คงจำนวนหน่วย/Lot (ปรับยอดเงิน)</button>
+          <button type="button" class="mp-lock-btn" data-lock="amount">🔒 คงยอดเงินลงทุน (ปรับจำนวน/Lot)</button>
+          <button type="button" class="mp-lock-btn" data-lock="free">🔓 แก้อิสระทั้งคู่</button>
+        </div>
+
+        <input type="hidden" id="mpe-trade-id" value="" />
+        <div class="myport-form-grid" id="mpe-form-grid">
+          <label class="field-box">
+            <span>ประเภทตลาดที่เทรด</span>
+            <select id="mpe-mode" class="select-input">
+              <option value="spot">🏦 หุ้น / ETF / Crypto Spot</option>
+              <option value="cfd">⚡ Exness CFD (BUY / SELL • Lot)</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span>ฝั่งคำสั่ง (Action)</span>
+            <select id="mpe-action" class="select-input">
+              <option value="BUY">▲ ซื้อเข้า / เปิด BUY</option>
+              <option value="SELL">▼ ขายออก / ปิดสถานะ (รับรู้กำไร)</option>
+              <option value="SHORT">▼ เปิด SELL (Exness Short)</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span>สินทรัพย์ / Ticker</span>
+            <div class="mp-ticker-row">
+              <input type="text" id="mpe-ticker" list="mp-ticker-list" autocomplete="off" style="text-transform: uppercase;" />
+              <button type="button" class="btn btn-outline btn-sm" id="btn-mpe-fetch-quote" title="ดึงราคาตลาดล่าสุด">🔍 ราคาล่าสุด</button>
+            </div>
+          </label>
+          <label class="field-box">
+            <span>วันที่ซื้อ / ขาย</span>
+            <input type="date" id="mpe-date" />
+          </label>
+          <label class="field-box">
+            <span>ราคาที่ซื้อ / เปิดออเดอร์ (USD)</span>
+            <input type="number" id="mpe-price" step="any" min="0" />
+          </label>
+          <label class="field-box">
+            <span>สกุลเงินที่กรอกยอดลงทุน</span>
+            <select id="mpe-input-currency" class="select-input">
+              <option value="USD">USD ($)</option>
+              <option value="THB">THB (฿ บาทไทย)</option>
+            </select>
+          </label>
+          <label class="field-box">
+            <span id="mpe-amount-label">จำนวนเงินลงทุน / มูลค่า (<span id="mpe-cur-lbl">USD</span>)</span>
+            <input type="number" id="mpe-amount" step="any" min="0" />
+          </label>
+          <label class="field-box">
+            <span id="mpe-qty-label">จำนวนหุ้น / หน่วย (Shares)</span>
+            <input type="number" id="mpe-qty" step="any" min="0" />
+          </label>
+          <label class="field-box">
+            <span>ค่าคอมมิชชัน / ค่าธรรมเนียม (USD $)</span>
+            <input type="number" id="mpe-fee" step="0.01" min="0" value="0" />
+          </label>
+          <label class="field-box mpe-cfd-only hidden">
+            <span>ประเภทบัญชี Exness</span>
+            <select id="mpe-account-type" class="select-input">
+              <option value="standard">Standard / Pro / Raw</option>
+              <option value="cent">Standard Cent (1/100 Lot)</option>
+            </select>
+          </label>
+          <label class="field-box mpe-cfd-only hidden">
+            <span>Leverage ที่ใช้</span>
+            <input type="number" id="mpe-leverage" value="200" min="1" max="2000" step="10" />
+          </label>
+          <label class="field-box mpe-cfd-only hidden">
+            <span>ค่า Swap / Funding สะสม (USD)</span>
+            <input type="number" id="mpe-swap" value="0" step="0.01" />
+          </label>
+          <label class="field-box">
+            <span>หมายเหตุ / กลยุทธ์อ้างอิง</span>
+            <input type="text" id="mpe-note" />
+          </label>
+        </div>
+
+        <div id="mpe-diff-box" class="mp-diff-box"></div>
+
+        <div class="mp-modal-actions">
+          <button type="button" class="btn btn-primary" id="btn-mpe-save">✓ บันทึกตัวเลขที่แก้ไข</button>
+          <button type="button" class="btn btn-danger-ghost" id="btn-mpe-delete">🗑️ ลบรายการนี้</button>
+          <button type="button" class="btn btn-ghost" id="btn-mpe-cancel">ยกเลิก</button>
+        </div>
+
+        <div id="mpe-mpx-card" class="mp-mpx-card">
+          <div class="panel-header-mini" style="margin-bottom: 8px;">
+            <h4 style="margin: 0;">🎯 ปรับราคาตลาดปัจจุบัน (สำหรับคำนวณ P&amp;L หน้าจอ)</h4>
+            <span class="gate-summary-chip" id="mpe-auto-px-chip">ราคาอัตโนมัติ: -</span>
+          </div>
+          <div class="mp-mpx-row">
+            <input type="number" id="mpe-custom-px" step="any" min="0" placeholder="กรอกราคาตลาดปัจจุบัน (USD) เช่น 135.50" />
+            <button type="button" class="btn btn-outline btn-sm" id="btn-mpe-apply-px">✓ ใช้ราคาตลาดนี้</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-mpe-reset-px">🔄 กลับราคาอัตโนมัติ</button>
+          </div>
         </div>
       </div>
     </div>

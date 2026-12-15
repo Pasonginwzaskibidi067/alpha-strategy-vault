@@ -1133,6 +1133,35 @@ class WebAPITests(AsyncHTTPTestCase):
         trades = json.loads(r_get.body.decode("utf-8"))["trades"]
         self.assertTrue(any(t["trade_id"] == tid and t["ticker"] == "NVDA" for t in trades))
 
+        # Edit/upsert the existing trade with revised numbers
+        r_edit = self.fetch(
+            "/api/my-portfolio/trades",
+            method="POST",
+            body=json.dumps({
+                "trade_id": tid,
+                "ticker": "NVDA",
+                "mode": "spot",
+                "action": "BUY",
+                "trade_date": "2026-12-01",
+                "price": 108.5,
+                "qty": 12.0,
+                "amount_usd": 1302.0,
+                "fee_usd": 2.25,
+                "note": "edited_unittest",
+            }),
+            request_timeout=30,
+        )
+        self.assertEqual(r_edit.code, 200)
+        r_get2 = self.fetch("/api/my-portfolio/trades", request_timeout=30)
+        self.assertEqual(r_get2.code, 200)
+        matched = [t for t in json.loads(r_get2.body.decode("utf-8"))["trades"] if t["trade_id"] == tid]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["price"], 108.5)
+        self.assertEqual(matched[0]["qty"], 12.0)
+        self.assertEqual(matched[0]["amount_usd"], 1302.0)
+        self.assertEqual(matched[0]["fee_usd"], 2.25)
+        self.assertEqual(matched[0]["note"], "edited_unittest")
+
         r_del = self.fetch(f"/api/my-portfolio/trades/{tid}", method="DELETE", request_timeout=30)
         self.assertEqual(r_del.code, 200)
         self.assertTrue(json.loads(r_del.body.decode("utf-8"))["deleted"])

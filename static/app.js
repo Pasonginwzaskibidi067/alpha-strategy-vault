@@ -40,6 +40,12 @@ const STATE = {
   myPortfolioCompare: "none",
   myPortfolioFilterType: "all",
   myPortfolioFilterSearch: "",
+  myPortfolioUndoStack: [],
+  mpFormLastField: "amount",
+  mpeLockMode: "qty",
+  mpeContextTrades: [],
+  mpeOriginalTrade: null,
+  mpeTicker: "",
   trackerTrackId: "kelly_hyper",
   trackerYear: "recent_24",
   trackerBucket: "all",
@@ -5538,73 +5544,143 @@ function _mpGetContractSpec(ticker) {
   return specs[String(ticker || "").toUpperCase()] || null;
 }
 
-function _mpUpdateModeUI() {
-  const mode = $("mp-mode")?.value || "spot";
-  const cur = $("mp-input-currency")?.value || "USD";
-  document.querySelectorAll(".mp-cfd-only").forEach((el) => el.classList.toggle("hidden", mode !== "cfd"));
-  if ($("mp-cur-lbl")) $("mp-cur-lbl").textContent = cur;
-  if ($("mp-amount-label")) {
-    $("mp-amount-label").innerHTML = mode === "cfd"
-      ? `Margin ที่วาง (<span id="mp-cur-lbl">${cur}</span>)`
-      : `จำนวนเงินลงทุน / มูลค่า (<span id="mp-cur-lbl">${cur}</span>)`;
-  }
-  if ($("mp-qty-label")) {
-    $("mp-qty-label").textContent = mode === "cfd" ? "ขนาด Lot (Exness Lots)" : "จำนวนหุ้น / หน่วย (Shares)";
-  }
+function _mpEscHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function _mpRecalcFromAmount() {
-  const mode = $("mp-mode")?.value || "spot";
-  const px = Number($("mp-price")?.value || 0);
-  const amtRaw = Number($("mp-amount")?.value || 0);
-  const cur = $("mp-input-currency")?.value || "USD";
-  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
-  const usd = cur === "THB" ? amtRaw / fx : amtRaw;
-  if (px <= 0 || usd <= 0 || !$("mp-qty")) {
-    _mpUpdateFormPreview();
-    return;
-  }
+function _mpFormatQty(val, mode = "spot") {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (mode === "cfd") return n.toFixed(4).replace(/\.?0+$/, "");
+  const decimals = n < 0.01 ? 8 : 6;
+  return n.toFixed(decimals).replace(/\.?0+$/, "");
+}
+
+function _mpComputeAmountUsd({ mode, ticker, price, qty, accountType, leverage }) {
+  if (price <= 0 || qty <= 0) return 0;
   if (mode === "cfd") {
-    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
-    const spec = _mpGetContractSpec(sym);
-    const accMult = ($("mp-account-type")?.value || "standard") === "cent" ? 0.01 : 1.0;
-    const rawLev = Math.max(1, Number($("mp-leverage")?.value || 200));
+    const spec = _mpGetContractSpec(ticker);
+    const accMult = accountType === "cent" ? 0.01 : 1.0;
+    const rawLev = Math.max(1, Number(leverage || 200));
     const maxLev = spec?.max_leverage ? Number(spec.max_leverage) : 2000;
     const effLev = Math.min(rawLev, maxLev);
     const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
-    const notional1 = spec?.quote_mode === "usd_base" ? cSize : cSize * px;
-    const lots = (usd * effLev) / Math.max(notional1, 1e-6);
-    $("mp-qty").value = lots.toFixed(4).replace(/\.?0+$/, "");
-  } else {
-    $("mp-qty").value = (usd / px).toFixed(4).replace(/\.?0+$/, "");
+    const notional = (spec?.quote_mode === "usd_base" ? cSize : cSize * price) * qty;
+    return notional / effLev;
   }
+  return qty * price;
+}
+
+function _mpUpdateUndoButton() {
+  const btn = $("btn-mp-undo");
+  if (!btn) return;
+  const count = (STATE.myPortfolioUndoStack || []).length;
+  btn.classList.toggle("hidden", count === 0);
+  if (count > 0) {
+    const last = STATE.myPortfolioUndoStack[count - 1];
+    btn.textContent = `↩️ ย้อนกลับ (${count})`;
+    btn.title = `ย้อนกลับ: ${last.label}`;
+  }
+}
+
+function _mpPushUndo(label) {
+  if (!Array.isArray(STATE.myPortfolioUndoStack)) STATE.myPortfolioUndoStack = [];
+  STATE.myPortfolioUndoStack.push({
+    label: String(label || "รายการล่าสุด"),
+    trades: JSON.parse(JSON.stringify(STATE.myPortfolioTrades || [])),
+    customPrices: JSON.parse(JSON.stringify(STATE.myPortfolioCustomPrices || {})),
+  });
+  if (STATE.myPortfolioUndoStack.length > 15) {
+    STATE.myPortfolioUndoStack.shift();
+  }
+  _mpUpdateUndoButton();
+}
+
+async function undoMyPortfolioAction() {
+  if (!STATE.myPortfolioUndoStack?.length) return;
+  const snap = STATE.myPortfolioUndoStack.pop();
+  STATE.myPortfolioTrades = snap.trades || [];
+  STATE.myPortfolioCustomPrices = snap.customPrices || {};
+  _mpSaveLocal();
+  _mpUpdateUndoButton();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/trades", { method: "DELETE" });
+      for (const t of STATE.myPortfolioTrades) {
+        await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
+      }
+    }
+  } catch (_) {}
+  renderMyPortfolio();
+  showToast(`ย้อนกลับ "${snap.label}" เรียบร้อย`);
+}
+
+function _mpSyncModeGrid(prefix) {
+  const mode = $(`${prefix}-mode`)?.value || "spot";
+  const cur = $(`${prefix}-input-currency`)?.value || "USD";
+  document.querySelectorAll(`.${prefix}-cfd-only`).forEach((el) => el.classList.toggle("hidden", mode !== "cfd"));
+  if ($(`${prefix}-cur-lbl`)) $(`${prefix}-cur-lbl`).textContent = cur;
+  if ($(`${prefix}-amount-label`)) {
+    $(`${prefix}-amount-label`).innerHTML = mode === "cfd"
+      ? `Margin ที่วาง (<span id="${prefix}-cur-lbl">${cur}</span>)`
+      : `จำนวนเงินลงทุน / มูลค่า (<span id="${prefix}-cur-lbl">${cur}</span>)`;
+  }
+  if ($(`${prefix}-qty-label`)) {
+    $(`${prefix}-qty-label`).textContent = mode === "cfd" ? "ขนาด Lot (Exness Lots)" : "จำนวนหุ้น / หน่วย (Shares)";
+  }
+}
+
+function _mpRecalcPair(prefix, direction) {
+  const mode = $(`${prefix}-mode`)?.value || "spot";
+  const px = Number($(`${prefix}-price`)?.value || 0);
+  const cur = $(`${prefix}-input-currency`)?.value || "USD";
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+  const sym = ($(`${prefix}-ticker`)?.value || "").trim().toUpperCase();
+  const accountType = $(`${prefix}-account-type`)?.value || "standard";
+  const leverage = Math.max(1, Number($(`${prefix}-leverage`)?.value || 200));
+
+  if (direction === "fromAmount") {
+    const amtRaw = Number($(`${prefix}-amount`)?.value || 0);
+    const usd = cur === "THB" ? amtRaw / fx : amtRaw;
+    if (px <= 0 || usd <= 0 || !$(`${prefix}-qty`)) return;
+    if (mode === "cfd") {
+      const spec = _mpGetContractSpec(sym);
+      const accMult = accountType === "cent" ? 0.01 : 1.0;
+      const maxLev = spec?.max_leverage ? Number(spec.max_leverage) : 2000;
+      const effLev = Math.min(leverage, maxLev);
+      const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
+      const notional1 = spec?.quote_mode === "usd_base" ? cSize : cSize * px;
+      const lots = (usd * effLev) / Math.max(notional1, 1e-6);
+      $(`${prefix}-qty`).value = _mpFormatQty(lots, "cfd");
+    } else {
+      $(`${prefix}-qty`).value = _mpFormatQty(usd / px, "spot");
+    }
+    return;
+  }
+
+  const qty = Number($(`${prefix}-qty`)?.value || 0);
+  if (px <= 0 || qty <= 0 || !$(`${prefix}-amount`)) return;
+  const usd = _mpComputeAmountUsd({ mode, ticker: sym, price: px, qty, accountType, leverage });
+  const out = cur === "THB" ? usd * fx : usd;
+  $(`${prefix}-amount`).value = Math.round(out * 100) / 100;
+}
+
+function _mpUpdateModeUI() {
+  _mpSyncModeGrid("mp");
+}
+
+function _mpRecalcFromAmount() {
+  _mpRecalcPair("mp", "fromAmount");
   _mpUpdateFormPreview();
 }
 
 function _mpRecalcFromQty() {
-  const mode = $("mp-mode")?.value || "spot";
-  const px = Number($("mp-price")?.value || 0);
-  const qty = Number($("mp-qty")?.value || 0);
-  const cur = $("mp-input-currency")?.value || "USD";
-  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
-  if (px <= 0 || qty <= 0 || !$("mp-amount")) {
-    _mpUpdateFormPreview();
-    return;
-  }
-  let usd = qty * px;
-  if (mode === "cfd") {
-    const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
-    const spec = _mpGetContractSpec(sym);
-    const accMult = ($("mp-account-type")?.value || "standard") === "cent" ? 0.01 : 1.0;
-    const rawLev = Math.max(1, Number($("mp-leverage")?.value || 200));
-    const maxLev = spec?.max_leverage ? Number(spec.max_leverage) : 2000;
-    const effLev = Math.min(rawLev, maxLev);
-    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
-    const notional1 = spec?.quote_mode === "usd_base" ? cSize : cSize * px;
-    usd = (qty * notional1) / effLev;
-  }
-  const out = cur === "THB" ? usd * fx : usd;
-  $("mp-amount").value = (Math.round(out * 100) / 100);
+  _mpRecalcPair("mp", "fromQty");
   _mpUpdateFormPreview();
 }
 
@@ -6007,23 +6083,27 @@ function renderMyPortfolio() {
             const targetW = targetMap[h.ticker] || 0;
             const driftVal = h.weight_pct - targetW;
             const driftCol = Math.abs(driftVal) <= 2 ? "text-emerald" : (driftVal > 0 ? "text-amber" : "text-cyan");
+            const symEsc = _mpEscHtml(h.ticker);
+            const accType = _mpEscHtml(h.account_type || "standard");
+            const sideVal = h.side === "SHORT" ? "SHORT" : "BUY";
+            const holdAttrs = `data-ticker="${symEsc}" data-mode="${_mpEscHtml(h.mode)}" data-side="${sideVal}" data-account="${accType}"`;
             return `
               <tr>
                 <td>
-                  <strong>${h.ticker}</strong> ${modeBadge}
+                  <strong>${symEsc}</strong> ${modeBadge}
                   <div style="font-size:10px;color:var(--text-dim);">ถือตั้งแต่ ${h.first_date || "-"}${h.has_custom_px ? " • ราคาที่กรอกเอง" : ""}</div>
                 </td>
-                <td class="num">${qtyTxt}</td>
-                <td class="num">$${fmtExPx(h.avg_cost, h.avg_cost < 10 ? 4 : 2)}</td>
+                <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขจำนวน / Lot">${qtyTxt}</td>
+                <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขราคาที่ซื้อ">$${fmtExPx(h.avg_cost, h.avg_cost < 10 ? 4 : 2)}</td>
                 <td class="num">
                   <strong>$${fmtExPx(h.current_px, h.current_px < 10 ? 4 : 2)}</strong>
-                  <button type="button" class="btn btn-ghost btn-xs" title="แก้ไขราคาปัจจุบันเอง" onclick="editCustomPortfolioPrice('${h.ticker}', ${h.current_px})" style="padding:1px 5px;margin-left:3px;">✏️</button>
+                  <button type="button" class="btn btn-ghost btn-xs" title="แก้ไขราคาตลาดปัจจุบัน" data-action="edit-market-px" ${holdAttrs} style="padding:1px 5px;margin-left:3px;">✏️</button>
                 </td>
                 <td class="num ${h.price_chg_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(h.price_chg_pct, 2, "%")}</strong></td>
                 <td class="num ${h.day_chg_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(h.day_chg_pct, 2, "%")}</td>
-                <td class="num">$${h.cost_usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}<div style="font-size:10px;color:var(--text-dim);">฿${Math.round(h.cost_thb).toLocaleString()}</div></td>
+                <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขเงินลงทุน">$${h.cost_usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}<div style="font-size:10px;color:var(--text-dim);">฿${Math.round(h.cost_thb).toLocaleString()}</div></td>
                 <td class="num"><strong>$${h.market_usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><div style="font-size:10px;color:var(--text-dim);">฿${Math.round(h.market_thb).toLocaleString()}</div></td>
-                <td class="num text-amber">$${h.fees_open.toFixed(2)}</td>
+                <td class="num text-amber mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขค่าคอมมิชชัน">$${h.fees_open.toFixed(2)}</td>
                 <td class="num ${h.net_unrealized_usd >= 0 ? "text-emerald" : "text-rose"}">
                   <strong>${h.net_unrealized_usd >= 0 ? "+" : "-"}$${Math.abs(h.net_unrealized_usd).toFixed(2)}</strong>
                   <div style="font-size:10px;">${fmtSigned(h.net_pct, 2, "%")} • ${h.net_unrealized_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(h.net_unrealized_thb)).toLocaleString()}</div>
@@ -6031,8 +6111,9 @@ function renderMyPortfolio() {
                 <td class="num"><strong>${h.weight_pct.toFixed(1)}%</strong></td>
                 ${showTarget ? `<td class="num ${driftCol}">เป้า ${targetW.toFixed(1)}%<div style="font-size:10px;">${fmtSigned(driftVal, 1, "%")}</div></td>` : ""}
                 <td style="white-space:nowrap;">
-                  <button type="button" class="btn btn-outline btn-xs" onclick="prefillMyPortfolioTrade('${h.ticker}', '${h.mode}', '${h.side === "SHORT" ? "SHORT" : "BUY"}', ${h.current_px})">+</button>
-                  <button type="button" class="btn btn-danger-ghost btn-xs" onclick="prefillMyPortfolioTrade('${h.ticker}', '${h.mode}', 'SELL', ${h.current_px}, ${h.qty})">ขาย</button>
+                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-holding" ${holdAttrs} title="แก้ไขราคา จำนวน หรือค่าคอม">✏️ แก้ไข</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-action="quick-buy" ${holdAttrs} data-px="${h.current_px}" title="ซื้อเพิ่ม / DCA">+</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" data-action="quick-sell" ${holdAttrs} data-px="${h.current_px}" data-qty="${h.qty}">ขาย</button>
                 </td>
               </tr>
             `;
@@ -6077,20 +6158,21 @@ function renderMyPortfolio() {
             const rlHtml = rl === null || rl === undefined
               ? `<span style="color:var(--text-dim);">-</span>`
               : `<strong class="${rl >= 0 ? "text-emerald" : "text-rose"}">${rl >= 0 ? "+" : "-"}$${Math.abs(rl).toFixed(2)}</strong>`;
+            const tidEsc = _mpEscHtml(t.trade_id);
             return `
               <tr>
-                <td class="num" style="white-space:nowrap;">${t.trade_date}</td>
-                <td><span class="${actCls}">${t.mode === "cfd" ? `CFD ${t.action}` : t.action}</span></td>
-                <td><strong>${t.ticker}</strong></td>
-                <td class="num">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>
-                <td class="num">${t.mode === "cfd" ? `${Number(t.qty).toFixed(2)} Lots` : Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
-                <td class="num">$${Number(t.amount_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
-                <td class="num text-amber">$${Number(t.fee_usd || 0).toFixed(2)}</td>
+                <td class="num" style="white-space:nowrap;">${_mpEscHtml(t.trade_date)}</td>
+                <td><span class="${actCls}">${t.mode === "cfd" ? `CFD ${_mpEscHtml(t.action)}` : _mpEscHtml(t.action)}</span></td>
+                <td><strong>${_mpEscHtml(t.ticker)}</strong></td>
+                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขราคา">$${fmtExPx(t.price, Number(t.price) < 10 ? 4 : 2)}</td>
+                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขจำนวน / Lot">${t.mode === "cfd" ? `${Number(t.qty).toFixed(2)} Lots` : Number(t.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                <td class="num mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขยอดเงิน">$${Number(t.amount_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                <td class="num text-amber mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขค่าคอม">$${Number(t.fee_usd || 0).toFixed(2)}</td>
                 <td class="num">${rlHtml}</td>
-                <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${t.note || "-"}</td>
+                <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${_mpEscHtml(t.note || "-")}</td>
                 <td style="white-space:nowrap;">
-                  <button type="button" class="btn btn-ghost btn-xs" onclick="editMyPortfolioTrade('${t.trade_id}')">แก้</button>
-                  <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteMyPortfolioTrade('${t.trade_id}')">ลบ</button>
+                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-trade" data-tid="${tidEsc}">✏️ แก้ไข</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-trade" data-tid="${tidEsc}">ลบ</button>
                 </td>
               </tr>
             `;
@@ -6193,20 +6275,15 @@ async function saveMyPortfolioTrade() {
     return;
   }
 
-  let amount_usd = price * qty;
-  if (mode === "cfd") {
-    const spec = _mpGetContractSpec(ticker);
-    const accMult = account_type === "cent" ? 0.01 : 1.0;
-    const cSize = (spec?.contract_size ? Number(spec.contract_size) : 1.0) * accMult;
-    const effLev = spec?.max_leverage ? Math.min(leverage, Number(spec.max_leverage)) : leverage;
-    const notional = (spec?.quote_mode === "usd_base" ? cSize : cSize * price) * qty;
-    amount_usd = notional / effLev;
-  } else if ($("mp-input-currency")?.value === "THB" && Number($("mp-amount")?.value || 0) > 0) {
+  let amount_usd = _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
+  if (mode === "spot" && $("mp-input-currency")?.value === "THB" && Number($("mp-amount")?.value || 0) > 0) {
     amount_usd = Number($("mp-amount").value) / fx;
   }
 
   const editId = ($("mp-edit-id")?.value || "").trim();
   const existing = editId ? STATE.myPortfolioTrades.find((x) => x.trade_id === editId) : null;
+  _mpPushUndo(existing ? `แก้ไข ${ticker}` : `เพิ่ม ${action} ${ticker}`);
+
   const trade = {
     trade_id: editId || `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     ticker,
@@ -6237,6 +6314,7 @@ async function saveMyPortfolioTrade() {
   } catch (_) {}
 
   _mpResetForm();
+  STATE.mpFormLastField = "amount";
   renderMyPortfolio();
   if (!STATE.myPortfolioPrices?.prices?.[ticker]) {
     fetchMyPortfolioTickerQuote(ticker);
@@ -6244,32 +6322,254 @@ async function saveMyPortfolioTrade() {
   showToast(existing ? `อัปเดตรายการ ${ticker} เรียบร้อย` : `บันทึก ${action} ${ticker} เข้าพอร์ตแล้ว`);
 }
 
-window.editMyPortfolioTrade = (tradeId) => {
-  const t = STATE.myPortfolioTrades.find((x) => x.trade_id === tradeId);
+function closeMyPortfolioEditModal() {
+  $("myport-edit-modal")?.classList.add("hidden");
+  STATE.mpeContextTrades = [];
+  STATE.mpeOriginalTrade = null;
+}
+
+function _mpeSetLockMode(lockMode) {
+  STATE.mpeLockMode = lockMode || "qty";
+  document.querySelectorAll("#mpe-lock-bar .mp-lock-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lock === STATE.mpeLockMode);
+  });
+  _mpeRenderDiff();
+}
+
+function _mpeRenderTradePills(selectedId) {
+  const wrap = $("mpe-trade-pills-wrap");
+  const container = $("mpe-trade-pills");
+  if (!wrap || !container) return;
+  const list = STATE.mpeContextTrades || [];
+  if (list.length <= 1) {
+    wrap.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  wrap.classList.remove("hidden");
+  container.innerHTML = list.map((tr) => {
+    const active = tr.trade_id === selectedId ? "active" : "";
+    const qtyLabel = tr.mode === "cfd" ? `${Number(tr.qty).toFixed(2)}L` : _mpFormatQty(tr.qty, "spot");
+    return `<button type="button" class="mp-trade-pill ${active}" data-tid="${_mpEscHtml(tr.trade_id)}">${_mpEscHtml(tr.trade_date)} • ${_mpEscHtml(tr.action)} ${qtyLabel} @ $${fmtExPx(tr.price, Number(tr.price) < 10 ? 4 : 2)}</button>`;
+  }).join("");
+}
+
+function _mpeUpdateMarketPriceCard(ticker) {
+  const sym = String(ticker || "").trim().toUpperCase();
+  const autoPx = STATE.myPortfolioPrices?.prices?.[sym];
+  const customPx = STATE.myPortfolioCustomPrices?.[sym];
+  if ($("mpe-auto-px-chip")) {
+    const autoText = autoPx !== undefined ? `$${fmtExPx(autoPx, Number(autoPx) < 10 ? 4 : 2)}` : "ไม่มีในฟีดอัตโนมัติ";
+    $("mpe-auto-px-chip").textContent = customPx > 0
+      ? `กำหนดเอง: $${customPx} (อัตโนมัติ: ${autoText})`
+      : `ราคาอัตโนมัติ: ${autoText}`;
+  }
+  if ($("mpe-custom-px")) {
+    $("mpe-custom-px").value = customPx > 0 ? String(customPx) : "";
+    $("mpe-custom-px").placeholder = autoPx !== undefined
+      ? `ราคาอัตโนมัติตอนนี้ $${autoPx} (กรอกใหม่ถ้าต้องการแก้)`
+      : "กรอกราคาตลาดปัจจุบัน (USD)";
+  }
+}
+
+function _mpeRenderDiff() {
+  const box = $("mpe-diff-box");
+  const orig = STATE.mpeOriginalTrade;
+  if (!box || !orig) return;
+  const sym = ($("mpe-ticker")?.value || "").trim().toUpperCase() || orig.ticker;
+  const mode = $("mpe-mode")?.value || "spot";
+  const px = Number($("mpe-price")?.value || 0);
+  const qty = Number($("mpe-qty")?.value || 0);
+  const fee = Math.max(0, Number($("mpe-fee")?.value || 0));
+  const cur = $("mpe-input-currency")?.value || "USD";
+  const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
+  const amtEntered = Number($("mpe-amount")?.value || 0);
+  const amtEnteredUsd = cur === "THB" ? amtEntered / fx : amtEntered;
+  const accountType = $("mpe-account-type")?.value || "standard";
+  const leverage = Math.max(1, Number($("mpe-leverage")?.value || 200));
+  const computedUsd = _mpComputeAmountUsd({ mode, ticker: sym, price: px, qty, accountType, leverage });
+
+  const oldQtyStr = orig.mode === "cfd" ? `${Number(orig.qty).toFixed(2)} Lots` : _mpFormatQty(orig.qty, "spot");
+  const newQtyStr = mode === "cfd" ? `${Number(qty || 0).toFixed(2)} Lots` : (_mpFormatQty(qty, "spot") || "0");
+  const pxChanged = Math.abs(px - Number(orig.price || 0)) > 1e-6;
+  const qtyChanged = Math.abs(qty - Number(orig.qty || 0)) > 1e-7;
+  const amtChanged = Math.abs(computedUsd - Number(orig.amount_usd || 0)) > 0.01;
+  const feeChanged = Math.abs(fee - Number(orig.fee_usd || 0)) > 1e-4;
+
+  const mismatchSpot = mode === "spot" && px > 0 && qty > 0 && Math.abs(computedUsd - amtEnteredUsd) > 0.05;
+  const mismatchHtml = mismatchSpot
+    ? `<div style="margin-top:6px;color:#fbbf24;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <span>⚠️ ยอดเงินที่กรอก ($${amtEnteredUsd.toFixed(2)}) ≠ จำนวน × ราคา ($${computedUsd.toFixed(2)})</span>
+        <button type="button" class="btn btn-outline btn-xs" id="btn-mpe-sync-amt">ตั้งยอดเงิน = $${computedUsd.toFixed(2)}</button>
+        <button type="button" class="btn btn-outline btn-xs" id="btn-mpe-sync-qty">ตั้งจำนวน = ${_mpFormatQty(amtEnteredUsd / px, "spot")}</button>
+      </div>`
+    : "";
+
+  box.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;">
+      <div>
+        <span style="color:var(--text-dim);">ก่อนแก้:</span>
+        <span>${_mpEscHtml(orig.ticker)} @ $${fmtExPx(orig.price, Number(orig.price) < 10 ? 4 : 2)}</span> •
+        <span>${oldQtyStr}</span> •
+        <span>$${Number(orig.amount_usd || 0).toFixed(2)}</span> •
+        <span>คอม $${Number(orig.fee_usd || 0).toFixed(2)}</span>
+      </div>
+      <div>
+        <span style="color:var(--cyan);font-weight:600;">หลังแก้:</span>
+        <strong class="${pxChanged ? "text-amber" : ""}">${_mpEscHtml(sym)} @ $${px > 0 ? fmtExPx(px, px < 10 ? 4 : 2) : "-"}</strong> •
+        <strong class="${qtyChanged ? "text-amber" : ""}">${newQtyStr}</strong> •
+        <strong class="${amtChanged ? "text-emerald" : ""}">$${computedUsd.toFixed(2)} (฿${Math.round(computedUsd * fx).toLocaleString()})</strong> •
+        <strong class="${feeChanged ? "text-amber" : ""}">คอม $${fee.toFixed(2)}</strong>
+      </div>
+    </div>
+    ${mismatchHtml}
+  `;
+}
+
+function _mpeLoadTradeIntoModal(t) {
   if (!t) return;
-  if ($("mp-edit-id")) $("mp-edit-id").value = t.trade_id;
-  if ($("mp-mode")) $("mp-mode").value = t.mode || "spot";
-  _mpUpdateModeUI();
-  if ($("mp-action")) $("mp-action").value = t.action || "BUY";
-  if ($("mp-ticker")) $("mp-ticker").value = t.ticker;
-  if ($("mp-date")) $("mp-date").value = t.trade_date || _mpTodayStr();
-  if ($("mp-price")) $("mp-price").value = t.price;
-  if ($("mp-input-currency")) $("mp-input-currency").value = "USD";
-  if ($("mp-amount")) $("mp-amount").value = t.amount_usd;
-  if ($("mp-qty")) $("mp-qty").value = t.qty;
-  if ($("mp-fee")) $("mp-fee").value = t.fee_usd || 0;
-  if ($("mp-account-type")) $("mp-account-type").value = t.account_type || "standard";
-  if ($("mp-leverage")) $("mp-leverage").value = t.leverage || 200;
-  if ($("mp-swap")) $("mp-swap").value = t.swap_usd || 0;
-  if ($("mp-note")) $("mp-note").value = t.note || "";
-  if ($("mp-form-title")) $("mp-form-title").textContent = `✏️ แก้ไขรายการ ${t.ticker} (${t.trade_date})`;
-  if ($("btn-mp-save-trade")) $("btn-mp-save-trade").textContent = "✓ บันทึกการแก้ไข";
-  $("btn-mp-cancel-edit")?.classList.remove("hidden");
-  _mpUpdateFormPreview();
-  $("myport-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  STATE.mpeOriginalTrade = { ...t };
+  STATE.mpeTicker = t.ticker;
+  if ($("mpe-trade-id")) $("mpe-trade-id").value = t.trade_id;
+  if ($("mpe-modal-title")) $("mpe-modal-title").textContent = `✏️ แก้ไขรายการ ${t.ticker} (${t.trade_date || "-"})`;
+  if ($("mpe-mode")) $("mpe-mode").value = t.mode || "spot";
+  if ($("mpe-input-currency")) $("mpe-input-currency").value = "USD";
+  _mpSyncModeGrid("mpe");
+  if ($("mpe-action")) $("mpe-action").value = t.action || "BUY";
+  if ($("mpe-ticker")) $("mpe-ticker").value = t.ticker;
+  if ($("mpe-date")) $("mpe-date").value = t.trade_date || _mpTodayStr();
+  if ($("mpe-price")) $("mpe-price").value = t.price;
+  if ($("mpe-qty")) $("mpe-qty").value = t.qty;
+  if ($("mpe-amount")) $("mpe-amount").value = Number(t.amount_usd || 0);
+  if ($("mpe-fee")) $("mpe-fee").value = t.fee_usd || 0;
+  if ($("mpe-account-type")) $("mpe-account-type").value = t.account_type || "standard";
+  if ($("mpe-leverage")) $("mpe-leverage").value = t.leverage || 200;
+  if ($("mpe-swap")) $("mpe-swap").value = t.swap_usd || 0;
+  if ($("mpe-note")) $("mpe-note").value = t.note || "";
+  _mpeSetLockMode("qty");
+  _mpeRenderTradePills(t.trade_id);
+  _mpeUpdateMarketPriceCard(t.ticker);
+  _mpeRenderDiff();
+}
+
+function openEditHoldingModal(ticker, mode, side, accountType, focusMarketPrice = false) {
+  const sym = String(ticker || "").trim().toUpperCase();
+  const targetMode = mode ? String(mode).toLowerCase() : "";
+  const targetAcc = String(accountType || "standard").toLowerCase();
+  let matched = (STATE.myPortfolioTrades || []).filter((t) => {
+    if (String(t.ticker || "").trim().toUpperCase() !== sym) return false;
+    if (!targetMode) return true;
+    if (targetMode === "cfd") {
+      return String(t.mode || "spot").toLowerCase() === "cfd" && String(t.account_type || "standard").toLowerCase() === targetAcc;
+    }
+    return String(t.mode || "spot").toLowerCase() === "spot";
+  });
+  if (!matched.length) {
+    showToast(`ไม่พบรายการเทรดของ ${sym}`);
+    return;
+  }
+  matched = matched.slice().sort((a, b) => {
+    const aMatchSide = side && String(a.action || "").toUpperCase() === String(side).toUpperCase() ? 0 : 1;
+    const bMatchSide = side && String(b.action || "").toUpperCase() === String(side).toUpperCase() ? 0 : 1;
+    if (aMatchSide !== bMatchSide) return aMatchSide - bMatchSide;
+    const d = String(b.trade_date || "").localeCompare(String(a.trade_date || ""));
+    if (d !== 0) return d;
+    return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+  });
+  STATE.mpeContextTrades = matched;
+  const preferred = matched.find((x) => x.action !== "SELL") || matched[0];
+  _mpeLoadTradeIntoModal(preferred);
+  $("myport-edit-modal")?.classList.remove("hidden");
+  requestAnimationFrame(() => {
+    if (focusMarketPrice) {
+      $("mpe-mpx-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      $("mpe-custom-px")?.focus();
+      $("mpe-custom-px")?.select?.();
+    } else {
+      $("mpe-price")?.focus();
+      $("mpe-price")?.select?.();
+    }
+  });
+}
+
+window.editMyPortfolioTrade = (tradeId) => {
+  const t = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === tradeId);
+  if (!t) return;
+  const siblings = (STATE.myPortfolioTrades || []).filter((x) => {
+    if (x.ticker !== t.ticker || (x.mode || "spot") !== (t.mode || "spot")) return false;
+    if ((t.mode || "spot") === "cfd") return (x.account_type || "standard") === (t.account_type || "standard");
+    return true;
+  }).sort((a, b) => String(b.trade_date || "").localeCompare(String(a.trade_date || "")));
+  STATE.mpeContextTrades = siblings;
+  _mpeLoadTradeIntoModal(t);
+  $("myport-edit-modal")?.classList.remove("hidden");
+  requestAnimationFrame(() => {
+    $("mpe-price")?.focus();
+    $("mpe-price")?.select?.();
+  });
 };
 
+async function saveEditedPortfolioTrade() {
+  const editId = ($("mpe-trade-id")?.value || "").trim();
+  const existing = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === editId);
+  if (!existing) return;
+
+  const ticker = ($("mpe-ticker")?.value || "").trim().toUpperCase();
+  const mode = $("mpe-mode")?.value || "spot";
+  const action = $("mpe-action")?.value || "BUY";
+  const trade_date = $("mpe-date")?.value || _mpTodayStr();
+  const price = Number($("mpe-price")?.value || 0);
+  const qty = Number($("mpe-qty")?.value || 0);
+  const fee_usd = Math.max(0, Number($("mpe-fee")?.value || 0));
+  const swap_usd = Number($("mpe-swap")?.value || 0);
+  const account_type = $("mpe-account-type")?.value || "standard";
+  const leverage = Math.max(1, Number($("mpe-leverage")?.value || 200));
+  const note = ($("mpe-note")?.value || "").trim();
+
+  if (!ticker || price <= 0 || qty <= 0) {
+    showToast("กรุณากรอกชื่อสินทรัพย์ ราคา และจำนวนหน่วย/Lot ที่มากกว่า 0");
+    return;
+  }
+
+  const amount_usd = _mpComputeAmountUsd({ mode, ticker, price, qty, accountType: account_type, leverage });
+  _mpPushUndo(`แก้ไข ${ticker}`);
+
+  const updated = {
+    trade_id: editId,
+    ticker,
+    mode,
+    action,
+    trade_date,
+    price,
+    qty,
+    amount_usd: Number(amount_usd.toFixed(4)),
+    fee_usd,
+    swap_usd,
+    account_type,
+    leverage,
+    note,
+    created_at: existing.created_at || new Date().toISOString(),
+  };
+
+  STATE.myPortfolioTrades = STATE.myPortfolioTrades.map((x) => (x.trade_id === editId ? updated : x));
+  _mpSaveLocal();
+  try {
+    if (!STATE.autoSyncStatus?.cloud_mode) {
+      await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(updated) });
+    }
+  } catch (_) {}
+
+  closeMyPortfolioEditModal();
+  renderMyPortfolio();
+  if (!STATE.myPortfolioPrices?.prices?.[ticker]) {
+    fetchMyPortfolioTickerQuote(ticker);
+  }
+  showToast(`บันทึกตัวเลขใหม่ของ ${ticker} เรียบร้อย`);
+}
+
 window.deleteMyPortfolioTrade = async (tradeId) => {
+  const target = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === tradeId);
+  if (target) _mpPushUndo(`ลบ ${target.ticker}`);
   STATE.myPortfolioTrades = STATE.myPortfolioTrades.filter((x) => x.trade_id !== tradeId);
   _mpSaveLocal();
   try {
@@ -6291,43 +6591,204 @@ window.prefillMyPortfolioTrade = (ticker, mode, action, px, qty) => {
   if ($("mp-price")) $("mp-price").value = px || "";
   if (qty && $("mp-qty")) {
     $("mp-qty").value = qty;
+    STATE.mpFormLastField = "qty";
     _mpRecalcFromQty();
   }
   $("myport-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
 };
 
-window.editCustomPortfolioPrice = (ticker, curPx) => {
-  const val = window.prompt(`กรอกราคาตลาดปัจจุบัน (USD) สำหรับ ${ticker} (เว้นว่างเพื่อใช้ราคาอัตโนมัติ):`, String(curPx || ""));
-  if (val === null) return;
-  if (val.trim() === "") {
-    delete STATE.myPortfolioCustomPrices[ticker];
-  } else {
-    const num = Number(val);
-    if (!Number.isFinite(num) || num <= 0) {
-      showToast("กรุณากรอกตัวเลขราคาที่มากกว่า 0");
-      return;
-    }
-    STATE.myPortfolioCustomPrices[ticker] = num;
-  }
-  _mpSaveLocal();
-  renderMyPortfolio();
+window.editCustomPortfolioPrice = (ticker) => {
+  openEditHoldingModal(ticker, undefined, undefined, undefined, true);
 };
 
+// Delegated click listeners for Holdings & Ledger tables
+$("myport-holdings-table")?.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const act = el.dataset.action;
+  const ticker = el.dataset.ticker;
+  const mode = el.dataset.mode;
+  const side = el.dataset.side;
+  const account = el.dataset.account;
+  if (act === "edit-holding") {
+    openEditHoldingModal(ticker, mode, side, account, false);
+  } else if (act === "edit-market-px") {
+    openEditHoldingModal(ticker, mode, side, account, true);
+  } else if (act === "quick-buy") {
+    prefillMyPortfolioTrade(ticker, mode, side === "SHORT" ? "SHORT" : "BUY", Number(el.dataset.px || 0));
+  } else if (act === "quick-sell") {
+    prefillMyPortfolioTrade(ticker, mode, "SELL", Number(el.dataset.px || 0), Number(el.dataset.qty || 0));
+  }
+});
+
+$("myport-trades-table")?.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  if (el.dataset.action === "edit-trade") {
+    window.editMyPortfolioTrade(el.dataset.tid);
+  } else if (el.dataset.action === "delete-trade") {
+    window.deleteMyPortfolioTrade(el.dataset.tid);
+  }
+});
+
+// Quick-Edit Modal events
+$("btn-close-mpe-modal")?.addEventListener("click", closeMyPortfolioEditModal);
+$("btn-mpe-cancel")?.addEventListener("click", closeMyPortfolioEditModal);
+$("myport-edit-modal")?.addEventListener("click", (e) => {
+  if (e.target === $("myport-edit-modal")) closeMyPortfolioEditModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("myport-edit-modal") && !$("myport-edit-modal").classList.contains("hidden")) {
+    closeMyPortfolioEditModal();
+  }
+});
+
+$("mpe-trade-pills")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-tid]");
+  if (!btn) return;
+  const target = (STATE.myPortfolioTrades || []).find((x) => x.trade_id === btn.dataset.tid);
+  if (target) _mpeLoadTradeIntoModal(target);
+});
+
+$("mpe-lock-bar")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-lock]");
+  if (btn) _mpeSetLockMode(btn.dataset.lock);
+});
+
+$("mpe-mode")?.addEventListener("change", () => {
+  _mpSyncModeGrid("mpe");
+  if (STATE.mpeLockMode === "amount") _mpRecalcPair("mpe", "fromAmount");
+  else if (STATE.mpeLockMode === "qty") _mpRecalcPair("mpe", "fromQty");
+  _mpeRenderDiff();
+});
+$("mpe-input-currency")?.addEventListener("change", () => {
+  _mpSyncModeGrid("mpe");
+  if (Number($("mpe-qty")?.value || 0) > 0) _mpRecalcPair("mpe", "fromQty");
+  _mpeRenderDiff();
+});
+$("mpe-amount")?.addEventListener("input", () => {
+  if (STATE.mpeLockMode !== "free") _mpRecalcPair("mpe", "fromAmount");
+  _mpeRenderDiff();
+});
+$("mpe-qty")?.addEventListener("input", () => {
+  if (STATE.mpeLockMode !== "free") _mpRecalcPair("mpe", "fromQty");
+  _mpeRenderDiff();
+});
+["mpe-price", "mpe-leverage", "mpe-account-type"].forEach((id) => {
+  $(id)?.addEventListener("input", () => {
+    if (STATE.mpeLockMode === "qty") _mpRecalcPair("mpe", "fromQty");
+    else if (STATE.mpeLockMode === "amount") _mpRecalcPair("mpe", "fromAmount");
+    _mpeRenderDiff();
+  });
+});
+["mpe-fee", "mpe-swap", "mpe-date", "mpe-action", "mpe-ticker", "mpe-note"].forEach((id) => {
+  $(id)?.addEventListener("input", () => {
+    if (id === "mpe-ticker") _mpeUpdateMarketPriceCard($("mpe-ticker")?.value);
+    _mpeRenderDiff();
+  });
+});
+$("mpe-diff-box")?.addEventListener("click", (e) => {
+  if (e.target.id === "btn-mpe-sync-amt") {
+    _mpRecalcPair("mpe", "fromQty");
+    _mpeRenderDiff();
+  } else if (e.target.id === "btn-mpe-sync-qty") {
+    _mpRecalcPair("mpe", "fromAmount");
+    _mpeRenderDiff();
+  }
+});
+
+$("btn-mpe-fetch-quote")?.addEventListener("click", async () => {
+  const sym = ($("mpe-ticker")?.value || "").trim().toUpperCase();
+  if (!sym) return;
+  const btn = $("btn-mpe-fetch-quote");
+  btn.disabled = true;
+  try {
+    const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
+    if (q?.price > 0) {
+      if (!STATE.myPortfolioPrices) STATE.myPortfolioPrices = { prices: {}, prev_prices: {}, day_chg_pct: {}, fx_usdthb: 34.5 };
+      STATE.myPortfolioPrices.prices[sym] = q.price;
+      if (q.prev_close) STATE.myPortfolioPrices.prev_prices[sym] = q.prev_close;
+      if (q.day_chg_pct !== undefined) STATE.myPortfolioPrices.day_chg_pct[sym] = q.day_chg_pct;
+      if ($("mpe-price")) $("mpe-price").value = q.price;
+      if (STATE.mpeLockMode === "qty") _mpRecalcPair("mpe", "fromQty");
+      else if (STATE.mpeLockMode === "amount") _mpRecalcPair("mpe", "fromAmount");
+      _mpeUpdateMarketPriceCard(sym);
+      _mpeRenderDiff();
+      renderMyPortfolio();
+      showToast(`ดึงราคาล่าสุด ${sym} = $${q.price}`);
+    }
+  } catch (err) {
+    showToast(`ไม่พบราคา ${sym}: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("btn-mpe-save")?.addEventListener("click", saveEditedPortfolioTrade);
+$("btn-mpe-delete")?.addEventListener("click", async () => {
+  const editId = ($("mpe-trade-id")?.value || "").trim();
+  if (!editId) return;
+  await window.deleteMyPortfolioTrade(editId);
+  closeMyPortfolioEditModal();
+});
+$("btn-mpe-apply-px")?.addEventListener("click", () => {
+  const sym = ($("mpe-ticker")?.value || STATE.mpeTicker || "").trim().toUpperCase();
+  const num = Number($("mpe-custom-px")?.value || 0);
+  if (!sym || !Number.isFinite(num) || num <= 0) {
+    showToast("กรุณากรอกตัวเลขราคาตลาดที่มากกว่า 0");
+    return;
+  }
+  _mpPushUndo(`ตั้งราคาตลาด ${sym}`);
+  STATE.myPortfolioCustomPrices[sym] = num;
+  _mpSaveLocal();
+  _mpeUpdateMarketPriceCard(sym);
+  renderMyPortfolio();
+  showToast(`ตั้งราคาตลาด ${sym} = $${num} เรียบร้อย`);
+});
+$("btn-mpe-reset-px")?.addEventListener("click", () => {
+  const sym = ($("mpe-ticker")?.value || STATE.mpeTicker || "").trim().toUpperCase();
+  if (!sym) return;
+  if (STATE.myPortfolioCustomPrices[sym] !== undefined) {
+    _mpPushUndo(`รีเซ็ตราคา ${sym}`);
+    delete STATE.myPortfolioCustomPrices[sym];
+    _mpSaveLocal();
+    renderMyPortfolio();
+  }
+  _mpeUpdateMarketPriceCard(sym);
+  showToast(`กลับไปใช้ราคาตลาดอัตโนมัติสำหรับ ${sym} แล้ว`);
+});
+
+// Top entry form smart recalc listeners
 $("mp-mode")?.addEventListener("change", () => {
   _mpUpdateModeUI();
-  _mpRecalcFromAmount();
+  if (STATE.mpFormLastField === "qty" && Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+  else _mpRecalcFromAmount();
 });
 $("mp-input-currency")?.addEventListener("change", () => {
   _mpUpdateModeUI();
+  if (Number($("mp-qty")?.value || 0) > 0) {
+    _mpRecalcFromQty();
+  } else {
+    _mpUpdateFormPreview();
+  }
+});
+$("mp-amount")?.addEventListener("input", () => {
+  STATE.mpFormLastField = "amount";
+  _mpRecalcFromAmount();
+});
+$("mp-qty")?.addEventListener("input", () => {
+  STATE.mpFormLastField = "qty";
   _mpRecalcFromQty();
 });
-$("mp-amount")?.addEventListener("input", _mpRecalcFromAmount);
-$("mp-qty")?.addEventListener("input", _mpRecalcFromQty);
-["mp-price", "mp-fee", "mp-leverage", "mp-account-type"].forEach((id) => {
+["mp-price", "mp-leverage", "mp-account-type"].forEach((id) => {
   $(id)?.addEventListener("input", () => {
-    if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
+    if (STATE.mpFormLastField === "qty" && Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+    else if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
     else _mpUpdateFormPreview();
   });
+});
+["mp-fee", "mp-swap"].forEach((id) => {
+  $(id)?.addEventListener("input", _mpUpdateFormPreview);
 });
 $("mp-ticker")?.addEventListener("change", () => {
   const sym = ($("mp-ticker")?.value || "").trim().toUpperCase();
@@ -6336,13 +6797,15 @@ $("mp-ticker")?.addEventListener("change", () => {
   const known = STATE.myPortfolioPrices?.prices?.[sym];
   if (known && !Number($("mp-price")?.value || 0)) {
     $("mp-price").value = known;
-    if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
-    else if (Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+    if (STATE.mpFormLastField === "qty" && Number($("mp-qty")?.value || 0) > 0) _mpRecalcFromQty();
+    else if (Number($("mp-amount")?.value || 0) > 0) _mpRecalcFromAmount();
+    else _mpUpdateFormPreview();
   }
 });
 $("btn-mp-fetch-quote")?.addEventListener("click", () => fetchMyPortfolioTickerQuote());
 $("btn-mp-save-trade")?.addEventListener("click", saveMyPortfolioTrade);
 $("btn-mp-cancel-edit")?.addEventListener("click", _mpResetForm);
+$("btn-mp-undo")?.addEventListener("click", undoMyPortfolioAction);
 
 $("btn-mp-refresh-prices")?.addEventListener("click", async () => {
   await loadMyPortfolioPrices(true);
@@ -6350,6 +6813,9 @@ $("btn-mp-refresh-prices")?.addEventListener("click", async () => {
 });
 
 $("btn-mp-load-demo")?.addEventListener("click", async () => {
+  if ((STATE.myPortfolioTrades || []).length > 0) {
+    _mpPushUndo("โหลดพอร์ตตัวอย่าง");
+  }
   const p = STATE.myPortfolioPrices?.prices || {};
   const demo = [
     { trade_id: "demo_nvda_1", ticker: "NVDA", mode: "spot", action: "BUY", trade_date: "2025-11-03", price: Number(((p.NVDA || 120) * 0.86).toFixed(2)), qty: 10, amount_usd: Number(((p.NVDA || 120) * 8.6).toFixed(2)), fee_usd: 1.5, swap_usd: 0, account_type: "standard", leverage: 1, note: "Demo • หุ้นสหรัฐฯ 11 กลุ่ม" },
@@ -6360,6 +6826,7 @@ $("btn-mp-load-demo")?.addEventListener("click", async () => {
   STATE.myPortfolioTrades = demo;
   _mpSaveLocal();
   if (!STATE.autoSyncStatus?.cloud_mode) {
+    try { await apiFetch("/api/my-portfolio/trades", { method: "DELETE" }); } catch (_) {}
     for (const d of demo) {
       try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(d) }); } catch (_) {}
     }
@@ -6384,10 +6851,12 @@ $("mp-import-file")?.addEventListener("change", async (e) => {
     const parsed = JSON.parse(await file.text());
     const arr = Array.isArray(parsed) ? parsed : (parsed.trades || []);
     if (!Array.isArray(arr)) throw new Error("รูปแบบไฟล์ JSON ไม่ถูกต้อง");
+    _mpPushUndo("นำเข้า JSON");
     STATE.myPortfolioTrades = arr;
     if (parsed.custom_prices) STATE.myPortfolioCustomPrices = parsed.custom_prices;
     _mpSaveLocal();
     if (!STATE.autoSyncStatus?.cloud_mode) {
+      try { await apiFetch("/api/my-portfolio/trades", { method: "DELETE" }); } catch (_) {}
       for (const tr of arr) {
         try { await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(tr) }); } catch (_) {}
       }
@@ -6416,7 +6885,8 @@ $("btn-mp-export-csv")?.addEventListener("click", () => {
 
 $("btn-mp-clear-all")?.addEventListener("click", async () => {
   if (!STATE.myPortfolioTrades.length) return;
-  if (!window.confirm("ต้องการล้างรายการทั้งหมดในพอร์ตของฉันใช่หรือไม่?")) return;
+  if (!window.confirm("ต้องการล้างรายการทั้งหมดในพอร์ตของฉันใช่หรือไม่? (สามารถกดปุ่ม ↩️ ย้อนกลับ ได้)")) return;
+  _mpPushUndo("ล้างพอร์ตทั้งหมด");
   STATE.myPortfolioTrades = [];
   STATE.myPortfolioCustomPrices = {};
   _mpSaveLocal();
@@ -6426,7 +6896,7 @@ $("btn-mp-clear-all")?.addEventListener("click", async () => {
     }
   } catch (_) {}
   renderMyPortfolio();
-  showToast("ล้างข้อมูลพอร์ตเรียบร้อยแล้ว");
+  showToast("ล้างข้อมูลพอร์ตเรียบร้อยแล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)");
 });
 
 $("mp-compare-strategy")?.addEventListener("change", (e) => {
