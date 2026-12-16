@@ -12,6 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/echarts@5.5.0/dist/echarts.min.js';"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/qrcode-generator@1.4.4/qrcode.min.js';"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -1876,6 +1877,21 @@
             </div>
           </div>
 
+          <div class="mp-cloud-sync-bar" id="myport-cloud-sync-bar">
+            <div class="mp-cloud-info" id="mp-cloud-sync-info">
+              <span class="mp-cloud-dot" id="mp-cloud-dot"></span>
+              <div class="mp-cloud-text-wrap">
+                <div class="mp-cloud-status-title" id="mp-cloud-status-text">☁️ ยังไม่เชื่อมคลาวด์ — ข้อมูลอยู่เฉพาะเครื่องนี้</div>
+                <div class="mp-cloud-status-sub" id="mp-cloud-status-sub">ตั้งรหัสเชื่อมเครื่องครั้งเดียว พอร์ตบนคอมและมือถือจะซิงก์หากันอัตโนมัติ ฟรี 100%</div>
+              </div>
+            </div>
+            <div class="mp-cloud-actions">
+              <button type="button" class="btn btn-primary btn-xs" id="btn-mp-cloud-setup">☁️ เชื่อมคอม ↔ มือถือ</button>
+              <button type="button" class="btn btn-outline btn-xs hidden" id="btn-mp-cloud-sync-now">🔄 ซิงก์ตอนนี้</button>
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-mp-cloud-copy-link">📋 คัดลอกลิงก์มือถือ</button>
+            </div>
+          </div>
+
           <div class="mp-switcher-bar" id="myport-switcher-bar">
             <div class="mp-switcher-tabs" id="mp-portfolio-tabs"></div>
             <div class="mp-switcher-actions">
@@ -2662,6 +2678,73 @@
           <button type="button" class="btn btn-primary" id="btn-mpf-save">✓ บันทึกพอร์ต</button>
           <button type="button" class="btn btn-danger-ghost hidden" id="btn-mpf-delete">🗑️ ลบพอร์ตนี้</button>
           <button type="button" class="btn btn-ghost" id="btn-mpf-cancel">ยกเลิก</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 5: CROSS-DEVICE PORTFOLIO CLOUD SYNC (PC <-> PHONE)           -->
+  <!-- =================================================================== -->
+  <div id="myport-sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-shell modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="mps-modal-title" class="modal-title">☁️ ซิงก์พอร์ตข้ามเครื่อง (คอม ↔ มือถือ)</h2>
+          <p class="modal-subtitle-th">ใช้รหัสเชื่อมเครื่องเดียวกันทั้งบนคอมและมือถือ หรือสแกน QR / เปิดลิงก์ 1 คลิก — ข้อมูลอัปเดตหากันอัตโนมัติ ฟรี 100%</p>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-mps-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subcard">
+          <h4>1️⃣ ตั้งหรือใส่รหัสเชื่อมเครื่อง (Sync Key)</h4>
+          <p class="panel-sub" style="margin-bottom: 10px;">ตั้งรหัสลับส่วนตัวบนคอมแล้วกดเชื่อมต่อ จากนั้นใช้รหัสเดียวกันหรือสแกน QR บนมือถือ ข้อมูลพอร์ตทั้งหมดจะเชื่อมกันอัตโนมัติ (ใช้ได้เฉพาะ A–Z, 0–9, <code>-</code>, <code>_</code>, <code>.</code> ยาว 6 ตัวขึ้นไป)</p>
+
+          <div class="mps-key-row">
+            <input type="text" id="mps-key-input" class="search-input" autocomplete="off" spellcheck="false" placeholder="ตั้งรหัสเชื่อมเครื่อง ≥ 6 ตัวอักษร เช่น AV-MYPORT-2026 หรือกดสุ่ม" />
+            <button type="button" class="btn btn-outline btn-sm" id="btn-mps-gen-key">🎲 สุ่มรหัสปลอดภัย</button>
+          </div>
+
+          <label class="field-box" style="margin-top: 10px;">
+            <span>วิธีจัดการข้อมูลตอนเชื่อมต่อครั้งแรก</span>
+            <select id="mps-sync-mode" class="select-input">
+              <option value="merge">🔀 ผสานข้อมูลทั้ง 2 เครื่อง (Merge — รวมพอร์ตและรายการไม่ให้หาย)</option>
+              <option value="push">⬆️ ส่งข้อมูลเครื่องนี้ขึ้นคลาวด์ (ทับข้อมูลเดิมบนคลาวด์)</option>
+              <option value="pull">⬇️ ดึงข้อมูลจากคลาวด์มาแทนข้อมูลเครื่องนี้</option>
+            </select>
+          </label>
+
+          <div class="mp-modal-actions" style="margin-top: 12px;">
+            <button type="button" class="btn btn-primary" id="btn-mps-connect">☁️ เชื่อมต่อ &amp; ซิงก์เดี๋ยวนี้</button>
+            <button type="button" class="btn btn-danger-ghost hidden" id="btn-mps-disconnect">🔌 ยกเลิกการเชื่อมเครื่องนี้</button>
+          </div>
+
+          <div id="mps-feedback" class="mps-feedback hidden"></div>
+        </div>
+
+        <div id="mps-handoff-card" class="subcard hidden" style="margin-top: 14px;">
+          <h4>2️⃣ เปิดพอร์ตนี้บนมือถือใน 1 วินาที</h4>
+          <div class="mps-handoff-grid">
+            <div class="mps-qr-wrap">
+              <div id="mps-qr-box" class="mps-qr-box" aria-label="QR Code สำหรับเชื่อมมือถือ"></div>
+              <div class="mps-qr-caption">ใช้กล้องมือถือสแกน QR เพื่อเปิดและเชื่อมอัตโนมัติ</div>
+            </div>
+            <div class="mps-link-col">
+              <label class="field-box">
+                <span>ลิงก์เชื่อมมือถือ 1 คลิก (Magic Link)</span>
+                <input type="text" id="mps-magic-link" class="mps-magic-input" readonly />
+              </label>
+              <div class="mps-handoff-btns">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-mps-copy-link">📋 คัดลอกลิงก์ส่งเข้า LINE / มือถือ</button>
+                <button type="button" class="btn btn-outline btn-sm hidden" id="btn-mps-share-link">📤 แชร์ลิงก์</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-mps-copy-key">🔑 คัดลอกเฉพาะรหัส</button>
+              </div>
+              <div class="mps-security-note">
+                🔒 เก็บใน Vercel Private Blob (สิงคโปร์) ฟรี 100% • รหัสถูกแฮชด้วย SHA-256 บนเซิร์ฟเวอร์ และลิงก์จะซ่อนรหัสออกจากแถบ URL อัตโนมัติทันทีที่เปิดบนมือถือ
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

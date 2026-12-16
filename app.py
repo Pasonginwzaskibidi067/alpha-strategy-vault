@@ -5,9 +5,11 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import os
 import re
 import time
 from typing import Any
+import urllib.error
 from urllib.parse import quote_plus, unquote
 import urllib.request
 
@@ -1562,6 +1564,138 @@ class MyPortfolioTradeItemHandler(BaseAPIHandler):
         self.write_json({"deleted": ok, "trade_id": unquote(trade_id)})
 
 
+_CLOUD_SYNC_PROXY_URL = os.environ.get(
+    "ALPHAVAULT_CLOUD_SYNC_URL",
+    "https://alpha-strategy-vault.vercel.app/api/my-portfolio/cloud-sync",
+).rstrip("/")
+
+
+def _proxy_cloud_sync_request(
+    method: str,
+    suffix: str = "",
+    query: str = "",
+    payload: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    url = f"{_CLOUD_SYNC_PROXY_URL}{suffix}"
+    if query:
+        url = f"{url}?{query}"
+    data_b = None
+    hdrs = {"User-Agent": "AlphaVaultQuantLab-LocalBridge/1.4", "Accept": "application/json"}
+    if payload is not None:
+        data_b = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        hdrs["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data_b, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return int(resp.status), json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="ignore")
+        try:
+            return int(exc.code), json.loads(raw)
+        except Exception:
+            return int(exc.code), {"error": raw or f"Cloud proxy HTTP {exc.code}"}
+
+
+class MyPortfolioCloudSyncStatusHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        from api import index as cloud_sync_api
+
+        token, store_id = cloud_sync_api._vercel_blob_config()
+        if token and store_id:
+            self.write_json({"configured": True, "provider": "vercel_blob_private", "region": "sin1", "bridge": "direct"})
+            return
+        loop = asyncio.get_running_loop()
+        try:
+            code, res = await loop.run_in_executor(EXECUTOR, lambda: _proxy_cloud_sync_request("GET", suffix="/status"))
+            if isinstance(res, dict):
+                res.setdefault("bridge", "vercel_proxy")
+            self.write_json(res, status=code)
+        except Exception as exc:
+            self.write_json({"configured": False, "error": f"เชื่อมต่อ Cloud Sync ไม่ได้: {exc}"}, status=502)
+
+
+class MyPortfolioCloudSyncHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        from api import index as cloud_sync_api
+
+        raw_key = self.get_argument("key", "") or self.get_argument("sync_key", "")
+        token, store_id = cloud_sync_api._vercel_blob_config()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> tuple[int, dict[str, Any]]:
+            if token and store_id:
+                try:
+                    vault_id = cloud_sync_api._portfolio_vault_id(raw_key)
+                    doc = cloud_sync_api._blob_read_portfolio(vault_id)
+                    return 200, {
+                        "configured": True,
+                        "found": bool(doc),
+                        "vault_hint": vault_id[:10],
+                        "updated_at": doc.get("updated_at") if doc else None,
+                        "server_saved_at": doc.get("server_saved_at") if doc else None,
+                        "device_label": doc.get("device_label", "") if doc else "",
+                        "data": doc,
+                        "bridge": "direct",
+                    }
+                except ValueError as exc:
+                    return 400, {"error": str(exc)}
+                except Exception as exc:
+                    return 502, {"error": f"ไม่สามารถอ่านข้อมูลจาก Cloud ได้: {exc}"}
+            try:
+                cloud_sync_api._normalize_sync_key(raw_key)
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            return _proxy_cloud_sync_request("GET", query=f"key={quote_plus(raw_key)}")
+
+        try:
+            code, res = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(res, status=code)
+        except Exception as exc:
+            self.write_json({"error": f"ไม่สามารถดึงข้อมูลจาก Cloud ได้: {exc}"}, status=502)
+
+    async def post(self) -> None:
+        from api import index as cloud_sync_api
+
+        body = self.parse_json_body()
+        token, store_id = cloud_sync_api._vercel_blob_config()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> tuple[int, dict[str, Any]]:
+            raw_key = body.get("sync_key") or body.get("key")
+            raw_data = body.get("data") if isinstance(body.get("data"), dict) else body
+            if token and store_id:
+                try:
+                    vault_id = cloud_sync_api._portfolio_vault_id(raw_key)
+                    doc = cloud_sync_api._sanitize_cloud_portfolio_doc(raw_data)
+                    cloud_sync_api._blob_write_portfolio(vault_id, doc)
+                    return 200, {
+                        "saved": True,
+                        "configured": True,
+                        "vault_hint": vault_id[:10],
+                        "updated_at": doc["updated_at"],
+                        "server_saved_at": doc["server_saved_at"],
+                        "portfolios_count": len(doc["portfolios"]),
+                        "trades_count": len(doc["trades"]),
+                        "bridge": "direct",
+                    }
+                except ValueError as exc:
+                    return 400, {"error": str(exc)}
+                except Exception as exc:
+                    return 502, {"error": f"ไม่สามารถบันทึกข้อมูลขึ้น Cloud ได้: {exc}"}
+            try:
+                cloud_sync_api._normalize_sync_key(raw_key)
+                doc = cloud_sync_api._sanitize_cloud_portfolio_doc(raw_data)
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            return _proxy_cloud_sync_request("POST", payload={"sync_key": str(raw_key).strip(), "data": doc})
+
+        try:
+            code, res = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(res, status=code)
+        except Exception as exc:
+            self.write_json({"error": f"ไม่สามารถบันทึกข้อมูลขึ้น Cloud ได้: {exc}"}, status=502)
+
+
 class RunAllBacktestHandler(BaseAPIHandler):
     async def post(self) -> None:
         _invalidate_report_caches()
@@ -1861,6 +1995,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/mt5-bots/download", MT5BotsDownloadHandler),
             (r"/api/portfolio-prices", PortfolioPricesHandler),
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
+            (r"/api/my-portfolio/cloud-sync/status", MyPortfolioCloudSyncStatusHandler),
+            (r"/api/my-portfolio/cloud-sync", MyPortfolioCloudSyncHandler),
             (r"/api/my-portfolio/portfolios", MyPortfoliosHandler),
             (r"/api/my-portfolio/portfolios/([^/]+)", MyPortfolioItemHandler),
             (r"/api/my-portfolio/trades", MyPortfolioTradesHandler),

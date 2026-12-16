@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import gzip
+import hashlib
 from http.server import BaseHTTPRequestHandler
 import json
 import math
+import os
 from pathlib import Path
 import re
+import time
 from typing import Any
+import urllib.error
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -1078,6 +1082,137 @@ def _compute_mt5_sim_stdlib(req: dict[str, Any]) -> dict[str, Any]:
     return snap
 
 
+_CLOUD_SYNC_MAX_BYTES = 512 * 1024
+_BLOB_UPLOAD_BASE = "https://blob.vercel-storage.com"
+
+
+def _normalize_sync_key(raw_key: Any) -> str:
+    """Validate and normalize a user's cross-device sync key."""
+    key = str(raw_key or "").strip()
+    if len(key) < 6 or len(key) > 128:
+        raise ValueError("รหัสเชื่อมเครื่องต้องยาว 6–128 ตัวอักษร")
+    if not re.match(r"^[A-Za-z0-9._-]+$", key):
+        raise ValueError("รหัสเชื่อมเครื่องใช้ได้เฉพาะ A-Z, 0-9, -, _, . เท่านั้น")
+    return key.lower()
+
+
+def _portfolio_vault_id(raw_key: Any) -> str:
+    """Derive an unguessable SHA-256 vault ID from the user's sync key."""
+    norm = _normalize_sync_key(raw_key)
+    return hashlib.sha256(f"alphavault:portfolio:v1:{norm}".encode("utf-8")).hexdigest()[:40]
+
+
+def _vercel_blob_config() -> tuple[str, str]:
+    """Return (BLOB_READ_WRITE_TOKEN, lowercase_store_id) if configured."""
+    token = str(os.environ.get("BLOB_READ_WRITE_TOKEN") or "").strip()
+    store_id = str(os.environ.get("BLOB_STORE_ID") or "").strip().lower()
+    if token.startswith("vercel_blob_rw_") and not store_id:
+        parts = token.split("_")
+        if len(parts) >= 5 and parts[3]:
+            store_id = parts[3].lower()
+    return token, store_id
+
+
+def _sanitize_cloud_portfolio_doc(raw_data: Any) -> dict[str, Any]:
+    """Normalize and bound portfolio sync payload before persisting to cloud storage."""
+    if not isinstance(raw_data, dict):
+        raise ValueError("รูปแบบข้อมูลพอร์ตไม่ถูกต้อง")
+    portfolios = raw_data.get("portfolios")
+    trades = raw_data.get("trades")
+    if portfolios is None:
+        portfolios = []
+    if trades is None:
+        trades = []
+    if not isinstance(portfolios, list) or not isinstance(trades, list):
+        raise ValueError("portfolios และ trades ต้องเป็น array")
+    if len(portfolios) > 50:
+        raise ValueError("รองรับสูงสุด 50 พอร์ตต่อหนึ่ง Sync Key")
+    if len(trades) > 3000:
+        raise ValueError("รองรับสูงสุด 3,000 รายการต่อหนึ่ง Sync Key")
+
+    custom_prices = raw_data.get("custom_prices") if isinstance(raw_data.get("custom_prices"), dict) else {}
+    dismissed_splits = raw_data.get("dismissed_splits") if isinstance(raw_data.get("dismissed_splits"), dict) else {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    updated_at = str(raw_data.get("updated_at") or now_iso).strip()[:64] or now_iso
+    active_pf = str(raw_data.get("active_portfolio_id") or "pf_main").strip()[:64] or "pf_main"
+    device_label = str(raw_data.get("device_label") or "").strip()[:80]
+
+    doc = {
+        "version": 2,
+        "portfolios": portfolios,
+        "active_portfolio_id": active_pf,
+        "trades": trades,
+        "custom_prices": custom_prices,
+        "dismissed_splits": dismissed_splits,
+        "updated_at": updated_at,
+        "server_saved_at": now_iso,
+        "device_label": device_label,
+    }
+    raw_bytes = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw_bytes) > _CLOUD_SYNC_MAX_BYTES:
+        raise ValueError("ขนาดข้อมูลพอร์ตเกินขีดจำกัด 512 KB")
+    return doc
+
+
+def _blob_read_portfolio(vault_id: str) -> dict[str, Any] | None:
+    """Fetch a private portfolio JSON object from Vercel Blob."""
+    token, store_id = _vercel_blob_config()
+    if not token or not store_id:
+        raise RuntimeError("Cloud storage is not configured")
+    pathname = f"portfolios/{vault_id}.json"
+    url = f"https://{store_id}.private.blob.vercel-storage.com/{pathname}?_ts={int(time.time() * 1000)}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Cache-Control": "no-cache",
+            "User-Agent": "AlphaVaultQuantLab/1.4",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        detail = exc.read().decode("utf-8", errors="ignore")[:240]
+        raise RuntimeError(f"Blob read error HTTP {exc.code}: {detail}") from exc
+
+
+def _blob_write_portfolio(vault_id: str, doc: dict[str, Any]) -> dict[str, Any]:
+    """Upload/overwrite a private portfolio JSON object in Vercel Blob."""
+    token, store_id = _vercel_blob_config()
+    if not token or not store_id:
+        raise RuntimeError("Cloud storage is not configured")
+    pathname = f"portfolios/{vault_id}.json"
+    payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(payload) > _CLOUD_SYNC_MAX_BYTES:
+        raise ValueError("ขนาดข้อมูลพอร์ตเกินขีดจำกัด 512 KB")
+    url = f"{_BLOB_UPLOAD_BASE}/?pathname={quote_plus(pathname)}"
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-api-version": "12",
+            "x-vercel-blob-access": "private",
+            "x-add-random-suffix": "0",
+            "x-allow-overwrite": "1",
+            "x-cache-control-max-age": "0",
+            "x-content-type": "application/json; charset=utf-8",
+            "User-Agent": "AlphaVaultQuantLab/1.4",
+        },
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")[:240]
+        raise RuntimeError(f"Blob write error HTTP {exc.code}: {detail}") from exc
+
+
 class handler(BaseHTTPRequestHandler):
     """Vercel Python Serverless entrypoint + local stdlib HTTP compatibility handler."""
 
@@ -1257,6 +1392,43 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(raw_b)
             return
 
+        if path == "/api/my-portfolio/cloud-sync/status":
+            token, store_id = _vercel_blob_config()
+            self._send_json(
+                {
+                    "configured": bool(token and store_id),
+                    "provider": "vercel_blob_private",
+                    "region": "sin1",
+                }
+            )
+            return
+
+        if path == "/api/my-portfolio/cloud-sync":
+            token, store_id = _vercel_blob_config()
+            if not token or not store_id:
+                self._send_json({"configured": False, "error": "Cloud sync storage is not configured"}, status=503)
+                return
+            raw_key = (qs.get("key") or qs.get("sync_key") or [""])[0]
+            try:
+                vault_id = _portfolio_vault_id(raw_key)
+                doc = _blob_read_portfolio(vault_id)
+                self._send_json(
+                    {
+                        "configured": True,
+                        "found": bool(doc),
+                        "vault_hint": vault_id[:10],
+                        "updated_at": doc.get("updated_at") if doc else None,
+                        "server_saved_at": doc.get("server_saved_at") if doc else None,
+                        "device_label": doc.get("device_label", "") if doc else "",
+                        "data": doc,
+                    }
+                )
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            except Exception as exc:
+                self._send_json({"error": f"ไม่สามารถอ่านข้อมูลจาก Cloud ได้: {exc}"}, status=502)
+            return
+
         if path == "/api/my-portfolio/portfolios":
             self._send_json({"portfolios": [], "cloud_storage": "localStorage"})
             return
@@ -1307,6 +1479,33 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/papers/saved":
             self._send_json({"paper": body, "cloud_note": "Session preview (Cloud snapshot is read-only)"}, status=201)
+            return
+
+        if path == "/api/my-portfolio/cloud-sync":
+            token, store_id = _vercel_blob_config()
+            if not token or not store_id:
+                self._send_json({"configured": False, "error": "Cloud sync storage is not configured"}, status=503)
+                return
+            try:
+                vault_id = _portfolio_vault_id(body.get("sync_key") or body.get("key"))
+                raw_data = body.get("data") if isinstance(body.get("data"), dict) else body
+                doc = _sanitize_cloud_portfolio_doc(raw_data)
+                _blob_write_portfolio(vault_id, doc)
+                self._send_json(
+                    {
+                        "saved": True,
+                        "configured": True,
+                        "vault_hint": vault_id[:10],
+                        "updated_at": doc["updated_at"],
+                        "server_saved_at": doc["server_saved_at"],
+                        "portfolios_count": len(doc["portfolios"]),
+                        "trades_count": len(doc["trades"]),
+                    }
+                )
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            except Exception as exc:
+                self._send_json({"error": f"ไม่สามารถบันทึกข้อมูลขึ้น Cloud ได้: {exc}"}, status=502)
             return
 
         if path == "/api/my-portfolio/portfolios":

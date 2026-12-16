@@ -53,6 +53,14 @@ const STATE = {
   myPortfolioFilterType: "all",
   myPortfolioFilterSearch: "",
   myPortfolioUndoStack: [],
+  myPortfolioSyncKey: "",
+  myPortfolioUpdatedAt: "",
+  myPortfolioLastSyncAt: "",
+  myPortfolioSyncStatus: "idle",
+  myPortfolioSyncError: "",
+  mpSyncPushTimer: null,
+  mpSyncLastPullMs: 0,
+  mpSyncSuppressPush: false,
   mpFormLastField: "amount",
   mpeLockMode: "qty",
   mpeContextTrades: [],
@@ -271,6 +279,9 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     if (view === "portfolio") {
       if (!STATE.myPortfolioPrices) loadMyPortfolioPrices();
       else renderMyPortfolio();
+      if (STATE.myPortfolioSyncKey && Date.now() - Number(STATE.mpSyncLastPullMs || 0) > 12000) {
+        _mpCloudPull({ mode: "auto", silent: true });
+      }
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -3734,7 +3745,17 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
       if (!document.hidden) pollAutoSyncStatus();
     }, 20000);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) pollAutoSyncStatus();
+      if (!document.hidden) {
+        pollAutoSyncStatus();
+        if (STATE.myPortfolioSyncKey && Date.now() - Number(STATE.mpSyncLastPullMs || 0) > 12000) {
+          _mpCloudPull({ mode: "auto", silent: true });
+        }
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (STATE.myPortfolioSyncKey && Date.now() - Number(STATE.mpSyncLastPullMs || 0) > 12000) {
+        _mpCloudPull({ mode: "auto", silent: true });
+      }
     });
     searchPapers("time series momentum");
   } catch (err) {
@@ -6315,6 +6336,10 @@ const MP_CUSTOM_PX_KEY = "alphavault_my_custom_px_v1";
 const MP_PORTFOLIOS_KEY = "alphavault_my_portfolios_v1";
 const MP_ACTIVE_PF_KEY = "alphavault_my_active_pf_v1";
 const MP_DISMISSED_SPLITS_KEY = "alphavault_my_portfolio_dismissed_splits_v1";
+const MP_SYNC_KEY_STORAGE = "alphavault_my_portfolio_sync_key_v1";
+const MP_SYNC_UPDATED_KEY = "alphavault_my_portfolio_updated_at_v1";
+const MP_SYNC_LAST_OK_KEY = "alphavault_my_portfolio_last_sync_ok_v1";
+const MP_CLOUD_PUBLIC_ORIGIN = "https://alpha-strategy-vault.vercel.app";
 const MP_ALL_ID = "__ALL__";
 
 function _mpDefaultPortfolio() {
@@ -6407,20 +6432,384 @@ function _mpLoadLocal() {
   } catch (_) {
     STATE.myPortfolioDismissedSplits = {};
   }
+  try {
+    STATE.myPortfolioSyncKey = String(localStorage.getItem(MP_SYNC_KEY_STORAGE) || "").trim();
+    STATE.myPortfolioUpdatedAt = String(localStorage.getItem(MP_SYNC_UPDATED_KEY) || "").trim();
+    STATE.myPortfolioLastSyncAt = String(localStorage.getItem(MP_SYNC_LAST_OK_KEY) || "").trim();
+    if (STATE.myPortfolioSyncKey && STATE.myPortfolioLastSyncAt) {
+      STATE.myPortfolioSyncStatus = "synced";
+    }
+  } catch (_) {}
   _mpEnsureDefaultPortfolios();
   const activePf = STATE.myActivePortfolioId !== MP_ALL_ID ? _mpGetPortfolio(STATE.myActivePortfolioId) : null;
   if (activePf?.compare_strategy) STATE.myPortfolioCompare = activePf.compare_strategy;
 }
 
-function _mpSaveLocal() {
+function _mpSaveLocal(opts = {}) {
   _mpEnsureDefaultPortfolios();
+  const updatedAt = opts.updatedAt || (opts.skipTimestamp ? STATE.myPortfolioUpdatedAt : new Date().toISOString());
+  if (!opts.skipTimestamp && updatedAt) {
+    STATE.myPortfolioUpdatedAt = updatedAt;
+  }
   try {
     localStorage.setItem(MP_PORTFOLIOS_KEY, JSON.stringify(STATE.myPortfolios || []));
     localStorage.setItem(MP_ACTIVE_PF_KEY, String(STATE.myActivePortfolioId || "pf_main"));
     localStorage.setItem(MP_STORAGE_KEY, JSON.stringify(STATE.myPortfolioTrades || []));
     localStorage.setItem(MP_CUSTOM_PX_KEY, JSON.stringify(STATE.myPortfolioCustomPrices || {}));
     localStorage.setItem(MP_DISMISSED_SPLITS_KEY, JSON.stringify(STATE.myPortfolioDismissedSplits || {}));
+    if (STATE.myPortfolioUpdatedAt) {
+      localStorage.setItem(MP_SYNC_UPDATED_KEY, STATE.myPortfolioUpdatedAt);
+    }
   } catch (_) {}
+  if (!opts.skipCloudPush && !STATE.mpSyncSuppressPush && STATE.myPortfolioSyncKey) {
+    _mpScheduleCloudPush();
+  }
+}
+
+function _mpNormalizeSyncKey(rawKey) {
+  const key = String(rawKey || "").trim();
+  if (key.length < 6 || key.length > 128) {
+    throw new Error("รหัสเชื่อมเครื่องต้องยาว 6–128 ตัวอักษร");
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(key)) {
+    throw new Error("รหัสเชื่อมเครื่องใช้ได้เฉพาะ A–Z, 0–9, -, _, . เท่านั้น");
+  }
+  return key;
+}
+
+function _mpMaskSyncKey(key) {
+  const k = String(key || "").trim();
+  if (!k) return "-";
+  if (k.length <= 6) return `${k.slice(0, 2)}••••`;
+  return `${k.slice(0, 3)}••••${k.slice(-4)}`;
+}
+
+function _mpGenerateSyncKey() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(12);
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return `AV-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+function _mpBuildMagicLink(key) {
+  const host = String(window.location.hostname || "").toLowerCase();
+  const isLocal = host === "127.0.0.1" || host === "localhost" || host === "0.0.0.0" || !window.location.origin.startsWith("http");
+  const origin = isLocal ? MP_CLOUD_PUBLIC_ORIGIN : window.location.origin;
+  return `${origin}/?sync=${encodeURIComponent(String(key || "").trim())}#portfolio`;
+}
+
+function _mpDetectDeviceLabel() {
+  const ua = navigator.userAgent || "";
+  const isMob = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const host = String(window.location.hostname || "");
+  return `${isMob ? "Mobile" : "PC"} (${host || "web"})`;
+}
+
+function _mpCollectPayload(overrideUpdatedAt = null) {
+  _mpEnsureDefaultPortfolios();
+  const ts = overrideUpdatedAt || STATE.myPortfolioUpdatedAt || new Date().toISOString();
+  return {
+    version: 2,
+    portfolios: JSON.parse(JSON.stringify(STATE.myPortfolios || [])),
+    active_portfolio_id: String(STATE.myActivePortfolioId || "pf_main"),
+    trades: JSON.parse(JSON.stringify(STATE.myPortfolioTrades || [])),
+    custom_prices: JSON.parse(JSON.stringify(STATE.myPortfolioCustomPrices || {})),
+    dismissed_splits: JSON.parse(JSON.stringify(STATE.myPortfolioDismissedSplits || {})),
+    updated_at: ts,
+    device_label: _mpDetectDeviceLabel(),
+  };
+}
+
+function _mpIsPristineDefaultPortfolio(portfolios, trades) {
+  return (
+    Array.isArray(portfolios) &&
+    portfolios.length === 1 &&
+    portfolios[0]?.portfolio_id === "pf_main" &&
+    portfolios[0]?.name === "พอร์ตหลัก" &&
+    (!Array.isArray(trades) || trades.length === 0)
+  );
+}
+
+function _mpMergePortfolioPayloads(localData, remoteData) {
+  const lp = Array.isArray(localData?.portfolios) ? localData.portfolios : [];
+  const rp = Array.isArray(remoteData?.portfolios) ? remoteData.portfolios : [];
+  const lt = Array.isArray(localData?.trades) ? localData.trades : [];
+  const rt = Array.isArray(remoteData?.trades) ? remoteData.trades : [];
+
+  const localPristine = _mpIsPristineDefaultPortfolio(lp, lt);
+  const pfMap = {};
+  if (!localPristine) {
+    for (const p of lp) {
+      if (p?.portfolio_id) pfMap[p.portfolio_id] = p;
+    }
+  }
+  for (const p of rp) {
+    if (!p?.portfolio_id) continue;
+    if (!pfMap[p.portfolio_id] || localPristine) {
+      pfMap[p.portfolio_id] = p;
+    }
+  }
+  const mergedPortfolios = Object.values(pfMap);
+  if (!mergedPortfolios.length) mergedPortfolios.push(_mpDefaultPortfolio());
+
+  const trMap = {};
+  for (const t of lt) {
+    if (t?.trade_id) trMap[t.trade_id] = t;
+  }
+  for (const t of rt) {
+    if (!t?.trade_id) continue;
+    const prev = trMap[t.trade_id];
+    if (!prev) {
+      trMap[t.trade_id] = t;
+    } else {
+      const tTs = Date.parse(t.updated_at || t.created_at || "") || 0;
+      const pTs = Date.parse(prev.updated_at || prev.created_at || "") || 0;
+      if (tTs >= pTs) trMap[t.trade_id] = t;
+    }
+  }
+  const mergedTrades = Object.values(trMap);
+
+  const mergedCustomPx = { ...(localData?.custom_prices || {}), ...(remoteData?.custom_prices || {}) };
+  const mergedDismissed = { ...(localData?.dismissed_splits || {}), ...(remoteData?.dismissed_splits || {}) };
+  const validPfIds = new Set(mergedPortfolios.map((p) => p.portfolio_id));
+  let activePfId = remoteData?.active_portfolio_id || localData?.active_portfolio_id || mergedPortfolios[0].portfolio_id;
+  if (activePfId !== MP_ALL_ID && !validPfIds.has(activePfId)) {
+    activePfId = mergedPortfolios[0].portfolio_id;
+  }
+
+  return {
+    version: 2,
+    portfolios: mergedPortfolios,
+    active_portfolio_id: activePfId,
+    trades: mergedTrades,
+    custom_prices: mergedCustomPx,
+    dismissed_splits: mergedDismissed,
+    updated_at: new Date().toISOString(),
+    device_label: _mpDetectDeviceLabel(),
+  };
+}
+
+async function _mpSyncLocalSqliteAll() {
+  if (STATE.autoSyncStatus?.cloud_mode) return;
+  try {
+    for (const p of STATE.myPortfolios || []) {
+      await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(p) });
+    }
+    await apiFetch("/api/my-portfolio/trades", { method: "DELETE" });
+    for (const t of STATE.myPortfolioTrades || []) {
+      await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
+    }
+  } catch (_) {}
+}
+
+async function _mpApplyRemotePayload(remoteDoc, { syncSqlite = true } = {}) {
+  if (!remoteDoc || typeof remoteDoc !== "object") return;
+  STATE.mpSyncSuppressPush = true;
+  try {
+    if (Array.isArray(remoteDoc.portfolios) && remoteDoc.portfolios.length) {
+      STATE.myPortfolios = remoteDoc.portfolios;
+    } else {
+      STATE.myPortfolios = [_mpDefaultPortfolio()];
+    }
+    STATE.myPortfolioTrades = Array.isArray(remoteDoc.trades) ? remoteDoc.trades : [];
+    STATE.myPortfolioCustomPrices = remoteDoc.custom_prices && typeof remoteDoc.custom_prices === "object" ? remoteDoc.custom_prices : {};
+    STATE.myPortfolioDismissedSplits = remoteDoc.dismissed_splits && typeof remoteDoc.dismissed_splits === "object" ? remoteDoc.dismissed_splits : {};
+    if (remoteDoc.active_portfolio_id) {
+      STATE.myActivePortfolioId = remoteDoc.active_portfolio_id;
+    }
+    _mpEnsureDefaultPortfolios();
+    const activePf = STATE.myActivePortfolioId !== MP_ALL_ID ? _mpGetPortfolio(STATE.myActivePortfolioId) : null;
+    STATE.myPortfolioCompare = activePf?.compare_strategy || "none";
+    const remoteTs = String(remoteDoc.updated_at || new Date().toISOString());
+    _mpSaveLocal({ skipCloudPush: true, updatedAt: remoteTs });
+  } finally {
+    STATE.mpSyncSuppressPush = false;
+  }
+  if (syncSqlite) {
+    await _mpSyncLocalSqliteAll();
+  }
+  renderMyPortfolio();
+  _mpEnsureCustomTickerSplits();
+}
+
+function _mpFormatSyncClock(isoStr) {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function _mpRenderCloudSyncBar() {
+  const bar = $("myport-cloud-sync-bar");
+  const titleEl = $("mp-cloud-status-text");
+  const subEl = $("mp-cloud-status-sub");
+  const setupBtn = $("btn-mp-cloud-setup");
+  const syncNowBtn = $("btn-mp-cloud-sync-now");
+  const copyLinkBtn = $("btn-mp-cloud-copy-link");
+  const key = String(STATE.myPortfolioSyncKey || "").trim();
+
+  if (bar) {
+    bar.classList.remove("is-synced", "is-syncing", "is-error");
+    if (key) {
+      if (STATE.myPortfolioSyncStatus === "syncing") bar.classList.add("is-syncing");
+      else if (STATE.myPortfolioSyncStatus === "error") bar.classList.add("is-error");
+      else bar.classList.add("is-synced");
+    }
+  }
+
+  if (syncNowBtn) syncNowBtn.classList.toggle("hidden", !key);
+  if (copyLinkBtn) copyLinkBtn.classList.toggle("hidden", !key);
+  if (setupBtn) setupBtn.textContent = key ? "📱 QR / ตั้งค่าซิงก์" : "☁️ เชื่อมคอม ↔ มือถือ";
+
+  const storageBadge = $("myport-storage-badge");
+  if (storageBadge) {
+    if (key) {
+      storageBadge.textContent = `☁️ Cloud Sync อัตโนมัติ (${_mpMaskSyncKey(key)})`;
+    } else {
+      storageBadge.textContent = STATE.autoSyncStatus?.cloud_mode
+        ? "เฉพาะเครื่องนี้ (ตั้งค่า Cloud Sync ด้านล่างได้)"
+        : "SQLite + Browser เครื่องนี้";
+    }
+  }
+
+  if (!titleEl || !subEl) return;
+  if (!key) {
+    titleEl.textContent = "☁️ ยังไม่เชื่อมคลาวด์ — ข้อมูลอยู่เฉพาะเครื่องนี้";
+    subEl.textContent = "ตั้งรหัสเชื่อมเครื่องครั้งเดียว พอร์ตบนคอมและมือถือจะซิงก์หากันอัตโนมัติ ฟรี 100%";
+    return;
+  }
+
+  const masked = _mpMaskSyncKey(key);
+  const pfCnt = (STATE.myPortfolios || []).length;
+  const trCnt = (STATE.myPortfolioTrades || []).length;
+  if (STATE.myPortfolioSyncStatus === "syncing") {
+    titleEl.textContent = `🔄 กำลังซิงก์พอร์ตกับคลาวด์... (รหัส ${masked})`;
+    subEl.textContent = "กำลังรับส่งข้อมูลล่าสุดระหว่างคอม ↔ มือถือ (Vercel Private Blob)";
+  } else if (STATE.myPortfolioSyncStatus === "error") {
+    titleEl.textContent = `⚠️ ซิงก์คลาวด์ขัดข้องชั่วคราว (รหัส ${masked})`;
+    subEl.textContent = STATE.myPortfolioSyncError || "กรุณากด 🔄 ซิงก์ตอนนี้ เพื่อลองอีกครั้ง";
+  } else {
+    const tStr = _mpFormatSyncClock(STATE.myPortfolioLastSyncAt || STATE.myPortfolioUpdatedAt);
+    titleEl.textContent = `🟢 เชื่อมคลาวด์แล้ว • รหัส ${masked} • ซิงก์ล่าสุด ${tStr}`;
+    subEl.textContent = `บันทึกและเชื่อมอัตโนมัติทุกอุปกรณ์ (${pfCnt} พอร์ต • ${trCnt} รายการ) — เปิดบนมือถือได้เลย`;
+  }
+}
+
+async function _mpCloudPush({ silent = false } = {}) {
+  const key = String(STATE.myPortfolioSyncKey || "").trim();
+  if (!key) return false;
+  STATE.myPortfolioSyncStatus = "syncing";
+  STATE.myPortfolioSyncError = "";
+  _mpRenderCloudSyncBar();
+  try {
+    if (!STATE.myPortfolioUpdatedAt) {
+      STATE.myPortfolioUpdatedAt = new Date().toISOString();
+      try { localStorage.setItem(MP_SYNC_UPDATED_KEY, STATE.myPortfolioUpdatedAt); } catch (_) {}
+    }
+    const payload = _mpCollectPayload(STATE.myPortfolioUpdatedAt);
+    const res = await apiFetch("/api/my-portfolio/cloud-sync", {
+      method: "POST",
+      body: JSON.stringify({ sync_key: key, data: payload }),
+    });
+    STATE.myPortfolioSyncStatus = "synced";
+    STATE.myPortfolioLastSyncAt = res?.server_saved_at || new Date().toISOString();
+    try { localStorage.setItem(MP_SYNC_LAST_OK_KEY, STATE.myPortfolioLastSyncAt); } catch (_) {}
+    _mpRenderCloudSyncBar();
+    if (!silent) {
+      showToast(`ซิงก์ขึ้นคลาวด์สำเร็จ (${res?.portfolios_count ?? STATE.myPortfolios.length} พอร์ต • ${res?.trades_count ?? STATE.myPortfolioTrades.length} รายการ)`);
+    }
+    return true;
+  } catch (err) {
+    STATE.myPortfolioSyncStatus = "error";
+    STATE.myPortfolioSyncError = err.message || "Push error";
+    _mpRenderCloudSyncBar();
+    if (!silent) showToast(`ซิงก์ขึ้นคลาวด์ไม่สำเร็จ: ${err.message}`);
+    return false;
+  }
+}
+
+async function _mpCloudPull({ mode = "auto", silent = false } = {}) {
+  const key = String(STATE.myPortfolioSyncKey || "").trim();
+  if (!key) return false;
+  STATE.mpSyncLastPullMs = Date.now();
+  STATE.myPortfolioSyncStatus = "syncing";
+  STATE.myPortfolioSyncError = "";
+  _mpRenderCloudSyncBar();
+  try {
+    const res = await apiFetch(`/api/my-portfolio/cloud-sync?key=${encodeURIComponent(key)}`);
+    const found = Boolean(res?.found && res?.data);
+    const remoteDoc = res?.data || null;
+
+    if (mode === "pull") {
+      if (found && remoteDoc) {
+        await _mpApplyRemotePayload(remoteDoc, { syncSqlite: true });
+        STATE.myPortfolioSyncStatus = "synced";
+        STATE.myPortfolioLastSyncAt = res?.server_saved_at || new Date().toISOString();
+        try { localStorage.setItem(MP_SYNC_LAST_OK_KEY, STATE.myPortfolioLastSyncAt); } catch (_) {}
+        _mpRenderCloudSyncBar();
+        if (!silent) showToast(`ดึงข้อมูลพอร์ตจากคลาวด์สำเร็จ (${(remoteDoc.trades || []).length} รายการ)`);
+      } else {
+        STATE.myPortfolioSyncStatus = "synced";
+        _mpRenderCloudSyncBar();
+        if (!silent) showToast("รหัสนี้ยังไม่มีข้อมูลบนคลาวด์มาก่อน — กำลังรอรับข้อมูล");
+      }
+      return true;
+    }
+
+    if (mode === "merge") {
+      if (found && remoteDoc) {
+        const merged = _mpMergePortfolioPayloads(_mpCollectPayload(), remoteDoc);
+        await _mpApplyRemotePayload(merged, { syncSqlite: true });
+        await _mpCloudPush({ silent: true });
+        if (!silent) showToast(`ผสานและซิงก์พอร์ตทั้ง 2 เครื่องสำเร็จ (${merged.trades.length} รายการ)`);
+      } else {
+        await _mpCloudPush({ silent });
+      }
+      return true;
+    }
+
+    // Auto timestamp comparison
+    const localTs = Date.parse(STATE.myPortfolioUpdatedAt || "") || 0;
+    const remoteTs = remoteDoc ? (Date.parse(remoteDoc.updated_at || "") || 0) : 0;
+    const localHasData = (STATE.myPortfolioTrades || []).length > 0 || !_mpIsPristineDefaultPortfolio(STATE.myPortfolios, STATE.myPortfolioTrades);
+
+    if (found && remoteDoc && (remoteTs > localTs + 50 || (!localHasData && (remoteDoc.trades || []).length > 0))) {
+      await _mpApplyRemotePayload(remoteDoc, { syncSqlite: true });
+      STATE.myPortfolioSyncStatus = "synced";
+      STATE.myPortfolioLastSyncAt = res?.server_saved_at || new Date().toISOString();
+      try { localStorage.setItem(MP_SYNC_LAST_OK_KEY, STATE.myPortfolioLastSyncAt); } catch (_) {}
+      _mpRenderCloudSyncBar();
+      if (!silent) showToast(`อัปเดตพอร์ตจากอุปกรณ์อื่นแล้ว (${(remoteDoc.trades || []).length} รายการ)`);
+    } else if ((!found && localHasData) || (found && localTs > remoteTs + 50 && localHasData)) {
+      await _mpCloudPush({ silent });
+    } else {
+      STATE.myPortfolioSyncStatus = "synced";
+      STATE.myPortfolioLastSyncAt = res?.server_saved_at || STATE.myPortfolioLastSyncAt || new Date().toISOString();
+      try { localStorage.setItem(MP_SYNC_LAST_OK_KEY, STATE.myPortfolioLastSyncAt); } catch (_) {}
+      _mpRenderCloudSyncBar();
+      if (!silent) showToast("ข้อมูลพอร์ตตรงกับคลาวด์ล่าสุดแล้ว");
+    }
+    return true;
+  } catch (err) {
+    STATE.myPortfolioSyncStatus = "error";
+    STATE.myPortfolioSyncError = err.message || "Pull error";
+    _mpRenderCloudSyncBar();
+    if (!silent) showToast(`ซิงก์พอร์ตไม่สำเร็จ: ${err.message}`);
+    return false;
+  }
+}
+
+function _mpScheduleCloudPush(delayMs = 800) {
+  if (!STATE.myPortfolioSyncKey || STATE.mpSyncSuppressPush) return;
+  clearTimeout(STATE.mpSyncPushTimer);
+  STATE.mpSyncPushTimer = setTimeout(() => {
+    _mpCloudPush({ silent: true });
+  }, delayMs);
 }
 
 function _mpTodayStr() {
@@ -6433,31 +6822,66 @@ async function initMyPortfolio() {
     $("mp-date").value = _mpTodayStr();
   }
   _mpUpdateModeUI();
+
+  // Check 1-Tap Magic Link (?sync=KEY) or #portfolio hash
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlSyncRaw = (urlParams.get("sync") || "").trim();
+  const wantsPortfolioTab = Boolean(urlSyncRaw) || window.location.hash === "#portfolio";
+  let magicSyncMode = null;
+
+  if (urlSyncRaw) {
+    try {
+      const validKey = _mpNormalizeSyncKey(urlSyncRaw);
+      STATE.myPortfolioSyncKey = validKey;
+      try { localStorage.setItem(MP_SYNC_KEY_STORAGE, validKey); } catch (_) {}
+      const cleanUrl = `${window.location.pathname}#portfolio`;
+      if (window.history?.replaceState) {
+        window.history.replaceState({}, "", cleanUrl);
+      }
+      const hadLocalTrades = (STATE.myPortfolioTrades || []).length > 0;
+      magicSyncMode = hadLocalTrades ? "merge" : "pull";
+    } catch (err) {
+      showToast(`ลิงก์ซิงก์ไม่ถูกต้อง: ${err.message}`);
+    }
+  }
+
+  if (wantsPortfolioTab) {
+    document.querySelector('.nav-tab[data-view="portfolio"]')?.click();
+  }
+
   await loadMyPortfolioPrices();
   try {
-    if (!STATE.autoSyncStatus?.cloud_mode) {
+    if (!STATE.autoSyncStatus?.cloud_mode && magicSyncMode !== "pull") {
       const res = await apiFetch("/api/my-portfolio/trades");
       const dbTrades = res?.trades || [];
       const dbPortfolios = res?.portfolios || [];
       if (dbPortfolios.length > STATE.myPortfolios.length || (dbPortfolios.length > 0 && STATE.myPortfolios.length === 1 && STATE.myPortfolios[0].portfolio_id === "pf_main" && dbPortfolios[0].name !== STATE.myPortfolios[0].name)) {
         STATE.myPortfolios = dbPortfolios;
-      } else {
+      } else if (!STATE.myPortfolioSyncKey) {
         for (const p of STATE.myPortfolios) {
           await apiFetch("/api/my-portfolio/portfolios", { method: "POST", body: JSON.stringify(p) });
         }
       }
       if (dbTrades.length > 0 && STATE.myPortfolioTrades.length === 0) {
         STATE.myPortfolioTrades = dbTrades;
-      } else if (STATE.myPortfolioTrades.length > 0 && dbTrades.length === 0) {
+      } else if (STATE.myPortfolioTrades.length > 0 && dbTrades.length === 0 && !STATE.myPortfolioSyncKey) {
         for (const t of STATE.myPortfolioTrades) {
           await apiFetch("/api/my-portfolio/trades", { method: "POST", body: JSON.stringify(t) });
         }
       }
       _mpEnsureDefaultPortfolios();
-      _mpSaveLocal();
+      _mpSaveLocal({ skipCloudPush: true, skipTimestamp: true });
     }
   } catch (_) {}
+
   renderMyPortfolio();
+
+  if (STATE.myPortfolioSyncKey) {
+    await _mpCloudPull({
+      mode: magicSyncMode || "auto",
+      silent: !magicSyncMode,
+    });
+  }
 }
 
 async function loadMyPortfolioPrices(forceRefresh = false) {
@@ -6474,11 +6898,6 @@ async function loadMyPortfolioPrices(forceRefresh = false) {
     }
     if ($("myport-sync-badge")) {
       $("myport-sync-badge").textContent = `ราคาตลาด ณ ${data.as_of_date || "-"} • ${Object.keys(data.prices || {}).length} สินทรัพย์`;
-    }
-    if ($("myport-storage-badge")) {
-      $("myport-storage-badge").textContent = STATE.autoSyncStatus?.cloud_mode
-        ? "Cloud Auto-Save (เบราว์เซอร์ถาวร • สำรอง JSON ได้)"
-        : "SQLite + Browser Auto-Save";
     }
     renderMyPortfolio();
     _mpEnsureCustomTickerSplits();
@@ -7162,7 +7581,7 @@ function selectMyPortfolio(portfolioId) {
   } else {
     STATE.myPortfolioCompare = "none";
   }
-  _mpSaveLocal();
+  _mpSaveLocal({ skipCloudPush: true, skipTimestamp: true });
   renderMyPortfolio();
 }
 
@@ -7308,6 +7727,7 @@ function renderMyPortfolioSplitAlert(pendingSplits, pfMap) {
 
 function renderMyPortfolio() {
   _mpEnsureDefaultPortfolios();
+  _mpRenderCloudSyncBar();
   const pfMap = _mpGetPortfolioMap();
   const allTrades = STATE.myPortfolioTrades || [];
   const allAnalytics = computeMyPortfolioAnalytics(allTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
@@ -8288,7 +8708,9 @@ $("myport-edit-modal")?.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if ($("myport-manage-modal") && !$("myport-manage-modal").classList.contains("hidden")) {
+    if ($("myport-sync-modal") && !$("myport-sync-modal").classList.contains("hidden")) {
+      closeMyPortfolioSyncModal();
+    } else if ($("myport-manage-modal") && !$("myport-manage-modal").classList.contains("hidden")) {
       closePortfolioManageModal();
     } else if ($("myport-edit-modal") && !$("myport-edit-modal").classList.contains("hidden")) {
       closeMyPortfolioEditModal();
@@ -8806,4 +9228,226 @@ $("mp-filter-type")?.addEventListener("change", (e) => {
 $("mp-filter-search")?.addEventListener("input", (e) => {
   STATE.myPortfolioFilterSearch = e.target.value;
   renderMyPortfolio();
+});
+
+// ===========================================================================
+// Cross-Device Portfolio Cloud Sync Modal & Event Wiring
+// ===========================================================================
+function _mpsCopyText(text, okMsg) {
+  const val = String(text || "").trim();
+  if (!val) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(val).then(() => showToast(okMsg)).catch(() => {
+      _mpsFallbackCopy(val, okMsg);
+    });
+    return;
+  }
+  _mpsFallbackCopy(val, okMsg);
+}
+
+function _mpsFallbackCopy(val, okMsg) {
+  const ta = document.createElement("textarea");
+  ta.value = val;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); } catch (_) {}
+  document.body.removeChild(ta);
+  showToast(okMsg);
+}
+
+function _mpsSetFeedback(msg, kind = "") {
+  const el = $("mps-feedback");
+  if (!el) return;
+  el.classList.remove("hidden", "is-ok", "is-err");
+  if (!msg) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    return;
+  }
+  if (kind === "ok") el.classList.add("is-ok");
+  if (kind === "err") el.classList.add("is-err");
+  el.textContent = msg;
+}
+
+function _mpRenderSyncModalPreview(rawKey) {
+  const key = String(rawKey || "").trim();
+  const card = $("mps-handoff-card");
+  const linkEl = $("mps-magic-link");
+  const qrBox = $("mps-qr-box");
+  const shareBtn = $("btn-mps-share-link");
+
+  if (!card) return;
+  let valid = false;
+  try {
+    _mpNormalizeSyncKey(key);
+    valid = true;
+  } catch (_) {}
+
+  card.classList.toggle("hidden", !valid);
+  if (!valid) return;
+
+  const magicLink = _mpBuildMagicLink(key);
+  if (linkEl) linkEl.value = magicLink;
+  if (shareBtn) shareBtn.classList.toggle("hidden", !navigator.share);
+
+  if (qrBox) {
+    if (typeof window.qrcode === "function") {
+      try {
+        const qr = window.qrcode(0, "M");
+        qr.addData(magicLink);
+        qr.make();
+        qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      } catch (_) {
+        qrBox.innerHTML = `<span style="font-size:11px;color:#334155;text-align:center;">ใช้ลิงก์ด้านข้างเพื่อเปิดบนมือถือได้เลย</span>`;
+      }
+    } else {
+      qrBox.innerHTML = `<span style="font-size:11px;color:#334155;text-align:center;">ใช้ลิงก์ด้านข้างเพื่อเปิดบนมือถือได้เลย</span>`;
+    }
+  }
+}
+
+function closeMyPortfolioSyncModal() {
+  $("myport-sync-modal")?.classList.add("hidden");
+}
+
+function openMyPortfolioSyncModal() {
+  const modal = $("myport-sync-modal");
+  if (!modal) return;
+  const curKey = String(STATE.myPortfolioSyncKey || "").trim();
+  if ($("mps-key-input")) {
+    $("mps-key-input").value = curKey;
+  }
+  if ($("btn-mps-disconnect")) {
+    $("btn-mps-disconnect").classList.toggle("hidden", !curKey);
+  }
+  if ($("mps-sync-mode")) {
+    $("mps-sync-mode").value = (STATE.myPortfolioTrades || []).length > 0 ? "merge" : "pull";
+  }
+  if (curKey) {
+    _mpsSetFeedback(`🟢 เครื่องนี้เชื่อมกับรหัส ${_mpMaskSyncKey(curKey)} อยู่แล้ว — สแกน QR หรือส่งลิงก์ด้านล่างให้มือถือเปิดได้ทันที`, "ok");
+  } else {
+    _mpsSetFeedback("");
+  }
+  _mpRenderSyncModalPreview(curKey);
+  modal.classList.remove("hidden");
+  requestAnimationFrame(() => {
+    $("mps-key-input")?.focus();
+  });
+}
+
+$("btn-mp-cloud-setup")?.addEventListener("click", openMyPortfolioSyncModal);
+$("btn-close-mps-modal")?.addEventListener("click", closeMyPortfolioSyncModal);
+$("myport-sync-modal")?.addEventListener("click", (e) => {
+  if (e.target === $("myport-sync-modal")) closeMyPortfolioSyncModal();
+});
+
+$("btn-mp-cloud-sync-now")?.addEventListener("click", async () => {
+  if (!STATE.myPortfolioSyncKey) {
+    openMyPortfolioSyncModal();
+    return;
+  }
+  await _mpCloudPull({ mode: "auto", silent: false });
+});
+
+$("btn-mp-cloud-copy-link")?.addEventListener("click", () => {
+  if (!STATE.myPortfolioSyncKey) return;
+  _mpsCopyText(_mpBuildMagicLink(STATE.myPortfolioSyncKey), "คัดลอกลิงก์เชื่อมมือถือแล้ว — ส่งเข้า LINE / เปิดบนมือถือได้เลย");
+});
+
+$("mps-key-input")?.addEventListener("input", (e) => {
+  _mpsSetFeedback("");
+  _mpRenderSyncModalPreview(e.target.value);
+});
+
+$("btn-mps-gen-key")?.addEventListener("click", () => {
+  const newKey = _mpGenerateSyncKey();
+  if ($("mps-key-input")) $("mps-key-input").value = newKey;
+  if ($("mps-sync-mode") && (STATE.myPortfolioTrades || []).length > 0) {
+    $("mps-sync-mode").value = "push";
+  }
+  _mpsSetFeedback(`สุ่มรหัสปลอดภัย ${newKey} แล้ว — กด "☁️ เชื่อมต่อ & ซิงก์เดี๋ยวนี้" เพื่อบันทึกลงคลาวด์`, "");
+  _mpRenderSyncModalPreview(newKey);
+});
+
+$("btn-mps-connect")?.addEventListener("click", async () => {
+  const btn = $("btn-mps-connect");
+  const orig = btn?.textContent || "☁️ เชื่อมต่อ & ซิงก์เดี๋ยวนี้";
+  let key = "";
+  try {
+    key = _mpNormalizeSyncKey($("mps-key-input")?.value || "");
+  } catch (err) {
+    _mpsSetFeedback(err.message, "err");
+    return;
+  }
+  const mode = $("mps-sync-mode")?.value || "merge";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังซิงก์กับคลาวด์...";
+  }
+  STATE.myPortfolioSyncKey = key;
+  try { localStorage.setItem(MP_SYNC_KEY_STORAGE, key); } catch (_) {}
+
+  let ok = false;
+  if (mode === "push") {
+    STATE.myPortfolioUpdatedAt = new Date().toISOString();
+    try { localStorage.setItem(MP_SYNC_UPDATED_KEY, STATE.myPortfolioUpdatedAt); } catch (_) {}
+    ok = await _mpCloudPush({ silent: false });
+  } else {
+    ok = await _mpCloudPull({ mode, silent: false });
+  }
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+  if (ok) {
+    if ($("btn-mps-disconnect")) $("btn-mps-disconnect").classList.remove("hidden");
+    _mpRenderSyncModalPreview(key);
+    _mpsSetFeedback(`🟢 เชื่อมคลาวด์สำเร็จ! ใช้รหัส ${key} หรือสแกน QR / เปิดลิงก์ด้านล่างบนมือถือได้เลย`, "ok");
+  } else {
+    _mpsSetFeedback(STATE.myPortfolioSyncError || "ไม่สามารถเชื่อมต่อคลาวด์ได้", "err");
+  }
+  _mpRenderCloudSyncBar();
+});
+
+$("btn-mps-disconnect")?.addEventListener("click", () => {
+  clearTimeout(STATE.mpSyncPushTimer);
+  STATE.myPortfolioSyncKey = "";
+  STATE.myPortfolioLastSyncAt = "";
+  STATE.myPortfolioSyncStatus = "idle";
+  STATE.myPortfolioSyncError = "";
+  try {
+    localStorage.removeItem(MP_SYNC_KEY_STORAGE);
+    localStorage.removeItem(MP_SYNC_LAST_OK_KEY);
+  } catch (_) {}
+  if ($("mps-key-input")) $("mps-key-input").value = "";
+  if ($("btn-mps-disconnect")) $("btn-mps-disconnect").classList.add("hidden");
+  _mpRenderSyncModalPreview("");
+  _mpRenderCloudSyncBar();
+  _mpsSetFeedback("ยกเลิกการเชื่อมคลาวด์บนเครื่องนี้แล้ว (ข้อมูลเดิมบนเครื่องและคลาวด์ยังไม่ถูกลบ)", "");
+  showToast("ยกเลิกการเชื่อมคลาวด์บนเครื่องนี้แล้ว");
+});
+
+$("btn-mps-copy-link")?.addEventListener("click", () => {
+  const link = $("mps-magic-link")?.value || "";
+  _mpsCopyText(link, "คัดลอกลิงก์เปิดบนมือถือแล้ว — เปิดใน Safari / Chrome บนมือถือได้เลย");
+});
+
+$("btn-mps-copy-key")?.addEventListener("click", () => {
+  const key = ($("mps-key-input")?.value || STATE.myPortfolioSyncKey || "").trim();
+  _mpsCopyText(key, `คัดลอกรหัส ${key} แล้ว`);
+});
+
+$("btn-mps-share-link")?.addEventListener("click", async () => {
+  const link = $("mps-magic-link")?.value || "";
+  if (!link || !navigator.share) return;
+  try {
+    await navigator.share({
+      title: "AlphaVault — ซิงก์พอร์ตของฉัน",
+      text: "เปิดลิงก์นี้บนมือถือเพื่อเชื่อมข้อมูลพอร์ต AlphaVault อัตโนมัติ",
+      url: link,
+    });
+  } catch (_) {}
 });

@@ -1433,6 +1433,116 @@ class WebAPITests(AsyncHTTPTestCase):
             body_txt = r_dl.body.decode("utf-8")
             self.assertIn("555000", body_txt)
 
+    def test_28_my_portfolio_cloud_sync(self) -> None:
+        import os
+        import subprocess
+        import sys
+        from unittest.mock import patch
+        from api import index as cloud_api
+
+        # 1. Key normalization & SHA-256 vault isolation
+        self.assertEqual(cloud_api._normalize_sync_key("  AV-MyPort-2026 "), "av-myport-2026")
+        with self.assertRaises(ValueError):
+            cloud_api._normalize_sync_key("abc")
+        with self.assertRaises(ValueError):
+            cloud_api._normalize_sync_key("bad key spaces!")
+
+        v1 = cloud_api._portfolio_vault_id("AV-MyPort-2026")
+        v2 = cloud_api._portfolio_vault_id("av-myport-2026")
+        v3 = cloud_api._portfolio_vault_id("AV-OtherPort-2026")
+        self.assertEqual(v1, v2)
+        self.assertEqual(len(v1), 40)
+        self.assertNotEqual(v1, v3)
+
+        # 2. Store ID extraction from BLOB_READ_WRITE_TOKEN
+        with patch.dict(os.environ, {"BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_AbCdEf1234567890_secretToken"}):
+            tok, sid = cloud_api._vercel_blob_config()
+            self.assertEqual(sid, "abcdef1234567890")
+            self.assertTrue(tok.startswith("vercel_blob_rw_"))
+
+        # 3. Payload sanitization & bounds
+        doc = cloud_api._sanitize_cloud_portfolio_doc({
+            "portfolios": [{"portfolio_id": "pf_main", "name": "Main"}],
+            "active_portfolio_id": "pf_main",
+            "trades": [{"trade_id": "tr_1", "ticker": "NVDA", "qty": 10, "price": 120}],
+            "custom_prices": {"NVDA": 135.5},
+            "dismissed_splits": {},
+            "updated_at": "2026-12-16T04:00:00Z",
+            "device_label": "PC (test)",
+        })
+        self.assertEqual(doc["version"], 2)
+        self.assertEqual(len(doc["trades"]), 1)
+        with self.assertRaises(ValueError):
+            cloud_api._sanitize_cloud_portfolio_doc({"portfolios": "not_a_list", "trades": []})
+
+        # 4. Pure-stdlib subprocess check on api.index
+        chk = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; import api.index as idx; heavy=[m for m in ('numpy','pandas','scipy','tornado','yfinance') if m in sys.modules]; assert not heavy, heavy; print('STDLIB_OK')",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("STDLIB_OK", chk.stdout)
+
+        # 5. End-to-end Tornado HTTP round-trip with mocked Blob I/O
+        mem_store: dict[str, dict] = {}
+
+        def _fake_write(vid: str, payload: dict) -> dict:
+            mem_store[vid] = payload
+            return {"url": f"https://example.private.blob.vercel-storage.com/portfolios/{vid}.json"}
+
+        def _fake_read(vid: str):
+            return mem_store.get(vid)
+
+        with patch.dict(os.environ, {"BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_TestStore9999_secretXYZ"}), \
+             patch.object(cloud_api, "_blob_write_portfolio", side_effect=_fake_write), \
+             patch.object(cloud_api, "_blob_read_portfolio", side_effect=_fake_read):
+
+            r_st = self.fetch("/api/my-portfolio/cloud-sync/status", request_timeout=20)
+            self.assertEqual(r_st.code, 200)
+            st_json = json.loads(r_st.body.decode("utf-8"))
+            self.assertTrue(st_json["configured"])
+
+            r_bad = self.fetch("/api/my-portfolio/cloud-sync?key=abc", request_timeout=20)
+            self.assertEqual(r_bad.code, 400)
+
+            r_miss = self.fetch("/api/my-portfolio/cloud-sync?key=AV-TEST-KEY-99", request_timeout=20)
+            self.assertEqual(r_miss.code, 200)
+            self.assertFalse(json.loads(r_miss.body.decode("utf-8"))["found"])
+
+            r_post = self.fetch(
+                "/api/my-portfolio/cloud-sync",
+                method="POST",
+                body=json.dumps({
+                    "sync_key": "AV-TEST-KEY-99",
+                    "data": {
+                        "portfolios": [{"portfolio_id": "pf_main", "name": "พอร์ตทดสอบคลาวด์"}],
+                        "active_portfolio_id": "pf_main",
+                        "trades": [{"trade_id": "tr_sync_1", "portfolio_id": "pf_main", "ticker": "NVDA", "action": "BUY", "qty": 10, "price": 120}],
+                        "custom_prices": {},
+                        "dismissed_splits": {},
+                        "updated_at": "2026-12-16T04:10:00Z",
+                    },
+                }),
+                request_timeout=20,
+            )
+            self.assertEqual(r_post.code, 200)
+            post_json = json.loads(r_post.body.decode("utf-8"))
+            self.assertTrue(post_json["saved"])
+            self.assertEqual(post_json["trades_count"], 1)
+
+            # Read back case-insensitively as a phone device would
+            r_hit = self.fetch("/api/my-portfolio/cloud-sync?key=av-test-key-99", request_timeout=20)
+            self.assertEqual(r_hit.code, 200)
+            hit_json = json.loads(r_hit.body.decode("utf-8"))
+            self.assertTrue(hit_json["found"])
+            self.assertEqual(hit_json["data"]["trades"][0]["ticker"], "NVDA")
+            self.assertEqual(hit_json["data"]["portfolios"][0]["name"], "พอร์ตทดสอบคลาวด์")
+
 
 if __name__ == "__main__":
     unittest.main()
