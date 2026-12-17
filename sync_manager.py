@@ -237,7 +237,11 @@ def run_full_sync(
                     yahoo_steps.append(("etf_proxies_feed", lambda: get_etf_proxy_prices(force_refresh=force_refresh_market)))
                 if "yfinance" in enabled_data or "ecb" in enabled_data:
                     yahoo_steps.append(("usdthb_fx", lambda: get_live_usdthb_rate(force_refresh=force_refresh_market)))
-                if "sec_edgar_fundamentals" in enabled_data or "stocks_11sector_feed" in enabled_data:
+                if (
+                    "sec_edgar_fundamentals" in enabled_data
+                    or "stocks_11sector_feed" in enabled_data
+                    or "yfinance" in enabled_data
+                ):
                     http_tasks["sec_edgar_fundamentals"] = lambda: sec_fundamentals.fetch_sec_fundamentals(force_refresh=False)
 
                 def _run_yahoo_group() -> dict[str, str]:
@@ -255,7 +259,7 @@ def run_full_sync(
                     yf_fut = pool.submit(_run_yahoo_group) if yahoo_steps else None
                     for name, fut in http_futs.items():
                         try:
-                            fut.result(timeout=45)
+                            fut.result(timeout=180 if name == "sec_edgar_fundamentals" else 45)
                             feed_results[name] = "ok"
                         except Exception as exc:
                             feed_results[name] = f"err:{exc}"

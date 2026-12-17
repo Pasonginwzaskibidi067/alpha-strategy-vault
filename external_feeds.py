@@ -341,8 +341,22 @@ def _file_info(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {"status": "not_synced", "rows": 0, "start_date": None, "end_date": None, "updated_at": None, "cols": []}
     try:
-        df = pd.read_csv(path, index_col=0, parse_dates=True)
         mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
+        if path == SEC_FUNDAMENTALS_CACHE_PATH:
+            df = pd.read_csv(path, usecols=["ticker", "filed", "period_end"])
+            if df.empty:
+                return {"status": "not_synced", "rows": 0, "start_date": None, "end_date": None, "updated_at": mtime, "cols": []}
+            filed_dt = pd.to_datetime(df["filed"], errors="coerce").dropna()
+            tickers = sorted(df["ticker"].dropna().astype(str).unique().tolist())
+            return {
+                "status": "online",
+                "rows": int(len(df)),
+                "start_date": filed_dt.min().strftime("%Y-%m-%d") if len(filed_dt) else None,
+                "end_date": filed_dt.max().strftime("%Y-%m-%d") if len(filed_dt) else None,
+                "updated_at": mtime,
+                "cols": tickers,
+            }
+        df = pd.read_csv(path, index_col=0, parse_dates=True)
         return {
             "status": "online",
             "rows": int(len(df)),

@@ -1543,6 +1543,40 @@ class WebAPITests(AsyncHTTPTestCase):
             self.assertEqual(hit_json["data"]["trades"][0]["ticker"], "NVDA")
             self.assertEqual(hit_json["data"]["portfolios"][0]["name"], "พอร์ตทดสอบคลาวด์")
 
+    def test_29_sec_edgar_feed_status(self) -> None:
+        import warnings
+        import external_feeds
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", UserWarning)
+            statuses = external_feeds.get_feed_statuses()
+
+        user_warnings = [w for w in caught if issubclass(w.category, UserWarning)]
+        self.assertEqual(user_warnings, [], f"Unexpected UserWarnings: {[str(w.message) for w in user_warnings]}")
+
+        by_id = {s["id"]: s for s in statuses}
+        self.assertIn("sec_edgar_fundamentals", by_id)
+        sec = by_id["sec_edgar_fundamentals"]
+        self.assertEqual(sec["status"], "online")
+        self.assertGreater(sec["rows"], 1000)
+        self.assertTrue(sec["start_date"])
+        self.assertTrue(sec["end_date"])
+        self.assertLessEqual(sec["start_date"], sec["end_date"])
+        self.assertTrue(sec["updated_at"])
+        self.assertGreaterEqual(len(sec["cols"]), 60)
+
+        r_src = self.fetch("/api/sources", request_timeout=30)
+        self.assertEqual(r_src.code, 200)
+        src_data = json.loads(r_src.body.decode("utf-8"))
+        api_by_id = {s["id"]: s for s in src_data["data_sources"]}
+        self.assertIn("sec_edgar_fundamentals", api_by_id)
+        api_sec = api_by_id["sec_edgar_fundamentals"]
+        self.assertEqual(api_sec["status"], "online")
+        self.assertGreater(api_sec["rows"], 1000)
+        self.assertGreaterEqual(len(api_sec["cols"]), 60)
+        for feed in src_data["data_sources"]:
+            self.assertEqual(feed["status"], "online", f"Feed {feed['id']} is not online: {feed}")
+
 
 if __name__ == "__main__":
     unittest.main()
