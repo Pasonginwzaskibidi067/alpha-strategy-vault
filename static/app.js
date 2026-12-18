@@ -10245,16 +10245,29 @@ function renderPulseSectorChart() {
   const ch = getOrCreateChart("chart-pulse-sectors");
   if (!ch || !sectors.length) return;
   const sorted = [...sectors].reverse();
+  const secShort = {
+    tech: "XLK Tech",
+    comm: "XLC Comm",
+    cons_disc: "XLY Disc",
+    cons_staples: "XLP Stap",
+    health: "XLV Health",
+    financials: "XLF Fin",
+    industrials: "XLI Ind",
+    energy: "XLE Energy",
+    materials: "XLB Mat",
+    utilities: "XLU Util",
+    real_estate: "VNQ REIT",
+  };
   ch.setOption({
     backgroundColor: "transparent",
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
     legend: { data: ["ผลตอบแทน 1M %", "% หุ้นเหนือ SMA200"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
-    grid: { left: 108, right: 24, top: 28, bottom: 26 },
+    grid: { left: 82, right: 20, top: 28, bottom: 26 },
     xAxis: [
       { type: "value", name: "1M%", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
       { type: "value", name: "Breadth", min: 0, max: 100, show: false },
     ],
-    yAxis: { type: "category", data: sorted.map((s) => `${s.etf} ${s.name_en.split(" ")[0]}`), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+    yAxis: { type: "category", data: sorted.map((s) => secShort[s.id] || `${s.etf} ${s.name_en.split(" ")[0]}`), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
     series: [
       {
         name: "ผลตอบแทน 1M %",

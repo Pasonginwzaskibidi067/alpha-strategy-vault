@@ -126,7 +126,13 @@ def _asset_stats(series: pd.Series, ticker: str, name: str, group: str) -> Optio
 
 
 def _extract_rob_fields(strat_id: str, bt: dict[str, Any], rob_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    rob = rob_map.get(strat_id) or (bt.get("metrics") or {}).get("robustness") or {}
+    raw_rob = rob_map.get(strat_id)
+    if isinstance(raw_rob, dict) and isinstance(raw_rob.get("payload"), dict):
+        rob = raw_rob["payload"]
+    elif isinstance(raw_rob, dict) and raw_rob:
+        rob = raw_rob
+    else:
+        rob = (bt.get("metrics") or {}).get("robustness") or {}
     sm = rob.get("summary") or {}
     mc = rob.get("mc_paths") or {}
     ed = rob.get("edge_test") or {}

@@ -1725,6 +1725,10 @@ class WebAPITests(AsyncHTTPTestCase):
         for st in ar["strategies"]:
             self.assertEqual(len(st["equity"]), len(ar["dates"]))
             self.assertEqual(len(st["dd"]), len(ar["dates"]))
+            self.assertIsNotNone(st.get("rob_score"))
+            self.assertIsNotNone(st.get("rob_grade"))
+            self.assertIsNotNone(st.get("smart_sharpe"))
+            self.assertIsNotNone(st.get("psr_0_pct"))
 
         # HTTP endpoints on Tornado app
         r_mp = self.fetch("/api/market-pulse", request_timeout=60)
