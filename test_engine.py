@@ -1686,6 +1686,58 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertIn("robustness", det_data["backtest"]["metrics"])
         self.assertTrue(det_data["backtest"]["metrics"]["robustness"]["param_perturbation"]["computed"])
 
+    def test_31_market_pulse_and_news_sentiment(self) -> None:
+        import market_pulse
+        import news_sentiment
+
+        b = news_sentiment.score_headline_sentiment("NVDA surges to record high after strong AI earnings beat")
+        self.assertEqual(b["label"], "BULLISH")
+        self.assertGreater(b["score"], 0.0)
+
+        r = news_sentiment.score_headline_sentiment("Stock market tumbles on hawkish Fed inflation warning and recession fear")
+        self.assertEqual(r["label"], "BEARISH")
+        self.assertLess(r["score"], 0.0)
+
+        n = news_sentiment.score_headline_sentiment("Federal Reserve schedules next policy meeting in January")
+        self.assertEqual(n["label"], "NEUTRAL")
+        self.assertEqual(n["score"], 0.0)
+
+        snap = market_pulse.build_market_pulse_snapshot(include_news=False)
+        rg = snap["macro_regime"]
+        self.assertGreaterEqual(rg["regime_score"], 0.0)
+        self.assertLessEqual(rg["regime_score"], 100.0)
+        self.assertEqual(len(rg["macro_cards"]), 6)
+        self.assertEqual(len(rg["regime_picks"]), 5)
+
+        mm = snap["market_map"]
+        self.assertEqual(len(mm["sectors"]), 11)
+        self.assertGreaterEqual(len(mm["indices_bonds"]), 8)
+        self.assertGreaterEqual(len(mm["commodities_fx_crypto"]), 10)
+        self.assertGreaterEqual(mm["total_assets_tracked"], 70)
+
+        con = snap["consensus"]
+        self.assertGreaterEqual(con["n_strategies_sampled"], 10)
+        self.assertGreaterEqual(len(con["top_holdings"]), 5)
+
+        ar = snap["arena"]
+        self.assertGreaterEqual(len(ar["dates"]), 100)
+        self.assertEqual(len(ar["strategies"]), 54)
+        for st in ar["strategies"]:
+            self.assertEqual(len(st["equity"]), len(ar["dates"]))
+            self.assertEqual(len(st["dd"]), len(ar["dates"]))
+
+        # HTTP endpoints on Tornado app
+        r_mp = self.fetch("/api/market-pulse", request_timeout=60)
+        self.assertEqual(r_mp.code, 200)
+        mp_data = json.loads(r_mp.body.decode("utf-8"))
+        self.assertEqual(len(mp_data["arena"]["strategies"]), 54)
+
+        r_nw = self.fetch("/api/market-pulse/news?topic=market&limit=10", request_timeout=30)
+        self.assertEqual(r_nw.code, 200)
+        nw_data = json.loads(r_nw.body.decode("utf-8"))
+        self.assertIn("summary", nw_data)
+        self.assertIn("items", nw_data)
+
 
 if __name__ == "__main__":
     unittest.main()

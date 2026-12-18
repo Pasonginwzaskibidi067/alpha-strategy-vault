@@ -75,6 +75,13 @@
           <span class="nav-text-short">พอร์ต</span>
           <span class="nav-badge" id="nav-portfolio-count">0</span>
         </button>
+        <button class="nav-tab" data-view="pulse">
+          <span class="nav-dot dot-pulse"></span>
+          <span class="nav-icon" aria-hidden="true">🌐</span>
+          <span class="nav-text-full">ตลาดสด &amp; จับคู่กลยุทธ์ (Market Pulse)</span>
+          <span class="nav-text-short">ตลาด</span>
+          <span class="nav-badge" id="nav-pulse-badge">LIVE</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -2120,6 +2127,187 @@
           </div>
           <div class="table-wrap" style="max-height: 420px; overflow-y: auto;">
             <table class="data-table compact" id="myport-trades-table"></table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 8: MARKET PULSE, LIVE NEWS SENTIMENT & STRATEGY ARENA      -->
+      <!-- =============================================================== -->
+      <section id="view-pulse" class="view-section">
+        <!-- Panel 1: Macro Regime Compass & Market Breadth Radar -->
+        <div class="panel-card pulse-hero-card">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🌐 MARKET PULSE &amp; REGIME COMPASS</span>
+                <span class="badge badge-grade" id="pulse-regime-pill">กำลังประเมินสภาวะตลาด...</span>
+                <span class="badge badge-branch" id="pulse-asof-chip">อัปเดตล่าสุด -</span>
+              </div>
+              <h2>🧭 เข็มทิศสภาวะตลาดมหภาค (FRED Macro + 11-GICS Market Breadth + Top Picks)</h2>
+              <p class="panel-sub">รวมสัญญาณเศรษฐกิจจริงจาก Federal Reserve (VIX, Yield Curve 10Y-2Y, BAA Spread), ความกว้างตลาด 73 หุ้นสหรัฐฯ และคัดกลยุทธ์ที่เหมาะกับสภาวะตลาดปัจจุบัน</p>
+            </div>
+            <div class="inline-actions">
+              <div class="pulse-score-box" id="pulse-regime-score-box">
+                <span class="pulse-score-num" id="pulse-regime-score">-</span>
+                <span class="pulse-score-sub">/ 100</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pulse-refresh">🔄 อัปเดตตลาด &amp; ข่าวสด</button>
+            </div>
+          </div>
+
+          <div class="fw-note-box" id="pulse-regime-verdict" style="margin-bottom: 14px;">กำลังคำนวณ Regime Score และ Market Breadth...</div>
+
+          <div class="pulse-macro-grid" id="pulse-macro-grid"></div>
+
+          <div style="margin-top: 16px;">
+            <div class="panel-header-mini" style="margin-bottom: 8px;">
+              <h4>🎯 Top 5 กลยุทธ์ที่เข้ากับสภาวะตลาดตอนนี้ (Regime-Matched High-Robustness Picks)</h4>
+              <span class="gate-summary-chip">คลิกการ์ดเพื่อเปิด Monte Carlo &amp; Tear-Sheet</span>
+            </div>
+            <div class="pulse-picks-grid" id="pulse-regime-picks"></div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Multi-Asset Heatmap & 11-GICS Sectors -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h2>📊 กระดานตลาดรวมข้ามสินทรัพย์ (Multi-Asset Heatmap &amp; 11-GICS Sectors)</h2>
+              <p class="panel-sub">สไตล์ Google Finance (ราคา, 1D, 1M, YTD, RSI-14 และแถบตำแหน่ง 52-Week High/Low) — <strong>คลิกที่สินทรัพย์ใดก็ได้</strong> เพื่อดึงข่าว &amp; Sentiment ล่าสุดของตัวนั้นทันที</p>
+            </div>
+            <div class="filter-pills" id="pulse-asset-tabs">
+              <button type="button" class="topic-chip active" data-patab="indices_bonds">🏛️ ดัชนี &amp; พันธบัตร</button>
+              <button type="button" class="topic-chip" data-patab="commodities_fx_crypto">🪙 ทอง / FX / คริปโต</button>
+              <button type="button" class="topic-chip" data-patab="sectors">🏭 11 กลุ่ม GICS Sectors</button>
+              <button type="button" class="topic-chip" data-patab="movers">🔥 Top Gainers / Losers</button>
+            </div>
+          </div>
+
+          <div id="pulse-movers-controls" class="inline-actions hidden" style="margin-bottom: 10px;">
+            <span style="font-size:12px;color:var(--text-muted);">ช่วงเวลาจัดอันดับ Top Movers:</span>
+            <select id="pulse-mover-tf" class="select-input select-xs">
+              <option value="1d">1 วันล่าสุด (1D %)</option>
+              <option value="1m" selected>1 เดือนล่าสุด (1M %)</option>
+              <option value="ytd">ตั้งแต่ต้นปี (YTD %)</option>
+            </select>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4 id="pulse-table-title">🏛️ ดัชนีตลาดโลกและพันธบัตร (คลิกแถวเพื่อกรองข่าว)</h4>
+                <span class="gate-summary-chip" id="pulse-tracked-chip">Tracked: -</span>
+              </div>
+              <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-top: 8px;">
+                <table class="data-table compact" id="pulse-asset-table"></table>
+              </div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📡 ผลตอบแทน 1M% &amp; % หุ้นเหนือ SMA200 ราย 11 กลุ่มอุตสาหกรรม</h4>
+                <span class="gate-summary-chip">73 หุ้นสหรัฐฯ ครบ 11 GICS</span>
+              </div>
+              <div id="chart-pulse-sectors" class="echarts-box" style="height: 340px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Live Financial News & Quant Sentiment Catalyst Feed -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h2>📰 ข่าวการเงินสด &amp; คะแนน Sentiment (Google News Finance RSS)</h2>
+              <p class="panel-sub" id="pulse-news-meta">ดึงพาดหัวข่าวตลาดโลก เฟด ทองคำ ฟอเร็กซ์ คริปโต และหุ้น AI แบบสดฟรี 100% พร้อมให้คะแนน Bullish / Neutral / Bearish</p>
+            </div>
+            <form id="pulse-news-form" class="inline-actions" style="flex-wrap:wrap;">
+              <input type="text" id="pulse-news-search" class="search-input select-xs" placeholder="ค้นหา Ticker / ข่าว เช่น NVDA, XAUUSD, Fed..." style="min-width: 210px;" />
+              <button type="submit" class="btn btn-primary btn-xs" id="btn-pulse-news-search">🔍 ดึงข่าว</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-pulse-news-clear">ล้างค้นหา</button>
+            </form>
+          </div>
+
+          <div class="filter-pills" id="pulse-news-topics" style="margin-bottom: 10px;">
+            <button type="button" class="topic-chip active" data-ntopic="market">🇺🇸 ตลาดหุ้นสหรัฐฯ</button>
+            <button type="button" class="topic-chip" data-ntopic="macro">🏦 เฟด &amp; มหภาค</button>
+            <button type="button" class="topic-chip" data-ntopic="gold_fx">🥇 ทองคำ / FX / น้ำมัน</button>
+            <button type="button" class="topic-chip" data-ntopic="crypto">₿ Bitcoin &amp; ETF</button>
+            <button type="button" class="topic-chip" data-ntopic="tech_ai">🤖 หุ้นเทค &amp; AI</button>
+            <button type="button" class="topic-chip" data-ntopic="portfolio">💼 หุ้นในพอร์ตของฉัน</button>
+          </div>
+
+          <div id="pulse-sentiment-bar" class="pulse-sent-wrap"></div>
+          <div id="pulse-news-grid" class="pulse-news-grid" style="margin-top: 12px;"></div>
+        </div>
+
+        <!-- Panel 4: Consensus Holdings & Head-to-Head Strategy Arena -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h2>⚔️ Top-Strategy Consensus &amp; สังเวียนเทียบกลยุทธ์ชนกัน (Head-to-Head Strategy Arena)</h2>
+              <p class="panel-sub">ดูว่ากลุ่มกลยุทธ์ Robustness เกรดสูงสุดถือครองสินทรัพย์ไหนมากที่สุดในวันนี้ พร้อมจับคู่เปรียบเทียบ Equity Curve, Drawdown, Correlation Matrix และ Quant Tear-Sheet สูงสุด 6 กลยุทธ์</p>
+            </div>
+            <div class="inline-actions" id="pulse-arena-presets">
+              <button type="button" class="btn btn-outline btn-xs" data-apreset="top5">🏆 Top 5 Robustness A+</button>
+              <button type="button" class="btn btn-outline btn-xs" data-apreset="flagship">⚖️ Flagship 4-Way Mix</button>
+              <button type="button" class="btn btn-outline btn-xs" data-apreset="exness">⚡ Exness Long/Short</button>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-bottom: 14px;">
+            <div class="panel-header-mini">
+              <h4>🧲 สัดส่วนฉันทามติของกลยุทธ์ชั้นนำวันนี้ (Consensus Live Positioning)</h4>
+              <span class="gate-summary-chip" id="pulse-consensus-chip">-</span>
+            </div>
+            <div id="chart-pulse-consensus" class="echarts-box" style="height: 250px;"></div>
+          </div>
+
+          <div class="subcard">
+            <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <h4>🎛️ เลือกกลยุทธ์เข้าสังเวียนเปรียบเทียบ (สูงสุด 6 ตัว)</h4>
+                <p class="panel-sub" style="font-size:11.5px;">คลิกเปิด/ปิดกลยุทธ์ เพื่อเทียบ Equity, Drawdown, ความสัมพันธ์ (Correlation) และค่า Quant ลึกแบบตัวต่อตัว</p>
+              </div>
+              <div class="inline-actions">
+                <span class="gate-summary-chip" id="pulse-arena-count-chip">กำลังเทียบ 5 กลยุทธ์</span>
+                <button type="button" class="btn btn-ghost btn-xs active" id="btn-arena-linear">Linear</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-arena-log">Log Scale</button>
+              </div>
+            </div>
+            <div id="pulse-arena-picker" class="pulse-arena-picker" style="margin: 10px 0 12px;"></div>
+
+            <div class="two-col-grid">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>📈 เส้นเติบโตเปรียบเทียบ (Normalized Equity, Base = 100)</h4>
+                </div>
+                <div id="chart-pulse-arena-eq" class="echarts-box" style="height: 280px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>📉 เทียบ Underwater Drawdown (%)</h4>
+                </div>
+                <div id="chart-pulse-arena-dd" class="echarts-box" style="height: 280px;"></div>
+              </div>
+            </div>
+
+            <div class="two-col-grid" style="margin-top: 14px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>🧩 Pairwise Return Correlation Matrix</h4>
+                  <span class="gate-summary-chip">ยิ่งต่ำ ยิ่งกระจายความเสี่ยงดี</span>
+                </div>
+                <div id="chart-pulse-arena-corr" class="echarts-box" style="height: 270px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>📐 ตารางเปรียบเทียบ Quant Metrics แบบตัวต่อตัว</h4>
+                </div>
+                <div class="table-wrap" style="max-height: 280px; overflow-y: auto;">
+                  <table class="data-table compact" id="pulse-arena-table"></table>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>

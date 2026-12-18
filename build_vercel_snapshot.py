@@ -15,8 +15,10 @@ import database as db
 import exness_nexus
 import exness_mt5_bots
 import exness_trade_planner
+import external_feeds
 import global_rotation
 import kelly_hyper_compounder
+import market_pulse
 import meta_strategy
 import portfolio_optimizer
 import quant_vi_compounder
@@ -267,6 +269,20 @@ def build_all_snapshots() -> dict[str, Any]:
     print(f"[Snapshot] Writing individual JSONs for {len(STRATEGIES)} strategies...")
     criteria = db.get_criteria()
     rob_map = db.get_all_robustness_results()
+
+    print("[Snapshot] Building Market Pulse, Macro Regime, Consensus & Strategy Arena snapshot...")
+    try:
+        fred_df = external_feeds.get_fred_macro(force_refresh=False)
+    except Exception:
+        fred_df = None
+    pulse_snap = market_pulse.build_market_pulse_snapshot(
+        prices=all_prices,
+        fred_df=fred_df,
+        saved_backtests=saved_all,
+        rob_map=rob_map,
+        include_news=True,
+    )
+    _write_json(SNAP_DIR / "market_pulse.json", pulse_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

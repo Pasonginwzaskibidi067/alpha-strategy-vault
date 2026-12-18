@@ -53,7 +53,9 @@ import exness_mt5_bots
 import exness_trade_planner
 import global_rotation
 import kelly_hyper_compounder
+import market_pulse
 import meta_strategy
+import news_sentiment
 from paper_harvester import search_open_access_papers
 import quant_vi_compounder
 from sec_fundamentals import get_known_splits_map
@@ -72,6 +74,7 @@ _QUANT_VI_CACHE: dict[str, Any] = {}
 _TRACKER_CACHE: dict[str, Any] = {}
 _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 _MT5_BOTS_CACHE: dict[str, Any] = {}
+_MARKET_PULSE_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -85,6 +88,7 @@ def _invalidate_report_caches() -> None:
     _TRACKER_CACHE.clear()
     _EXNESS_PLANNER_CACHE.clear()
     _MT5_BOTS_CACHE.clear()
+    _MARKET_PULSE_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -2213,6 +2217,48 @@ class CustomStrategyDeleteHandler(BaseAPIHandler):
         self.write_json({"deleted": deleted, "overview": overview})
 
 
+class MarketPulseHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        cached = _MARKET_PULSE_CACHE.get("default")
+        if not force and cached and (time.time() - cached[0]) < 900.0:
+            self.write_json(cached[1])
+            return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            rep = market_pulse.build_market_pulse_snapshot(include_news=True)
+            _MARKET_PULSE_CACHE["default"] = (time.time(), rep)
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class MarketPulseNewsHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        topic = self.get_argument("topic", "market")
+        q = self.get_argument("q", "")
+        raw_tickers = self.get_argument("tickers", "")
+        tickers = [t.strip().upper() for t in raw_tickers.split(",") if t.strip()]
+        limit = int(self.get_argument("limit", "24") or 24)
+        force = self.get_argument("refresh", "0") == "1"
+
+        loop = asyncio.get_running_loop()
+        res = await loop.run_in_executor(
+            EXECUTOR,
+            lambda: news_sentiment.fetch_market_news(
+                topic=topic,
+                query=q,
+                tickers=tickers,
+                limit=limit,
+                force_refresh=force,
+            ),
+        )
+        self.write_json(res)
+
+
 def make_app() -> tornado.web.Application:
     return tornado.web.Application(
         [
@@ -2250,6 +2296,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/mt5-bots/download", MT5BotsDownloadHandler),
             (r"/api/portfolio-prices", PortfolioPricesHandler),
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
+            (r"/api/market-pulse", MarketPulseHandler),
+            (r"/api/market-pulse/news", MarketPulseNewsHandler),
             (r"/api/my-portfolio/cloud-sync/status", MyPortfolioCloudSyncStatusHandler),
             (r"/api/my-portfolio/cloud-sync", MyPortfolioCloudSyncHandler),
             (r"/api/my-portfolio/portfolios", MyPortfoliosHandler),

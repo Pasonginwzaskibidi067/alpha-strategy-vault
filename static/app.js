@@ -77,6 +77,14 @@ const STATE = {
   selectedRiskTier: null,
   tiersFilterMode: "all",
   tiersSortBy: "cagr",
+  marketPulse: null,
+  pulseAssetTab: "indices_bonds",
+  pulseMoverTf: "1m",
+  pulseNewsTopic: "market",
+  pulseNewsQuery: "",
+  pulseNewsData: null,
+  pulseArenaIds: null,
+  pulseArenaScale: "linear",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -299,6 +307,10 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (STATE.myPortfolioSyncKey && Date.now() - Number(STATE.mpSyncLastPullMs || 0) > 12000) {
         _mpCloudPull({ mode: "auto", silent: true });
       }
+    }
+    if (view === "pulse") {
+      if (!STATE.marketPulse) loadMarketPulse(false);
+      else renderMarketPulse();
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -10038,4 +10050,621 @@ $("btn-mps-share-link")?.addEventListener("click", async () => {
       url: link,
     });
   } catch (_) {}
+});
+
+// ===========================================================================
+// View 8: Market Pulse, Live News Sentiment & Strategy Head-to-Head Arena
+// ===========================================================================
+const _ARENA_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#a855f7", "#f43f5e", "#22d3ee"];
+
+function _escHtml(txt) {
+  return String(txt || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function loadMarketPulse(force = false) {
+  try {
+    if ($("pulse-regime-verdict") && !STATE.marketPulse) {
+      $("pulse-regime-verdict").textContent = "⏳ กำลังโหลดข้อมูลมหภาค FRED, Breadth 73 หุ้น และข้อมูล 54 กลยุทธ์...";
+    }
+    const qs = force ? "?refresh=1" : "";
+    const data = await apiFetch(`/api/market-pulse${qs}`);
+    STATE.marketPulse = data;
+    if (!STATE.pulseNewsData && data.news_snapshot) {
+      STATE.pulseNewsData = data.news_snapshot;
+    }
+    renderMarketPulse();
+    if (force || !STATE.pulseNewsData) {
+      await loadMarketPulseNews({ force });
+    }
+  } catch (err) {
+    if ($("pulse-regime-verdict")) {
+      $("pulse-regime-verdict").textContent = `โหลด Market Pulse ไม่สำเร็จ: ${err.message}`;
+    }
+  }
+}
+
+function renderMarketPulse() {
+  const mp = STATE.marketPulse;
+  if (!mp) return;
+  const rg = mp.macro_regime || {};
+
+  if ($("pulse-regime-pill")) {
+    $("pulse-regime-pill").textContent = rg.regime_label || "-";
+    $("pulse-regime-pill").style.borderColor = rg.regime_color || "#38bdf8";
+    $("pulse-regime-pill").style.color = rg.regime_color || "#38bdf8";
+  }
+  if ($("pulse-asof-chip")) $("pulse-asof-chip").textContent = `ข้อมูล ณ ${mp.as_of_date || "-"}`;
+  if ($("pulse-regime-score")) {
+    $("pulse-regime-score").textContent = fmtNum(rg.regime_score, 0);
+    $("pulse-regime-score").style.color = rg.regime_color || "#22d3ee";
+  }
+  if ($("pulse-regime-verdict")) $("pulse-regime-verdict").textContent = rg.verdict_th || "-";
+  if ($("pulse-tracked-chip")) $("pulse-tracked-chip").textContent = `Tracked: ${mp.market_map?.total_assets_tracked || 0} Assets`;
+
+  if ($("pulse-macro-grid")) {
+    $("pulse-macro-grid").innerHTML = (rg.macro_cards || []).map((c) => `
+      <div class="pulse-macro-card tone-${c.tone || "warn"}">
+        <div class="kpi-label">${_escHtml(c.label)}</div>
+        <div class="kpi-value" style="font-size:20px;margin:2px 0;">${_escHtml(c.value)}</div>
+        <div class="kpi-sub">${_escHtml(c.sub)}</div>
+      </div>
+    `).join("");
+  }
+
+  if ($("pulse-regime-picks")) {
+    $("pulse-regime-picks").innerHTML = (rg.regime_picks || []).map((p) => `
+      <button type="button" class="pulse-pick-card" onclick="openStrategyModal('${_escHtml(p.id)}', 'robustness')">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <span class="badge badge-rob ${robGradeClass(p.rob_grade)}" style="font-size:10px;">Rob ${p.rob_grade || "-"} (${fmtNum(p.rob_score, 0)})</span>
+          <span style="font-size:10.5px;color:${p.passed ? "#34d399" : "#94a3b8"};">${p.passed ? "STOCK ✓" : "LAB"}</span>
+        </div>
+        <div style="font-size:12.5px;font-weight:700;color:var(--text-main);line-height:1.3;">${_escHtml(p.name_en)}</div>
+        <div style="font-size:11px;color:var(--text-muted);margin:3px 0 6px;">${_escHtml(p.name_th)}</div>
+        <div style="font-family:var(--font-mono);font-size:11.5px;display:flex;justify-content:space-between;">
+          <span class="text-emerald">CAGR ${fmtNum(p.cagr_pct, 1, "%")}</span>
+          <span class="text-cyan">SR ${fmtNum(p.sharpe, 2)}</span>
+          <span class="text-rose">${fmtNum(p.max_dd_pct, 1, "%")}</span>
+        </div>
+      </button>
+    `).join("");
+  }
+
+  renderPulseAssetTable();
+  renderPulseSectorChart();
+  renderPulseNews();
+  renderPulseConsensus();
+  renderPulseArena();
+  resizeVisibleCharts();
+}
+
+function renderPulseAssetTable() {
+  const mp = STATE.marketPulse;
+  const tbl = $("pulse-asset-table");
+  if (!mp || !tbl) return;
+  const mm = mp.market_map || {};
+  const tab = STATE.pulseAssetTab || "indices_bonds";
+  const isMovers = tab === "movers";
+  $("pulse-movers-controls")?.classList.toggle("hidden", !isMovers);
+
+  const fmtPctCell = (v) => {
+    const n = Number(v);
+    const cls = n > 0 ? "text-emerald" : (n < 0 ? "text-rose" : "");
+    return `<td class="num ${cls}">${fmtSigned(n, 2, "%")}</td>`;
+  };
+
+  if (tab === "sectors") {
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🏭 11 กลุ่มอุตสาหกรรม GICS (คลิกกลุ่มเพื่อดูข่าวหุ้นนำกลุ่ม)";
+    const rows = mm.sectors || [];
+    tbl.innerHTML = `
+      <thead>
+        <tr>
+          <th>GICS Sector / ETF</th>
+          <th class="num">1D%</th>
+          <th class="num">1M%</th>
+          <th class="num">YTD%</th>
+          <th class="num">&gt;SMA200</th>
+          <th class="num">Leader</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((s) => `
+          <tr onclick="pulseFilterNewsByQuery('${_escHtml(s.etf)} OR ${_escHtml(s.leader_ticker)}')">
+            <td>
+              <strong>${_escHtml(s.name_en)}</strong> <span class="badge badge-branch" style="font-size:10px;">${_escHtml(s.etf)}</span>
+              <div style="font-size:11px;color:var(--text-muted);">${_escHtml(s.name_th)} (${s.n_stocks} หุ้น)</div>
+            </td>
+            ${fmtPctCell(s.chg_1d)}
+            ${fmtPctCell(s.chg_1m)}
+            ${fmtPctCell(s.chg_ytd)}
+            <td class="num ${s.above_sma200_pct >= 60 ? "text-emerald" : (s.above_sma200_pct < 40 ? "text-rose" : "text-amber")}">${fmtNum(s.above_sma200_pct, 0, "%")}</td>
+            <td class="num text-cyan">${_escHtml(s.leader_ticker)} (${fmtSigned(s.leader_1m, 1, "%")})</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+    return;
+  }
+
+  let rows = [];
+  if (tab === "indices_bonds") {
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🏛️ ดัชนีตลาดโลกและพันธบัตร (คลิกแถวเพื่อดึงข่าว)";
+    rows = mm.indices_bonds || [];
+  } else if (tab === "commodities_fx_crypto") {
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🪙 ทองคำ ฟอเร็กซ์ โภคภัณฑ์ และคริปโต (คลิกแถวเพื่อดึงข่าว)";
+    rows = mm.commodities_fx_crypto || [];
+  } else {
+    const tf = STATE.pulseMoverTf || "1m";
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = `🔥 Top Gainers & Losers (${tf.toUpperCase()}) ทั่วทั้งจักรวาลสินทรัพย์`;
+    const mv = (mm.movers || {})[tf] || {};
+    rows = [...(mv.gainers || []), ...(mv.losers || [])];
+  }
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>สินทรัพย์</th>
+        <th class="num">ราคาล่าสุด</th>
+        <th class="num">1D%</th>
+        <th class="num">1M%</th>
+        <th class="num">YTD%</th>
+        <th class="num">RSI(14)</th>
+        <th class="num">52W Range</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr onclick="pulseFilterNewsByQuery('${_escHtml(r.ticker)}')" title="คลิกเพื่อดึงข่าวล่าสุดของ ${_escHtml(r.ticker)}">
+          <td>
+            <strong>${_escHtml(r.ticker)}</strong>
+            <div style="font-size:11px;color:var(--text-muted);">${_escHtml(r.name)}</div>
+          </td>
+          <td class="num">${r.price}</td>
+          ${fmtPctCell(r.chg_1d)}
+          ${fmtPctCell(r.chg_1m)}
+          ${fmtPctCell(r.chg_ytd)}
+          <td class="num ${r.rsi14 >= 70 ? "text-rose" : (r.rsi14 <= 30 ? "text-emerald" : "")}">${fmtNum(r.rsi14, 0)}</td>
+          <td class="num">
+            <span class="pulse-52w-wrap">
+              <span class="pulse-52w-track"><span class="pulse-52w-fill" style="width:${Math.min(100, Math.max(4, r.pos_52w_pct || 0))}%;"></span></span>
+              <span style="font-size:10.5px;">${fmtNum(r.pos_52w_pct, 0, "%")}</span>
+            </span>
+          </td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+function renderPulseSectorChart() {
+  const sectors = STATE.marketPulse?.market_map?.sectors || [];
+  const ch = getOrCreateChart("chart-pulse-sectors");
+  if (!ch || !sectors.length) return;
+  const sorted = [...sectors].reverse();
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+    legend: { data: ["ผลตอบแทน 1M %", "% หุ้นเหนือ SMA200"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+    grid: { left: 108, right: 24, top: 28, bottom: 26 },
+    xAxis: [
+      { type: "value", name: "1M%", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      { type: "value", name: "Breadth", min: 0, max: 100, show: false },
+    ],
+    yAxis: { type: "category", data: sorted.map((s) => `${s.etf} ${s.name_en.split(" ")[0]}`), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+    series: [
+      {
+        name: "ผลตอบแทน 1M %",
+        type: "bar",
+        xAxisIndex: 0,
+        data: sorted.map((s) => ({ value: s.chg_1m, itemStyle: { color: s.chg_1m >= 0 ? "#10b981" : "#f43f5e", borderRadius: [0, 3, 3, 0] } })),
+      },
+      {
+        name: "% หุ้นเหนือ SMA200",
+        type: "line",
+        xAxisIndex: 1,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { color: "#38bdf8", width: 2 },
+        itemStyle: { color: "#38bdf8" },
+        data: sorted.map((s) => s.above_sma200_pct),
+      },
+    ],
+  }, true);
+}
+
+async function loadMarketPulseNews({ topic = null, query = null, force = false } = {}) {
+  const activeTopic = topic !== null ? topic : (STATE.pulseNewsTopic || "market");
+  const activeQuery = query !== null ? query : (STATE.pulseNewsQuery || "");
+  STATE.pulseNewsTopic = activeTopic;
+  STATE.pulseNewsQuery = activeQuery;
+
+  document.querySelectorAll("#pulse-news-topics .topic-chip").forEach((b) => {
+    b.classList.toggle("active", !activeQuery && b.dataset.ntopic === activeTopic);
+  });
+
+  if ($("pulse-news-grid")) {
+    $("pulse-news-grid").innerHTML = `<div style="color:var(--text-muted);font-size:12.5px;padding:12px;">⏳ กำลังดึงข่าวสดจาก Google News Finance RSS และวิเคราะห์ Sentiment...</div>`;
+  }
+
+  try {
+    const params = new URLSearchParams({ topic: activeTopic, limit: "20" });
+    if (activeQuery) params.set("q", activeQuery);
+    if (force) params.set("refresh", "1");
+    if (activeTopic === "portfolio") {
+      const held = Array.from(new Set((STATE.myPortfolioTrades || []).map((t) => String(t.ticker || "").trim().toUpperCase()).filter(Boolean)));
+      params.set("tickers", (held.length ? held : ["NVDA", "SPY", "QQQ", "GLD", "IBIT"]).slice(0, 8).join(","));
+    }
+    const data = await apiFetch(`/api/market-pulse/news?${params.toString()}`);
+    STATE.pulseNewsData = data;
+    renderPulseNews();
+  } catch (err) {
+    if ($("pulse-news-grid")) {
+      $("pulse-news-grid").innerHTML = `<div class="text-rose" style="font-size:12.5px;padding:12px;">ไม่สามารถดึงข่าวได้: ${_escHtml(err.message)}</div>`;
+    }
+  }
+}
+
+window.pulseFilterNewsByQuery = function pulseFilterNewsByQuery(q) {
+  if ($("pulse-news-search")) $("pulse-news-search").value = q;
+  loadMarketPulseNews({ query: q });
+  $("pulse-news-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+};
+
+function renderPulseNews() {
+  const nd = STATE.pulseNewsData;
+  if (!nd || !$("pulse-news-grid")) return;
+  const sm = nd.summary || {};
+
+  if ($("pulse-news-meta")) {
+    $("pulse-news-meta").textContent =
+      `${nd.source || "Google News Finance RSS"} • ${nd.topic_label_th || "-"} • อัปเดต ${(nd.fetched_at || "").slice(0, 19).replace("T", " ")} UTC${nd.snapshot_fallback ? " (Snapshot)" : ""}`;
+  }
+
+  if ($("pulse-sentiment-bar")) {
+    const moodCls = sm.mood_label === "BULLISH" ? "text-emerald" : (sm.mood_label === "BEARISH" ? "text-rose" : "text-cyan");
+    $("pulse-sentiment-bar").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+        <span>ความเชื่อมั่นข่าว (${sm.total || 0} ข่าว): <strong class="${moodCls}">${sm.mood_label || "NEUTRAL"} (${fmtSigned(sm.net_sentiment_score, 1)})</strong></span>
+        <span style="font-family:var(--font-mono);font-size:11.5px;">
+          <span class="text-emerald">▲ Bullish ${sm.bullish_count || 0} (${fmtNum(sm.bullish_pct, 0, "%")})</span> •
+          <span style="color:var(--text-muted);">● Neutral ${sm.neutral_count || 0} (${fmtNum(sm.neutral_pct, 0, "%")})</span> •
+          <span class="text-rose">▼ Bearish ${sm.bearish_count || 0} (${fmtNum(sm.bearish_pct, 0, "%")})</span>
+        </span>
+      </div>
+      <div class="pulse-sent-track">
+        <div class="pulse-sent-bull" style="width:${sm.bullish_pct || 0}%"></div>
+        <div class="pulse-sent-neut" style="width:${sm.neutral_pct || 0}%"></div>
+        <div class="pulse-sent-bear" style="width:${sm.bearish_pct || 0}%"></div>
+      </div>
+    `;
+  }
+
+  const items = nd.items || [];
+  if (!items.length) {
+    $("pulse-news-grid").innerHTML = `<div style="color:var(--text-muted);font-size:12.5px;padding:12px;">ไม่พบข่าวสำหรับคำค้นหานี้ ลองเปลี่ยนหัวข้อหรือคำค้นด้านบนครับ</div>`;
+    return;
+  }
+
+  $("pulse-news-grid").innerHTML = items.map((it) => `
+    <a class="pulse-news-card" href="${_escHtml(it.url)}" target="_blank" rel="noopener noreferrer">
+      <div class="pulse-news-title">${_escHtml(it.title)}</div>
+      <div class="pulse-news-meta">
+        <span>
+          <strong>${_escHtml(it.source)}</strong> • ${_escHtml(it.age_label)}
+          ${(it.matched_tickers || []).map((tk) => `<span class="badge badge-branch" style="font-size:9.5px;margin-left:4px;">${_escHtml(tk)}</span>`).join("")}
+        </span>
+        <span class="pulse-sent-pill ${_escHtml(it.sentiment)}">${_escHtml(it.sentiment)}</span>
+      </div>
+    </a>
+  `).join("");
+}
+
+function renderPulseConsensus() {
+  const con = STATE.marketPulse?.consensus;
+  const ch = getOrCreateChart("chart-pulse-consensus");
+  if (!con || !ch) return;
+  if ($("pulse-consensus-chip")) {
+    $("pulse-consensus-chip").textContent = `สกัดจาก Top ${con.n_strategies_sampled || 0} กลยุทธ์ (Passed & Grade A+/A)`;
+  }
+  const rows = [...(con.top_holdings || [])].slice(0, 12).reverse();
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+      formatter: (params) => {
+        const idx = params?.[0]?.dataIndex ?? 0;
+        const r = rows[idx];
+        if (!r) return "";
+        const holders = (r.strategies || []).slice(0, 4).map((h) => `${h.name_en}: ${h.weight_pct}%`).join("<br/>");
+        return `<strong>${r.ticker}</strong><br/>ถือครองโดย ${r.strategy_count}/${con.n_strategies_sampled} กลยุทธ์ (${r.pct_of_top_strategies}%)<br/>น้ำหนักเฉลี่ย: ${r.avg_weight_pct}% (สูงสุด ${r.max_weight_pct}%)<hr style="margin:4px 0;border-color:#334155"/>${holders}`;
+      },
+    },
+    grid: { left: 76, right: 32, top: 14, bottom: 26 },
+    xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    yAxis: { type: "category", data: rows.map((r) => `${r.ticker} (${r.strategy_count}x)`), axisLabel: { color: "#e2e8f0", fontSize: 11 } },
+    series: [
+      {
+        name: "Consensus %",
+        type: "bar",
+        data: rows.map((r) => ({ value: r.pct_of_top_strategies, itemStyle: { color: r.avg_weight_pct >= 0 ? "#22d3ee" : "#f43f5e", borderRadius: [0, 4, 4, 0] } })),
+        label: { show: true, position: "right", formatter: ({ dataIndex }) => `avg ${rows[dataIndex].avg_weight_pct}%`, color: "#94a3b8", fontSize: 10 },
+      },
+    ],
+  }, true);
+}
+
+function _computePairwiseReturnCorr(strats) {
+  const n = strats.length;
+  const retsList = strats.map((s) => {
+    const eq = s.equity || [];
+    const r = [];
+    for (let i = 1; i < eq.length; i++) {
+      if (eq[i] !== null && eq[i - 1] !== null && eq[i - 1] > 0) r.push((eq[i] / eq[i - 1]) - 1.0);
+      else r.push(null);
+    }
+    return r;
+  });
+  const cells = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (i === j) {
+        cells.push([i, j, 1.0]);
+        continue;
+      }
+      const xs = [];
+      const ys = [];
+      const ri = retsList[i];
+      const rj = retsList[j];
+      for (let k = 0; k < ri.length; k++) {
+        if (ri[k] !== null && rj[k] !== null) {
+          xs.push(ri[k]);
+          ys.push(rj[k]);
+        }
+      }
+      let corr = 0.0;
+      if (xs.length >= 10) {
+        const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+        const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+        let num = 0;
+        let vx = 0;
+        let vy = 0;
+        for (let k = 0; k < xs.length; k++) {
+          const dx = xs[k] - mx;
+          const dy = ys[k] - my;
+          num += dx * dy;
+          vx += dx * dx;
+          vy += dy * dy;
+        }
+        const den = Math.sqrt(vx * vy);
+        corr = den > 1e-12 ? num / den : 0.0;
+      }
+      cells.push([i, j, Number(corr.toFixed(2))]);
+    }
+  }
+  return cells;
+}
+
+function renderPulseArena() {
+  const arena = STATE.marketPulse?.arena;
+  if (!arena || !arena.strategies?.length) return;
+  const allStrats = arena.strategies;
+  const byId = Object.fromEntries(allStrats.map((s) => [s.id, s]));
+
+  if (!STATE.pulseArenaIds || !STATE.pulseArenaIds.length) {
+    STATE.pulseArenaIds = allStrats.slice(0, 5).map((s) => s.id);
+  }
+  const activeIds = STATE.pulseArenaIds.filter((id) => Boolean(byId[id])).slice(0, 6);
+  const selected = activeIds.map((id) => byId[id]);
+
+  if ($("pulse-arena-count-chip")) {
+    $("pulse-arena-count-chip").textContent = `กำลังเทียบ ${selected.length} / 6 กลยุทธ์`;
+  }
+
+  if ($("pulse-arena-picker")) {
+    $("pulse-arena-picker").innerHTML = allStrats.map((s) => {
+      const on = activeIds.includes(s.id);
+      return `<button type="button" class="pulse-arena-chip ${on ? "active" : ""}" data-asid="${_escHtml(s.id)}">${_escHtml(s.name_en)} (${s.rob_grade || "-"})</button>`;
+    }).join("");
+  }
+
+  const dates = arena.dates || [];
+  const eqCh = getOrCreateChart("chart-pulse-arena-eq");
+  if (eqCh) {
+    eqCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      legend: { type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      grid: { left: 48, right: 16, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: {
+        type: STATE.pulseArenaScale === "log" ? "log" : "value",
+        scale: true,
+        axisLabel: { color: "#94a3b8", fontSize: 10 },
+        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      },
+      series: selected.map((s, idx) => ({
+        name: s.name_en,
+        type: "line",
+        showSymbol: false,
+        smooth: false,
+        lineStyle: { width: 2, color: _ARENA_PALETTE[idx % _ARENA_PALETTE.length] },
+        itemStyle: { color: _ARENA_PALETTE[idx % _ARENA_PALETTE.length] },
+        data: s.equity,
+      })),
+    }, true);
+  }
+
+  const ddCh = getOrCreateChart("chart-pulse-arena-dd");
+  if (ddCh) {
+    ddCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      legend: { type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      grid: { left: 46, right: 16, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", max: 0, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: selected.map((s, idx) => ({
+        name: s.name_en,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 1.8, color: _ARENA_PALETTE[idx % _ARENA_PALETTE.length] },
+        itemStyle: { color: _ARENA_PALETTE[idx % _ARENA_PALETTE.length] },
+        data: s.dd,
+      })),
+    }, true);
+  }
+
+  const corrCh = getOrCreateChart("chart-pulse-arena-corr");
+  if (corrCh && selected.length) {
+    const shortNames = selected.map((s) => s.name_en.slice(0, 14));
+    const matrixData = _computePairwiseReturnCorr(selected);
+    corrCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        position: "top",
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        formatter: (p) => `${selected[p.value[0]].name_en} vs ${selected[p.value[1]].name_en}<br/>Corr = <strong>${p.value[2]}</strong>`,
+      },
+      grid: { left: 96, right: 16, top: 14, bottom: 48 },
+      xAxis: { type: "category", data: shortNames, axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 22 } },
+      yAxis: { type: "category", data: shortNames, axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      visualMap: {
+        min: -0.5,
+        max: 1.0,
+        show: false,
+        inRange: { color: ["#10b981", "#1e293b", "#f59e0b", "#f43f5e"] },
+      },
+      series: [
+        {
+          type: "heatmap",
+          data: matrixData,
+          label: { show: true, color: "#f8fafc", fontSize: 10.5 },
+        },
+      ],
+    }, true);
+  }
+
+  if ($("pulse-arena-table")) {
+    $("pulse-arena-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>กลยุทธ์</th>
+          <th class="num">Rob</th>
+          <th class="num">CAGR</th>
+          <th class="num">Sharpe / Smart</th>
+          <th class="num">PSR</th>
+          <th class="num">Omega / Sortino</th>
+          <th class="num">MDD / MC95</th>
+          <th class="num">Kelly½</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${selected.map((s) => `
+          <tr style="cursor:pointer;" onclick="openStrategyModal('${_escHtml(s.id)}', 'robustness')">
+            <td><strong>${_escHtml(s.name_en)}</strong></td>
+            <td class="num"><span class="badge badge-rob ${robGradeClass(s.rob_grade)}" style="font-size:10px;">${s.rob_grade || "-"} (${fmtNum(s.rob_score, 0)})</span></td>
+            <td class="num text-emerald">${fmtNum(s.cagr_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(s.sharpe, 2)} / ${fmtNum(s.smart_sharpe, 2)}</td>
+            <td class="num text-cyan">${fmtNum(s.psr_0_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(s.omega_ratio, 2)} / ${fmtNum(s.sortino, 2)}</td>
+            <td class="num text-rose">${fmtNum(s.max_dd_pct, 1, "%")} / ${fmtNum(s.mc_dd_95_pct, 1, "%")}</td>
+            <td class="num text-cyan">${fmtNum(s.half_kelly_x, 2, "x")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+$("btn-pulse-refresh")?.addEventListener("click", () => loadMarketPulse(true));
+
+document.querySelectorAll("#pulse-asset-tabs .topic-chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    STATE.pulseAssetTab = btn.dataset.patab || "indices_bonds";
+    document.querySelectorAll("#pulse-asset-tabs .topic-chip").forEach((b) => b.classList.toggle("active", b === btn));
+    renderPulseAssetTable();
+  });
+});
+
+$("pulse-mover-tf")?.addEventListener("change", (e) => {
+  STATE.pulseMoverTf = e.target.value || "1m";
+  renderPulseAssetTable();
+});
+
+document.querySelectorAll("#pulse-news-topics .topic-chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if ($("pulse-news-search")) $("pulse-news-search").value = "";
+    loadMarketPulseNews({ topic: btn.dataset.ntopic || "market", query: "" });
+  });
+});
+
+$("pulse-news-form")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  loadMarketPulseNews({ query: $("pulse-news-search")?.value?.trim() || "" });
+});
+
+$("btn-pulse-news-clear")?.addEventListener("click", () => {
+  if ($("pulse-news-search")) $("pulse-news-search").value = "";
+  loadMarketPulseNews({ topic: "market", query: "" });
+});
+
+$("pulse-arena-picker")?.addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-asid]");
+  if (!chip) return;
+  const sid = chip.dataset.asid;
+  let cur = [...(STATE.pulseArenaIds || [])];
+  if (cur.includes(sid)) {
+    if (cur.length <= 2) {
+      showToast("ต้องเลือกกลยุทธ์อย่างน้อย 2 ตัวใน Arena");
+      return;
+    }
+    cur = cur.filter((x) => x !== sid);
+  } else {
+    if (cur.length >= 6) {
+      cur.shift();
+    }
+    cur.push(sid);
+  }
+  STATE.pulseArenaIds = cur;
+  renderPulseArena();
+});
+
+document.querySelectorAll("#pulse-arena-presets [data-apreset]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const all = STATE.marketPulse?.arena?.strategies || [];
+    const byId = Object.fromEntries(all.map((s) => [s.id, s]));
+    const mode = btn.dataset.apreset;
+    if (mode === "top5") {
+      STATE.pulseArenaIds = all.slice(0, 5).map((s) => s.id);
+    } else if (mode === "flagship") {
+      STATE.pulseArenaIds = ["apex_kelly_cash_1x", "quant_vi_quality_compounder", "stock_clenow_mom_rot", "dalio_all_weather_dynamic"].filter((x) => byId[x]);
+    } else if (mode === "exness") {
+      STATE.pulseArenaIds = ["ai_exness_uncorr_nexus_ls", "ai_exness_apex_macro_ls", "exness_xau_macro_ls", "ai_exness_gold_barbell_ls", "exness_tsmom_ls"].filter((x) => byId[x]);
+    }
+    renderPulseArena();
+  });
+});
+
+$("btn-arena-linear")?.addEventListener("click", () => {
+  STATE.pulseArenaScale = "linear";
+  $("btn-arena-linear")?.classList.add("active");
+  $("btn-arena-log")?.classList.remove("active");
+  renderPulseArena();
+});
+
+$("btn-arena-log")?.addEventListener("click", () => {
+  STATE.pulseArenaScale = "log";
+  $("btn-arena-log")?.classList.add("active");
+  $("btn-arena-linear")?.classList.remove("active");
+  renderPulseArena();
 });

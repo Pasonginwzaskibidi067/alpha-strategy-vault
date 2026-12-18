@@ -18,6 +18,8 @@ from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+import news_sentiment
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 SNAP_DIR = Path(__file__).resolve().parent / "_snapshot"
 STRAT_DIR = SNAP_DIR / "strategies"
@@ -80,6 +82,7 @@ _SNAPSHOT_ROUTES = {
     "/api/exness-planner/meta": "exness_planner_meta.json",
     "/api/mt5-bots/report": "mt5_bots.json",
     "/api/portfolio-prices": "latest_prices.json",
+    "/api/market-pulse": "market_pulse.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
     "/api/papers/saved": "papers_saved.json",
@@ -1354,6 +1357,27 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(_fetch_yahoo_quote_stdlib(ticker))
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=404)
+            return
+
+        if path == "/api/market-pulse/news":
+            topic = (qs.get("topic") or ["market"])[0]
+            q = (qs.get("q") or [""])[0]
+            raw_tk = (qs.get("tickers") or [""])[0]
+            tickers = [t.strip().upper() for t in raw_tk.split(",") if t.strip()]
+            limit = int((qs.get("limit") or ["24"])[0] or 24)
+            force = ((qs.get("refresh") or ["0"])[0] == "1")
+            res = news_sentiment.fetch_market_news(
+                topic=topic,
+                query=q,
+                tickers=tickers,
+                limit=limit,
+                force_refresh=force,
+            )
+            if not res.get("items") and topic == "market" and not q:
+                snap_news = (_load_snap("market_pulse.json") or {}).get("news_snapshot")
+                if snap_news:
+                    res = {**snap_news, "snapshot_fallback": True}
+            self._send_json(res)
             return
 
         if path == "/api/mt5-bots/download":
