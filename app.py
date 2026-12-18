@@ -19,6 +19,7 @@ import tornado.web
 import database as db
 import portfolio_optimizer
 import quant_firewall
+import robustness_lab
 import pandas as pd
 from backtester import (
     get_strategy_metadata,
@@ -94,9 +95,121 @@ def _slugify(text: str) -> str:
     return slug[:36] or "custom_strategy"
 
 
+def _merge_strategy_robustness(
+    sid: str,
+    bt: dict[str, Any],
+    rob_map: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Merge persisted 5-pillar robustness audit from SQLite with backtest metrics."""
+    bt_rob = (bt.get("metrics") or {}).get("robustness")
+    persisted = rob_map.get(sid) if rob_map is not None else db.get_robustness_result(sid)
+    if persisted and isinstance(persisted.get("payload"), dict):
+        p_rob = persisted["payload"]
+        bt_has_p = bool((bt_rob or {}).get("param_perturbation", {}).get("computed"))
+        p_has_p = bool(p_rob.get("param_perturbation", {}).get("computed"))
+        if not bt_rob or (p_has_p and not bt_has_p) or (str(persisted.get("updated_at", "")) >= str(bt.get("updated_at", ""))):
+            return p_rob
+    return bt_rob
+
+
+def _build_robustness_leaderboard() -> dict[str, Any]:
+    """Build ranked 5-pillar Robustness Leaderboard across all built-in + custom strategies."""
+    saved_results = db.get_all_backtest_results()
+    rob_map = db.get_all_robustness_results()
+    custom_specs = {c["strategy_id"]: c for c in db.list_custom_strategies()}
+    ordered_ids = list(STRATEGIES.keys()) + list(custom_specs.keys())
+
+    items: list[dict[str, Any]] = []
+    grade_counts = {"A+": 0, "A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
+    audited_with_param = 0
+    pass_edge_count = 0
+    pass_plateau_count = 0
+
+    for sid in ordered_ids:
+        meta = get_strategy_metadata(sid)
+        bt = saved_results.get(sid)
+        if not meta or not bt:
+            continue
+        rob = _merge_strategy_robustness(sid, bt, rob_map=rob_map) or {}
+        sm = rob.get("summary") or {}
+        mc = rob.get("mc_paths") or {}
+        ed = rob.get("edge_test") or {}
+        ex = rob.get("execution_stress") or {}
+        rg = rob.get("regime_stability") or {}
+        pp = rob.get("param_perturbation") or {}
+
+        score = float(sm.get("score") or 0.0)
+        grade = str(sm.get("grade") or "F")
+        if grade in grade_counts:
+            grade_counts[grade] += 1
+        has_p = bool(pp.get("computed"))
+        if has_p:
+            audited_with_param += 1
+        if float(ed.get("alpha_p_value") or 1.0) <= 0.10:
+            pass_edge_count += 1
+        if has_p and float(pp.get("pct_retain_70") or 0.0) >= 60.0:
+            pass_plateau_count += 1
+
+        full = (bt.get("metrics") or {}).get("full") or {}
+        items.append(
+            {
+                "id": sid,
+                "name_en": meta["name_en"],
+                "name_th": meta["name_th"],
+                "branch_id": meta["branch_id"],
+                "branch_name_th": BRANCH_MAP.get(meta["branch_id"], {}).get("name_th", ""),
+                "passed": bool(bt.get("passed")),
+                "sharpe": full.get("sharpe"),
+                "cagr_pct": full.get("cagr_pct"),
+                "max_drawdown_pct": full.get("max_drawdown_pct"),
+                "robustness_score": score,
+                "robustness_grade": grade,
+                "pillar_scores": sm.get("pillar_scores") or {},
+                "has_param_perturbation": has_p,
+                "mc_cagr_p5": mc.get("cagr_p5"),
+                "mc_cagr_p50": mc.get("cagr_p50"),
+                "mc_dd_95_pct": mc.get("mdd_p95"),
+                "mc_p_pos_cagr_pct": mc.get("prob_positive_cagr_pct"),
+                "mc_prob_ruin_30_pct": mc.get("prob_ruin_30_pct"),
+                "edge_class": ed.get("edge_class"),
+                "alpha_p_value": ed.get("alpha_p_value"),
+                "timing_p_value": ed.get("timing_p_value"),
+                "nw_t_stat": ed.get("nw_t_stat"),
+                "param_retention_pct": pp.get("sharpe_retention_pct") if has_p else None,
+                "param_plateau_pct": pp.get("pct_retain_70") if has_p else None,
+                "param_cliff_flag": bool(pp.get("cliff_flag")) if has_p else False,
+                "param_n_samples": pp.get("n_samples", 0) if has_p else 0,
+                "delay_t2_retention_pct": ex.get("delay_t2_retention_pct"),
+                "breakeven_cost_bps": ex.get("breakeven_cost_bps"),
+                "noise_retention_pct": ex.get("noise_retention_pct"),
+                "min_jackknife_sharpe": rg.get("min_jackknife_sharpe"),
+                "one_hit_wonder_flag": bool(rg.get("one_hit_wonder_flag")),
+                "positive_years_pct": rg.get("positive_years_pct"),
+                "updated_at": (rob_map.get(sid) or {}).get("updated_at") or bt.get("updated_at"),
+            }
+        )
+
+    items.sort(key=lambda x: (x["robustness_score"], float(x["sharpe"] or -99.0)), reverse=True)
+    avg_score = round(sum(x["robustness_score"] for x in items) / len(items), 1) if items else 0.0
+    return sanitize_json(
+        {
+            "summary": {
+                "total": len(items),
+                "audited_with_param": audited_with_param,
+                "avg_score": avg_score,
+                "grade_counts": grade_counts,
+                "pass_edge_count": pass_edge_count,
+                "pass_plateau_count": pass_plateau_count,
+            },
+            "items": items,
+        }
+    )
+
+
 def _build_overview_payload() -> dict[str, Any]:
     criteria = db.get_criteria()
     saved_results = db.get_all_backtest_results()
+    rob_map = db.get_all_robustness_results()
     custom_specs = {c["strategy_id"]: c for c in db.list_custom_strategies()}
     data_info = get_data_info()
 
@@ -227,6 +340,12 @@ def _build_overview_payload() -> dict[str, Any]:
                 branch_counts[b_id]["top_strategy"] = meta["name_en"]
 
         rp = classify_risk_profile(full, oos, ev)
+        rob = _merge_strategy_robustness(sid, bt, rob_map=rob_map) or {}
+        rob_sm = rob.get("summary") or {}
+        rob_mc = rob.get("mc_paths") or {}
+        rob_ed = rob.get("edge_test") or {}
+        rob_ex = rob.get("execution_stress") or {}
+        rob_pp = rob.get("param_perturbation") or {}
 
         items.append(
             {
@@ -257,6 +376,16 @@ def _build_overview_payload() -> dict[str, Any]:
                 "firewall_score": fw.get("firewall_score"),
                 "decay_tier": dec.get("tier", "GREEN"),
                 "recommended_size_pct": dec.get("recommended_size_pct", 100),
+                "robustness_score": rob_sm.get("score"),
+                "robustness_grade": rob_sm.get("grade"),
+                "has_param_perturbation": bool(rob_pp.get("computed")),
+                "mc_p_pos_cagr_pct": rob_mc.get("prob_positive_cagr_pct"),
+                "mc_dd_95_pct": rob_mc.get("mdd_p95"),
+                "edge_p_value": rob_ed.get("alpha_p_value"),
+                "timing_p_value": rob_ed.get("timing_p_value"),
+                "param_retention_pct": rob_pp.get("sharpe_retention_pct") if rob_pp.get("computed") else None,
+                "param_plateau_pct": rob_pp.get("pct_retain_70") if rob_pp.get("computed") else None,
+                "delay_t2_retention_pct": rob_ex.get("delay_t2_retention_pct"),
                 "is_bidirectional": bool(ls_stats.get("is_bidirectional", False)),
                 "long_short_stats": ls_stats,
                 "risk_profile": rp,
@@ -476,6 +605,11 @@ class IndexHandler(tornado.web.RequestHandler):
         self.write(html)
 
 
+class FaviconHandler(tornado.web.RequestHandler):
+    def get(self) -> None:
+        self.set_status(204)
+
+
 class OverviewHandler(BaseAPIHandler):
     async def get(self) -> None:
         loop = asyncio.get_running_loop()
@@ -530,6 +664,21 @@ class StrategyDetailHandler(BaseAPIHandler):
                 bt_run["cost_bps"], bt_run["eval_start"],
             )
             bt = db.get_backtest_result(sid)
+
+        merged_rob = _merge_strategy_robustness(sid, bt)
+        if merged_rob is None:
+            loop = asyncio.get_running_loop()
+            req_tickers = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+            prices = await loop.run_in_executor(EXECUTOR, lambda: get_prices(req_tickers))
+            bt_run = await loop.run_in_executor(
+                EXECUTOR,
+                lambda: run_strategy_backtest(
+                    sid, prices, params=bt.get("params"), cost_bps=bt.get("cost_bps", DEFAULT_COST_BPS), eval_start=bt.get("eval_start", DEFAULT_EVAL_START), trial_source="lazy_rob"
+                ),
+            )
+            merged_rob = (bt_run.get("metrics") or {}).get("robustness")
+        if merged_rob is not None:
+            bt["metrics"]["robustness"] = merged_rob
 
         rp = classify_risk_profile(
             bt["metrics"].get("full", {}),
@@ -619,6 +768,88 @@ class StrategyFirewallAuditHandler(BaseAPIHandler):
             self.write_json(audit)
         except Exception as exc:
             self.write_json({"error": str(exc)}, status=400)
+
+
+class StrategyRobustnessHandler(BaseAPIHandler):
+    async def post(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        meta = get_strategy_metadata(sid)
+        if not meta:
+            self.write_json({"error": f"Strategy '{sid}' not found"}, status=404)
+            return
+
+        body = self.parse_json_body()
+        params = body.get("params")
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        n_mc_paths = int(body.get("n_mc_paths", 1000))
+        n_perm = int(body.get("n_perm", 500))
+        n_param_samples = int(body.get("n_param_samples", 16))
+        jitter_pct = float(body.get("jitter_pct", 0.25))
+        avg_block_len = int(body.get("avg_block_len", 10))
+        save_flag = bool(body.get("save", True))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            tickers = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+            prices = get_prices(tickers)
+            res = robustness_lab.run_full_robustness_audit(
+                strategy_id=sid,
+                prices=prices,
+                params=params,
+                cost_bps=cost_bps,
+                eval_start=eval_start,
+                n_mc_paths=n_mc_paths,
+                n_perm=n_perm,
+                n_param_samples=n_param_samples,
+                jitter_pct=jitter_pct,
+                avg_block_len=avg_block_len,
+            )
+            if save_flag and not params:
+                db.save_robustness_result(sid, res, cost_bps=cost_bps, eval_start=res.get("eval_start", eval_start))
+            return res
+
+        try:
+            audit = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(audit)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class RobustnessLeaderboardHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(EXECUTOR, _build_robustness_leaderboard)
+        self.write_json(payload)
+
+
+class RobustnessRunAllHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        n_mc_paths = int(body.get("n_mc_paths", 800))
+        n_perm = int(body.get("n_perm", 400))
+        n_param_samples = int(body.get("n_param_samples", 10))
+        jitter_pct = float(body.get("jitter_pct", 0.25))
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            robustness_lab.run_all_robustness_audits(
+                n_mc_paths=n_mc_paths,
+                n_perm=n_perm,
+                n_param_samples=n_param_samples,
+                jitter_pct=jitter_pct,
+                max_workers=4,
+                verbose=False,
+            )
+            sync_manager.bump_data_version(mark_backtest=False)
+            return _build_robustness_leaderboard()
+
+        try:
+            payload = await loop.run_in_executor(SYNC_EXECUTOR, _work)
+            self.write_json(payload)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=500)
 
 
 class GovernanceSummaryHandler(BaseAPIHandler):
@@ -1966,11 +2197,15 @@ def make_app() -> tornado.web.Application:
     return tornado.web.Application(
         [
             (r"/", IndexHandler),
+            (r"/favicon.ico", FaviconHandler),
             (r"/api/overview", OverviewHandler),
             (r"/api/risk-tiers", RiskTiersHandler),
             (r"/api/strategies/([^/]+)", StrategyDetailHandler),
             (r"/api/strategies/([^/]+)/simulate", StrategySimulateHandler),
             (r"/api/strategies/([^/]+)/firewall-audit", StrategyFirewallAuditHandler),
+            (r"/api/strategies/([^/]+)/robustness", StrategyRobustnessHandler),
+            (r"/api/robustness/leaderboard", RobustnessLeaderboardHandler),
+            (r"/api/robustness/run-all", RobustnessRunAllHandler),
             (r"/api/governance/summary", GovernanceSummaryHandler),
             (r"/api/portfolio/build", PortfolioBuildHandler),
             (r"/api/meta-strategy/report", MetaStrategyReportHandler),

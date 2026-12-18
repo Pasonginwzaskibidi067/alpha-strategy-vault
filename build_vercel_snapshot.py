@@ -75,10 +75,12 @@ def build_all_snapshots() -> dict[str, Any]:
     overview = web_app._build_overview_payload()
     risk_tiers = _build_risk_tiers_payload(overview)
     governance = web_app._build_governance_summary()
+    robustness_lb = web_app._build_robustness_leaderboard()
 
     _write_json(SNAP_DIR / "overview.json", overview)
     _write_json(SNAP_DIR / "risk_tiers.json", risk_tiers)
     _write_json(SNAP_DIR / "governance_summary.json", governance)
+    _write_json(SNAP_DIR / "robustness_leaderboard.json", robustness_lb)
     _write_json(SNAP_DIR / "criteria.json", db.get_criteria())
 
     print("[Snapshot] Building flagship module reports (Meta, All Weather, Exness, Clenow, Global, Kelly)...")
@@ -264,11 +266,15 @@ def build_all_snapshots() -> dict[str, Any]:
 
     print(f"[Snapshot] Writing individual JSONs for {len(STRATEGIES)} strategies...")
     criteria = db.get_criteria()
+    rob_map = db.get_all_robustness_results()
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)
         if not meta or not bt:
             continue
+        merged_rob = web_app._merge_strategy_robustness(sid, bt, rob_map=rob_map)
+        if merged_rob is not None:
+            bt["metrics"]["robustness"] = merged_rob
         rp = classify_risk_profile(
             bt["metrics"].get("full", {}),
             bt["metrics"].get("out_of_sample", {}),

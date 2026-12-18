@@ -259,6 +259,54 @@
             </table>
           </div>
         </div>
+
+        <!-- Universal Monte Carlo & Parameter Perturbation Robustness Leaderboard -->
+        <div class="panel-card" id="rob-leaderboard-panel" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h2>🎲 Universal Monte Carlo &amp; Robustness Leaderboard (ทุกกลยุทธ์)</h2>
+              <p class="panel-sub">วัดความทนทาน 5 มิติ: MC Path Simulation • Edge Signal Permutation • Parameter Perturbation Plateau • Execution Delay/Noise • Crisis &amp; Jackknife</p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;">
+              <select id="rob-lb-filter" class="select-input">
+                <option value="all">ทุกเกรดความทนทาน (All)</option>
+                <option value="passed">เฉพาะที่ผ่าน Stock (PASS)</option>
+                <option value="strong">เกรดแกร่ง (A+ / A / B)</option>
+                <option value="edge_sig">Edge มีนัยสำคัญ (p ≤ 0.10)</option>
+                <option value="cliff">พบ Parameter Cliff / เปราะบาง</option>
+              </select>
+              <select id="rob-lb-sort" class="select-input">
+                <option value="score">เรียงตาม Robustness Score</option>
+                <option value="edge">เรียงตาม Edge Alpha p-value</option>
+                <option value="plateau">เรียงตาม Param Plateau %</option>
+                <option value="mc_dd">เรียงตาม MC DD 95% (เบาสุดก่อน)</option>
+                <option value="delay">เรียงตาม T+2 Delay Retention</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-rob-run-all">🎲 รัน Monte Carlo + Perturbation ครบทุกกลยุทธ์</button>
+            </div>
+          </div>
+
+          <div class="gate-checks-grid rob-five-grid" id="rob-lb-kpis" style="margin-bottom: 14px;"></div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="rob-leaderboard-table">
+              <thead>
+                <tr>
+                  <th>กลยุทธ์</th>
+                  <th>Robustness</th>
+                  <th class="num">MC P50 / P5 CAGR</th>
+                  <th class="num">MC DD 95%</th>
+                  <th class="num">Edge p / Timing p</th>
+                  <th class="num">Param Retain / Plateau</th>
+                  <th class="num">T+2 Delay%</th>
+                  <th class="num">Jackknife Min SR</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="rob-leaderboard-body"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <!-- =============================================================== -->
@@ -2098,6 +2146,7 @@
         <button class="modal-tab" data-tab="sim">3. ทดลองปรับพารามิเตอร์ (Live Python Lab)</button>
         <button class="modal-tab" data-tab="code">4. โค้ด Python จริง (Source Code)</button>
         <button class="modal-tab" data-tab="firewall">5. Anti-Overfitting &amp; Alpha Decay</button>
+        <button class="modal-tab" data-tab="robustness">6. Monte Carlo &amp; Robustness Lab</button>
       </div>
 
       <div class="modal-body">
@@ -2331,6 +2380,148 @@
               <span class="gate-summary-chip" id="decay-sprt-chip">SPRT: -</span>
             </div>
             <div id="chart-modal-cusum-bocpd" class="echarts-box" style="height: 270px;"></div>
+          </div>
+        </div>
+
+        <!-- TAB 6: MONTE CARLO & ROBUSTNESS LAB -->
+        <div id="tab-robustness" class="modal-tab-pane">
+          <div class="subcard">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🎲 Monte Carlo Simulation &amp; Parameter Perturbation Robustness Lab</h4>
+                <p id="rob-verdict-text" class="panel-sub">วัดความแข็งแกร่งของ Edge, การสุ่มเส้นทาง Monte Carlo, การขยับพารามิเตอร์รอบค่าตั้งต้น (Parameter Perturbation) และความทนทานต่อดีเลย์/ค่าคอม</p>
+              </div>
+              <span id="rob-score-pill"></span>
+            </div>
+
+            <div class="rob-controls-bar">
+              <label class="rob-ctrl-item">
+                <span>MC Paths</span>
+                <select id="rob-mc-paths" class="select-input">
+                  <option value="500">500 เส้นทาง</option>
+                  <option value="1000" selected>1,000 เส้นทาง</option>
+                  <option value="2000">2,000 เส้นทาง</option>
+                </select>
+              </label>
+              <label class="rob-ctrl-item">
+                <span>Block Len</span>
+                <select id="rob-block-len" class="select-input">
+                  <option value="5">5 วัน</option>
+                  <option value="10" selected>10 วัน</option>
+                  <option value="20">20 วัน</option>
+                </select>
+              </label>
+              <label class="rob-ctrl-item">
+                <span>Param Jitter</span>
+                <select id="rob-jitter-pct" class="select-input">
+                  <option value="0.15">±15%</option>
+                  <option value="0.25" selected>±25%</option>
+                  <option value="0.35">±35%</option>
+                </select>
+              </label>
+              <label class="rob-ctrl-item">
+                <span>Perturb Runs</span>
+                <select id="rob-param-samples" class="select-input">
+                  <option value="10">10 ชุด</option>
+                  <option value="16" selected>16 ชุด</option>
+                  <option value="24">24 ชุด</option>
+                </select>
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-run-robustness">🎲 รัน Monte Carlo &amp; Parameter Perturbation ใหม่</button>
+            </div>
+
+            <div id="rob-pillar-grid" class="gate-checks-grid rob-five-grid" style="margin-top: 12px;"></div>
+          </div>
+
+          <!-- 2x2 ECharts Grid -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 1. Monte Carlo Equity Fan Chart (P5–P95 vs Actual)</h4>
+                <span class="gate-summary-chip" id="rob-mc-chip">-</span>
+              </div>
+              <div id="chart-rob-fan" class="echarts-box rob-chart-box"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🧪 2. Edge Permutation Test (Null Distribution vs Actual Sharpe)</h4>
+                <span class="gate-summary-chip" id="rob-edge-chip">-</span>
+              </div>
+              <div id="chart-rob-edge" class="echarts-box rob-chart-box"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🎛️ 3. Parameter Perturbation Scatter (Distance % vs Sharpe)</h4>
+                <span class="gate-summary-chip" id="rob-param-chip">-</span>
+              </div>
+              <div id="chart-rob-param" class="echarts-box rob-chart-box"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📉 4. Monte Carlo Max Drawdown Tail Distribution</h4>
+                <span class="gate-summary-chip" id="rob-mdd-chip">-</span>
+              </div>
+              <div id="chart-rob-mdd" class="echarts-box rob-chart-box"></div>
+            </div>
+          </div>
+
+          <!-- Edge & Parameter Perturbation Verdicts -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="fw-note-box">
+              <div class="mini-metric-label">🧪 คำวินิจฉัย Statistical Edge (Circular Time-Shift + Block Sign-Flip + Newey-West)</div>
+              <div id="rob-edge-verdict" class="prose-th" style="font-size:12.5px;">-</div>
+            </div>
+            <div class="fw-note-box">
+              <div class="mini-metric-label">🎛️ คำวินิจฉัย Parameter Perturbation &amp; Cliff Risk</div>
+              <div id="rob-param-verdict" class="prose-th" style="font-size:12.5px;">-</div>
+            </div>
+          </div>
+
+          <!-- Parameter Sensitivity & Perturbation Samples Tables -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard">
+              <h4 style="margin-bottom: 8px;">🔍 ความอ่อนไหวรายพารามิเตอร์ (Per-Parameter Sensitivity)</h4>
+              <div class="table-wrap">
+                <table class="data-table compact" id="rob-param-sens-table"></table>
+              </div>
+            </div>
+            <div class="subcard">
+              <h4 style="margin-bottom: 8px;">🎲 ผลสุ่มขยับพารามิเตอร์ (Perturbation Runs)</h4>
+              <div class="table-wrap" style="max-height: 280px; overflow-y: auto;">
+                <table class="data-table compact" id="rob-param-samples-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Execution Delay / Noise & Cost Stress -->
+          <div class="two-col-grid" style="margin-top: 14px;">
+            <div class="subcard">
+              <h4 style="margin-bottom: 8px;">⏱️ Execution Delay (T+1..T+5) &amp; Random Fill-Noise</h4>
+              <div class="table-wrap">
+                <table class="data-table compact" id="rob-delay-table"></table>
+              </div>
+              <div id="rob-noise-summary" class="kpi-sub" style="margin-top: 6px;"></div>
+            </div>
+            <div class="subcard">
+              <h4 style="margin-bottom: 8px;">💸 Slippage &amp; Fee Stress Ladder (0–50 bps)</h4>
+              <div class="table-wrap">
+                <table class="data-table compact" id="rob-cost-table"></table>
+              </div>
+              <div id="rob-cost-summary" class="kpi-sub" style="margin-top: 6px;"></div>
+            </div>
+          </div>
+
+          <!-- Historical Crises & Jackknife Stability -->
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🌊 Macro Crisis Regimes &amp; Leave-One-Year-Out Jackknife Stability</h4>
+                <p id="rob-jackknife-summary" class="panel-sub">-</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact" id="rob-crisis-table"></table>
+            </div>
           </div>
         </div>
       </div>

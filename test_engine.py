@@ -1577,6 +1577,83 @@ class WebAPITests(AsyncHTTPTestCase):
         for feed in src_data["data_sources"]:
             self.assertEqual(feed["status"], "online", f"Feed {feed['id']} is not online: {feed}")
 
+    def test_30_universal_robustness_lab(self) -> None:
+        import math
+        import robustness_lab
+        from data_loader import get_prices
+
+        prices = get_prices()
+        for sid in ("tsmom", "dual_momentum", "rsi2_reversion"):
+            res = robustness_lab.run_full_robustness_audit(
+                strategy_id=sid,
+                prices=prices,
+                n_mc_paths=300,
+                n_perm=150,
+                n_param_samples=8,
+                jitter_pct=0.25,
+            )
+            sm = res["summary"]
+            self.assertGreaterEqual(sm["score"], 0.0)
+            self.assertLessEqual(sm["score"], 100.0)
+            self.assertIn(sm["grade"], {"A+", "A", "B", "C", "D", "F"})
+            self.assertTrue(sm["has_param_perturbation"])
+
+            # Fan chart percentiles must be monotonically ordered
+            fan = res["mc_paths"]["fan_chart"]
+            self.assertGreaterEqual(len(fan["dates"]), 20)
+            for i in range(len(fan["dates"])):
+                self.assertLessEqual(fan["p5"][i], fan["p25"][i] + 1e-6)
+                self.assertLessEqual(fan["p25"][i], fan["p50"][i] + 1e-6)
+                self.assertLessEqual(fan["p50"][i], fan["p75"][i] + 1e-6)
+                self.assertLessEqual(fan["p75"][i], fan["p95"][i] + 1e-6)
+
+            # Edge permutation test
+            ed = res["edge_test"]
+            self.assertGreater(ed["alpha_p_value"], 0.0)
+            self.assertLessEqual(ed["alpha_p_value"], 1.0)
+            self.assertGreater(ed["timing_p_value"], 0.0)
+            self.assertLessEqual(ed["timing_p_value"], 1.0)
+            self.assertIn(ed["edge_class"], {"TIMING_AND_ALPHA", "RISK_PREMIUM_EDGE", "TIMING_ONLY", "NO_EDGE"})
+
+            # Parameter perturbation
+            pp = res["param_perturbation"]
+            self.assertTrue(pp["computed"])
+            self.assertGreaterEqual(pp["n_samples"], 5)
+            self.assertTrue(math.isfinite(pp["sharpe_retention_pct"]))
+            self.assertTrue(math.isfinite(pp["pct_retain_70"]))
+            self.assertGreaterEqual(len(pp["per_param_sensitivity"]), 1)
+
+            # Execution stress & crisis stability
+            ex = res["execution_stress"]
+            self.assertEqual(len(ex["delay_ladder"]), 4)
+            self.assertEqual(len(ex["cost_ladder"]), 5)
+            rg = res["regime_stability"]
+            self.assertGreaterEqual(len(rg["crises"]), 3)
+            self.assertIn("min_jackknife_sharpe", rg)
+
+        # HTTP endpoints
+        r_lb = self.fetch("/api/robustness/leaderboard", request_timeout=60)
+        self.assertEqual(r_lb.code, 200)
+        lb_data = json.loads(r_lb.body.decode("utf-8"))
+        self.assertIn("items", lb_data)
+        self.assertGreaterEqual(len(lb_data["items"]), 50)
+
+        r_post = self.fetch(
+            "/api/strategies/tsmom/robustness",
+            method="POST",
+            body=json.dumps({"n_mc_paths": 300, "n_perm": 150, "n_param_samples": 8, "jitter_pct": 0.25}),
+            request_timeout=120,
+        )
+        self.assertEqual(r_post.code, 200)
+        post_data = json.loads(r_post.body.decode("utf-8"))
+        self.assertTrue(post_data["param_perturbation"]["computed"])
+
+        r_det = self.fetch("/api/strategies/tsmom", request_timeout=60)
+        self.assertEqual(r_det.code, 200)
+        det_data = json.loads(r_det.body.decode("utf-8"))
+        self.assertIn("robustness", det_data["backtest"]["metrics"])
+        self.assertTrue(det_data["backtest"]["metrics"]["robustness"]["param_perturbation"]["computed"])
+
 
 if __name__ == "__main__":
     unittest.main()

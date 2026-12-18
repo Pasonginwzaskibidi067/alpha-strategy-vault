@@ -7,6 +7,7 @@ import pandas as pd
 import alpha_decay
 import database as db
 import quant_firewall
+import robustness_lab
 from config import (
     BENCHMARK_TICKER,
     BRANCH_MAP,
@@ -213,6 +214,37 @@ def run_strategy_backtest(
         oos_start=oos_start,
     )
 
+    # Universal Monte Carlo & Robustness Lab (Fast Pillars 1-4; preserve persisted Pillar 5 if matching)
+    existing_param_p = None
+    if not params:
+        try:
+            prev_rob = db.get_robustness_result(strategy_id)
+            if (
+                prev_rob
+                and abs(float(prev_rob.get("cost_bps", -1.0)) - float(cost_bps)) < 1e-6
+                and str(prev_rob.get("eval_start", "")) == eval_ts.strftime("%Y-%m-%d")
+            ):
+                existing_param_p = (prev_rob.get("payload") or {}).get("param_perturbation")
+        except Exception:
+            existing_param_p = None
+
+    robustness_payload = robustness_lab.run_fast_robustness_pillars(
+        strategy_id=strategy_id,
+        target_w=target_w,
+        exec_w=exec_eval,
+        asset_rets=rets_eval,
+        traded=traded,
+        net_ret=net_ret,
+        bench_ret=bench_ret,
+        rf_ret=rf_ret,
+        prices=prices,
+        eval_ts=eval_ts,
+        cost_bps=cost_bps,
+        n_mc_paths=800,
+        n_perm=400,
+        existing_param_perturbation=existing_param_p,
+    )
+
     latest_row = target_w.iloc[-1]
     latest_weights = [
         {"ticker": col, "weight_pct": round(float(val) * 100.0, 1)}
@@ -232,6 +264,7 @@ def run_strategy_backtest(
             "evaluation": evaluation,
             "firewall": firewall,
             "alpha_decay": decay_payload,
+            "robustness": robustness_payload,
             "long_short_stats": long_short_stats,
             "metrics": {
                 "full": full_metrics,
@@ -246,6 +279,7 @@ def run_strategy_backtest(
                 "evaluation": evaluation,
                 "firewall": firewall,
                 "alpha_decay": decay_payload,
+                "robustness": robustness_payload,
             },
             "equity": equity_data,
         }

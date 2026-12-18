@@ -1281,6 +1281,58 @@ html, body {
 .fw-four-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.rob-five-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.rob-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.rob-ctrl-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.rob-ctrl-item select {
+  min-width: 112px;
+}
+.rob-chart-box {
+  height: 270px;
+  width: 100%;
+}
+.badge-rob {
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+.badge-rob.grade-a {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.badge-rob.grade-b {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.badge-rob.grade-c {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.badge-rob.grade-f {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.35);
+}
 .fw-note-box {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1336,7 +1388,7 @@ html, body {
 @media (max-width: 1120px) {
   .factory-strat-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .factory-controls-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fw-four-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fw-four-grid, .rob-five-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .three-col-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 780px) {
@@ -3374,9 +3426,24 @@ html, body {
 
   .gate-checks-grid,
   .sim-delta-grid,
-  .fw-four-grid {
+  .fw-four-grid,
+  .rob-five-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+
+  .rob-controls-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rob-ctrl-item select,
+  #btn-run-robustness {
+    width: 100%;
+  }
+
+  .rob-chart-box {
+    height: 220px;
   }
 
   .toast {

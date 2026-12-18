@@ -53,6 +53,19 @@ def init_db() -> None:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS robustness_results (
+                    strategy_id TEXT PRIMARY KEY,
+                    robustness_score REAL NOT NULL,
+                    robustness_grade TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    cost_bps REAL NOT NULL,
+                    eval_start TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS saved_papers (
                     paper_id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
@@ -349,6 +362,90 @@ def get_backtest_result(strategy_id: str) -> Optional[dict[str, Any]]:
             "eval_start": row["eval_start"],
             "updated_at": row["updated_at"],
         }
+    finally:
+        conn.close()
+
+
+def save_robustness_result(
+    strategy_id: str,
+    payload: dict[str, Any],
+    cost_bps: float,
+    eval_start: str,
+) -> None:
+    init_db()
+    sm = (payload or {}).get("summary") or {}
+    score = float(sm.get("score") or 0.0)
+    grade = str(sm.get("grade") or "F")
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO robustness_results (
+                    strategy_id, robustness_score, robustness_grade,
+                    payload_json, cost_bps, eval_start, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(strategy_id) DO UPDATE SET
+                    robustness_score = excluded.robustness_score,
+                    robustness_grade = excluded.robustness_grade,
+                    payload_json = excluded.payload_json,
+                    cost_bps = excluded.cost_bps,
+                    eval_start = excluded.eval_start,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    strategy_id,
+                    score,
+                    grade,
+                    json.dumps(payload),
+                    float(cost_bps),
+                    str(eval_start),
+                    _utc_now(),
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def get_robustness_result(strategy_id: str) -> Optional[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM robustness_results WHERE strategy_id = ?", (strategy_id,)
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row["strategy_id"],
+            "robustness_score": float(row["robustness_score"]),
+            "robustness_grade": row["robustness_grade"],
+            "payload": json.loads(row["payload_json"]),
+            "cost_bps": float(row["cost_bps"]),
+            "eval_start": row["eval_start"],
+            "updated_at": row["updated_at"],
+        }
+    finally:
+        conn.close()
+
+
+def get_all_robustness_results() -> dict[str, dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM robustness_results").fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            out[row["strategy_id"]] = {
+                "strategy_id": row["strategy_id"],
+                "robustness_score": float(row["robustness_score"]),
+                "robustness_grade": row["robustness_grade"],
+                "payload": json.loads(row["payload_json"]),
+                "cost_bps": float(row["cost_bps"]),
+                "eval_start": row["eval_start"],
+                "updated_at": row["updated_at"],
+            }
+        return out
     finally:
         conn.close()
 

@@ -67,6 +67,7 @@ _SNAPSHOT_ROUTES = {
     "/api/overview": "overview.json",
     "/api/risk-tiers": "risk_tiers.json",
     "/api/governance/summary": "governance_summary.json",
+    "/api/robustness/leaderboard": "robustness_leaderboard.json",
     "/api/meta-strategy/report": "meta_strategy.json",
     "/api/all-weather/report": "all_weather.json",
     "/api/exness-nexus/report": "exness_nexus.json",
@@ -1519,6 +1520,23 @@ class handler(BaseHTTPRequestHandler):
         if path == "/api/sources/schedule":
             st = dict(_load_snap("auto_sync_status.json") or {})
             self._send_json({"sync_settings": body, "auto_sync_status": st, "cloud_note": "Managed daily by GitHub Actions"})
+            return
+
+        if path.startswith("/api/strategies/") and path.endswith("/robustness"):
+            sid = unquote(path[len("/api/strategies/") : -len("/robustness")].strip("/"))
+            sfile = STRAT_DIR / f"{sid}.json"
+            if not sfile.is_file():
+                self._send_json({"error": f"Strategy '{sid}' not found"}, status=404)
+                return
+            try:
+                strat_doc = json.loads(sfile.read_text(encoding="utf-8"))
+                rob = ((strat_doc.get("backtest") or {}).get("metrics") or {}).get("robustness")
+                if not rob:
+                    self._send_json({"error": f"Robustness snapshot missing for '{sid}'"}, status=404)
+                    return
+                self._send_json({**rob, "cloud_snapshot": True})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=500)
             return
 
         self._send_json(

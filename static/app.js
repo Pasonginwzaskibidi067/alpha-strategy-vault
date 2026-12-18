@@ -15,6 +15,7 @@ const STATE = {
   catalogPapers: [],
   sourcesOverview: null,
   governance: null,
+  robustnessLeaderboard: null,
   lastPortfolio: null,
   factorySelectedIds: null,
   metaReport: null,
@@ -101,6 +102,22 @@ function govPillHtml(tier, sizePct = null) {
 function dsrBadgeHtml(dsr) {
   if (dsr === null || dsr === undefined || Number.isNaN(Number(dsr))) return "";
   return `<span class="badge badge-dsr" title="Deflated Sharpe Ratio (Bailey &amp; López de Prado)">DSR ${Number(dsr).toFixed(2)}</span>`;
+}
+
+function robGradeClass(grade) {
+  const g = String(grade || "C").toUpperCase();
+  if (g === "A+" || g === "A") return "grade-a";
+  if (g === "B") return "grade-b";
+  if (g === "C") return "grade-c";
+  return "grade-f";
+}
+
+function robBadgeHtml(score, grade, hasParam = false) {
+  if (score === null || score === undefined || Number.isNaN(Number(score))) return "";
+  const g = String(grade || "-");
+  const cls = robGradeClass(g);
+  const tag = hasParam ? "MC+Perturb" : "MC";
+  return `<span class="badge badge-rob ${cls}" title="Monte Carlo &amp; Robustness Score (${tag})">🛡️ Rob ${g} (${Number(score).toFixed(0)})</span>`;
 }
 
 function lsBadgeHtml(isBidirectional) {
@@ -616,6 +633,7 @@ function renderStockCards(strategies, branches) {
             ${lsBadgeHtml(s.is_bidirectional)}
             ${govPillHtml(s.decay_tier, s.recommended_size_pct)}
             ${dsrBadgeHtml(s.dsr)}
+            ${robBadgeHtml(s.robustness_score, s.robustness_grade, s.has_param_perturbation)}
             <span class="badge badge-branch">${s.branch_name_th}</span>
             ${s.is_custom ? `<span class="badge badge-custom">Custom Paper</span>` : ""}
           </div>
@@ -702,6 +720,7 @@ function renderLabTable(strategies) {
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
             ${govPillHtml(s.decay_tier)}
             ${dsrBadgeHtml(s.dsr)}
+            ${robBadgeHtml(s.robustness_score, s.robustness_grade, s.has_param_perturbation)}
           </div>
         </td>
         <td><div class="checks-dots">${dots}</div> <span class="num" style="font-size:11px;margin-left:4px;">${s.score}/5</span></td>
@@ -727,6 +746,8 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
     const ev = backtest.metrics.evaluation || {};
     const fw = backtest.metrics.firewall || {};
     const dec = backtest.metrics.alpha_decay || {};
+    const rob = backtest.metrics.robustness || null;
+    const robSm = rob?.summary || {};
     const ls = backtest.metrics.long_short_stats || {};
 
     $("modal-badges").innerHTML = `
@@ -738,6 +759,7 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
       ${lsBadgeHtml(ls.is_bidirectional)}
       ${govPillHtml(dec.tier || "GREEN", dec.recommended_size_pct ?? 100)}
       ${dsrBadgeHtml(fw.dsr?.dsr)}
+      ${robBadgeHtml(robSm.score, robSm.grade, robSm.has_param_perturbation)}
       <span class="badge badge-branch">${meta.branch ? meta.branch.name_th : meta.branch_id}</span>
     `;
     $("modal-title-en").textContent = meta.name_en;
@@ -842,6 +864,9 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
     $("fw-cpcv-result").classList.add("hidden");
     renderModalFirewallAndDecay(backtest);
 
+    // Tab 6: Universal Monte Carlo & Robustness Lab
+    renderRobustnessTab(rob, meta);
+
     // Show modal & activate tab
     $("strategy-modal").classList.remove("hidden");
     switchModalTab(defaultTab);
@@ -861,6 +886,11 @@ function switchModalTab(tabName) {
   } else if (tabName === "firewall" && STATE.currentDetail) {
     requestAnimationFrame(() => {
       renderCusumBocpdChart(STATE.currentDetail.backtest.metrics.alpha_decay);
+      resizeVisibleCharts();
+    });
+  } else if (tabName === "robustness" && STATE.currentDetail) {
+    requestAnimationFrame(() => {
+      renderRobustnessCharts(STATE.currentDetail.backtest.metrics.robustness);
       resizeVisibleCharts();
     });
   } else {
@@ -1717,6 +1747,7 @@ async function triggerFullSync(rerunBacktests = false) {
     await Promise.all([
       loadCatalogPapers(),
       loadGovernanceSummary(),
+      loadRobustnessLeaderboard(),
       loadMetaStrategyReport(),
       loadAllWeatherReport(),
       loadExnessNexusReport(),
@@ -2117,6 +2148,485 @@ $("btn-run-cpcv").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = "🔍 รัน CPCV / PBO & Parameter Plateau Audit";
+  }
+});
+
+// ===========================================================================
+// Universal Monte Carlo & Parameter Perturbation Robustness Lab Controller
+// ===========================================================================
+function renderRobustnessTab(rob, meta = null) {
+  if (!$("rob-pillar-grid")) return;
+  if (!rob || !rob.summary) {
+    $("rob-score-pill").innerHTML = `<span class="badge badge-grade">ยังไม่มีผล Robustness</span>`;
+    $("rob-verdict-text").textContent = "กดปุ่มด้านล่างเพื่อรัน Monte Carlo Path Simulation, Edge Permutation และ Parameter Perturbation สำหรับกลยุทธ์นี้";
+    $("rob-pillar-grid").innerHTML = "";
+    return;
+  }
+
+  const sm = rob.summary || {};
+  const ps = sm.pillar_scores || {};
+  const mc = rob.mc_paths || {};
+  const ed = rob.edge_test || {};
+  const ex = rob.execution_stress || {};
+  const rg = rob.regime_stability || {};
+  const pp = rob.param_perturbation || {};
+  const gCls = robGradeClass(sm.grade);
+
+  $("rob-score-pill").innerHTML = `
+    <span class="badge badge-rob ${gCls}" style="font-size:12.5px;padding:5px 11px;">
+      🛡️ Grade ${sm.grade || "-"} • ${fmtNum(sm.score, 1)} / 100
+    </span>
+  `;
+  $("rob-verdict-text").textContent = sm.verdict_th || "-";
+
+  const hasP = Boolean(pp.computed);
+  const cards = [
+    {
+      label: "1. MC Path Survival (P50 / P5)",
+      val: `${fmtNum(mc.cagr_p50, 1, "%")} / ${fmtNum(mc.cagr_p5, 1, "%")}`,
+      cls: (mc.prob_positive_cagr_pct ?? 0) >= 85 ? "text-emerald" : "text-amber",
+      ok: (mc.prob_positive_cagr_pct ?? 0) >= 85,
+      rule: `P(CAGR>0): ${fmtNum(mc.prob_positive_cagr_pct, 1, "%")} • DD95: ${fmtNum(mc.mdd_p95, 1, "%")} • ${fmtNum(ps.mc, 1)}/20`,
+    },
+    {
+      label: "2. Edge Permutation (Alpha / Tim p)",
+      val: `${fmtNum(ed.alpha_p_value, 3)} / ${fmtNum(ed.timing_p_value, 3)}`,
+      cls: (ed.alpha_p_value ?? 1) <= 0.10 ? "text-emerald" : "text-amber",
+      ok: (ed.alpha_p_value ?? 1) <= 0.10,
+      rule: `${ed.edge_class || "-"} • NW t=${fmtNum(ed.nw_t_stat, 2)} • ${fmtNum(ps.edge, 1)}/25`,
+    },
+    {
+      label: "3. Param Perturbation (Retain / ≥70%)",
+      val: hasP ? `${fmtNum(pp.sharpe_retention_pct, 0, "%")} / ${fmtNum(pp.pct_retain_70, 0, "%")}` : "ยังไม่รัน",
+      cls: hasP ? (!pp.cliff_flag && (pp.pct_retain_70 ?? 0) >= 60 ? "text-emerald" : "text-rose") : "text-amber",
+      ok: hasP && !pp.cliff_flag && (pp.pct_retain_70 ?? 0) >= 60,
+      rule: hasP ? `${pp.n_samples} ชุด (±${fmtNum(pp.jitter_pct, 0, "%")}) • ${fmtNum(ps.param, 1)}/25` : "กดปุ่มด้านบนเพื่อรัน Perturbation",
+    },
+    {
+      label: "4. Execution Delay (T+2 / Breakeven)",
+      val: `${fmtNum(ex.delay_t2_retention_pct, 0, "%")} / ${fmtNum(ex.breakeven_cost_bps, 0)}bps`,
+      cls: (ex.delay_t2_retention_pct ?? 0) >= 75 ? "text-cyan" : "text-amber",
+      ok: (ex.delay_t2_retention_pct ?? 0) >= 75 && (ex.breakeven_cost_bps ?? 0) >= 25,
+      rule: `Fill-Noise Retain: ${fmtNum(ex.noise_retention_pct, 0, "%")} • ${fmtNum(ps.execution, 1)}/15`,
+    },
+    {
+      label: "5. Crisis & Jackknife Min SR",
+      val: `${fmtNum(rg.min_jackknife_sharpe, 2)}`,
+      cls: !rg.one_hit_wonder_flag && (rg.min_jackknife_sharpe ?? 0) >= 0.35 ? "text-emerald" : "text-amber",
+      ok: !rg.one_hit_wonder_flag && (rg.positive_years_pct ?? 0) >= 65,
+      rule: `ปีบวก: ${fmtNum(rg.positive_years_pct, 0, "%")} • Dropปีดีสุด: -${fmtNum(rg.best_year_sharpe_drop_pct, 0, "%")} • ${fmtNum(ps.regime, 1)}/15`,
+    },
+  ];
+
+  $("rob-pillar-grid").innerHTML = cards.map((c) => `
+    <div class="gate-check-item ${c.ok ? "ok" : "no"}">
+      <div class="gate-check-label">${c.label}</div>
+      <div class="gate-check-val ${c.cls}">${c.val}</div>
+      <div class="gate-check-rule">${c.rule}</div>
+    </div>
+  `).join("");
+
+  $("rob-mc-chip").textContent = `${mc.n_paths || 0} Paths • Block ${mc.avg_block_len || 10}d • Beat Bench ${fmtNum(mc.prob_beat_bench_pct, 1, "%")}`;
+  $("rob-edge-chip").textContent = `Actual SR ${fmtNum(ed.actual_sharpe, 2)} vs Null ${fmtNum(ed.perm_mean_sharpe, 2)} (Z=${fmtNum(ed.timing_z_score, 2)})`;
+  $("rob-param-chip").textContent = hasP ? `Default ${fmtNum(pp.default_sharpe, 2)} → Median ${fmtNum(pp.median_sharpe, 2)}` : "รอการรัน Perturbation";
+  $("rob-mdd-chip").textContent = `Actual ${fmtNum(mc.actual_mdd_pct, 1, "%")} • DD95 ${fmtNum(mc.mdd_p95, 1, "%")} • DD99 ${fmtNum(mc.mdd_p99, 1, "%")}`;
+
+  $("rob-edge-verdict").textContent = ed.verdict_th || "-";
+  $("rob-param-verdict").textContent = pp.verdict_th || "-";
+
+  // Per-Parameter Sensitivity Table
+  const pSens = pp.per_param_sensitivity || [];
+  if (hasP && pSens.length) {
+    $("rob-param-sens-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>พารามิเตอร์</th>
+          <th class="num">ค่าตั้งต้น</th>
+          <th class="num">Min SR</th>
+          <th class="num">Max SR</th>
+          <th class="num">Spread (Sensitivity)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${pSens.map((p) => `
+          <tr>
+            <td><strong>${p.label_th}</strong> <span style="color:var(--text-dim);font-size:11px;">(${p.key})</span></td>
+            <td class="num">${p.default_value ?? "-"}</td>
+            <td class="num">${fmtNum(p.min_sharpe, 2)}</td>
+            <td class="num">${fmtNum(p.max_sharpe, 2)}</td>
+            <td class="num ${(p.sensitivity_pct ?? 0) > 40 ? "text-rose" : "text-emerald"}">${fmtNum(p.spread_sharpe, 2)} (${fmtNum(p.sensitivity_pct, 0, "%")})</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  } else {
+    $("rob-param-sens-table").innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:12px;">ยังไม่มีข้อมูล Parameter Sensitivity — กดปุ่มรันด้านบนเพื่อทดสอบ</td></tr></tbody>`;
+  }
+
+  // Perturbation Samples Table
+  const pSamples = pp.samples || [];
+  if (hasP && pSamples.length) {
+    $("rob-param-samples-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ชุดพารามิเตอร์</th>
+          <th class="num">ห่าง %</th>
+          <th class="num">Sharpe</th>
+          <th class="num">OOS SR</th>
+          <th class="num">CAGR%</th>
+          <th class="num">MDD%</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${pSamples.map((s) => `
+          <tr style="${s.kind === "default" ? "background:rgba(56,189,248,0.10);font-weight:600;" : ""}">
+            <td>${s.label}${s.kind === "default" ? " <span class='badge badge-grade'>Default</span>" : ""}</td>
+            <td class="num">${fmtNum(s.distance_pct, 1, "%")}</td>
+            <td class="num ${(s.sharpe ?? 0) >= (pp.default_sharpe ?? 0) * 0.7 ? "text-emerald" : "text-rose"}">${fmtNum(s.sharpe, 2)}</td>
+            <td class="num">${fmtNum(s.oos_sharpe, 2)}</td>
+            <td class="num">${fmtNum(s.cagr_pct, 2, "%")}</td>
+            <td class="num text-rose">${fmtNum(s.max_dd_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  } else {
+    $("rob-param-samples-table").innerHTML = `<tbody><tr><td style="color:var(--text-muted);padding:12px;">ยังไม่มีชุดสุ่มพารามิเตอร์</td></tr></tbody>`;
+  }
+
+  // Delay & Cost Tables
+  const dRows = ex.delay_ladder || [];
+  $("rob-delay-table").innerHTML = dRows.length ? `
+    <thead>
+      <tr>
+        <th>Execution Lag</th>
+        <th class="num">Sharpe</th>
+        <th class="num">CAGR%</th>
+        <th class="num">MDD%</th>
+        <th class="num">Retention</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${dRows.map((d) => `
+        <tr>
+          <td>${d.label}</td>
+          <td class="num">${fmtNum(d.sharpe, 2)}</td>
+          <td class="num">${fmtNum(d.cagr_pct, 2, "%")}</td>
+          <td class="num text-rose">${fmtNum(d.max_dd_pct, 1, "%")}</td>
+          <td class="num ${(d.retention_pct ?? 0) >= 75 ? "text-emerald" : "text-amber"}">${fmtNum(d.retention_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  ` : "";
+  $("rob-noise-summary").textContent =
+    `Random Fill-Noise (300 เส้นทาง +0–20 bps & ดีเลย์สุ่ม 10%): Median SR = ${fmtNum(ex.noise_sharpe_p50, 2)} • P5 Worst SR = ${fmtNum(ex.noise_sharpe_p5, 2)} (Retention ${fmtNum(ex.noise_retention_pct, 1, "%")})`;
+
+  const cRows = ex.cost_ladder || [];
+  $("rob-cost-table").innerHTML = cRows.length ? `
+    <thead>
+      <tr>
+        <th>Cost Tier</th>
+        <th class="num">Sharpe</th>
+        <th class="num">CAGR%</th>
+        <th class="num">Max DD%</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${cRows.map((c) => `
+        <tr>
+          <td>${c.cost_bps} bps</td>
+          <td class="num ${(c.sharpe ?? 0) >= 0.7 ? "text-emerald" : ((c.sharpe ?? 0) <= 0 ? "text-rose" : "")}">${fmtNum(c.sharpe, 2)}</td>
+          <td class="num">${fmtNum(c.cagr_pct, 2, "%")}</td>
+          <td class="num text-rose">${fmtNum(c.max_dd_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  ` : "";
+  $("rob-cost-summary").textContent =
+    `Breakeven Cost = ${(ex.breakeven_cost_bps ?? 0) >= 200 ? ">200" : fmtNum(ex.breakeven_cost_bps, 1)} bps ต่อรอบการซื้อขาย`;
+
+  // Crisis & Jackknife Table
+  $("rob-jackknife-summary").textContent =
+    `Leave-One-Year-Out Jackknife: ปีที่ดีที่สุด ${rg.best_year || "-"} (${fmtSigned(rg.best_year_ret_pct, 1, "%")}) • ถ้าตัดปีนี้ออก Sharpe เหลือ ${fmtNum(rg.sharpe_without_best_year, 2)} (Min Jackknife SR = ${fmtNum(rg.min_jackknife_sharpe, 2)}) • Rolling 1Y/3Y บวก ${fmtNum(rg.rolling_1y_pos_pct, 0, "%")} / ${fmtNum(rg.rolling_3y_pos_pct, 0, "%")}${rg.one_hit_wonder_flag ? " • ⚠ พึ่งพาปีเดียวสูง" : ""}`;
+
+  const crRows = rg.crises || [];
+  $("rob-crisis-table").innerHTML = crRows.length ? `
+    <thead>
+      <tr>
+        <th>ช่วงวิกฤต / ระบอบตลาด (Macro Regime)</th>
+        <th>ช่วงเวลา</th>
+        <th class="num">กลยุทธ์</th>
+        <th class="num">SPY</th>
+        <th class="num">Alpha</th>
+        <th class="num">Max DD</th>
+        <th class="num">Sharpe</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${crRows.map((r) => `
+        <tr>
+          <td><strong>${r.label}</strong></td>
+          <td class="num" style="font-size:11px;">${r.start} → ${r.end}</td>
+          <td class="num ${(r.strat_ret_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.strat_ret_pct, 2, "%")}</td>
+          <td class="num">${fmtSigned(r.bench_ret_pct, 2, "%")}</td>
+          <td class="num ${(r.alpha_pct ?? 0) >= 0 ? "text-cyan" : "text-amber"}">${fmtSigned(r.alpha_pct, 2, "%")}</td>
+          <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.sharpe, 2)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  ` : "";
+}
+
+function renderRobustnessCharts(rob) {
+  if (!rob) return;
+  const mc = rob.mc_paths || {};
+  const ed = rob.edge_test || {};
+  const pp = rob.param_perturbation || {};
+
+  // 1. Monte Carlo Equity Fan Chart
+  const fanCh = getOrCreateChart("chart-rob-fan");
+  const fan = mc.fan_chart || {};
+  if (fanCh && fan.dates?.length) {
+    fanCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: ["Actual", "P50 (Median)", "P95", "P5"] },
+      grid: { left: 52, right: 16, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: fan.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "log", logBase: 10, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "P95", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#38bdf8" }, data: fan.p95 },
+        { name: "P75", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#38bdf8" }, data: fan.p75 },
+        { name: "P50 (Median)", type: "line", showSymbol: false, lineStyle: { width: 2, color: "#f59e0b" }, data: fan.p50 },
+        { name: "P25", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#f43f5e" }, data: fan.p25 },
+        { name: "P5", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#f43f5e" }, data: fan.p5 },
+        { name: "Actual", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#10b981" }, data: fan.actual },
+      ],
+    }, true);
+  }
+
+  // 2. Edge Permutation Histogram
+  const edgeCh = getOrCreateChart("chart-rob-edge");
+  const th = ed.timing_hist || {};
+  if (edgeCh && th.bins?.length) {
+    const actSr = Number(ed.actual_sharpe || 0);
+    const closestBin = th.bins.reduce((best, b) => (Math.abs(b - actSr) < Math.abs(best - actSr) ? b : best), th.bins[0]);
+    edgeCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      grid: { left: 42, right: 18, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: th.bins.map((b) => b.toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        {
+          name: "Random Shift Sharpe",
+          type: "bar",
+          itemStyle: { color: "rgba(56, 189, 248, 0.55)", borderRadius: [3, 3, 0, 0] },
+          data: th.counts,
+          markLine: {
+            symbol: "none",
+            data: [{ xAxis: closestBin.toFixed(2), lineStyle: { color: "#10b981", width: 2.2 }, label: { formatter: `Actual ${actSr.toFixed(2)}`, color: "#10b981", fontSize: 10.5 } }],
+          },
+        },
+      ],
+    }, true);
+  }
+
+  // 3. Parameter Perturbation Scatter
+  const paramCh = getOrCreateChart("chart-rob-param");
+  if (paramCh) {
+    const samples = pp.samples || [];
+    const ptsDefault = samples.filter((s) => s.kind === "default").map((s) => [s.distance_pct, s.sharpe, s.label]);
+    const ptsAxial = samples.filter((s) => s.kind === "axial").map((s) => [s.distance_pct, s.sharpe, s.label]);
+    const ptsMc = samples.filter((s) => s.kind === "mc_joint").map((s) => [s.distance_pct, s.sharpe, s.label]);
+    const plateauLine = (Number(pp.default_sharpe || 0) * 0.70);
+    paramCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "item",
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        formatter: (p) => `${p.data[2]}<br/>Distance: ${p.data[0]}% • Sharpe: ${Number(p.data[1]).toFixed(2)}`,
+      },
+      legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: ["Default", "Axial Sweep", "MC Joint"] },
+      grid: { left: 44, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "value", name: "Distance %", nameTextStyle: { color: "#94a3b8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "value", name: "Sharpe", nameTextStyle: { color: "#94a3b8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        {
+          name: "Default",
+          type: "scatter",
+          symbolSize: 13,
+          itemStyle: { color: "#10b981" },
+          data: ptsDefault,
+          markLine: plateauLine > 0 ? {
+            symbol: "none",
+            data: [{ yAxis: plateauLine, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: `70% Plateau (${plateauLine.toFixed(2)})`, color: "#f59e0b", fontSize: 10 } }],
+          } : undefined,
+        },
+        { name: "Axial Sweep", type: "scatter", symbolSize: 9, itemStyle: { color: "#38bdf8" }, data: ptsAxial },
+        { name: "MC Joint", type: "scatter", symbolSize: 9, itemStyle: { color: "#a855f7" }, data: ptsMc },
+      ],
+    }, true);
+  }
+
+  // 4. Monte Carlo Max Drawdown Distribution
+  const mddCh = getOrCreateChart("chart-rob-mdd");
+  const mh = mc.mdd_hist || {};
+  if (mddCh && mh.bins?.length) {
+    const actMdd = Number(mc.actual_mdd_pct || 0);
+    const closestMdd = mh.bins.reduce((best, b) => (Math.abs(b - actMdd) < Math.abs(best - actMdd) ? b : best), mh.bins[0]);
+    mddCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      grid: { left: 42, right: 18, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: mh.bins.map((b) => `${b.toFixed(1)}%`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        {
+          name: "MC Path Count",
+          type: "bar",
+          itemStyle: { color: "rgba(244, 63, 94, 0.58)", borderRadius: [3, 3, 0, 0] },
+          data: mh.counts,
+          markLine: {
+            symbol: "none",
+            data: [{ xAxis: `${closestMdd.toFixed(1)}%`, lineStyle: { color: "#f59e0b", width: 2 }, label: { formatter: `Actual ${actMdd.toFixed(1)}%`, color: "#f59e0b", fontSize: 10.5 } }],
+          },
+        },
+      ],
+    }, true);
+  }
+}
+
+$("btn-run-robustness")?.addEventListener("click", async () => {
+  if (!STATE.currentDetail) return;
+  const sid = STATE.currentDetail.meta.id;
+  const bt = STATE.currentDetail.backtest;
+  const btn = $("btn-run-robustness");
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังรัน Monte Carlo + Perturbation...";
+  try {
+    const res = await apiFetch(`/api/strategies/${encodeURIComponent(sid)}/robustness`, {
+      method: "POST",
+      body: JSON.stringify({
+        cost_bps: bt.cost_bps ?? 10,
+        eval_start: bt.eval_start || "2012-01-03",
+        n_mc_paths: Number($("rob-mc-paths")?.value || 1000),
+        avg_block_len: Number($("rob-block-len")?.value || 10),
+        jitter_pct: Number($("rob-jitter-pct")?.value || 0.25),
+        n_param_samples: Number($("rob-param-samples")?.value || 16),
+      }),
+    });
+    if (res.cloud_snapshot) {
+      showToast("โหมด Cloud แสดงผล Snapshot ล่าสุด • รันพารามิเตอร์สุ่มแบบสดได้บนเครื่อง Local");
+    }
+    STATE.currentDetail.backtest.metrics.robustness = res;
+    renderRobustnessTab(res, STATE.currentDetail.meta);
+    renderRobustnessCharts(res);
+    resizeVisibleCharts();
+    if (!res.cloud_snapshot) {
+      await Promise.all([loadOverview(), loadRobustnessLeaderboard()]);
+      showToast(`รัน Robustness เสร็จสิ้น: Score ${fmtNum(res.summary?.score, 1)} (Grade ${res.summary?.grade})`);
+    }
+  } catch (err) {
+    showToast(`รัน Robustness ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🎲 รัน Monte Carlo & Parameter Perturbation ใหม่";
+  }
+});
+
+async function loadRobustnessLeaderboard() {
+  if (!$("rob-leaderboard-body")) return;
+  try {
+    const data = await apiFetch("/api/robustness/leaderboard");
+    STATE.robustnessLeaderboard = data;
+    renderRobustnessLeaderboard();
+  } catch (_) {}
+}
+
+function renderRobustnessLeaderboard() {
+  const lb = STATE.robustnessLeaderboard;
+  if (!lb || !$("rob-leaderboard-body")) return;
+  const sm = lb.summary || {};
+  const gc = sm.grade_counts || {};
+  const strongCnt = (gc["A+"] || 0) + (gc["A"] || 0) + (gc["B"] || 0);
+
+  $("rob-lb-kpis").innerHTML = [
+    { label: "กลยุทธ์ที่ทดสอบทั้งหมด", val: `${sm.total || 0}`, cls: "text-cyan", ok: true, rule: `Perturbed: ${sm.audited_with_param || 0}/${sm.total || 0}` },
+    { label: "คะแนนเฉลี่ย (Mean Score)", val: `${fmtNum(sm.avg_score, 1)}/100`, cls: "text-emerald", ok: (sm.avg_score ?? 0) >= 55, rule: `Grade A+/A/B: ${strongCnt} ตัว` },
+    { label: "Edge มีนัยสำคัญ (p ≤ 0.10)", val: `${sm.pass_edge_count || 0}`, cls: "text-emerald", ok: (sm.pass_edge_count || 0) > 0, rule: "Block Sign-Flip + NW HAC" },
+    { label: "Plateau แข็งแกร่ง (≥ 60%)", val: `${sm.pass_plateau_count || 0}`, cls: "text-cyan", ok: (sm.pass_plateau_count || 0) > 0, rule: "ไม่พบ Parameter Cliff" },
+    { label: "เกรดเปราะบาง (D / F)", val: `${(gc["D"] || 0) + (gc["F"] || 0)}`, cls: "text-rose", ok: ((gc["D"] || 0) + (gc["F"] || 0)) === 0, rule: `D: ${gc["D"] || 0} • F: ${gc["F"] || 0}` },
+  ].map((c) => `
+    <div class="gate-check-item ${c.ok ? "ok" : "no"}">
+      <div class="gate-check-label">${c.label}</div>
+      <div class="gate-check-val ${c.cls}">${c.val}</div>
+      <div class="gate-check-rule">${c.rule}</div>
+    </div>
+  `).join("");
+
+  const fVal = $("rob-lb-filter")?.value || "all";
+  const sVal = $("rob-lb-sort")?.value || "score";
+  let rows = [...(lb.items || [])];
+  if (fVal === "passed") rows = rows.filter((r) => r.passed);
+  else if (fVal === "strong") rows = rows.filter((r) => ["A+", "A", "B"].includes(r.robustness_grade));
+  else if (fVal === "edge_sig") rows = rows.filter((r) => (r.alpha_p_value ?? 1) <= 0.10);
+  else if (fVal === "cliff") rows = rows.filter((r) => r.param_cliff_flag || ["D", "F"].includes(r.robustness_grade));
+
+  if (sVal === "edge") rows.sort((a, b) => (a.alpha_p_value ?? 1) - (b.alpha_p_value ?? 1));
+  else if (sVal === "plateau") rows.sort((a, b) => (b.param_plateau_pct ?? -1) - (a.param_plateau_pct ?? -1));
+  else if (sVal === "mc_dd") rows.sort((a, b) => (b.mc_dd_95_pct ?? -999) - (a.mc_dd_95_pct ?? -999));
+  else if (sVal === "delay") rows.sort((a, b) => (b.delay_t2_retention_pct ?? -1) - (a.delay_t2_retention_pct ?? -1));
+  else rows.sort((a, b) => (b.robustness_score ?? 0) - (a.robustness_score ?? 0));
+
+  $("rob-leaderboard-body").innerHTML = rows.map((r) => {
+    const pTxt = r.has_param_perturbation
+      ? `${fmtNum(r.param_retention_pct, 0, "%")} / ${fmtNum(r.param_plateau_pct, 0, "%")}${r.param_cliff_flag ? " ⚠" : ""}`
+      : `<span style="color:var(--text-dim);">รอคำนวณ</span>`;
+    return `
+      <tr>
+        <td>
+          <strong>${r.name_en}</strong> ${r.passed ? `<span class="badge badge-pass" style="font-size:10px;">STOCK</span>` : ""}
+          <div style="font-size:11px;color:var(--text-muted);">${r.name_th}</div>
+        </td>
+        <td>${robBadgeHtml(r.robustness_score, r.robustness_grade, r.has_param_perturbation)}</td>
+        <td class="num">${fmtNum(r.mc_cagr_p50, 1, "%")} / <span class="${(r.mc_cagr_p5 ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtNum(r.mc_cagr_p5, 1, "%")}</span></td>
+        <td class="num text-rose">${fmtNum(r.mc_dd_95_pct, 1, "%")}</td>
+        <td class="num"><span class="${(r.alpha_p_value ?? 1) <= 0.10 ? "text-emerald" : "text-amber"}">${fmtNum(r.alpha_p_value, 3)}</span> / ${fmtNum(r.timing_p_value, 3)}</td>
+        <td class="num">${pTxt}</td>
+        <td class="num ${(r.delay_t2_retention_pct ?? 0) >= 75 ? "text-cyan" : "text-amber"}">${fmtNum(r.delay_t2_retention_pct, 0, "%")}</td>
+        <td class="num ${(r.min_jackknife_sharpe ?? 0) >= 0.35 ? "text-emerald" : "text-rose"}">${fmtNum(r.min_jackknife_sharpe, 2)}${r.one_hit_wonder_flag ? " ⚠" : ""}</td>
+        <td><button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'robustness')">เปิด Lab 🎲</button></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+$("rob-lb-filter")?.addEventListener("change", renderRobustnessLeaderboard);
+$("rob-lb-sort")?.addEventListener("change", renderRobustnessLeaderboard);
+
+$("btn-rob-run-all")?.addEventListener("click", async () => {
+  const btn = $("btn-rob-run-all");
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = "⏳ กำลังรัน Monte Carlo + Perturbation ครบทุกกลยุทธ์ (~1-2 นาที)...";
+  try {
+    const res = await apiFetch("/api/robustness/run-all", {
+      method: "POST",
+      body: JSON.stringify({ n_mc_paths: 800, n_perm: 400, n_param_samples: 10, jitter_pct: 0.25 }),
+    });
+    STATE.robustnessLeaderboard = res;
+    renderRobustnessLeaderboard();
+    await loadOverview();
+    showToast(`ทดสอบ Robustness ครบทุกกลยุทธ์แล้ว (${res.summary?.total || 0} ตัว • คะแนนเฉลี่ย ${fmtNum(res.summary?.avg_score, 1)})`);
+  } catch (err) {
+    showToast(`รัน Robustness Leaderboard ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
   }
 });
 
@@ -3326,6 +3836,7 @@ async function pollAutoSyncStatus() {
       await Promise.all([
         loadSourcesOverview(),
         loadGovernanceSummary(),
+        loadRobustnessLeaderboard(),
         loadMetaStrategyReport(),
         loadAllWeatherReport(),
         loadExnessNexusReport(),
@@ -3728,6 +4239,7 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
       loadCatalogPapers(),
       loadSourcesOverview(),
       loadGovernanceSummary(),
+      loadRobustnessLeaderboard(),
       loadMetaStrategyReport(),
       loadAllWeatherReport(),
       loadExnessNexusReport(),

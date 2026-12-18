@@ -39,6 +39,10 @@ jobs:
         run: |
           python -u sync_manager.py --once --force-backtest
 
+      - name: Run 5-Pillar Monte Carlo & Parameter Perturbation Robustness Lab
+        run: |
+          python -u robustness_lab.py --all --samples 8 --mc-paths 600 --perm 300 --workers 4
+
       - name: Build Vercel JSON snapshots
         run: |
           python -u build_vercel_snapshot.py
