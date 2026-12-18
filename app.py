@@ -132,11 +132,13 @@ def _build_robustness_leaderboard() -> dict[str, Any]:
             continue
         rob = _merge_strategy_robustness(sid, bt, rob_map=rob_map) or {}
         sm = rob.get("summary") or {}
+        qm = rob.get("quant_metrics") or {}
         mc = rob.get("mc_paths") or {}
         ed = rob.get("edge_test") or {}
         ex = rob.get("execution_stress") or {}
         rg = rob.get("regime_stability") or {}
         pp = rob.get("param_perturbation") or {}
+        out_s = ex.get("outlier_stress") or {}
 
         score = float(sm.get("score") or 0.0)
         grade = str(sm.get("grade") or "F")
@@ -171,17 +173,31 @@ def _build_robustness_leaderboard() -> dict[str, Any]:
                 "mc_dd_95_pct": mc.get("mdd_p95"),
                 "mc_p_pos_cagr_pct": mc.get("prob_positive_cagr_pct"),
                 "mc_prob_ruin_30_pct": mc.get("prob_ruin_30_pct"),
+                "mc_n_paths": mc.get("n_paths"),
+                "n_perm": ed.get("n_perm"),
+                "psr_0_pct": ed.get("psr_0_pct"),
+                "smart_sharpe": ed.get("smart_sharpe"),
+                "sortino": qm.get("sortino"),
+                "omega_ratio": qm.get("omega_ratio"),
+                "tail_ratio": qm.get("tail_ratio"),
+                "cvar_95_daily_pct": qm.get("cvar_95_daily_pct"),
+                "half_kelly_x": qm.get("half_kelly_x"),
+                "up_capture_pct": qm.get("up_capture_pct"),
+                "down_capture_pct": qm.get("down_capture_pct"),
+                "information_ratio": qm.get("information_ratio"),
                 "edge_class": ed.get("edge_class"),
                 "alpha_p_value": ed.get("alpha_p_value"),
                 "timing_p_value": ed.get("timing_p_value"),
                 "nw_t_stat": ed.get("nw_t_stat"),
                 "param_retention_pct": pp.get("sharpe_retention_pct") if has_p else None,
                 "param_plateau_pct": pp.get("pct_retain_70") if has_p else None,
+                "param_cv": pp.get("param_cv") if has_p else None,
                 "param_cliff_flag": bool(pp.get("cliff_flag")) if has_p else False,
                 "param_n_samples": pp.get("n_samples", 0) if has_p else 0,
                 "delay_t2_retention_pct": ex.get("delay_t2_retention_pct"),
                 "breakeven_cost_bps": ex.get("breakeven_cost_bps"),
                 "noise_retention_pct": ex.get("noise_retention_pct"),
+                "ex_best_5d_sharpe": out_s.get("ex_best_5d_sharpe"),
                 "min_jackknife_sharpe": rg.get("min_jackknife_sharpe"),
                 "one_hit_wonder_flag": bool(rg.get("one_hit_wonder_flag")),
                 "positive_years_pct": rg.get("positive_years_pct"),
@@ -782,9 +798,10 @@ class StrategyRobustnessHandler(BaseAPIHandler):
         params = body.get("params")
         cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
         eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
-        n_mc_paths = int(body.get("n_mc_paths", 1000))
-        n_perm = int(body.get("n_perm", 500))
-        n_param_samples = int(body.get("n_param_samples", 16))
+        n_mc_paths = int(body.get("n_mc_paths", 5000))
+        n_perm = int(body.get("n_perm", 1000))
+        n_noise_paths = int(body.get("n_noise_paths", 1000))
+        n_param_samples = int(body.get("n_param_samples", 20))
         jitter_pct = float(body.get("jitter_pct", 0.25))
         avg_block_len = int(body.get("avg_block_len", 10))
         save_flag = bool(body.get("save", True))
@@ -802,6 +819,7 @@ class StrategyRobustnessHandler(BaseAPIHandler):
                 eval_start=eval_start,
                 n_mc_paths=n_mc_paths,
                 n_perm=n_perm,
+                n_noise_paths=n_noise_paths,
                 n_param_samples=n_param_samples,
                 jitter_pct=jitter_pct,
                 avg_block_len=avg_block_len,
@@ -827,9 +845,10 @@ class RobustnessLeaderboardHandler(BaseAPIHandler):
 class RobustnessRunAllHandler(BaseAPIHandler):
     async def post(self) -> None:
         body = self.parse_json_body()
-        n_mc_paths = int(body.get("n_mc_paths", 800))
-        n_perm = int(body.get("n_perm", 400))
-        n_param_samples = int(body.get("n_param_samples", 10))
+        n_mc_paths = int(body.get("n_mc_paths", 5000))
+        n_perm = int(body.get("n_perm", 1000))
+        n_noise_paths = int(body.get("n_noise_paths", 1000))
+        n_param_samples = int(body.get("n_param_samples", 14))
         jitter_pct = float(body.get("jitter_pct", 0.25))
         loop = asyncio.get_running_loop()
 
@@ -837,6 +856,7 @@ class RobustnessRunAllHandler(BaseAPIHandler):
             robustness_lab.run_all_robustness_audits(
                 n_mc_paths=n_mc_paths,
                 n_perm=n_perm,
+                n_noise_paths=n_noise_paths,
                 n_param_samples=n_param_samples,
                 jitter_pct=jitter_pct,
                 max_workers=4,

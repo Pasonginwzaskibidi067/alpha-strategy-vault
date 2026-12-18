@@ -2160,6 +2160,7 @@ function renderRobustnessTab(rob, meta = null) {
     $("rob-score-pill").innerHTML = `<span class="badge badge-grade">ยังไม่มีผล Robustness</span>`;
     $("rob-verdict-text").textContent = "กดปุ่มด้านล่างเพื่อรัน Monte Carlo Path Simulation, Edge Permutation และ Parameter Perturbation สำหรับกลยุทธ์นี้";
     $("rob-pillar-grid").innerHTML = "";
+    if ($("rob-quant-tearsheet")) $("rob-quant-tearsheet").innerHTML = "";
     return;
   }
 
@@ -2170,6 +2171,8 @@ function renderRobustnessTab(rob, meta = null) {
   const ex = rob.execution_stress || {};
   const rg = rob.regime_stability || {};
   const pp = rob.param_perturbation || {};
+  const qm = rob.quant_metrics || {};
+  const os = ex.outlier_stress || {};
   const gCls = robGradeClass(sm.grade);
 
   $("rob-score-pill").innerHTML = `
@@ -2227,12 +2230,74 @@ function renderRobustnessTab(rob, meta = null) {
   `).join("");
 
   $("rob-mc-chip").textContent = `${mc.n_paths || 0} Paths • Block ${mc.avg_block_len || 10}d • Beat Bench ${fmtNum(mc.prob_beat_bench_pct, 1, "%")}`;
-  $("rob-edge-chip").textContent = `Actual SR ${fmtNum(ed.actual_sharpe, 2)} vs Null ${fmtNum(ed.perm_mean_sharpe, 2)} (Z=${fmtNum(ed.timing_z_score, 2)})`;
-  $("rob-param-chip").textContent = hasP ? `Default ${fmtNum(pp.default_sharpe, 2)} → Median ${fmtNum(pp.median_sharpe, 2)}` : "รอการรัน Perturbation";
-  $("rob-mdd-chip").textContent = `Actual ${fmtNum(mc.actual_mdd_pct, 1, "%")} • DD95 ${fmtNum(mc.mdd_p95, 1, "%")} • DD99 ${fmtNum(mc.mdd_p99, 1, "%")}`;
+  $("rob-edge-chip").textContent = `Actual SR ${fmtNum(ed.actual_sharpe, 2)} (Smart ${fmtNum(ed.smart_sharpe, 2)}) • PSR ${fmtNum(ed.psr_0_pct, 1, "%")} • ${ed.n_perm || 0} Shift / ${ed.sign_perm_count || 0} Flip`;
+  $("rob-param-chip").textContent = hasP ? `Default ${fmtNum(pp.default_sharpe, 2)} → Median ${fmtNum(pp.median_sharpe, 2)} (CV ${fmtNum(pp.param_cv, 2)} • IQR ${fmtNum(pp.sharpe_iqr, 2)})` : "รอการรัน Perturbation";
+  $("rob-mdd-chip").textContent = `Actual ${fmtNum(mc.actual_mdd_pct, 1, "%")} • DD95 ${fmtNum(mc.mdd_p95, 1, "%")} • DD99 ${fmtNum(mc.mdd_p99, 1, "%")} • UW95 ${mc.mc_underwater_p95_days ?? "-"}d`;
 
   $("rob-edge-verdict").textContent = ed.verdict_th || "-";
   $("rob-param-verdict").textContent = pp.verdict_th || "-";
+
+  if ($("rob-quant-tearsheet")) {
+    const kv = (label, val, cls = "") => `
+      <div class="rob-kv-row">
+        <span class="rob-kv-label">${label}</span>
+        <span class="rob-kv-val ${cls}">${val}</span>
+      </div>`;
+    $("rob-quant-tearsheet").innerHTML = qm.computed ? `
+      <div class="rob-quant-card">
+        <h4>📐 1. Return Quality &amp; Statistical Inference</h4>
+        <div class="rob-kv-list">
+          ${kv("PSR (SR > 0) / PSR (SR > 0.5)", `${fmtNum(ed.psr_0_pct, 1, "%")} / ${fmtNum(ed.psr_05_pct, 1, "%")}`, (ed.psr_0_pct ?? 0) >= 95 ? "text-emerald" : "text-amber")}
+          ${kv("Min Track Record (MinTRL vs Actual)", `${fmtNum(ed.min_trl_years, 2)}y / ${fmtNum(ed.actual_years, 1)}y ${ed.trl_sufficient ? "✓" : "⚠"}`, ed.trl_sufficient ? "text-emerald" : "text-rose")}
+          ${kv("Smart Sharpe (Lo Autocorrel. Adj)", `${fmtNum(ed.smart_sharpe, 2)} (ρ₁=${fmtNum(ed.lag1_autocorr, 2)})`, (ed.smart_sharpe ?? 0) >= 0.7 ? "text-cyan" : "")}
+          ${kv("Sharpe 95% Conf. Interval", `[${fmtNum(ed.sharpe_ci95_low, 2)}, ${fmtNum(ed.sharpe_ci95_high, 2)}]`, "")}
+          ${kv("Sortino / Calmar Ratio", `${fmtNum(qm.sortino, 2)} / ${fmtNum(qm.calmar, 2)}`, (qm.sortino ?? 0) >= 1.0 ? "text-emerald" : "")}
+          ${kv("Omega Ratio / Gain-to-Pain", `${fmtNum(qm.omega_ratio, 2)} / ${fmtNum(qm.gain_to_pain, 2)}`, (qm.omega_ratio ?? 0) >= 1.25 ? "text-emerald" : "")}
+          ${kv("Profit Factor (Daily / Monthly)", `${fmtNum(qm.profit_factor_daily, 2)} / ${fmtNum(qm.profit_factor_monthly, 2)}`, "")}
+          ${kv("Tail Ratio / Common-Sense Ratio", `${fmtNum(qm.tail_ratio, 2)} / ${fmtNum(qm.common_sense_ratio, 2)}`, "")}
+        </div>
+      </div>
+      <div class="rob-quant-card">
+        <h4>⚠️ 2. Tail Risk, VaR/CVaR &amp; Recovery</h4>
+        <div class="rob-kv-list">
+          ${kv("Daily VaR 95% / CVaR (ES) 95%", `${fmtNum(qm.var_95_daily_pct, 2, "%")} / ${fmtNum(qm.cvar_95_daily_pct, 2, "%")}`, "text-rose")}
+          ${kv("Daily VaR 99% / CVaR (ES) 99%", `${fmtNum(qm.var_99_daily_pct, 2, "%")} / ${fmtNum(qm.cvar_99_daily_pct, 2, "%")}`, "text-rose")}
+          ${kv("Cornish-Fisher VaR 95% (Skew/Kurt Adj)", `${fmtNum(qm.cornish_fisher_var_95_pct, 2, "%")}`, "text-amber")}
+          ${kv("Skewness / Excess Kurtosis", `${fmtNum(qm.skewness, 2)} / ${fmtNum(qm.excess_kurtosis, 2)}`, "")}
+          ${kv("Ulcer Index / Martin Ratio", `${fmtNum(qm.ulcer_index, 2)} / ${fmtNum(qm.martin_ratio, 2)}`, "")}
+          ${kv("Recovery Factor (CumRet / MDD)", `${fmtNum(qm.recovery_factor, 2)}x`, (qm.recovery_factor ?? 0) >= 3 ? "text-emerald" : "")}
+          ${kv("Max Underwater (Actual / MC P50 / P95)", `${mc.max_underwater_days ?? qm.max_underwater_days ?? 0}d / ${mc.mc_underwater_p50_days ?? 0}d / ${mc.mc_underwater_p95_days ?? 0}d`, "")}
+          ${kv("Worst Day / Worst Month", `${fmtNum(qm.worst_day_pct, 2, "%")} / ${fmtNum(qm.worst_month_pct, 2, "%")}`, "text-rose")}
+        </div>
+      </div>
+      <div class="rob-quant-card">
+        <h4>🎯 3. Kelly Sizing &amp; Monte Carlo Survival</h4>
+        <div class="rob-kv-list">
+          ${kv("Kelly Sizing (Full / Half / Quarter)", `${fmtNum(qm.full_kelly_x, 2)}x / ${fmtNum(qm.half_kelly_x, 2)}x / ${fmtNum(qm.quarter_kelly_x, 2)}x`, "text-cyan")}
+          ${kv("Win Rate (Daily / Monthly)", `${fmtNum(qm.win_day_pct, 1, "%")} / ${fmtNum(qm.win_month_pct, 1, "%")}`, "")}
+          ${kv("Payoff Ratio / Expectancy", `${fmtNum(qm.payoff_ratio, 2)}x / ${fmtSigned(qm.expectancy_bps_day, 2, " bps/d")}`, "")}
+          ${kv("Max Consec Loss (Days / Months)", `${qm.max_consec_loss_days ?? 0}d / ${qm.max_consec_loss_months ?? 0}m`, "")}
+          ${kv("MC P(CAGR > 0%) / P(CAGR > 10%)", `${fmtNum(mc.prob_positive_cagr_pct, 1, "%")} / ${fmtNum(mc.prob_cagr_gt_10_pct, 1, "%")}`, "text-emerald")}
+          ${kv("MC P(SR > 0.5) / P(SR > 1.0)", `${fmtNum(mc.prob_sharpe_gt_05_pct, 1, "%")} / ${fmtNum(mc.prob_sharpe_gt_10_pct, 1, "%")}`, "")}
+          ${kv("MC Sortino P50 / Calmar P50", `${fmtNum(mc.sortino_p50, 2)} / ${fmtNum(mc.calmar_p50, 2)}`, "")}
+          ${kv("MC Ruin DD ≥15 / 25 / 30 / 50%", `${fmtNum(mc.prob_ruin_15_pct, 1)}% / ${fmtNum(mc.prob_ruin_25_pct, 1)}% / ${fmtNum(mc.prob_ruin_30_pct, 1)}% / ${fmtNum(mc.prob_ruin_50_pct, 1)}%`, (mc.prob_ruin_25_pct ?? 0) > 25 ? "text-rose" : "text-amber")}
+        </div>
+      </div>
+      <div class="rob-quant-card">
+        <h4>🧭 4. CAPM Attribution &amp; Outlier / Vol-Shock Stress</h4>
+        <div class="rob-kv-list">
+          ${kv("CAPM Beta vs SPY / Ann Alpha", `${fmtNum(qm.beta, 2)} / ${fmtSigned(qm.ann_alpha_pct, 2, "%")}`, (qm.ann_alpha_pct ?? 0) > 0 ? "text-emerald" : "text-rose")}
+          ${kv("Corr vs SPY / R² / Tracking Err", `${fmtNum(qm.correlation_spy, 2)} / ${fmtNum(qm.r_squared, 2)} / ${fmtNum(qm.tracking_error_pct, 1, "%")}`, "")}
+          ${kv("Up Capture / Down Capture vs SPY", `${fmtNum(qm.up_capture_pct, 1, "%")} / ${fmtNum(qm.down_capture_pct, 1, "%")}`, "text-cyan")}
+          ${kv("Capture Ratio / Info Ratio", `${fmtNum(qm.capture_ratio, 2)}x / ${fmtNum(qm.information_ratio, 2)}`, "")}
+          ${kv("Ex-Best 5 Days (CAGR / SR)", `${fmtNum(os.ex_best_5d_cagr_pct, 2, "%")} / ${fmtNum(os.ex_best_5d_sharpe, 2)}`, (os.ex_best_5d_sharpe ?? 0) >= 0.3 ? "text-emerald" : "text-amber")}
+          ${kv("Ex-Best 10 Days (CAGR / SR)", `${fmtNum(os.ex_best_10d_cagr_pct, 2, "%")} / ${fmtNum(os.ex_best_10d_sharpe, 2)}`, "")}
+          ${kv("Ex-Worst 5 Days (CAGR / SR)", `${fmtNum(os.ex_worst_5d_cagr_pct, 2, "%")} / ${fmtNum(os.ex_worst_5d_sharpe, 2)}`, "")}
+          ${kv("Vol-Shock 1.5x / 2.0x Est. MDD", `${fmtNum(os.vol_shock_15x_mdd_pct, 1, "%")} / ${fmtNum(os.vol_shock_20x_mdd_pct, 1, "%")}`, "text-rose")}
+        </div>
+      </div>
+    ` : "";
+  }
 
   // Per-Parameter Sensitivity Table
   const pSens = pp.per_param_sensitivity || [];
@@ -2319,7 +2384,7 @@ function renderRobustnessTab(rob, meta = null) {
     </tbody>
   ` : "";
   $("rob-noise-summary").textContent =
-    `Random Fill-Noise (300 เส้นทาง +0–20 bps & ดีเลย์สุ่ม 10%): Median SR = ${fmtNum(ex.noise_sharpe_p50, 2)} • P5 Worst SR = ${fmtNum(ex.noise_sharpe_p5, 2)} (Retention ${fmtNum(ex.noise_retention_pct, 1, "%")})`;
+    `Random Fill-Noise (${ex.n_noise_paths || 1000} เส้นทาง +0–20 bps & ดีเลย์สุ่ม 10%): Median SR = ${fmtNum(ex.noise_sharpe_p50, 2)} • P5 Worst SR = ${fmtNum(ex.noise_sharpe_p5, 2)} • P5 CAGR = ${fmtNum(ex.noise_cagr_p5, 1, "%")} • DD95 = ${fmtNum(ex.noise_mdd_p95, 1, "%")} (Retention ${fmtNum(ex.noise_retention_pct, 1, "%")})`;
 
   const cRows = ex.cost_ladder || [];
   $("rob-cost-table").innerHTML = cRows.length ? `
@@ -2508,15 +2573,20 @@ $("btn-run-robustness")?.addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "⏳ กำลังรัน Monte Carlo + Perturbation...";
   try {
+    const nMc = Number($("rob-mc-paths")?.value || 5000);
+    const nPerm = Number($("rob-n-perm")?.value || 1000);
+    const nNoise = nMc >= 10000 ? 2000 : 1000;
     const res = await apiFetch(`/api/strategies/${encodeURIComponent(sid)}/robustness`, {
       method: "POST",
       body: JSON.stringify({
         cost_bps: bt.cost_bps ?? 10,
         eval_start: bt.eval_start || "2012-01-03",
-        n_mc_paths: Number($("rob-mc-paths")?.value || 1000),
+        n_mc_paths: nMc,
+        n_perm: nPerm,
+        n_noise_paths: nNoise,
         avg_block_len: Number($("rob-block-len")?.value || 10),
         jitter_pct: Number($("rob-jitter-pct")?.value || 0.25),
-        n_param_samples: Number($("rob-param-samples")?.value || 16),
+        n_param_samples: Number($("rob-param-samples")?.value || 20),
       }),
     });
     if (res.cloud_snapshot) {
@@ -2577,6 +2647,10 @@ function renderRobustnessLeaderboard() {
   else if (fVal === "cliff") rows = rows.filter((r) => r.param_cliff_flag || ["D", "F"].includes(r.robustness_grade));
 
   if (sVal === "edge") rows.sort((a, b) => (a.alpha_p_value ?? 1) - (b.alpha_p_value ?? 1));
+  else if (sVal === "psr") rows.sort((a, b) => (b.psr_0_pct ?? -1) - (a.psr_0_pct ?? -1) || (b.smart_sharpe ?? -99) - (a.smart_sharpe ?? -99));
+  else if (sVal === "omega") rows.sort((a, b) => (b.omega_ratio ?? -1) - (a.omega_ratio ?? -1));
+  else if (sVal === "sortino") rows.sort((a, b) => (b.sortino ?? -99) - (a.sortino ?? -99));
+  else if (sVal === "kelly") rows.sort((a, b) => (b.half_kelly_x ?? -1) - (a.half_kelly_x ?? -1));
   else if (sVal === "plateau") rows.sort((a, b) => (b.param_plateau_pct ?? -1) - (a.param_plateau_pct ?? -1));
   else if (sVal === "mc_dd") rows.sort((a, b) => (b.mc_dd_95_pct ?? -999) - (a.mc_dd_95_pct ?? -999));
   else if (sVal === "delay") rows.sort((a, b) => (b.delay_t2_retention_pct ?? -1) - (a.delay_t2_retention_pct ?? -1));
@@ -2596,6 +2670,8 @@ function renderRobustnessLeaderboard() {
         <td class="num">${fmtNum(r.mc_cagr_p50, 1, "%")} / <span class="${(r.mc_cagr_p5 ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtNum(r.mc_cagr_p5, 1, "%")}</span></td>
         <td class="num text-rose">${fmtNum(r.mc_dd_95_pct, 1, "%")}</td>
         <td class="num"><span class="${(r.alpha_p_value ?? 1) <= 0.10 ? "text-emerald" : "text-amber"}">${fmtNum(r.alpha_p_value, 3)}</span> / ${fmtNum(r.timing_p_value, 3)}</td>
+        <td class="num"><span class="${(r.psr_0_pct ?? 0) >= 95 ? "text-emerald" : "text-amber"}">${fmtNum(r.psr_0_pct, 1, "%")}</span> / ${fmtNum(r.smart_sharpe, 2)}</td>
+        <td class="num">${fmtNum(r.omega_ratio, 2)} / <span class="text-rose">${fmtNum(r.cvar_95_daily_pct, 2, "%")}</span> / <span class="text-cyan">${fmtNum(r.half_kelly_x, 2)}x</span></td>
         <td class="num">${pTxt}</td>
         <td class="num ${(r.delay_t2_retention_pct ?? 0) >= 75 ? "text-cyan" : "text-amber"}">${fmtNum(r.delay_t2_retention_pct, 0, "%")}</td>
         <td class="num ${(r.min_jackknife_sharpe ?? 0) >= 0.35 ? "text-emerald" : "text-rose"}">${fmtNum(r.min_jackknife_sharpe, 2)}${r.one_hit_wonder_flag ? " ⚠" : ""}</td>
@@ -2616,7 +2692,7 @@ $("btn-rob-run-all")?.addEventListener("click", async () => {
   try {
     const res = await apiFetch("/api/robustness/run-all", {
       method: "POST",
-      body: JSON.stringify({ n_mc_paths: 800, n_perm: 400, n_param_samples: 10, jitter_pct: 0.25 }),
+      body: JSON.stringify({ n_mc_paths: 5000, n_perm: 1000, n_noise_paths: 1000, n_param_samples: 14, jitter_pct: 0.25 }),
     });
     STATE.robustnessLeaderboard = res;
     renderRobustnessLeaderboard();

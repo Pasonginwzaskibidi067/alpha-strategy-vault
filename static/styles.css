@@ -1309,6 +1309,48 @@ html, body {
   height: 270px;
   width: 100%;
 }
+.rob-quant-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rob-quant-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.rob-quant-card h4 {
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--text-main);
+}
+.rob-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rob-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.14);
+}
+.rob-kv-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.rob-kv-label {
+  color: var(--text-muted);
+}
+.rob-kv-val {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-align: right;
+}
 .badge-rob {
   border: 1px solid transparent;
   font-weight: 600;
@@ -3360,6 +3402,9 @@ html, body {
   }
 
   /* Bottom-Sheet Modals */
+  .rob-quant-grid {
+    grid-template-columns: 1fr;
+  }
   .modal-backdrop {
     padding: 0;
     align-items: flex-end;

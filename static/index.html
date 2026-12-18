@@ -278,6 +278,10 @@
               <select id="rob-lb-sort" class="select-input">
                 <option value="score">เรียงตาม Robustness Score</option>
                 <option value="edge">เรียงตาม Edge Alpha p-value</option>
+                <option value="psr">เรียงตาม PSR (SR&gt;0) &amp; Smart SR</option>
+                <option value="omega">เรียงตาม Omega Ratio</option>
+                <option value="sortino">เรียงตาม Sortino Ratio</option>
+                <option value="kelly">เรียงตาม Half-Kelly Leverage</option>
                 <option value="plateau">เรียงตาม Param Plateau %</option>
                 <option value="mc_dd">เรียงตาม MC DD 95% (เบาสุดก่อน)</option>
                 <option value="delay">เรียงตาม T+2 Delay Retention</option>
@@ -297,6 +301,8 @@
                   <th class="num">MC P50 / P5 CAGR</th>
                   <th class="num">MC DD 95%</th>
                   <th class="num">Edge p / Timing p</th>
+                  <th class="num">PSR / Smart SR</th>
+                  <th class="num">Omega / CVaR95 / Kelly½</th>
                   <th class="num">Param Retain / Plateau</th>
                   <th class="num">T+2 Delay%</th>
                   <th class="num">Jackknife Min SR</th>
@@ -2398,9 +2404,20 @@
               <label class="rob-ctrl-item">
                 <span>MC Paths</span>
                 <select id="rob-mc-paths" class="select-input">
-                  <option value="500">500 เส้นทาง</option>
-                  <option value="1000" selected>1,000 เส้นทาง</option>
-                  <option value="2000">2,000 เส้นทาง</option>
+                  <option value="1000">1,000 เส้นทาง</option>
+                  <option value="2500">2,500 เส้นทาง</option>
+                  <option value="5000" selected>5,000 เส้นทาง</option>
+                  <option value="10000">10,000 เส้นทาง</option>
+                  <option value="20000">20,000 เส้นทาง</option>
+                </select>
+              </label>
+              <label class="rob-ctrl-item">
+                <span>Edge Perms</span>
+                <select id="rob-n-perm" class="select-input">
+                  <option value="500">500 รอบ</option>
+                  <option value="1000" selected>1,000 รอบ</option>
+                  <option value="2000">2,000 รอบ</option>
+                  <option value="3000">3,000 รอบ</option>
                 </select>
               </label>
               <label class="rob-ctrl-item">
@@ -2409,22 +2426,27 @@
                   <option value="5">5 วัน</option>
                   <option value="10" selected>10 วัน</option>
                   <option value="20">20 วัน</option>
+                  <option value="30">30 วัน</option>
                 </select>
               </label>
               <label class="rob-ctrl-item">
                 <span>Param Jitter</span>
                 <select id="rob-jitter-pct" class="select-input">
+                  <option value="0.10">±10%</option>
                   <option value="0.15">±15%</option>
                   <option value="0.25" selected>±25%</option>
                   <option value="0.35">±35%</option>
+                  <option value="0.50">±50%</option>
                 </select>
               </label>
               <label class="rob-ctrl-item">
                 <span>Perturb Runs</span>
                 <select id="rob-param-samples" class="select-input">
-                  <option value="10">10 ชุด</option>
-                  <option value="16" selected>16 ชุด</option>
-                  <option value="24">24 ชุด</option>
+                  <option value="12">12 ชุด</option>
+                  <option value="20" selected>20 ชุด</option>
+                  <option value="32">32 ชุด</option>
+                  <option value="48">48 ชุด</option>
+                  <option value="64">64 ชุด</option>
                 </select>
               </label>
               <button type="button" class="btn btn-primary btn-sm" id="btn-run-robustness">🎲 รัน Monte Carlo &amp; Parameter Perturbation ใหม่</button>
@@ -2477,6 +2499,9 @@
             </div>
           </div>
 
+          <!-- Institutional Quant Tear-Sheet (35+ Metrics) -->
+          <div id="rob-quant-tearsheet" class="rob-quant-grid" style="margin-top: 14px;"></div>
+
           <!-- Parameter Sensitivity & Perturbation Samples Tables -->
           <div class="two-col-grid" style="margin-top: 14px;">
             <div class="subcard">
@@ -2503,7 +2528,7 @@
               <div id="rob-noise-summary" class="kpi-sub" style="margin-top: 6px;"></div>
             </div>
             <div class="subcard">
-              <h4 style="margin-bottom: 8px;">💸 Slippage &amp; Fee Stress Ladder (0–50 bps)</h4>
+              <h4 style="margin-bottom: 8px;">💸 Slippage &amp; Fee Stress Ladder (0–100 bps)</h4>
               <div class="table-wrap">
                 <table class="data-table compact" id="rob-cost-table"></table>
               </div>

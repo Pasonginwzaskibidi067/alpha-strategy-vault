@@ -1607,45 +1607,77 @@ class WebAPITests(AsyncHTTPTestCase):
                 self.assertLessEqual(fan["p50"][i], fan["p75"][i] + 1e-6)
                 self.assertLessEqual(fan["p75"][i], fan["p95"][i] + 1e-6)
 
-            # Edge permutation test
+            # Quant tear-sheet & enhanced MC tail metrics
+            qm = res["quant_metrics"]
+            self.assertTrue(qm["computed"])
+            for k in (
+                "sortino", "calmar", "omega_ratio", "gain_to_pain",
+                "tail_ratio", "var_95_daily_pct", "cvar_95_daily_pct",
+                "cornish_fisher_var_95_pct", "ulcer_index", "martin_ratio",
+                "half_kelly_x", "up_capture_pct", "down_capture_pct", "information_ratio",
+            ):
+                self.assertIn(k, qm)
+                self.assertTrue(math.isfinite(qm[k]))
+
+            mc = res["mc_paths"]
+            self.assertIn("mc_underwater_p95_days", mc)
+            self.assertIn("prob_cagr_gt_10_pct", mc)
+            self.assertIn("prob_ruin_15_pct", mc)
+            self.assertIn("sortino_p50", mc)
+
+            # Edge permutation test + PSR / Smart Sharpe / MinTRL
             ed = res["edge_test"]
             self.assertGreater(ed["alpha_p_value"], 0.0)
             self.assertLessEqual(ed["alpha_p_value"], 1.0)
             self.assertGreater(ed["timing_p_value"], 0.0)
             self.assertLessEqual(ed["timing_p_value"], 1.0)
             self.assertIn(ed["edge_class"], {"TIMING_AND_ALPHA", "RISK_PREMIUM_EDGE", "TIMING_ONLY", "NO_EDGE"})
+            self.assertIn("psr_0_pct", ed)
+            self.assertIn("smart_sharpe", ed)
+            self.assertIn("min_trl_years", ed)
+            self.assertGreaterEqual(ed["sign_perm_count"], 1000)
 
-            # Parameter perturbation
+            # Parameter perturbation + dispersion metrics
             pp = res["param_perturbation"]
             self.assertTrue(pp["computed"])
             self.assertGreaterEqual(pp["n_samples"], 5)
             self.assertTrue(math.isfinite(pp["sharpe_retention_pct"]))
             self.assertTrue(math.isfinite(pp["pct_retain_70"]))
+            self.assertIn("param_cv", pp)
+            self.assertIn("sharpe_iqr", pp)
             self.assertGreaterEqual(len(pp["per_param_sensitivity"]), 1)
 
-            # Execution stress & crisis stability
+            # Execution stress, 7 cost tiers, outlier/vol-shock stress & crisis stability
             ex = res["execution_stress"]
             self.assertEqual(len(ex["delay_ladder"]), 4)
-            self.assertEqual(len(ex["cost_ladder"]), 5)
+            self.assertEqual(len(ex["cost_ladder"]), 7)
+            self.assertIn("outlier_stress", ex)
+            self.assertIn("ex_best_5d_sharpe", ex["outlier_stress"])
+            self.assertIn("vol_shock_20x_mdd_pct", ex["outlier_stress"])
             rg = res["regime_stability"]
             self.assertGreaterEqual(len(rg["crises"]), 3)
             self.assertIn("min_jackknife_sharpe", rg)
 
-        # HTTP endpoints
+        # HTTP endpoints (institutional 2000 paths / 500 perms test)
         r_lb = self.fetch("/api/robustness/leaderboard", request_timeout=60)
         self.assertEqual(r_lb.code, 200)
         lb_data = json.loads(r_lb.body.decode("utf-8"))
         self.assertIn("items", lb_data)
         self.assertGreaterEqual(len(lb_data["items"]), 50)
+        self.assertIn("psr_0_pct", lb_data["items"][0])
+        self.assertIn("omega_ratio", lb_data["items"][0])
 
         r_post = self.fetch(
             "/api/strategies/tsmom/robustness",
             method="POST",
-            body=json.dumps({"n_mc_paths": 300, "n_perm": 150, "n_param_samples": 8, "jitter_pct": 0.25}),
-            request_timeout=120,
+            body=json.dumps({"n_mc_paths": 2000, "n_perm": 500, "n_noise_paths": 500, "n_param_samples": 10, "jitter_pct": 0.25}),
+            request_timeout=180,
         )
         self.assertEqual(r_post.code, 200)
         post_data = json.loads(r_post.body.decode("utf-8"))
+        self.assertEqual(post_data["mc_paths"]["n_paths"], 2000)
+        self.assertEqual(post_data["edge_test"]["n_perm"], 500)
+        self.assertTrue(post_data["quant_metrics"]["computed"])
         self.assertTrue(post_data["param_perturbation"]["computed"])
 
         r_det = self.fetch("/api/strategies/tsmom", request_timeout=60)

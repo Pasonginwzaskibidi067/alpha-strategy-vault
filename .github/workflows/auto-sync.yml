@@ -41,7 +41,7 @@ jobs:
 
       - name: Run 5-Pillar Monte Carlo & Parameter Perturbation Robustness Lab
         run: |
-          python -u robustness_lab.py --all --samples 8 --mc-paths 600 --perm 300 --workers 4
+          python -u robustness_lab.py --all --mc-paths 5000 --perm 1000 --noise-paths 1000 --samples 12 --workers 4
 
       - name: Build Vercel JSON snapshots
         run: |
