@@ -4054,6 +4054,73 @@ html, body {
   }
 }
 
+/* Alpha Regeneration & Self-Healing Replacement Engine */
+.regen-hero-card {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, var(--card) 26%);
+  border-color: rgba(16, 185, 129, 0.36);
+}
+.regen-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.regen-chip {
+  font-size: 11.5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.09);
+  color: #fecdd3;
+  cursor: pointer;
+}
+.regen-chip.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: var(--emerald);
+  color: #ecfdf5;
+  font-weight: 600;
+}
+.regen-rec-banner {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-left: 3px solid var(--emerald);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+.regen-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.regen-stage-card {
+  min-width: 0;
+}
+.regen-item-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.regen-item-card:last-child {
+  margin-bottom: 0;
+}
+.regen-params-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+@media (max-width: 1120px) {
+  .regen-stage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-height: 540px) and (max-width: 740px) {
   .brand-wrap > div {
     display: none;

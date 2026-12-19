@@ -1742,6 +1742,93 @@ class WebAPITests(AsyncHTTPTestCase):
         self.assertIn("summary", nw_data)
         self.assertIn("items", nw_data)
 
+    def test_32_alpha_regeneration_and_auto_replace(self) -> None:
+        import pandas as pd
+        import alpha_regen
+        import database as db
+        from data_loader import get_prices
+        from strategies import STRATEGIES, run_custom_template
+
+        # 1. Zero look-ahead check for new adaptive_regen_shield template
+        univ = ["SPY", "QQQ", "EFA", "TLT", "GLD", "SHY"]
+        px = get_prices(univ)
+        cutoff = pd.Timestamp("2022-06-30")
+        pert = px.copy()
+        mask = pert.index > cutoff
+        pert.loc[mask, :] = pert.loc[mask, :] * 1.45 + 5.0
+        cfg = {"fast_days": 126, "slow_days": 252, "trend_sma": 180, "top_k": 3, "target_vol": 0.12}
+        w1 = run_custom_template("adaptive_regen_shield", px, univ[:-1], cfg)
+        w2 = run_custom_template("adaptive_regen_shield", pert, univ[:-1], cfg)
+        max_diff = float((w1.loc[:cutoff] - w2.loc[:cutoff]).abs().max().max())
+        self.assertLessEqual(max_diff, 1e-10)
+
+        # 2. Direct 3-Stage Diagnosis & Self-Healing Simulation
+        gtaa_cols = list(dict.fromkeys(STRATEGIES["gtaa"]["universe"] + ["SPY", "SHY"]))
+        plan = alpha_regen.diagnose_strategy_regen("gtaa", prices=px if set(gtaa_cols).issubset(px.columns) else None, deep=True, max_candidates=6)
+        self.assertIn(plan["primary_action"], {"RECALIBRATE", "REPLACE", "SYNTHESIZE", "KEEP"})
+        self.assertGreaterEqual(len(plan["stage2_replacements"]), 2)
+        self.assertGreaterEqual(len(plan["stage3_challengers"]), 3)
+        self.assertIn("status", plan["stage1_recalibration"])
+
+        saved = db.get_all_backtest_results()
+        robs = db.get_all_robustness_results()
+        heal = alpha_regen.simulate_self_healing_portfolio(saved, rob_map=robs, cost_bps=10.0)
+        self.assertTrue(heal["computed"])
+        self.assertGreaterEqual(len(heal["curves"]["dates"]), 30)
+        self.assertIn("alpha_preserved", heal)
+
+        # 3. HTTP endpoints (+ clean apply_params -> revert_params roundtrip)
+        r_ov = self.fetch("/api/alpha-regen/overview", request_timeout=180)
+        self.assertEqual(r_ov.code, 200)
+        ov_data = json.loads(r_ov.body.decode("utf-8"))
+        self.assertIn("self_healing", ov_data)
+        self.assertIn("plans", ov_data)
+
+        r_diag = self.fetch(
+            "/api/alpha-regen/diagnose/gtaa",
+            method="POST",
+            body=json.dumps({"max_candidates": 6}),
+            request_timeout=120,
+        )
+        self.assertEqual(r_diag.code, 200)
+        diag_data = json.loads(r_diag.body.decode("utf-8"))
+        self.assertTrue(diag_data["deep_scanned"])
+        best_p = diag_data["stage1_recalibration"]["best_params"]
+
+        orig_bt = db.get_backtest_result("gtaa")
+        try:
+            r_ap = self.fetch(
+                "/api/alpha-regen/apply",
+                method="POST",
+                body=json.dumps({"action": "apply_params", "strategy_id": "gtaa", "params": best_p, "audit_robustness": False}),
+                request_timeout=120,
+            )
+            self.assertEqual(r_ap.code, 200)
+            ap_data = json.loads(r_ap.body.decode("utf-8"))
+            self.assertTrue(ap_data["applied"])
+            self.assertIsNotNone(db.get_strategy_param_override("gtaa"))
+        finally:
+            r_rv = self.fetch(
+                "/api/alpha-regen/apply",
+                method="POST",
+                body=json.dumps({"action": "revert_params", "strategy_id": "gtaa"}),
+                request_timeout=120,
+            )
+            self.assertEqual(r_rv.code, 200)
+            self.assertIsNone(db.get_strategy_param_override("gtaa"))
+            # Remove test audit log entries cleanly
+            conn = db.get_connection()
+            try:
+                with conn:
+                    conn.execute("DELETE FROM alpha_regen_history WHERE strategy_id = 'gtaa'")
+            finally:
+                conn.close()
+            if orig_bt:
+                db.save_backtest_result(
+                    "gtaa", orig_bt["passed"], orig_bt["grade"], orig_bt["score"], orig_bt["max_score"],
+                    orig_bt["metrics"], orig_bt["equity"], orig_bt["params"], orig_bt["cost_bps"], orig_bt["eval_start"],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

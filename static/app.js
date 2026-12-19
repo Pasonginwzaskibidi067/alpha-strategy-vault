@@ -85,6 +85,9 @@ const STATE = {
   pulseNewsData: null,
   pulseArenaIds: null,
   pulseArenaScale: "linear",
+  alphaRegen: null,
+  regenSelectedId: null,
+  regenActivePlan: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -297,6 +300,7 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (!STATE.mt5BotsReport) loadMT5BotsReport();
       else renderMT5BotsDashboard();
       if (!STATE.governance) loadGovernanceSummary();
+      if (!STATE.alphaRegen) loadAlphaRegenOverview();
       if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
         buildMultiStrategyPortfolio();
       }
@@ -1759,6 +1763,7 @@ async function triggerFullSync(rerunBacktests = false) {
     await Promise.all([
       loadCatalogPapers(),
       loadGovernanceSummary(),
+      loadAlphaRegenOverview(),
       loadRobustnessLeaderboard(),
       loadMetaStrategyReport(),
       loadAllWeatherReport(),
@@ -1995,6 +2000,32 @@ function renderModalFirewallAndDecay(backtest) {
   const bocpd = dec.bocpd || {};
   $("decay-sprt-chip").textContent =
     `SPRT: ${sprt.status || "MONITORING"} (LLR ${fmtNum(sprt.current_llr, 2)}) • BOCPD CP: ${fmtNum((bocpd.latest_cp_prob ?? 0) * 100, 1, "%")}`;
+
+  // Inline Alpha Regeneration Preview inside Modal Tab 5
+  const mBox = $("modal-regen-box");
+  const curSid = STATE.currentDetail?.meta?.id;
+  if (mBox && curSid) {
+    const plan = STATE.alphaRegen?.plans?.[curSid];
+    const tier = String(dec.tier || "GREEN").toUpperCase();
+    const topRep = plan?.stage2_replacements?.[0];
+    mBox.innerHTML = `
+      <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <h4>🧬 แผนกู้คืน Alpha &amp; ระบบทดแทนอัตโนมัติ (Alpha Regeneration)</h4>
+          <p class="panel-sub" style="font-size:12px;">
+            ${plan ? _escHtml(plan.primary_headline_th) : (tier === "GREEN" ? "กลยุทธ์ยังอยู่ในโซน GREEN ปกติ — สามารถกดสแกนเชิงลึกเพื่อหาคู่แข่งที่ดีกว่าได้" : "กดปุ่มด้านขวาเพื่อเปิดศูนย์กู้คืน Alpha และสแกน 3 ขั้นตอน (Re-Calibrate + Replace + Synthesize)")}
+          </p>
+        </div>
+        <button type="button" class="btn btn-primary btn-xs" onclick="jumpToAlphaRegen('${_escHtml(curSid)}')">🧬 เปิดในศูนย์กู้คืน Alpha →</button>
+      </div>
+      ${topRep ? `
+        <div class="regen-rec-banner" style="margin-top:8px;font-size:12px;">
+          ตัวแทนแนะนำอันดับ 1: <strong>${_escHtml(topRep.name_en)}</strong> (${topRep.tier} • Rob ${topRep.rob_grade} ${fmtNum(topRep.rob_score, 0)}) —
+          OOS SR ${fmtNum(topRep.oos_sharpe, 2)} (<span class="text-emerald">${fmtSigned(topRep.delta_oos_sharpe, 2)}</span>) • Corr ${fmtSigned(topRep.corr_with_old, 2)}
+        </div>
+      ` : ""}
+    `;
+  }
 }
 
 function renderCusumBocpdChart(dec) {
@@ -3043,7 +3074,10 @@ function renderGovernanceDashboard() {
       <td class="num ${r.passed_dsr ? "text-emerald" : "text-amber"}">${fmtNum(r.dsr, 2)}</td>
       <td class="num text-rose">${fmtNum(r.dd_95_pct, 1, "%")}</td>
       <td class="num">${fmtNum(r.wfer, 2)}</td>
-      <td><button class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'firewall')">เจาะลึก →</button></td>
+      <td style="white-space:nowrap;">
+        ${(r.tier === "RED" || r.tier === "YELLOW") ? `<button class="btn btn-primary btn-xs" style="margin-right:4px;" onclick="jumpToAlphaRegen('${r.id}')">🧬 กู้คืน</button>` : ""}
+        <button class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'firewall')">เจาะลึก →</button>
+      </td>
     </tr>
   `).join("");
 }
@@ -4327,6 +4361,7 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
       loadCatalogPapers(),
       loadSourcesOverview(),
       loadGovernanceSummary(),
+      loadAlphaRegenOverview(),
       loadRobustnessLeaderboard(),
       loadMetaStrategyReport(),
       loadAllWeatherReport(),
@@ -10681,3 +10716,412 @@ $("btn-arena-log")?.addEventListener("click", () => {
   $("btn-arena-linear")?.classList.remove("active");
   renderPulseArena();
 });
+
+// ===========================================================================
+// Alpha Regeneration & Self-Healing Replacement Engine Controller
+// ===========================================================================
+async function loadAlphaRegenOverview(force = false) {
+  try {
+    if ($("regen-status-badge") && !STATE.alphaRegen) {
+      $("regen-status-badge").textContent = "กำลังโหลดแผนกู้คืน...";
+    }
+    const qs = force ? "?refresh=1" : "";
+    const data = await apiFetch(`/api/alpha-regen/overview${qs}`);
+    STATE.alphaRegen = data;
+    if (!STATE.regenSelectedId) {
+      STATE.regenSelectedId = (data.red_ids || [])[0] || (data.yellow_ids || [])[0] || null;
+    }
+    renderAlphaRegenDashboard();
+  } catch (err) {
+    if ($("regen-status-badge")) $("regen-status-badge").textContent = `โหลดไม่สำเร็จ: ${err.message}`;
+  }
+}
+
+function renderAlphaRegenDashboard() {
+  const ar = STATE.alphaRegen;
+  if (!ar || !$("regen-kpi-grid")) return;
+  const sm = ar.summary || {};
+  const sh = ar.self_healing || {};
+  const ap = sh.alpha_preserved || {};
+
+  if ($("regen-status-badge")) {
+    $("regen-status-badge").textContent = `Deep Plans: ${sm.deep_plans_built || 0}/${sm.red_count || 0} RED • Overrides: ${sm.active_overrides_count || 0}`;
+  }
+  if ($("regen-overrides-chip")) {
+    $("regen-overrides-chip").textContent = `Active Overrides: ${sm.active_overrides_count || 0} • Events: ${sm.history_count || 0}`;
+  }
+
+  $("regen-kpi-grid").innerHTML = `
+    <div class="kpi-card gov-kpi-red-card">
+      <div class="kpi-label">🔴/🟡 กลยุทธ์ที่รอฟื้นฟู / ทดแทน</div>
+      <div class="kpi-value text-rose">${sm.red_count || 0} <span style="font-size:15px;color:var(--amber);">RED / ${sm.yellow_count || 0} YEL</span></div>
+      <div class="kpi-sub">Recalibrate OK: ${sm.recalibrate_ok_count || 0} • Challenger Wins: ${sm.challenger_win_count || 0}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">⚡ Self-Healing OOS Sharpe Gain</div>
+      <div class="kpi-value ${(ap.oos_sharpe_gain ?? 0) >= 0 ? "text-emerald" : "text-amber"}">${fmtSigned(ap.oos_sharpe_gain, 2)}</div>
+      <div class="kpi-sub">Full SR: ${fmtNum(sh.static_basket?.full?.sharpe, 2)} → ${fmtNum(sh.self_healing?.full?.sharpe, 2)} (${fmtSigned(ap.sharpe_gain, 2)})</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">🛡️ Self-Healing MaxDD Protection</div>
+      <div class="kpi-value text-cyan">${fmtNum(sh.self_healing?.full?.max_dd_pct, 1, "%")}</div>
+      <div class="kpi-sub">Static RED DD: ${fmtNum(sh.static_basket?.full?.max_dd_pct, 1, "%")} (Δ ${fmtSigned(ap.dd_saved_pct, 2, "%")})</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">🔁 จำนวนการสลับอัตโนมัติ (Causal)</div>
+      <div class="kpi-value text-indigo">${ap.n_switches || 0} <span style="font-size:14px;color:var(--text-muted);">ครั้ง</span></div>
+      <div class="kpi-sub">CAGR: ${fmtNum(sh.static_basket?.full?.cagr_pct, 1, "%")} → ${fmtNum(sh.self_healing?.full?.cagr_pct, 1, "%")}</div>
+    </div>
+  `;
+
+  if ($("regen-healing-chip")) {
+    $("regen-healing-chip").textContent = `${sh.n_slots || 0} Slots • OOS SR Δ ${fmtSigned(ap.oos_sharpe_gain, 2)}`;
+  }
+  const cv = sh.curves || {};
+  const healCh = getOrCreateChart("chart-regen-healing");
+  if (healCh && cv.dates?.length) {
+    healCh.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 }, data: ["Self-Healing Auto-Replace", "Static RED Basket", "SPY"] },
+      grid: { left: 48, right: 16, top: 30, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Self-Healing Auto-Replace", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#10b981" }, data: cv.healing_eq },
+        { name: "Static RED Basket", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#f43f5e", type: "dashed" }, data: cv.static_eq },
+        { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.3, color: "#94a3b8", type: "dotted" }, data: cv.spy_eq },
+      ],
+    }, true);
+  }
+
+  const sws = sh.switch_events || [];
+  if ($("regen-switches-chip")) $("regen-switches-chip").textContent = `${ap.n_switches || 0} Switches`;
+  if ($("regen-switches-table")) {
+    $("regen-switches-table").innerHTML = sws.length ? `
+      <thead><tr><th>วันที่</th><th>ออกจาก (Decaying)</th><th>สลับไป (Healthy)</th><th class="num">SR เดิม → ใหม่</th></tr></thead>
+      <tbody>
+        ${sws.slice(0, 18).map((ev) => `
+          <tr>
+            <td class="num" style="font-size:11px;">${_escHtml(ev.date)}</td>
+            <td class="text-rose" style="font-size:11px;">${_escHtml(String(ev.old_name || ev.old_id).slice(0, 22))}</td>
+            <td class="text-emerald" style="font-size:11px;">${_escHtml(String(ev.new_name || ev.new_id).slice(0, 22))}</td>
+            <td class="num" style="font-size:11px;">${fmtNum(ev.old_1y_sharpe, 2)} → ${fmtNum(ev.new_1y_sharpe, 2)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    ` : `<tbody><tr><td style="color:var(--text-muted);padding:12px;">ยังไม่พบการสลับในรอบจำลอง</td></tr></tbody>`;
+  }
+
+  // Populate strategy selector & quick RED chips
+  const allStrats = STATE.overview?.strategies || [];
+  const sel = $("regen-strategy-select");
+  if (sel) {
+    const redSet = new Set(ar.red_ids || []);
+    const yelSet = new Set(ar.yellow_ids || []);
+    const ordered = [...allStrats].sort((a, b) => {
+      const ra = redSet.has(a.id) ? 3 : (yelSet.has(a.id) ? 2 : 1);
+      const rb = redSet.has(b.id) ? 3 : (yelSet.has(b.id) ? 2 : 1);
+      return rb - ra || (a.oos_sharpe ?? 0) - (b.oos_sharpe ?? 0);
+    });
+    sel.innerHTML = ordered.map((s) => {
+      const tag = redSet.has(s.id) ? "🔴" : (yelSet.has(s.id) ? "🟡" : "🟢");
+      return `<option value="${_escHtml(s.id)}">${tag} ${_escHtml(s.name_en)} (${s.id})</option>`;
+    }).join("");
+    if (STATE.regenSelectedId) sel.value = STATE.regenSelectedId;
+  }
+
+  if ($("regen-red-chips")) {
+    $("regen-red-chips").innerHTML = (ar.red_ids || []).map((sid) => {
+      const p = ar.plans?.[sid];
+      const lbl = p?.name_en ? p.name_en.split("(")[0].trim().slice(0, 22) : sid;
+      const act = p?.primary_action === "RECALIBRATE" ? "🧪" : (p?.primary_action === "SYNTHESIZE" ? "🚀" : "🔄");
+      return `<button type="button" class="regen-chip ${sid === STATE.regenSelectedId ? "active" : ""}" data-rsid="${_escHtml(sid)}">${act} ${_escHtml(lbl)}</button>`;
+    }).join("");
+  }
+
+  const hist = ar.history || [];
+  if ($("regen-history-table")) {
+    $("regen-history-table").innerHTML = hist.length ? `
+      <thead><tr><th>เวลา</th><th>กลยุทธ์</th><th>การกระทำ</th><th>สรุปผล</th></tr></thead>
+      <tbody>
+        ${hist.map((h) => `
+          <tr>
+            <td class="num" style="font-size:11px;">${_escHtml(String(h.created_at || "").slice(0, 19).replace("T", " "))}</td>
+            <td><strong>${_escHtml(h.strategy_id)}</strong></td>
+            <td><span class="badge badge-branch" style="font-size:10px;">${_escHtml(h.action_type)}</span></td>
+            <td style="font-size:11.5px;">${_escHtml(h.summary_th)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    ` : `<tbody><tr><td style="color:var(--text-muted);padding:10px;">ยังไม่มีประวัติการบันทึกพารามิเตอร์ใหม่หรือบรรจุ Challenger — เลือกกลยุทธ์ด้านบนเพื่อเริ่มกู้คืนได้ทันที</td></tr></tbody>`;
+  }
+
+  if (STATE.regenSelectedId) {
+    renderRegenActivePlan(ar.plans?.[STATE.regenSelectedId] || STATE.regenActivePlan);
+  }
+}
+
+function renderRegenActivePlan(plan) {
+  STATE.regenActivePlan = plan || null;
+  if (!$("regen-recommendation-banner")) return;
+  if (!plan) {
+    $("regen-recommendation-banner").textContent = "กดปุ่ม '🧬 สแกน 3 ขั้นตอนสด' เพื่อค้นหาพารามิเตอร์ใหม่และผู้ท้าชิงรุ่นใหม่สำหรับกลยุทธ์นี้";
+    $("regen-stage1-body").innerHTML = "-";
+    $("regen-stage2-body").innerHTML = "-";
+    $("regen-stage3-body").innerHTML = "-";
+    $("btn-regen-apply-params")?.classList.add("hidden");
+    $("btn-regen-revert-params")?.classList.add("hidden");
+    return;
+  }
+
+  const cm = plan.current_metrics || {};
+  $("regen-recommendation-banner").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div>
+        <strong>${_escHtml(plan.name_en)}</strong> ${govPillHtml(plan.tier)}
+        ${plan.has_override ? `<span class="badge badge-ai" style="font-size:10px;">OVERRIDE ACTIVE</span>` : ""}
+        <div style="margin-top:3px;">${_escHtml(plan.primary_headline_th)}</div>
+      </div>
+      <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">
+        OOS SR: ${fmtNum(cm.oos_sharpe, 2)} • CUSUM: ${fmtNum(cm.cusum, 2)} • MDD: ${fmtNum(cm.max_dd_pct, 1, "%")}
+      </div>
+    </div>
+  `;
+
+  // Stage 1: Walk-Forward Re-Calibration
+  const s1 = plan.stage1_recalibration || {};
+  const hasS1 = s1.before_metrics && s1.after_metrics;
+  if (hasS1) {
+    const bm = s1.before_metrics;
+    const am = s1.after_metrics;
+    const dlt = s1.deltas || {};
+    const paramPills = Object.entries(s1.best_params || {}).map(([k, v]) =>
+      `<span class="regen-params-pill">${_escHtml(k)}=${_escHtml(v)}</span>`
+    ).join(" ");
+    $("regen-stage1-body").innerHTML = `
+      <div style="margin-bottom:6px;">
+        <span class="badge ${s1.status === "RECALIBRATE_OK" ? "badge-pass" : "badge-rescue"}">${_escHtml(s1.status)}</span>
+        <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">สแกน ${s1.candidates_tested || 0} ชุด</span>
+      </div>
+      <p style="margin:4px 0 8px;">${_escHtml(s1.verdict_th || "")}</p>
+      <table class="data-table compact" style="margin-bottom:6px;">
+        <thead><tr><th>ตัวชี้วัด</th><th class="num">เดิม</th><th class="num">ใหม่</th><th class="num">Δ</th></tr></thead>
+        <tbody>
+          <tr><td>OOS Sharpe</td><td class="num">${fmtNum(bm.oos_sharpe, 2)}</td><td class="num text-emerald">${fmtNum(am.oos_sharpe, 2)}</td><td class="num ${(dlt.oos_sharpe ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(dlt.oos_sharpe, 2)}</td></tr>
+          <tr><td>CAGR %</td><td class="num">${fmtNum(bm.cagr_pct, 1, "%")}</td><td class="num">${fmtNum(am.cagr_pct, 1, "%")}</td><td class="num">${fmtSigned(dlt.cagr_pct, 1, "%")}</td></tr>
+          <tr><td>CUSUM / Tier</td><td class="num">${fmtNum(bm.cusum, 2)} (${bm.tier})</td><td class="num">${fmtNum(am.cusum, 2)} (${am.tier})</td><td class="num">${fmtSigned(dlt.cusum, 2)}</td></tr>
+          <tr><td>WFER</td><td class="num">${fmtNum(bm.wfer, 2)}</td><td class="num">${fmtNum(am.wfer, 2)}</td><td class="num">${fmtSigned((am.wfer ?? 0) - (bm.wfer ?? 0), 2)}</td></tr>
+        </tbody>
+      </table>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;">${paramPills}</div>
+    `;
+    const eqCmp = s1.equity_comparison || {};
+    const cmpCh = getOrCreateChart("chart-regen-compare");
+    if (cmpCh && eqCmp.dates?.length) {
+      cmpCh.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, data: ["เดิม", "ใหม่ (Re-Cal)"] },
+        grid: { left: 40, right: 10, top: 24, bottom: 20 },
+        xAxis: { type: "category", data: eqCmp.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+        yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [
+          { name: "เดิม", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.5, type: "dashed" }, data: eqCmp.before_eq },
+          { name: "ใหม่ (Re-Cal)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, data: eqCmp.after_eq },
+        ],
+      }, true);
+    }
+    $("btn-regen-apply-params")?.classList.toggle("hidden", !s1.best_params);
+  } else {
+    $("regen-stage1-body").innerHTML = `<p style="color:var(--text-muted);">${_escHtml(s1.verdict_th || "รอการสแกน 3 ขั้นตอนสด")}</p>`;
+    $("btn-regen-apply-params")?.classList.add("hidden");
+  }
+  $("btn-regen-revert-params")?.classList.toggle("hidden", !plan.has_override);
+
+  // Stage 2: Drop-In Replacements
+  const reps = plan.stage2_replacements || [];
+  $("regen-stage2-body").innerHTML = reps.length ? reps.map((r) => `
+    <div class="regen-item-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <strong>${_escHtml(r.name_en)}</strong>
+        ${govPillHtml(r.tier)}
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin:2px 0 5px;">${_escHtml(r.reason_th)}</div>
+      <div style="font-family:var(--font-mono);font-size:11px;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <span class="text-emerald">OOS ${fmtNum(r.oos_sharpe, 2)}</span>
+        <span class="text-cyan">CAGR ${fmtNum(r.cagr_pct, 1, "%")}</span>
+        <span class="text-rose">MDD ${fmtNum(r.max_dd_pct, 1, "%")}</span>
+        <span>Corr ${fmtSigned(r.corr_with_old, 2)}</span>
+      </div>
+      <div class="inline-actions" style="flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-xs" onclick="swapRegenIntoHrp('${_escHtml(plan.strategy_id)}', '${_escHtml(r.id)}')">🔄 สลับเข้า HRP Factory</button>
+        <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${_escHtml(r.id)}', 'robustness')">เจาะลึก</button>
+      </div>
+    </div>
+  `).join("") : `<div style="color:var(--text-muted);">ไม่พบตัวแทนสุขภาพดีในตอนนี้</div>`;
+
+  // Stage 3: Next-Gen Synthesized Challengers
+  const chs = plan.stage3_challengers || [];
+  $("regen-stage3-body").innerHTML = chs.length ? chs.map((c, idx) => `
+    <div class="regen-item-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <strong>${_escHtml(c.name_en)}</strong>
+        <span class="badge ${c.beats_baseline ? "badge-pass" : "badge-branch"}" style="font-size:10px;">${c.beats_baseline ? "BEATS OLD" : c.tier}</span>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);margin:2px 0 5px;">${_escHtml(c.summary_th)}</div>
+      <div style="font-family:var(--font-mono);font-size:11px;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <span class="text-emerald">OOS ${fmtNum(c.oos_sharpe, 2)}</span>
+        <span class="text-cyan">CAGR ${fmtNum(c.cagr_pct, 1, "%")}</span>
+        <span class="text-rose">MDD ${fmtNum(c.max_dd_pct, 1, "%")}</span>
+      </div>
+      <button type="button" class="btn btn-outline btn-xs" onclick="promoteRegenChallenger('${_escHtml(plan.strategy_id)}', ${idx})">🚀 สร้าง &amp; บรรจุเข้า Strategy Stock</button>
+    </div>
+  `).join("") : `<div style="color:var(--text-muted);">กดปุ่ม '🧬 สแกน 3 ขั้นตอนสด' เพื่อสังเคราะห์สถาปัตยกรรมรุ่นใหม่บนสินทรัพย์ชุดเดียวกับตัวเดิม</div>`;
+
+  resizeVisibleCharts();
+}
+
+async function runDeepRegenScan(sid) {
+  if (!sid) return;
+  const btn = $("btn-regen-scan");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังสแกน 3 ขั้นตอน...";
+  }
+  try {
+    const plan = await apiFetch(`/api/alpha-regen/diagnose/${encodeURIComponent(sid)}`, {
+      method: "POST",
+      body: JSON.stringify({ max_candidates: 12 }),
+    });
+    if (STATE.alphaRegen) {
+      STATE.alphaRegen.plans = STATE.alphaRegen.plans || {};
+      STATE.alphaRegen.plans[sid] = plan;
+    }
+    STATE.regenSelectedId = sid;
+    renderRegenActivePlan(plan);
+    showToast(plan.cloud_snapshot ? "แสดงแผนกู้คืนจาก Cloud Snapshot ล่าสุด" : `สแกน 3 ขั้นตอนของ ${sid} เสร็จสิ้น: ${plan.primary_action}`);
+  } catch (err) {
+    showToast(`สแกน 3 ขั้นตอนไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🧬 สแกน 3 ขั้นตอนสด";
+    }
+  }
+}
+
+async function applyRegenParams() {
+  const plan = STATE.regenActivePlan;
+  const bestParams = plan?.stage1_recalibration?.best_params;
+  if (!plan || !bestParams) return;
+  const btn = $("btn-regen-apply-params");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังบันทึก & ตรวจ Robustness..."; }
+  try {
+    const res = await apiFetch("/api/alpha-regen/apply", {
+      method: "POST",
+      body: JSON.stringify({ action: "apply_params", strategy_id: plan.strategy_id, params: bestParams, reason_th: plan.stage1_recalibration?.verdict_th || "" }),
+    });
+    STATE.overview = res.overview;
+    STATE.governance = res.governance;
+    if (STATE.alphaRegen) {
+      STATE.alphaRegen.overrides = res.overrides;
+      STATE.alphaRegen.history = res.history;
+      STATE.alphaRegen.summary.active_overrides_count = Object.keys(res.overrides || {}).length;
+    }
+    renderOverview();
+    renderGovernanceDashboard();
+    await loadAlphaRegenOverview(true);
+    showToast(`บันทึกพารามิเตอร์ใหม่ให้ ${plan.strategy_id} และอัปเดตผลทดสอบแล้ว`);
+  } catch (err) {
+    showToast(`ไม่สามารถบันทึกได้: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "💾 บันทึกพารามิเตอร์ใหม่แทนตัวเก่า"; }
+  }
+}
+
+async function revertRegenParams() {
+  const plan = STATE.regenActivePlan;
+  if (!plan) return;
+  try {
+    const res = await apiFetch("/api/alpha-regen/apply", {
+      method: "POST",
+      body: JSON.stringify({ action: "revert_params", strategy_id: plan.strategy_id }),
+    });
+    STATE.overview = res.overview;
+    STATE.governance = res.governance;
+    renderOverview();
+    renderGovernanceDashboard();
+    await loadAlphaRegenOverview(true);
+    showToast(`คืนค่าตั้งต้น (Default) ให้ ${plan.strategy_id} เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast(`คืนค่าตั้งต้นไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+window.promoteRegenChallenger = async function promoteRegenChallenger(sid, idx) {
+  const ch = STATE.regenActivePlan?.stage3_challengers?.[idx];
+  if (!ch) return;
+  try {
+    const res = await apiFetch("/api/alpha-regen/apply", {
+      method: "POST",
+      body: JSON.stringify({ action: "promote_challenger", strategy_id: sid, challenger: ch }),
+    });
+    STATE.overview = res.overview;
+    STATE.governance = res.governance;
+    renderOverview();
+    renderGovernanceDashboard();
+    await loadAlphaRegenOverview(true);
+    showToast(`บรรจุกลยุทธ์รุ่นใหม่ ${ch.name_en} เข้าคลังเรียบร้อยแล้ว!`);
+  } catch (err) {
+    showToast(`บรรจุกลยุทธ์ใหม่ไม่สำเร็จ: ${err.message}`);
+  }
+};
+
+window.swapRegenIntoHrp = function swapRegenIntoHrp(oldId, newId) {
+  if (!STATE.factorySelectedIds) STATE.factorySelectedIds = new Set();
+  STATE.factorySelectedIds.delete(oldId);
+  STATE.factorySelectedIds.add(newId);
+  if (STATE.overview?.strategies) {
+    renderFactoryStrategySelector(STATE.overview.strategies);
+  }
+  buildMultiStrategyPortfolio();
+  $("hrp-builder-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  showToast(`สลับ ${oldId} → ${newId} เข้า HRP Factory และสร้างพอร์ตใหม่แล้ว`);
+};
+
+window.jumpToAlphaRegen = async function jumpToAlphaRegen(sid) {
+  $("strategy-modal")?.classList.add("hidden");
+  const factoryBtn = document.querySelector('.nav-tab[data-view="factory"]');
+  if (factoryBtn && !factoryBtn.classList.contains("active")) factoryBtn.click();
+  STATE.regenSelectedId = sid;
+  if (!STATE.alphaRegen) {
+    await loadAlphaRegenOverview(false);
+  } else {
+    renderAlphaRegenDashboard();
+  }
+  $("alpha-regen-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const existing = STATE.alphaRegen?.plans?.[sid];
+  if (!existing || !existing.deep_scanned) {
+    runDeepRegenScan(sid);
+  }
+};
+
+$("btn-regen-refresh")?.addEventListener("click", () => loadAlphaRegenOverview(true));
+$("regen-strategy-select")?.addEventListener("change", (e) => {
+  STATE.regenSelectedId = e.target.value;
+  document.querySelectorAll("#regen-red-chips .regen-chip").forEach((c) => c.classList.toggle("active", c.dataset.rsid === STATE.regenSelectedId));
+  renderRegenActivePlan(STATE.alphaRegen?.plans?.[STATE.regenSelectedId] || null);
+});
+$("regen-red-chips")?.addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-rsid]");
+  if (!chip) return;
+  const sid = chip.dataset.rsid;
+  STATE.regenSelectedId = sid;
+  if ($("regen-strategy-select")) $("regen-strategy-select").value = sid;
+  document.querySelectorAll("#regen-red-chips .regen-chip").forEach((c) => c.classList.toggle("active", c === chip));
+  renderRegenActivePlan(STATE.alphaRegen?.plans?.[sid] || null);
+});
+$("btn-regen-scan")?.addEventListener("click", () => runDeepRegenScan($("regen-strategy-select")?.value || STATE.regenSelectedId));
+$("btn-regen-apply-params")?.addEventListener("click", applyRegenParams);
+$("btn-regen-revert-params")?.addEventListener("click", revertRegenParams);

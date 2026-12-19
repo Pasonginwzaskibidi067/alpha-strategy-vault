@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 import all_weather
+import alpha_regen
 import app as web_app
 import clenow_adaptive
 import database as db
@@ -283,6 +284,16 @@ def build_all_snapshots() -> dict[str, Any]:
         include_news=True,
     )
     _write_json(SNAP_DIR / "market_pulse.json", pulse_snap)
+
+    print("[Snapshot] Building Alpha Regeneration & Self-Healing Replacement snapshot...")
+    regen_snap = alpha_regen.build_alpha_regen_overview(
+        prices=all_prices,
+        saved_backtests=saved_all,
+        rob_map=rob_map,
+        use_parallel=True,
+        batch_max_candidates=4,
+    )
+    _write_json(SNAP_DIR / "alpha_regen.json", regen_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

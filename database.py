@@ -162,6 +162,39 @@ def init_db() -> None:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS strategy_param_overrides (
+                    strategy_id TEXT PRIMARY KEY,
+                    params_json TEXT NOT NULL,
+                    reason_th TEXT,
+                    before_sharpe REAL,
+                    after_sharpe REAL,
+                    before_oos_sharpe REAL,
+                    after_oos_sharpe REAL,
+                    before_tier TEXT,
+                    after_tier TEXT,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS alpha_regen_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    strategy_id TEXT NOT NULL,
+                    action_type TEXT NOT NULL,
+                    target_id TEXT,
+                    summary_th TEXT NOT NULL,
+                    before_json TEXT,
+                    after_json TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_alpha_regen_history_sid ON alpha_regen_history(strategy_id)"
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS my_portfolios (
                     portfolio_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -1232,5 +1265,182 @@ def clear_my_portfolio_trades(portfolio_id: str | None = None) -> int:
             else:
                 cur = conn.execute("DELETE FROM my_portfolio_trades")
             return int(cur.rowcount)
+    finally:
+        conn.close()
+
+
+def save_strategy_param_override(
+    strategy_id: str,
+    params: dict[str, Any],
+    reason_th: str = "",
+    before_sharpe: Optional[float] = None,
+    after_sharpe: Optional[float] = None,
+    before_oos_sharpe: Optional[float] = None,
+    after_oos_sharpe: Optional[float] = None,
+    before_tier: Optional[str] = None,
+    after_tier: Optional[str] = None,
+) -> dict[str, Any]:
+    init_db()
+    now = _utc_now()
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO strategy_param_overrides (
+                    strategy_id, params_json, reason_th,
+                    before_sharpe, after_sharpe, before_oos_sharpe, after_oos_sharpe,
+                    before_tier, after_tier, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(strategy_id) DO UPDATE SET
+                    params_json = excluded.params_json,
+                    reason_th = excluded.reason_th,
+                    before_sharpe = excluded.before_sharpe,
+                    after_sharpe = excluded.after_sharpe,
+                    before_oos_sharpe = excluded.before_oos_sharpe,
+                    after_oos_sharpe = excluded.after_oos_sharpe,
+                    before_tier = excluded.before_tier,
+                    after_tier = excluded.after_tier,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    str(strategy_id),
+                    json.dumps(params),
+                    str(reason_th or ""),
+                    before_sharpe,
+                    after_sharpe,
+                    before_oos_sharpe,
+                    after_oos_sharpe,
+                    before_tier,
+                    after_tier,
+                    now,
+                ),
+            )
+        return get_strategy_param_override(strategy_id) or {}
+    finally:
+        conn.close()
+
+
+def get_strategy_param_override(strategy_id: str) -> Optional[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM strategy_param_overrides WHERE strategy_id = ?",
+            (str(strategy_id),),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "strategy_id": row["strategy_id"],
+            "params": json.loads(row["params_json"]),
+            "reason_th": row["reason_th"] or "",
+            "before_sharpe": row["before_sharpe"],
+            "after_sharpe": row["after_sharpe"],
+            "before_oos_sharpe": row["before_oos_sharpe"],
+            "after_oos_sharpe": row["after_oos_sharpe"],
+            "before_tier": row["before_tier"],
+            "after_tier": row["after_tier"],
+            "updated_at": row["updated_at"],
+        }
+    finally:
+        conn.close()
+
+
+def get_all_strategy_param_overrides() -> dict[str, dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM strategy_param_overrides ORDER BY updated_at DESC").fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            out[row["strategy_id"]] = {
+                "strategy_id": row["strategy_id"],
+                "params": json.loads(row["params_json"]),
+                "reason_th": row["reason_th"] or "",
+                "before_sharpe": row["before_sharpe"],
+                "after_sharpe": row["after_sharpe"],
+                "before_oos_sharpe": row["before_oos_sharpe"],
+                "after_oos_sharpe": row["after_oos_sharpe"],
+                "before_tier": row["before_tier"],
+                "after_tier": row["after_tier"],
+                "updated_at": row["updated_at"],
+            }
+        return out
+    finally:
+        conn.close()
+
+
+def delete_strategy_param_override(strategy_id: str) -> bool:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM strategy_param_overrides WHERE strategy_id = ?",
+                (str(strategy_id),),
+            )
+            return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def record_alpha_regen_event(
+    strategy_id: str,
+    action_type: str,
+    summary_th: str,
+    target_id: Optional[str] = None,
+    before_payload: Optional[dict[str, Any]] = None,
+    after_payload: Optional[dict[str, Any]] = None,
+) -> int:
+    init_db()
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO alpha_regen_history (
+                    strategy_id, action_type, target_id, summary_th,
+                    before_json, after_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(strategy_id),
+                    str(action_type),
+                    str(target_id) if target_id else None,
+                    str(summary_th or ""),
+                    json.dumps(before_payload) if before_payload is not None else None,
+                    json.dumps(after_payload) if after_payload is not None else None,
+                    _utc_now(),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def list_alpha_regen_history(limit: int = 50) -> list[dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM alpha_regen_history ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            out.append(
+                {
+                    "id": int(row["id"]),
+                    "strategy_id": row["strategy_id"],
+                    "action_type": row["action_type"],
+                    "target_id": row["target_id"],
+                    "summary_th": row["summary_th"],
+                    "before": json.loads(row["before_json"]) if row["before_json"] else None,
+                    "after": json.loads(row["after_json"]) if row["after_json"] else None,
+                    "created_at": row["created_at"],
+                }
+            )
+        return out
     finally:
         conn.close()

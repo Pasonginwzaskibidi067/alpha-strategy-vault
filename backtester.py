@@ -341,6 +341,7 @@ def run_all_backtests(
     all_ids = list(STRATEGIES.keys()) + [c["strategy_id"] for c in custom_list]
     summary_rows = []
 
+    overrides = db.get_all_strategy_param_overrides()
     for sid in all_ids:
         strat_prices = prices
         if sid not in STRATEGIES:
@@ -350,9 +351,11 @@ def run_all_backtests(
                 for t in c_spec.get("tickers", [])
             ):
                 strat_prices = get_prices(c_spec["tickers"] + [BENCHMARK_TICKER, RISK_FREE_TICKER])
+        override_rec = overrides.get(sid)
         res = run_strategy_backtest(
             sid,
             strat_prices,
+            params=override_rec["params"] if override_rec else None,
             cost_bps=cost_bps,
             eval_start=eval_start,
             oos_start=oos_start,

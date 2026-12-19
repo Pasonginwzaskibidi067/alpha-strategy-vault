@@ -83,6 +83,7 @@ _SNAPSHOT_ROUTES = {
     "/api/mt5-bots/report": "mt5_bots.json",
     "/api/portfolio-prices": "latest_prices.json",
     "/api/market-pulse": "market_pulse.json",
+    "/api/alpha-regen/overview": "alpha_regen.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
     "/api/papers/saved": "papers_saved.json",
@@ -1544,6 +1545,55 @@ class handler(BaseHTTPRequestHandler):
         if path == "/api/sources/schedule":
             st = dict(_load_snap("auto_sync_status.json") or {})
             self._send_json({"sync_settings": body, "auto_sync_status": st, "cloud_note": "Managed daily by GitHub Actions"})
+            return
+
+        if path.startswith("/api/alpha-regen/diagnose/"):
+            sid = unquote(path[len("/api/alpha-regen/diagnose/") :].strip("/"))
+            regen = _load_snap("alpha_regen.json") or {}
+            plan = (regen.get("plans") or {}).get(sid)
+            if plan:
+                self._send_json({**plan, "cloud_snapshot": True})
+                return
+            gov = _load_snap("governance_summary.json") or {}
+            row = next((r for r in (gov.get("strategies") or []) if r.get("id") == sid), None)
+            if not row:
+                self._send_json({"error": f"Strategy '{sid}' not found in snapshot"}, status=404)
+                return
+            self._send_json(
+                {
+                    "strategy_id": sid,
+                    "name_en": row.get("name_en", sid),
+                    "name_th": row.get("name_th", sid),
+                    "branch_id": row.get("branch_id", ""),
+                    "tier": row.get("tier", "GREEN"),
+                    "deep_scanned": False,
+                    "cloud_snapshot": True,
+                    "current_metrics": {
+                        "sharpe": row.get("sharpe"),
+                        "oos_sharpe": row.get("oos_sharpe"),
+                        "cagr_pct": row.get("cagr_pct"),
+                        "max_dd_pct": row.get("max_drawdown_pct"),
+                        "cusum": row.get("current_cusum"),
+                        "sprt_status": row.get("sprt_status", "MONITORING"),
+                        "params": {},
+                    },
+                    "primary_action": "KEEP",
+                    "primary_headline_th": "โหมด Cloud Snapshot — รันสแกนจูนพารามิเตอร์สดได้บนเครื่อง Local (python app.py)",
+                    "stage1_recalibration": {"status": "CLOUD_SNAPSHOT", "candidates_tested": 0, "verdict_th": "รันสแกนสดบนเครื่อง Local เพื่อจูนพารามิเตอร์ Walk-Forward"},
+                    "stage2_replacements": [],
+                    "stage3_challengers": [],
+                }
+            )
+            return
+
+        if path == "/api/alpha-regen/apply":
+            self._send_json(
+                {
+                    "error": "โหมด Cloud Free (Vercel) แสดงผลแผนกู้คืน Alpha ล่าสุด • สามารถกดสลับกลยุทธ์ทดแทนเข้า HRP Factory ได้ทันที หรือรัน python app.py บน Local เพื่อบันทึกพารามิเตอร์ใหม่/สร้างกลยุทธ์ Challenger ถาวร",
+                    "cloud_readonly": True,
+                },
+                status=501,
+            )
             return
 
         if path.startswith("/api/strategies/") and path.endswith("/robustness"):

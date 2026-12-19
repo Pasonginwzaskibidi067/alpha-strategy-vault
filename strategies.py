@@ -2881,6 +2881,20 @@ CUSTOM_TEMPLATES = [
             {"key": "max_gross", "label": "Max Gross Exposure", "type": "float", "min": 0.80, "max": 2.00, "step": 0.10},
         ],
     },
+    {
+        "id": "adaptive_regen_shield",
+        "name_th": "Adaptive Momentum + Vol-Target + SMA Trend-Shield (Regen Next-Gen)",
+        "branch_id": "multi_asset",
+        "default_tickers": ["SPY", "QQQ", "EFA", "TLT", "GLD"],
+        "default_params": {"fast_days": 126, "slow_days": 252, "trend_sma": 180, "top_k": 3, "target_vol": 0.12},
+        "param_schema": [
+            {"key": "fast_days", "label": "Fast Mom (วัน)", "type": "int", "min": 42, "max": 189, "step": 21},
+            {"key": "slow_days", "label": "Slow Mom (วัน)", "type": "int", "min": 126, "max": 294, "step": 21},
+            {"key": "trend_sma", "label": "SMA Trend-Shield (วัน)", "type": "int", "min": 100, "max": 260, "step": 20},
+            {"key": "top_k", "label": "Top-K Risk Assets", "type": "int", "min": 1, "max": 6, "step": 1},
+            {"key": "target_vol", "label": "Target Volatility", "type": "float", "min": 0.06, "max": 0.22, "step": 0.02},
+        ],
+    },
 ]
 
 
@@ -3043,6 +3057,76 @@ def run_custom_template(
             for a in clean:
                 w.iloc[i, w.columns.get_loc(a)] = float(cur[a])
             w.iloc[i, w.columns.get_loc("SHY")] = 1.0
+        return w
+
+    if template_id == "adaptive_regen_shield":
+        fast_d = max(21, int(params.get("fast_days", 126)))
+        slow_d = max(fast_d + 21, int(params.get("slow_days", 252)))
+        trend_sma = max(40, int(params.get("trend_sma", 180)))
+        top_k = max(1, min(int(params.get("top_k", 3)), len(clean)))
+        target_vol = float(params.get("target_vol", 0.12))
+
+        rets = prices[clean].pct_change(fill_method=None)
+        ann_vol60 = rets.rolling(60, min_periods=20).std() * math.sqrt(252.0)
+        ret_fast = prices[clean] / prices[clean].shift(fast_d) - 1.0
+        ret_slow = prices[clean] / prices[clean].shift(slow_d) - 1.0
+        sma_trend = prices[clean].rolling(trend_sma, min_periods=min(60, trend_sma)).mean()
+        if "SHY" in prices.columns:
+            shy_slow = prices["SHY"] / prices["SHY"].shift(slow_d) - 1.0
+        else:
+            shy_slow = pd.Series(0.0, index=prices.index, dtype=float)
+
+        w = _init_weights(prices, clean)
+        mask = _month_end_mask(prices.index)
+        cur = pd.Series(0.0, index=w.columns)
+        cur["SHY"] = 1.0
+        warm = max(slow_d, trend_sma, 60)
+
+        for i in range(len(prices)):
+            if i >= warm and mask[i]:
+                cur[:] = 0.0
+                rf_v = shy_slow.iloc[i]
+                rf_val = float(rf_v) if pd.notna(rf_v) else 0.0
+                scored: list[tuple[float, str, float]] = []
+                for a in clean:
+                    px_v = prices[a].iloc[i]
+                    sm_v = sma_trend[a].iloc[i]
+                    rf1 = ret_fast[a].iloc[i]
+                    rs1 = ret_slow[a].iloc[i]
+                    vv = ann_vol60[a].iloc[i]
+                    if (
+                        pd.notna(px_v)
+                        and pd.notna(sm_v)
+                        and pd.notna(rf1)
+                        and pd.notna(rs1)
+                        and pd.notna(vv)
+                        and float(vv) > 1e-4
+                        and float(px_v) > float(sm_v)
+                        and float(rs1) > rf_val
+                    ):
+                        comp_mom = (0.5 * (float(rf1) + float(rs1))) / float(vv)
+                        if comp_mom > 0.0:
+                            scored.append((comp_mom, a, float(vv)))
+                scored.sort(key=lambda x: x[0], reverse=True)
+                picked = scored[:top_k]
+                if picked:
+                    inv_vols = [1.0 / max(vv, 0.03) for _, _, vv in picked]
+                    inv_sum = sum(inv_vols)
+                    port_raw = pd.Series(0.0, index=clean)
+                    for (_, a, vv), iv in zip(picked, inv_vols):
+                        # Blend inverse-vol weight with per-asset target-vol cap
+                        w_iv = iv / inv_sum if inv_sum > 0 else (1.0 / len(picked))
+                        w_vt = (target_vol / vv) / len(picked)
+                        port_raw[a] = min(0.50, 0.5 * (w_iv + w_vt))
+                    tot = float(port_raw.sum())
+                    if tot > 1.0:
+                        port_raw = port_raw / tot
+                    for a in clean:
+                        cur[a] = float(port_raw[a])
+                    cur["SHY"] = max(0.0, 1.0 - float(port_raw.sum()))
+                else:
+                    cur["SHY"] = 1.0
+            w.iloc[i] = cur
         return w
 
     raise ValueError(f"Unknown template_id: {template_id}")

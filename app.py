@@ -46,6 +46,7 @@ from config import (
 from data_loader import get_data_info, get_live_usdthb_rate, get_prices
 from metrics import classify_risk_profile, compute_period_metrics, downsample_series, sanitize_json
 import all_weather
+import alpha_regen
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -75,6 +76,7 @@ _TRACKER_CACHE: dict[str, Any] = {}
 _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 _MT5_BOTS_CACHE: dict[str, Any] = {}
 _MARKET_PULSE_CACHE: dict[str, Any] = {}
+_ALPHA_REGEN_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -89,6 +91,7 @@ def _invalidate_report_caches() -> None:
     _EXNESS_PLANNER_CACHE.clear()
     _MT5_BOTS_CACHE.clear()
     _MARKET_PULSE_CACHE.clear()
+    _ALPHA_REGEN_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -2259,6 +2262,233 @@ class MarketPulseNewsHandler(BaseAPIHandler):
         self.write_json(res)
 
 
+class AlphaRegenOverviewHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        cached = _ALPHA_REGEN_CACHE.get("default")
+        if not force and cached and (time.time() - cached[0]) < 1800.0:
+            self.write_json(cached[1])
+            return
+        if not force:
+            disk = alpha_regen.load_cached_overview()
+            if disk is not None:
+                _ALPHA_REGEN_CACHE["default"] = (time.time(), disk)
+                self.write_json(disk)
+                return
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            rep = alpha_regen.build_alpha_regen_overview(use_parallel=True, batch_max_candidates=4)
+            _ALPHA_REGEN_CACHE["default"] = (time.time(), rep)
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class AlphaRegenDiagnoseHandler(BaseAPIHandler):
+    async def post(self, strategy_id: str) -> None:
+        sid = unquote(strategy_id)
+        if not get_strategy_metadata(sid):
+            self.write_json({"error": f"Strategy '{sid}' not found"}, status=404)
+            return
+        body = self.parse_json_body()
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+        max_candidates = int(body.get("max_candidates", 12))
+
+        loop = asyncio.get_running_loop()
+        try:
+            plan = await loop.run_in_executor(
+                EXECUTOR,
+                lambda: alpha_regen.diagnose_strategy_regen(
+                    sid,
+                    deep=True,
+                    cost_bps=cost_bps,
+                    eval_start=eval_start,
+                    max_candidates=max_candidates,
+                ),
+            )
+            if "default" in _ALPHA_REGEN_CACHE:
+                _ALPHA_REGEN_CACHE["default"][1].setdefault("plans", {})[sid] = plan
+            self.write_json(plan)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class AlphaRegenApplyHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        action = str(body.get("action", "")).strip()
+        sid = str(body.get("strategy_id", "")).strip()
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        eval_start = str(body.get("eval_start", DEFAULT_EVAL_START))
+
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            meta = get_strategy_metadata(sid)
+            if not meta and action != "promote_challenger":
+                raise ValueError(f"Strategy '{sid}' not found")
+
+            if action == "apply_params":
+                new_params = body.get("params")
+                if not isinstance(new_params, dict) or not new_params:
+                    raise ValueError("params dict is required")
+                old_bt = db.get_backtest_result(sid) or {}
+                old_m = old_bt.get("metrics") or {}
+                req = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+                prices = get_prices(req)
+                res = run_strategy_backtest(
+                    sid, prices, params=new_params, cost_bps=cost_bps, eval_start=eval_start, trial_source="alpha_regen_apply"
+                )
+                ev = res["evaluation"]
+                new_m = res["metrics"]
+                db.save_strategy_param_override(
+                    strategy_id=sid,
+                    params=res["params"],
+                    reason_th=str(body.get("reason_th") or "Walk-Forward Alpha Regeneration Re-Calibration"),
+                    before_sharpe=(old_m.get("full") or {}).get("sharpe"),
+                    after_sharpe=(new_m.get("full") or {}).get("sharpe"),
+                    before_oos_sharpe=(old_m.get("out_of_sample") or {}).get("sharpe"),
+                    after_oos_sharpe=(new_m.get("out_of_sample") or {}).get("sharpe"),
+                    before_tier=(old_m.get("alpha_decay") or {}).get("tier"),
+                    after_tier=(new_m.get("alpha_decay") or {}).get("tier"),
+                )
+                db.save_backtest_result(
+                    sid, ev["passed"], ev["grade"], ev["score"], ev["max_score"],
+                    new_m, res["equity"], res["params"], res["cost_bps"], res["eval_start"],
+                )
+                if bool(body.get("audit_robustness", True)):
+                    try:
+                        rob = robustness_lab.run_full_robustness_audit(
+                            sid, prices, params=res["params"], cost_bps=cost_bps, eval_start=eval_start,
+                            n_mc_paths=2000, n_perm=500, n_noise_paths=500, n_param_samples=12,
+                        )
+                        db.save_robustness_result(
+                            sid,
+                            float(rob["summary"]["score"]),
+                            str(rob["summary"]["grade"]),
+                            rob,
+                            cost_bps=cost_bps,
+                            eval_start=eval_start,
+                        )
+                    except Exception:
+                        pass
+                db.record_alpha_regen_event(
+                    strategy_id=sid,
+                    action_type="apply_params",
+                    target_id=sid,
+                    summary_th=f"ปรับพารามิเตอร์ {meta['name_en']}: OOS SR {(old_m.get('out_of_sample') or {}).get('sharpe')} → {(new_m.get('out_of_sample') or {}).get('sharpe')}",
+                    before_payload={"params": old_bt.get("params"), "oos_sharpe": (old_m.get("out_of_sample") or {}).get("sharpe"), "tier": (old_m.get("alpha_decay") or {}).get("tier")},
+                    after_payload={"params": res["params"], "oos_sharpe": (new_m.get("out_of_sample") or {}).get("sharpe"), "tier": (new_m.get("alpha_decay") or {}).get("tier")},
+                )
+                _invalidate_report_caches()
+                return {
+                    "applied": True,
+                    "action": action,
+                    "strategy_id": sid,
+                    "result": res,
+                    "overview": _build_overview_payload(),
+                    "governance": _build_governance_summary(),
+                    "overrides": db.get_all_strategy_param_overrides(),
+                    "history": db.list_alpha_regen_history(limit=30),
+                }
+
+            if action == "revert_params":
+                old_bt = db.get_backtest_result(sid) or {}
+                deleted = db.delete_strategy_param_override(sid)
+                req = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+                prices = get_prices(req)
+                res = run_strategy_backtest(
+                    sid, prices, params=meta.get("default_params"), cost_bps=cost_bps, eval_start=eval_start, trial_source="alpha_regen_revert"
+                )
+                ev = res["evaluation"]
+                db.save_backtest_result(
+                    sid, ev["passed"], ev["grade"], ev["score"], ev["max_score"],
+                    res["metrics"], res["equity"], res["params"], res["cost_bps"], res["eval_start"],
+                )
+                db.record_alpha_regen_event(
+                    strategy_id=sid,
+                    action_type="revert_params",
+                    target_id=sid,
+                    summary_th=f"ย้อนคืนค่าตั้งต้น (Default Params) ของ {meta['name_en']}",
+                    before_payload={"params": old_bt.get("params")},
+                    after_payload={"params": res["params"]},
+                )
+                _invalidate_report_caches()
+                return {
+                    "reverted": bool(deleted),
+                    "action": action,
+                    "strategy_id": sid,
+                    "result": res,
+                    "overview": _build_overview_payload(),
+                    "governance": _build_governance_summary(),
+                    "overrides": db.get_all_strategy_param_overrides(),
+                    "history": db.list_alpha_regen_history(limit=30),
+                }
+
+            if action == "promote_challenger":
+                ch = body.get("challenger") or {}
+                tid = str(ch.get("template_id") or "adaptive_regen_shield")
+                tickers = [str(t).strip().upper() for t in (ch.get("tickers") or []) if str(t).strip()]
+                params = ch.get("params") or {}
+                cid = str(ch.get("challenger_id") or f"regen_{_slugify(sid)}_{int(time.time()) % 10000}")
+                tpl = next((t for t in CUSTOM_TEMPLATES if t["id"] == tid), CUSTOM_TEMPLATES[0])
+                spec = {
+                    "strategy_id": cid,
+                    "name_en": str(ch.get("name_en") or cid),
+                    "name_th": str(ch.get("name_th") or cid),
+                    "branch_id": str(ch.get("branch_id") or tpl["branch_id"]),
+                    "template_id": tid,
+                    "paper_title": f"AlphaVault Next-Gen Challenger ({tid})",
+                    "paper_authors": "AlphaVault Regeneration Engine",
+                    "paper_year": datetime.now(timezone.utc).year,
+                    "paper_url": "",
+                    "summary_th": str(ch.get("summary_th") or "สร้างโดย Alpha Regeneration Engine"),
+                    "tickers": tickers or tpl["default_tickers"],
+                    "params": params or tpl["default_params"],
+                }
+                prices = get_prices(list(dict.fromkeys(spec["tickers"] + [BENCHMARK_TICKER, RISK_FREE_TICKER])))
+                res = run_strategy_backtest(
+                    cid, prices, params=spec["params"], cost_bps=cost_bps, eval_start=eval_start, custom_spec=spec, trial_source="alpha_regen_promote"
+                )
+                db.save_custom_strategy(spec)
+                ev = res["evaluation"]
+                db.save_backtest_result(
+                    cid, ev["passed"], ev["grade"], ev["score"], ev["max_score"],
+                    res["metrics"], res["equity"], res["params"], res["cost_bps"], res["eval_start"],
+                )
+                db.record_alpha_regen_event(
+                    strategy_id=sid or cid,
+                    action_type="promote_challenger",
+                    target_id=cid,
+                    summary_th=f"บรรจุกลยุทธ์รุ่นใหม่ {spec['name_en']} เข้าคลัง ({ev['grade']}, OOS SR {(res['metrics'].get('out_of_sample') or {}).get('sharpe')})",
+                    before_payload={"old_strategy_id": sid},
+                    after_payload={"challenger_id": cid, "oos_sharpe": (res["metrics"].get("out_of_sample") or {}).get("sharpe"), "tier": (res["metrics"].get("alpha_decay") or {}).get("tier")},
+                )
+                _invalidate_report_caches()
+                return {
+                    "promoted": True,
+                    "action": action,
+                    "strategy_id": cid,
+                    "result": res,
+                    "overview": _build_overview_payload(),
+                    "governance": _build_governance_summary(),
+                    "overrides": db.get_all_strategy_param_overrides(),
+                    "history": db.list_alpha_regen_history(limit=30),
+                }
+
+            raise ValueError(f"Unsupported action: {action}")
+
+        try:
+            payload = await loop.run_in_executor(EXECUTOR, _work)
+            self.write_json(payload)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 def make_app() -> tornado.web.Application:
     return tornado.web.Application(
         [
@@ -2298,6 +2528,9 @@ def make_app() -> tornado.web.Application:
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
             (r"/api/market-pulse", MarketPulseHandler),
             (r"/api/market-pulse/news", MarketPulseNewsHandler),
+            (r"/api/alpha-regen/overview", AlphaRegenOverviewHandler),
+            (r"/api/alpha-regen/diagnose/([^/]+)", AlphaRegenDiagnoseHandler),
+            (r"/api/alpha-regen/apply", AlphaRegenApplyHandler),
             (r"/api/my-portfolio/cloud-sync/status", MyPortfolioCloudSyncStatusHandler),
             (r"/api/my-portfolio/cloud-sync", MyPortfolioCloudSyncHandler),
             (r"/api/my-portfolio/portfolios", MyPortfoliosHandler),
