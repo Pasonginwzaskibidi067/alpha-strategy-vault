@@ -2300,6 +2300,8 @@ class AlphaRegenDiagnoseHandler(BaseAPIHandler):
         max_candidates = int(body.get("max_candidates", 12))
 
         loop = asyncio.get_running_loop()
+        t0 = time.time()
+        print(f"[AlphaRegen] diagnose {sid} started (max_candidates={max_candidates})")
         try:
             plan = await loop.run_in_executor(
                 INTERACTIVE_EXECUTOR,
@@ -2313,8 +2315,10 @@ class AlphaRegenDiagnoseHandler(BaseAPIHandler):
             )
             if "default" in _ALPHA_REGEN_CACHE:
                 _ALPHA_REGEN_CACHE["default"][1].setdefault("plans", {})[sid] = plan
+            print(f"[AlphaRegen] diagnose {sid} done in {time.time() - t0:.1f}s (action={plan.get('primary_action')})")
             self.write_json(plan)
         except Exception as exc:
+            print(f"[AlphaRegen] diagnose {sid} error in {time.time() - t0:.1f}s: {exc}")
             self.write_json({"error": str(exc)}, status=400)
 
 

@@ -88,6 +88,8 @@ const STATE = {
   alphaRegen: null,
   regenSelectedId: null,
   regenActivePlan: null,
+  _factoryQueueRunning: false,
+  _interactiveBusy: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -277,33 +279,20 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       renderRiskTiersView();
     }
     if (view === "factory") {
-      if (!STATE.metaReport) loadMetaStrategyReport();
-      else renderMetaStrategyReport(STATE.metaReport);
-      if (!STATE.allWeatherReport) loadAllWeatherReport();
-      else renderAllWeatherReport(STATE.allWeatherReport);
-      if (!STATE.exnessNexusReport) loadExnessNexusReport();
-      else renderExnessNexusReport(STATE.exnessNexusReport);
-      if (!STATE.clenowAdaptiveReport) loadClenowAdaptiveReport();
-      else renderClenowAdaptiveReport(STATE.clenowAdaptiveReport);
-      if (!STATE.globalRotationReport) loadGlobalRotationReport();
-      else renderGlobalRotationReport(STATE.globalRotationReport);
-      if (!STATE.kellyCompounderReport) loadKellyCompounderReport();
-      else renderKellyCompounderReport(STATE.kellyCompounderReport);
-      if (!STATE.quantVIReport) loadQuantVIReport();
-      else renderQuantVIReport(STATE.quantVIReport);
-      if (!STATE.rebalanceTracker) loadRebalanceTracker();
-      else renderRebalanceTracker();
-      if (!STATE.brokerPlan) loadBrokerPlanner();
-      else renderBrokerPlan(STATE.brokerPlan);
-      if (!STATE.exnessPlan) loadExnessPlanner();
-      else renderExnessPlanner(STATE.exnessPlan);
-      if (!STATE.mt5BotsReport) loadMT5BotsReport();
-      else renderMT5BotsDashboard();
-      if (!STATE.governance) loadGovernanceSummary();
-      if (!STATE.alphaRegen) loadAlphaRegenOverview();
-      if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) {
-        buildMultiStrategyPortfolio();
-      }
+      if (STATE.metaReport) renderMetaStrategyReport(STATE.metaReport);
+      if (STATE.allWeatherReport) renderAllWeatherReport(STATE.allWeatherReport);
+      if (STATE.exnessNexusReport) renderExnessNexusReport(STATE.exnessNexusReport);
+      if (STATE.clenowAdaptiveReport) renderClenowAdaptiveReport(STATE.clenowAdaptiveReport);
+      if (STATE.globalRotationReport) renderGlobalRotationReport(STATE.globalRotationReport);
+      if (STATE.kellyCompounderReport) renderKellyCompounderReport(STATE.kellyCompounderReport);
+      if (STATE.quantVIReport) renderQuantVIReport(STATE.quantVIReport);
+      if (STATE.rebalanceTracker) renderRebalanceTracker();
+      if (STATE.brokerPlan) renderBrokerPlan(STATE.brokerPlan);
+      if (STATE.exnessPlan) renderExnessPlanner(STATE.exnessPlan);
+      if (STATE.mt5BotsReport) renderMT5BotsDashboard();
+      if (STATE.governance) renderGovernanceDashboard();
+      if (STATE.alphaRegen) renderAlphaRegenDashboard();
+      _loadFactoryReportsQueued();
     }
     if (view === "portfolio") {
       if (!STATE.myPortfolioPrices) loadMyPortfolioPrices();
@@ -4353,6 +4342,50 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
   }, 140);
 });
 
+async function _loadFactoryReportsQueued() {
+  if (!STATE.governance) loadGovernanceSummary();
+  if (!STATE.alphaRegen) loadAlphaRegenOverview();
+  if (STATE._factoryQueueRunning) return;
+
+  const jobs = [];
+  if (!STATE.metaReport) jobs.push(() => loadMetaStrategyReport());
+  if (!STATE.allWeatherReport) jobs.push(() => loadAllWeatherReport());
+  if (!STATE.exnessNexusReport) jobs.push(() => loadExnessNexusReport());
+  if (!STATE.clenowAdaptiveReport) jobs.push(() => loadClenowAdaptiveReport());
+  if (!STATE.globalRotationReport) jobs.push(() => loadGlobalRotationReport());
+  if (!STATE.kellyCompounderReport) jobs.push(() => loadKellyCompounderReport());
+  if (!STATE.quantVIReport) jobs.push(() => loadQuantVIReport());
+  if (!STATE.rebalanceTracker) jobs.push(() => loadRebalanceTracker());
+  if (!STATE.brokerPlan) jobs.push(() => loadBrokerPlanner());
+  if (!STATE.exnessPlan) jobs.push(() => loadExnessPlanner());
+  if (!STATE.mt5BotsReport) jobs.push(() => loadMT5BotsReport());
+  if (!STATE.lastPortfolio && STATE.overview?.strategies?.length) jobs.push(() => buildMultiStrategyPortfolio());
+  if (!jobs.length) return;
+
+  STATE._factoryQueueRunning = true;
+  const maxConc = STATE.autoSyncStatus?.cloud_mode ? 6 : 2;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < jobs.length) {
+      while (STATE._interactiveBusy) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      const idx = cursor++;
+      if (idx >= jobs.length) break;
+      try {
+        await jobs[idx]();
+      } catch (_) {}
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(maxConc, jobs.length) }, () => worker()));
+  } finally {
+    STATE._factoryQueueRunning = false;
+  }
+}
+
 (async function init() {
   try {
     await loadOverview();
@@ -4363,18 +4396,8 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
       loadGovernanceSummary(),
       loadAlphaRegenOverview(),
       loadRobustnessLeaderboard(),
-      loadMetaStrategyReport(),
-      loadAllWeatherReport(),
-      loadExnessNexusReport(),
-      loadClenowAdaptiveReport(),
-      loadGlobalRotationReport(),
-      loadKellyCompounderReport(),
-      loadQuantVIReport(),
       pollAutoSyncStatus(),
     ]);
-    loadRebalanceTracker();
-    loadBrokerPlanner();
-    loadExnessPlanner();
     initMyPortfolio();
     setInterval(() => {
       if (!document.hidden) pollAutoSyncStatus();
@@ -10989,6 +11012,7 @@ async function runDeepRegenScan(sid) {
     btn.disabled = true;
     btn.textContent = "⏳ กำลังสแกน 3 ขั้นตอน...";
   }
+  STATE._interactiveBusy = true;
   try {
     const plan = await apiFetch(`/api/alpha-regen/diagnose/${encodeURIComponent(sid)}`, {
       method: "POST",
@@ -11004,6 +11028,7 @@ async function runDeepRegenScan(sid) {
   } catch (err) {
     showToast(`สแกน 3 ขั้นตอนไม่สำเร็จ: ${err.message}`);
   } finally {
+    STATE._interactiveBusy = false;
     if (btn) {
       btn.disabled = false;
       btn.textContent = "🧬 สแกน 3 ขั้นตอนสด";
@@ -11017,6 +11042,7 @@ async function applyRegenParams() {
   if (!plan || !bestParams) return;
   const btn = $("btn-regen-apply-params");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังบันทึก & ตรวจ Robustness..."; }
+  STATE._interactiveBusy = true;
   try {
     const res = await apiFetch("/api/alpha-regen/apply", {
       method: "POST",
@@ -11036,6 +11062,7 @@ async function applyRegenParams() {
   } catch (err) {
     showToast(`ไม่สามารถบันทึกได้: ${err.message}`);
   } finally {
+    STATE._interactiveBusy = false;
     if (btn) { btn.disabled = false; btn.textContent = "💾 บันทึกพารามิเตอร์ใหม่แทนตัวเก่า"; }
   }
 }
@@ -11043,6 +11070,7 @@ async function applyRegenParams() {
 async function revertRegenParams() {
   const plan = STATE.regenActivePlan;
   if (!plan) return;
+  STATE._interactiveBusy = true;
   try {
     const res = await apiFetch("/api/alpha-regen/apply", {
       method: "POST",
@@ -11056,12 +11084,15 @@ async function revertRegenParams() {
     showToast(`คืนค่าตั้งต้น (Default) ให้ ${plan.strategy_id} เรียบร้อยแล้ว`);
   } catch (err) {
     showToast(`คืนค่าตั้งต้นไม่สำเร็จ: ${err.message}`);
+  } finally {
+    STATE._interactiveBusy = false;
   }
 }
 
 window.promoteRegenChallenger = async function promoteRegenChallenger(sid, idx) {
   const ch = STATE.regenActivePlan?.stage3_challengers?.[idx];
   if (!ch) return;
+  STATE._interactiveBusy = true;
   try {
     const res = await apiFetch("/api/alpha-regen/apply", {
       method: "POST",
@@ -11075,6 +11106,8 @@ window.promoteRegenChallenger = async function promoteRegenChallenger(sid, idx) 
     showToast(`บรรจุกลยุทธ์รุ่นใหม่ ${ch.name_en} เข้าคลังเรียบร้อยแล้ว!`);
   } catch (err) {
     showToast(`บรรจุกลยุทธ์ใหม่ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    STATE._interactiveBusy = false;
   }
 };
 
