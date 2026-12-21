@@ -2057,8 +2057,8 @@ function renderCusumBocpdChart(dec) {
   ch.setOption({
     backgroundColor: "transparent",
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
-    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Page's Downside CUSUM", "BOCPD P(r≤4) %"] },
-    grid: { left: 52, right: 52, top: 32, bottom: 26 },
+    legend: { top: 0, left: "center", textStyle: { color: "#94a3b8" }, data: ["Page's Downside CUSUM", "BOCPD P(r≤4) %"] },
+    grid: { left: 52, right: 56, top: 36, bottom: 26 },
     xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
     yAxis: [
       {
@@ -10992,7 +10992,7 @@ async function runDeepRegenScan(sid) {
   try {
     const plan = await apiFetch(`/api/alpha-regen/diagnose/${encodeURIComponent(sid)}`, {
       method: "POST",
-      body: JSON.stringify({ max_candidates: 12 }),
+      body: JSON.stringify({ max_candidates: 8 }),
     });
     if (STATE.alphaRegen) {
       STATE.alphaRegen.plans = STATE.alphaRegen.plans || {};

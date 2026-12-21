@@ -63,7 +63,8 @@ from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
 
-EXECUTOR = ThreadPoolExecutor(max_workers=4)
+EXECUTOR = ThreadPoolExecutor(max_workers=6)
+INTERACTIVE_EXECUTOR = ThreadPoolExecutor(max_workers=4)
 SYNC_EXECUTOR = ThreadPoolExecutor(max_workers=1)
 _META_REPORT_CACHE: dict[str, Any] = {}
 _ALL_WEATHER_CACHE: dict[str, Any] = {}
@@ -754,7 +755,7 @@ class StrategySimulateHandler(BaseAPIHandler):
                 )
             return res
 
-        res = await loop.run_in_executor(EXECUTOR, _work)
+        res = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
         self.write_json(res)
 
 
@@ -787,7 +788,7 @@ class StrategyFirewallAuditHandler(BaseAPIHandler):
             )
 
         try:
-            audit = await loop.run_in_executor(EXECUTOR, _work)
+            audit = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
             self.write_json(audit)
         except Exception as exc:
             self.write_json({"error": str(exc)}, status=400)
@@ -836,7 +837,7 @@ class StrategyRobustnessHandler(BaseAPIHandler):
             return res
 
         try:
-            audit = await loop.run_in_executor(EXECUTOR, _work)
+            audit = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
             self.write_json(audit)
         except Exception as exc:
             self.write_json({"error": str(exc)}, status=400)
@@ -2301,7 +2302,7 @@ class AlphaRegenDiagnoseHandler(BaseAPIHandler):
         loop = asyncio.get_running_loop()
         try:
             plan = await loop.run_in_executor(
-                EXECUTOR,
+                INTERACTIVE_EXECUTOR,
                 lambda: alpha_regen.diagnose_strategy_regen(
                     sid,
                     deep=True,
@@ -2483,7 +2484,7 @@ class AlphaRegenApplyHandler(BaseAPIHandler):
             raise ValueError(f"Unsupported action: {action}")
 
         try:
-            payload = await loop.run_in_executor(EXECUTOR, _work)
+            payload = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
             self.write_json(payload)
         except Exception as exc:
             self.write_json({"error": str(exc)}, status=400)
@@ -2632,7 +2633,7 @@ def main() -> None:
     app.listen(args.port, address=args.host)
     io_loop = tornado.ioloop.IOLoop.current()
     tornado.ioloop.PeriodicCallback(_background_sync_tick, 60_000).start()
-    io_loop.call_later(8.0, lambda: asyncio.ensure_future(_background_sync_tick()))
+    io_loop.call_later(45.0, lambda: asyncio.ensure_future(_background_sync_tick()))
     print(f"[AlphaVault] Server running at http://{args.host}:{args.port}")
     io_loop.start()
 

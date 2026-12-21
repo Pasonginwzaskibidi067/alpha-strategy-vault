@@ -125,6 +125,27 @@ def _download_tickers(tickers: list[str], start: str) -> pd.DataFrame:
     return frame[available]
 
 
+def _try_fast_read_csv(
+    path: Path,
+    required_cols: list[str],
+    allow_stale: bool = False,
+) -> Optional[pd.DataFrame]:
+    """Lock-free read from an atomically replaced CSV cache to avoid stalling on background sync."""
+    if not path.exists():
+        return None
+    try:
+        if not allow_stale and (time.time() - path.stat().st_mtime) >= CACHE_MAX_AGE_SECONDS:
+            return None
+        df = pd.read_csv(path, index_col=0, parse_dates=True)
+        df.columns = [str(c).strip().upper() for c in df.columns]
+        if required_cols and not all(c in df.columns for c in required_cols):
+            return None
+        df = df.sort_index()
+        return df[required_cols].copy() if required_cols else df.copy()
+    except Exception:
+        return None
+
+
 def _load_sanitized_pool(
     alias_to_yf: dict[str, str],
     cache_path: Path,
@@ -140,6 +161,11 @@ def _load_sanitized_pool(
     )
     if not target_cols:
         return pd.DataFrame()
+
+    if not force_refresh:
+        fast_df = _try_fast_read_csv(cache_path, target_cols, allow_stale=lock.locked())
+        if fast_df is not None:
+            return fast_df
 
     with lock:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -226,6 +252,11 @@ def get_11sector_stock_prices(
     )
     if not target_cols:
         return pd.DataFrame()
+
+    if not force_refresh:
+        fast_df = _try_fast_read_csv(STOCKS_11SECTOR_CACHE_PATH, target_cols, allow_stale=_STOCKS_11SEC_LOCK.locked())
+        if fast_df is not None:
+            return fast_df
 
     with _STOCKS_11SEC_LOCK:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -425,49 +456,56 @@ def get_prices(
             and t not in etf_proxy_set
         ]
 
-    with _CACHE_LOCK:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        cached: Optional[pd.DataFrame] = None
-        cache_fresh = False
+    sub: Optional[pd.DataFrame] = None
+    if not force_refresh:
+        fast_sub = _try_fast_read_csv(PRICE_CACHE_PATH, yf_requested, allow_stale=_CACHE_LOCK.locked())
+        if fast_sub is not None:
+            sub = fast_sub
 
-        if PRICE_CACHE_PATH.exists() and not force_refresh:
-            age = time.time() - PRICE_CACHE_PATH.stat().st_mtime
-            cache_fresh = age < CACHE_MAX_AGE_SECONDS
-            try:
-                cached = pd.read_csv(PRICE_CACHE_PATH, index_col=0, parse_dates=True)
-                cached.columns = [str(c).strip().upper() for c in cached.columns]
-                cached = cached.sort_index()
-            except Exception:
-                cached = None
-                cache_fresh = False
+    if sub is None:
+        with _CACHE_LOCK:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            cached: Optional[pd.DataFrame] = None
+            cache_fresh = False
 
-        need_download = force_refresh or cached is None or not cache_fresh
-        if not need_download and cached is not None:
-            missing_in_cache = [t for t in yf_requested if t not in cached.columns]
-            if missing_in_cache:
-                extra = _download_tickers(missing_in_cache, start=DATA_START_DATE)
-                cached = cached.join(extra, how="outer").sort_index().ffill()
+            if PRICE_CACHE_PATH.exists() and not force_refresh:
+                age = time.time() - PRICE_CACHE_PATH.stat().st_mtime
+                cache_fresh = age < CACHE_MAX_AGE_SECONDS
+                try:
+                    cached = pd.read_csv(PRICE_CACHE_PATH, index_col=0, parse_dates=True)
+                    cached.columns = [str(c).strip().upper() for c in cached.columns]
+                    cached = cached.sort_index()
+                except Exception:
+                    cached = None
+                    cache_fresh = False
+
+            need_download = force_refresh or cached is None or not cache_fresh
+            if not need_download and cached is not None:
+                missing_in_cache = [t for t in yf_requested if t not in cached.columns]
+                if missing_in_cache:
+                    extra = _download_tickers(missing_in_cache, start=DATA_START_DATE)
+                    cached = cached.join(extra, how="outer").sort_index().ffill()
+                    tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
+                    cached.to_csv(tmp_path)
+                    tmp_path.replace(PRICE_CACHE_PATH)
+            else:
+                to_fetch = sorted(set(CORE_UNIVERSE) | set(yf_requested))
+                if cached is not None and not force_refresh:
+                    to_fetch = sorted(set(cached.columns) | set(to_fetch))
+                downloaded = _download_tickers(to_fetch, start=DATA_START_DATE)
+                combined = downloaded if cached is None else downloaded.combine_first(cached)
+                combined = combined.sort_index().ffill()
                 tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
-                cached.to_csv(tmp_path)
+                combined.to_csv(tmp_path)
                 tmp_path.replace(PRICE_CACHE_PATH)
-        else:
-            to_fetch = sorted(set(CORE_UNIVERSE) | set(yf_requested))
-            if cached is not None and not force_refresh:
-                to_fetch = sorted(set(cached.columns) | set(to_fetch))
-            downloaded = _download_tickers(to_fetch, start=DATA_START_DATE)
-            combined = downloaded if cached is None else downloaded.combine_first(cached)
-            combined = combined.sort_index().ffill()
-            tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
-            combined.to_csv(tmp_path)
-            tmp_path.replace(PRICE_CACHE_PATH)
-            cached = combined
+                cached = combined
 
-        present = [t for t in yf_requested if t in cached.columns]
-        missing_after = [t for t in yf_requested if t not in cached.columns]
-        if missing_after:
-            raise ValueError(f"Tickers not found on Yahoo Finance: {', '.join(missing_after)}")
+            present = [t for t in yf_requested if t in cached.columns]
+            missing_after = [t for t in yf_requested if t not in cached.columns]
+            if missing_after:
+                raise ValueError(f"Tickers not found on Yahoo Finance: {', '.join(missing_after)}")
 
-        sub = cached[present].copy()
+            sub = cached[present].copy()
 
     staggered_all = set(STAGGERED_UNIVERSE)
     if exness_requested:
