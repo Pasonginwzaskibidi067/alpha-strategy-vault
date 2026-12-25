@@ -4237,3 +4237,45 @@ html, body {
 .vel-act-breakout { color: #34d399; font-weight: 700; }
 .vel-act-stop { color: #fb7185; font-weight: 700; }
 .vel-act-fade { color: #fbbf24; font-weight: 600; }
+
+/* External Strategy Scout Gauntlet */
+.ext-gauntlet-card {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(16, 185, 129, 0.06) 55%, rgba(56, 189, 248, 0.05));
+}
+.ext-gauntlet-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.ext-gauntlet-pill:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  color: var(--text);
+}
+.ext-gauntlet-pill.active {
+  border-color: rgba(16, 185, 129, 0.75);
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+.ext-src-yt { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+.ext-src-google { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+.ext-src-blog { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); }
+.ext-src-gh { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+.ext-status-promoted {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.ext-status-watch {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45);
+}
+.ext-status-rejected {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px;
+  background: rgba(244, 63, 94, 0.14); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35);
+}

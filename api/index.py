@@ -79,6 +79,7 @@ _SNAPSHOT_ROUTES = {
     "/api/global-rotation/report": "global_rotation.json",
     "/api/kelly-compounder/report": "kelly_compounder.json",
     "/api/velocity-surge/report": "velocity_surge.json",
+    "/api/external-scout/gauntlet": "external_gauntlet.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -1081,35 +1082,179 @@ def _reevaluate_overview_stdlib(crit_in: dict[str, Any]) -> dict[str, Any]:
     return ov
 
 
+_YT_CHANNELS_STDLIB = [
+    ("QuantifiedStrategies", "UCBP0QGCn6bKRHJRsEmh7Q5A"),
+    ("PartTimeLarry", "UCY2ifv8iH1Dsgjrz-h3lWLQ"),
+    ("QuantPy", "UClT4BTqePQDxFHsnrSWQ8Wg"),
+    ("Algovibes", "UC87aeHqMrlR6ED0w2SVi5nw"),
+    ("MoonDev", "UCN7D80fY9xMYu5mHhUhXEFw"),
+    ("AlphaArchitect", "UCAAsCF_TbSpAjNBplgkPAfw"),
+    ("QuantConnect", "UCAdFNuXoeO6zRYC39pyDA6g"),
+    ("RaynerTeo", "UCFSn-h8wTnhpKJMteN76Abg"),
+    ("QuantInsti", "UC8kXgHG13XdgsigIPRmrIyA"),
+    ("DimitriBianco", "UCLHvJ1KNGE1s-A3ODiSgplw"),
+]
+_BLOG_FEEDS_STDLIB = [
+    ("Quantpedia", "https://quantpedia.com/feed/"),
+    ("Alpha Architect", "https://alphaarchitect.com/feed/"),
+    ("Allocate Smartly", "https://allocatesmartly.com/feed/"),
+    ("Robot Wealth", "https://robotwealth.com/feed/"),
+]
+
+
+def _clean_html_stdlib(raw: str, max_len: int = 320) -> str:
+    txt = re.sub(r"<[^>]+>", " ", raw or "")
+    txt = " ".join(txt.split())
+    return (txt[: max_len - 3].rsplit(" ", 1)[0] + "...") if len(txt) > max_len else txt
+
+
 def _search_papers_stdlib(q: str, source: str, limit: int) -> dict[str, Any]:
+    src = (source or "all").lower().strip()
+    ql = (q or "").strip().lower()
+    tokens = [t for t in re.split(r"[^a-z0-9]+", ql) if len(t) >= 2]
     results: list[dict[str, Any]] = []
-    if source in ("all", "arxiv"):
+    ua = {"User-Agent": "Mozilla/5.0 AlphaVaultQuantLab/1.3"}
+
+    def _tok_score(txt: str) -> int:
+        tl = txt.lower()
+        return sum(1 for tok in tokens if tok in tl) if tokens else 1
+
+    # 1) YouTube Quant RSS Channels
+    if src in ("all", "external", "youtube"):
+        yt_rows: list[tuple[int, str, dict[str, Any]]] = []
+        yt_ns = {"a": "http://www.w3.org/2005/Atom", "m": "http://search.yahoo.com/mrss/", "yt": "http://www.youtube.com/xml/schemas/2015"}
+        cap_ch = _YT_CHANNELS_STDLIB if src == "youtube" else _YT_CHANNELS_STDLIB[:5]
+        for label, cid in cap_ch:
+            try:
+                req = urllib.request.Request(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", headers=ua)
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    root = ET.fromstring(resp.read())
+                for entry in root.findall("a:entry", yt_ns)[:6]:
+                    vid = (entry.findtext("yt:videoId", "", yt_ns) or "").strip()
+                    title = _clean_html_stdlib(entry.findtext("a:title", "", yt_ns) or "", 200)
+                    if not title:
+                        continue
+                    lel = entry.find("a:link", yt_ns)
+                    link = (lel.attrib.get("href") if lel is not None else "") or f"https://www.youtube.com/watch?v={vid}"
+                    pub = (entry.findtext("a:published", "", yt_ns) or "")
+                    del_ = entry.find("m:group/m:description", yt_ns)
+                    abst = _clean_html_stdlib(del_.text if del_ is not None else "", 300) or f"วิดีโอกลยุทธ์จากช่อง YouTube {label}"
+                    yt_rows.append((_tok_score(f"{title} {abst}"), pub, {"paper_id": f"yt:{vid or abs(hash(title))%10**9}", "title": title, "authors": [label], "year": pub[:4], "source": "YouTube Quant", "oa_url": link, "url": link, "abstract": abst}))
+            except Exception:
+                continue
+        yt_rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        take = limit if src == "youtube" else max(2, limit // 4)
+        results.extend(r[2] for r in yt_rows[:take])
+
+    # 2) Google News Strategy RSS
+    if src in ("all", "external", "google"):
         try:
-            url = f"https://export.arxiv.org/api/query?search_query=all:{quote_plus(q)}&start=0&max_results={min(limit, 10)}"
-            req = urllib.request.Request(url, headers={"User-Agent": "AlphaVaultQuantLab/1.2"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            url = f"https://news.google.com/rss/search?q={quote_plus((q or 'momentum') + ' trading strategy backtest')}&hl=en-US&gl=US&ceid=US:en"
+            req = urllib.request.Request(url, headers=ua)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                root = ET.fromstring(resp.read())
+            take = limit if src == "google" else max(2, limit // 4)
+            for item in root.findall("./channel/item")[:take]:
+                title = _clean_html_stdlib(item.findtext("title", "") or "", 220)
+                link = (item.findtext("link", "") or "").strip()
+                if not title or not link:
+                    continue
+                sel = item.find("source")
+                pub_name = sel.text.strip() if sel is not None and sel.text else "Google Web"
+                pub_d = item.findtext("pubDate", "") or ""
+                yr_m = re.search(r"(20\d{2}|19\d{2})", pub_d)
+                results.append({"paper_id": f"goog:{abs(hash(link))%10**10}", "title": title, "authors": [pub_name], "year": yr_m.group(1) if yr_m else "", "source": "Google Search", "oa_url": link, "url": link, "abstract": _clean_html_stdlib(item.findtext("description", "") or "", 280) or f"บทความกลยุทธ์จาก {pub_name}"})
+        except Exception:
+            pass
+
+    # 3) Institutional Quant Blogs RSS
+    if src in ("all", "external", "quant_blogs"):
+        b_rows: list[tuple[int, dict[str, Any]]] = []
+        for label, url in _BLOG_FEEDS_STDLIB:
+            try:
+                req = urllib.request.Request(url, headers=ua)
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    root = ET.fromstring(resp.read())
+                for item in root.findall("./channel/item")[:6]:
+                    title = _clean_html_stdlib(item.findtext("title", "") or "", 220)
+                    link = (item.findtext("link", "") or "").strip()
+                    if not title or not link:
+                        continue
+                    desc = _clean_html_stdlib(item.findtext("description", "") or "", 280) or f"บทความจาก {label}"
+                    yr_m = re.search(r"(20\d{2}|19\d{2})", item.findtext("pubDate", "") or "")
+                    b_rows.append((_tok_score(f"{title} {desc}"), {"paper_id": f"blog:{abs(hash(link))%10**10}", "title": title, "authors": [label], "year": yr_m.group(1) if yr_m else "", "source": "Quant Blogs", "oa_url": link, "url": link, "abstract": desc}))
+            except Exception:
+                continue
+        b_rows.sort(key=lambda r: r[0], reverse=True)
+        take = limit if src == "quant_blogs" else max(2, limit // 4)
+        results.extend(r[1] for r in b_rows[:take])
+
+    # 4) GitHub Quant Repositories
+    if src in ("all", "external", "github"):
+        try:
+            take = limit if src == "github" else max(2, limit // 5)
+            url = f"https://api.github.com/search/repositories?q={quote_plus((q or 'momentum') + ' trading strategy backtest')}&sort=stars&order=desc&per_page={take}"
+            req = urllib.request.Request(url, headers={**ua, "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read())
+            for repo in data.get("items") or []:
+                fn = str(repo.get("full_name") or "").strip()
+                hu = str(repo.get("html_url") or "").strip()
+                if fn and hu:
+                    results.append({"paper_id": f"gh:{repo.get('id')}", "title": f"{fn} [{repo.get('language') or 'Code'}]", "authors": [(repo.get("owner") or {}).get("login") or fn.split("/")[0]], "year": str(repo.get("pushed_at") or "")[:4], "source": "GitHub Quant", "oa_url": hu, "url": hu, "citations": repo.get("stargazers_count"), "abstract": _clean_html_stdlib(repo.get("description") or "", 280)})
+        except Exception:
+            pass
+
+    # 5) Hacker News Algolia API
+    if src in ("all", "external", "hackernews"):
+        try:
+            take = limit if src == "hackernews" else max(2, limit // 5)
+            url = f"https://hn.algolia.com/api/v1/search?query={quote_plus((q or 'momentum') + ' trading strategy')}&tags=story&hitsPerPage={take}"
+            req = urllib.request.Request(url, headers=ua)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read())
+            for hit in data.get("hits") or []:
+                title = _clean_html_stdlib(hit.get("title") or "", 220)
+                oid = str(hit.get("objectID") or "").strip()
+                if title and oid:
+                    lk = (hit.get("url") or f"https://news.ycombinator.com/item?id={oid}").strip()
+                    results.append({"paper_id": f"hn:{oid}", "title": title, "authors": [str(hit.get("author") or "HN")], "year": str(hit.get("created_at") or "")[:4], "source": "HackerNews", "oa_url": lk, "url": lk, "citations": hit.get("points"), "abstract": f"โพสต์ Hacker News ({hit.get('points', 0)} pts, {hit.get('num_comments', 0)} comments)"})
+        except Exception:
+            pass
+
+    # 6) arXiv q-fin
+    if src in ("all", "academic", "arxiv"):
+        try:
+            take = min(limit, 10) if src == "arxiv" else max(2, limit // 4)
+            url = f"https://export.arxiv.org/api/query?search_query=all:{quote_plus(q)}&start=0&max_results={take}"
+            req = urllib.request.Request(url, headers={"User-Agent": "AlphaVaultQuantLab/1.3"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
                 root = ET.fromstring(resp.read())
             ns = {"atom": "http://www.w3.org/2005/Atom"}
             for entry in root.findall("atom:entry", ns):
                 title = (entry.findtext("atom:title", "", ns) or "").strip().replace("\n", " ")
                 url_id = (entry.findtext("atom:id", "", ns) or "").strip()
                 pub = (entry.findtext("atom:published", "", ns) or "")[:4]
-                authors = ", ".join((a.findtext("atom:name", "", ns) or "").strip() for a in entry.findall("atom:author", ns)[:3])
+                authors = [(a.findtext("atom:name", "", ns) or "").strip() for a in entry.findall("atom:author", ns)[:3]]
                 if title:
-                    results.append({"paper_id": url_id.split("/")[-1], "title": title, "authors": authors or "arXiv", "year": pub, "source": "arXiv q-fin", "url": url_id, "oa_url": url_id, "abstract": (entry.findtext("atom:summary", "", ns) or "").strip().replace("\n", " ")[:320]})
+                    results.append({"paper_id": url_id.split("/")[-1], "title": title, "authors": authors or ["arXiv"], "year": pub, "source": "arXiv q-fin", "url": url_id, "oa_url": url_id, "abstract": (entry.findtext("atom:summary", "", ns) or "").strip().replace("\n", " ")[:320]})
         except Exception:
             pass
 
     if not results:
         cat = _load_snap("papers_catalog.json") or {}
-        ql = q.strip().lower()
+        src_l = src if src not in ("all", "external", "academic") else ""
+        src_l = src_l.replace("quant_blogs", "quant blog")
         for p in cat.get("papers") or []:
+            psrc = str(p.get("source") or "").lower()
+            if src_l and src_l not in psrc:
+                continue
             hay = f"{p.get('title','')} {p.get('abstract','')} {p.get('authors','')}".lower()
-            if not ql or ql in hay:
+            if not ql or ql in hay or any(t in hay for t in tokens):
                 results.append(p)
             if len(results) >= limit:
                 break
-    return {"query": q, "count": len(results), "papers": results[:limit]}
+    return {"query": q, "source": src, "count": len(results[:limit]), "papers": results[:limit]}
 
 
 _EXNESS_YF_MAP = {
@@ -1576,7 +1721,7 @@ class handler(BaseHTTPRequestHandler):
             for p in papers:
                 if branch != "all" and p.get("branch_id") != branch:
                     continue
-                if source != "all" and p.get("source") != source:
+                if source != "all" and source.lower() not in str(p.get("source", "")).lower():
                     continue
                 if q and q not in f"{p.get('title','')} {p.get('abstract','')} {p.get('authors','')}".lower():
                     continue

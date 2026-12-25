@@ -53,6 +53,7 @@ import clenow_adaptive
 import exness_nexus
 import exness_mt5_bots
 import exness_trade_planner
+import external_strategies
 import global_rotation
 import kelly_hyper_compounder
 import market_pulse
@@ -82,6 +83,7 @@ _MARKET_PULSE_CACHE: dict[str, Any] = {}
 _ALPHA_REGEN_CACHE: dict[str, Any] = {}
 _PORT_OVERLAY_CACHE: dict[str, Any] = {}
 _VELOCITY_SURGE_CACHE: dict[str, Any] = {}
+_EXTERNAL_GAUNTLET_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -99,6 +101,7 @@ def _invalidate_report_caches() -> None:
     _ALPHA_REGEN_CACHE.clear()
     _PORT_OVERLAY_CACHE.clear()
     _VELOCITY_SURGE_CACHE.clear()
+    _EXTERNAL_GAUNTLET_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1224,6 +1227,24 @@ class KellyCompounderSimulateHandler(BaseAPIHandler):
             self.write_json(rep)
         except Exception as exc:
             self.write_json({"error": str(exc)}, status=400)
+
+
+class ExternalGauntletHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _EXTERNAL_GAUNTLET_CACHE:
+            self.write_json(_EXTERNAL_GAUNTLET_CACHE["default"])
+            return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices()
+            rep = external_strategies.build_external_gauntlet_report(prices)
+            _EXTERNAL_GAUNTLET_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
 
 
 class VelocitySurgeReportHandler(BaseAPIHandler):
@@ -2823,6 +2844,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/kelly-compounder/simulate", KellyCompounderSimulateHandler),
             (r"/api/velocity-surge/report", VelocitySurgeReportHandler),
             (r"/api/velocity-surge/simulate", VelocitySurgeSimulateHandler),
+            (r"/api/external-scout/gauntlet", ExternalGauntletHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

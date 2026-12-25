@@ -17,6 +17,7 @@ import exness_nexus
 import exness_mt5_bots
 import exness_trade_planner
 import external_feeds
+import external_strategies
 import global_rotation
 import kelly_hyper_compounder
 import market_pulse
@@ -272,6 +273,11 @@ def build_all_snapshots() -> dict[str, Any]:
         inertia_buffer=0.10,
     )
     _write_json(SNAP_DIR / "default_portfolio.json", hrp_port)
+
+    print("[Snapshot] Building External Strategy Scout 15-candidate Gauntlet snapshot...")
+    ext_gauntlet = external_strategies.build_external_gauntlet_report(all_prices)
+    web_app._EXTERNAL_GAUNTLET_CACHE["default"] = ext_gauntlet
+    _write_json(SNAP_DIR / "external_gauntlet.json", ext_gauntlet)
 
     print("[Snapshot] Writing Data Hub sources, auto-sync status, and Open-Access papers...")
     _write_json(SNAP_DIR / "sources.json", sync_manager.get_sources_overview())

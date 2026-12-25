@@ -28,6 +28,8 @@ const STATE = {
   kellyCompounderReport: null,
   velocitySurgeReport: null,
   velRadarFilter: "all",
+  externalGauntlet: null,
+  extGauntletFilter: "all",
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -315,6 +317,10 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     }
     if (view === "sources") {
       if (!STATE.alertSettings) loadAlertSettings();
+    }
+    if (view === "research") {
+      if (!STATE.externalGauntlet) loadExternalGauntlet();
+      else renderExternalGauntlet(STATE.externalGauntlet);
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -1436,7 +1442,7 @@ $("paper-search-form").addEventListener("submit", (e) => {
   searchPapers($("paper-query-input").value);
 });
 
-document.querySelectorAll(".topic-chip").forEach((chip) => {
+document.querySelectorAll("#paper-topic-chips .topic-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
     $("paper-query-input").value = chip.dataset.q;
     searchPapers(chip.dataset.q);
@@ -1762,6 +1768,7 @@ async function triggerFullSync(rerunBacktests = false) {
     renderSourcesOverview();
     await Promise.all([
       loadCatalogPapers(),
+      loadExternalGauntlet(),
       loadGovernanceSummary(),
       loadAlphaRegenOverview(),
       loadRobustnessLeaderboard(),
@@ -3978,6 +3985,7 @@ async function pollAutoSyncStatus() {
         loadGlobalRotationReport(),
         loadKellyCompounderReport(),
         loadVelocitySurgeReport(),
+      loadExternalGauntlet(),
         loadQuantVIReport(),
         loadRebalanceTracker(),
         refreshBrokerPlannerAfterSync(),
@@ -4417,6 +4425,7 @@ async function _loadFactoryReportsQueued() {
     await Promise.all([
       loadSavedPapers(),
       loadCatalogPapers(),
+      loadExternalGauntlet(),
       loadSourcesOverview(),
       loadGovernanceSummary(),
       loadAlphaRegenOverview(),
@@ -12115,4 +12124,127 @@ $("vel-radar-filters")?.addEventListener("click", (e) => {
   STATE.velRadarFilter = btn.dataset.vrf;
   document.querySelectorAll("#vel-radar-filters .topic-chip").forEach((b) => b.classList.toggle("active", b === btn));
   renderVelRadarTable();
+});
+
+// ===========================================================================
+// External Strategy Scout Gauntlet (YouTube, Google, Quant Blogs, GitHub)
+// ===========================================================================
+async function loadExternalGauntlet() {
+  try {
+    const rep = await apiFetch("/api/external-scout/gauntlet");
+    STATE.externalGauntlet = rep;
+    renderExternalGauntlet(rep);
+  } catch (err) {
+    if ($("ext-gauntlet-date-badge")) {
+      $("ext-gauntlet-date-badge").textContent = "โหลดไม่สำเร็จ";
+    }
+  }
+}
+
+function renderExternalGauntlet(rep) {
+  const tbl = $("ext-gauntlet-table");
+  if (!rep || !tbl) return;
+  const sm = rep.summary || {};
+  if ($("ext-gauntlet-date-badge")) {
+    $("ext-gauntlet-date-badge").textContent = `${sm.total_tested || 0} ระบบ • ณ ${rep.as_of_date || "-"}`;
+  }
+  if ($("ext-gauntlet-kpis")) {
+    $("ext-gauntlet-kpis").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">ทดสอบทั้งหมด (External Scout)</div>
+        <div class="kpi-value text-cyan">${sm.total_tested || 0} <span style="font-size:14px;color:var(--text-muted);">ระบบ</span></div>
+        <div class="kpi-sub">${(sm.sources_covered || []).join(" • ")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">ผ่าน 5/5 &amp; บรรจุเข้าคลังแล้ว</div>
+        <div class="kpi-value text-emerald">${sm.promoted_count || 0} <span style="font-size:14px;">กลยุทธ์</span></div>
+        <div class="kpi-sub">เพิ่มเข้า Strategy Stock &amp; Validation Lab แล้ว</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">เฉียดเกณฑ์ / คัดตกโปร่งใส</div>
+        <div class="kpi-value text-amber">${sm.borderline_count || 0} <span style="font-size:14px;color:var(--rose);">/ ${sm.rejected_count || 0}</span></div>
+        <div class="kpi-sub">ไม่ผ่านเกณฑ์ 5 ข้อ (ไม่นำเข้าคลังจริง)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">ตรวจ Look-Ahead Leakage</div>
+        <div class="kpi-value text-emerald">${sm.zero_lookahead_passed || 0}/${sm.total_tested || 0}</div>
+        <div class="kpi-sub">T+1 Strictly Causal • 10 bps/side • SHY จริง</div>
+      </div>
+    `;
+  }
+
+  const f = STATE.extGauntletFilter || "all";
+  const rows = (rep.candidates || []).filter((r) => {
+    if (f === "all") return true;
+    if (f === "PROMOTED") return r.status === "PROMOTED";
+    if (f === "NON_PROMOTED") return r.status !== "PROMOTED";
+    if (f === "YouTube") return String(r.platform || "") === "YouTube" || String(r.source_label || "").includes("YouTube");
+    if (f === "GoogleBlogs") return ["Google", "Quantpedia", "Allocate Smartly", "Alpha Architect", "GitHub"].includes(r.platform);
+    return true;
+  });
+
+  const srcBadge = (p) => {
+    if (p === "YouTube") return "ext-src-yt";
+    if (p === "Google") return "ext-src-google";
+    if (p === "GitHub") return "ext-src-gh";
+    return "ext-src-blog";
+  };
+  const stPill = (s) => {
+    if (s === "PROMOTED") return `<span class="ext-status-promoted">✓ เข้าคลังแล้ว</span>`;
+    if (s === "BORDERLINE_WATCH") return `<span class="ext-status-watch">⚠ เฉียดเกณฑ์</span>`;
+    return `<span class="ext-status-rejected">✕ คัดตก</span>`;
+  };
+
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>กลยุทธ์ / ผู้คิดค้น</th>
+        <th>แหล่งที่มา</th>
+        <th>สถานะ</th>
+        <th class="num">เกรด</th>
+        <th class="num">CAGR</th>
+        <th class="num">OOS</th>
+        <th class="num">Sharpe / OOS</th>
+        <th class="num">MaxDD</th>
+        <th class="num">2022</th>
+        <th class="num">Leak</th>
+        <th>การจัดการ / เหตุผล</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr>
+          <td>
+            <strong>${_escHtml(r.name_en)}</strong>
+            <div style="font-size:10.5px;color:var(--text-dim);">${_escHtml(r.name_th)} • ${_escHtml(r.author)}</div>
+          </td>
+          <td>
+            <span class="badge ${srcBadge(r.platform)}" style="font-size:10px;">${_escHtml(r.platform)}</span>
+            ${r.source_url ? ` <a href="${_escHtml(r.source_url)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:var(--cyan);">ต้นทาง ↗</a>` : ""}
+          </td>
+          <td>${stPill(r.status)}</td>
+          <td class="num"><strong>${_escHtml(r.grade)}</strong> (${r.score}/${r.max_score})</td>
+          <td class="num ${r.cagr_pct >= 6 ? "text-emerald" : "text-amber"}"><strong>${fmtNum(r.cagr_pct, 1, "%")}</strong></td>
+          <td class="num text-cyan">${fmtNum(r.oos_cagr_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.sharpe, 2)} / ${fmtNum(r.oos_sharpe, 2)}</td>
+          <td class="num ${r.max_drawdown_pct >= -25 ? "text-emerald" : "text-rose"}">${fmtNum(r.max_drawdown_pct, 1, "%")}</td>
+          <td class="num ${r.ret_2022_pct >= 0 ? "text-emerald" : "text-amber"}">${fmtSigned(r.ret_2022_pct, 1, "%")}</td>
+          <td class="num text-emerald">${Number(r.lookahead_leak || 0) <= 1e-10 ? "0.0" : fmtNum(r.lookahead_leak, 4)}</td>
+          <td>
+            ${r.strategy_id
+              ? `<button type="button" class="btn btn-primary btn-xs" onclick="openStrategyModal('${_escHtml(r.strategy_id)}', 'perf')">เปิดดูในคลัง →</button>`
+              : `<div style="font-size:10.5px;color:var(--text-muted);max-width:220px;">${_escHtml(r.verdict_th)}</div>`}
+          </td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+$("ext-gauntlet-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".ext-gauntlet-pill");
+  if (!btn) return;
+  STATE.extGauntletFilter = btn.dataset.extFilter || "all";
+  document.querySelectorAll("#ext-gauntlet-filters .ext-gauntlet-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  if (STATE.externalGauntlet) renderExternalGauntlet(STATE.externalGauntlet);
 });

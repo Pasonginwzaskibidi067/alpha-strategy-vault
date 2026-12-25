@@ -398,35 +398,70 @@
         <div class="panel-card">
           <div class="panel-header">
             <div>
-              <h2>ตัวดึงงานวิจัยกลยุทธ์ฟรีแบบเรียลไทม์ (5-Source Open-Access Paper Harvester)</h2>
-              <p class="panel-sub">ค้นหางานวิจัยฟรีพร้อมกันจาก <strong>arXiv (q-fin)</strong>, <strong>OpenAlex</strong>, <strong>DOAJ</strong>, <strong>Zenodo (CERN)</strong> และ <strong>Crossref OA</strong></p>
+              <h2>ตัวดึงกลยุทธ์และงานวิจัยจาก 10 แหล่งฟรี (YouTube • Google • Quant Blogs • GitHub • HN + 5 คลังวิชาการ)</h2>
+              <p class="panel-sub">ค้นหากลยุทธ์เทรดและงานวิจัยฟรีพร้อมกันจาก <strong>YouTube Quant (10 ช่อง)</strong>, <strong>Google News RSS</strong>, <strong>Quantpedia/Alpha Architect/Allocate Smartly/Robot Wealth</strong>, <strong>GitHub</strong>, <strong>Hacker News</strong> และ 5 คลังวิชาการ (arXiv, OpenAlex, DOAJ, Zenodo, Crossref)</p>
             </div>
           </div>
 
           <form id="paper-search-form" class="search-bar-row">
-            <input type="text" id="paper-query-input" class="search-input" placeholder="ค้นหางานวิจัย เช่น momentum, pairs trading, volatility targeting, hidden markov..." value="time series momentum" />
+            <input type="text" id="paper-query-input" class="search-input" placeholder="ค้นหากลยุทธ์ เช่น momentum, BAA HAA, 52-week high, mean reversion, BTC gold trend..." value="time series momentum" />
             <select id="paper-source-select" class="select-input">
-              <option value="all">ทุกแหล่งข้อมูลฟรีทั้ง 5 แห่ง (All 5 Sources)</option>
+              <option value="all">ทุกแหล่งข้อมูลฟรีทั้ง 10 แห่ง (All 10 Sources)</option>
+              <option value="external">🌐 แหล่งกลยุทธ์ภายนอก 5 แห่ง (YouTube/Google/Blogs/GitHub/HN)</option>
+              <option value="youtube">📺 YouTube Quant Channels (10 ช่อง)</option>
+              <option value="google">🔎 Google Strategy Search RSS</option>
+              <option value="quant_blogs">📰 Quant Blogs (Quantpedia / AlphaArch / AllocateSmartly / RW)</option>
+              <option value="github">💻 GitHub Quant Backtest Repos</option>
+              <option value="hackernews">🟠 Hacker News Quant Stories</option>
               <option value="arxiv">arXiv (q-fin)</option>
               <option value="openalex">OpenAlex (Open Access)</option>
               <option value="doaj">DOAJ (Open Journals)</option>
               <option value="zenodo">Zenodo (CERN Open Science)</option>
               <option value="crossref">Crossref (Open Full-Text)</option>
             </select>
-            <button type="submit" class="btn btn-primary">ค้นหางานวิจัยฟรี</button>
+            <button type="submit" class="btn btn-primary">ค้นหากลยุทธ์ฟรี</button>
           </form>
 
           <div class="chip-row" id="paper-topic-chips">
             <button type="button" class="topic-chip" data-q="momentum trading">Momentum Trading</button>
+            <button type="button" class="topic-chip" data-q="BAA HAA tactical asset allocation">BAA / HAA Tactical</button>
+            <button type="button" class="topic-chip" data-q="52 week high momentum">52-Week High Mom</button>
+            <button type="button" class="topic-chip" data-q="bitcoin gold tech trend">BTC Gold Tech Trend</button>
+            <button type="button" class="topic-chip" data-q="youtube algorithmic trading strategy">YouTube Algo Strategy</button>
             <button type="button" class="topic-chip" data-q="mean reversion">Mean Reversion</button>
             <button type="button" class="topic-chip" data-q="risk parity">Risk Parity</button>
-            <button type="button" class="topic-chip" data-q="pairs trading cointegration">Pairs Trading</button>
-            <button type="button" class="topic-chip" data-q="volatility targeting">Volatility Targeting</button>
-            <button type="button" class="topic-chip" data-q="hidden markov asset allocation">HMM Regime Switching</button>
           </div>
 
           <div id="paper-search-status" class="status-line"></div>
           <div class="paper-grid" id="paper-search-results"></div>
+        </div>
+
+        <!-- External Strategy Gauntlet & Vault Promoter -->
+        <div class="panel-card ext-gauntlet-card" id="external-gauntlet-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-pass">✓ EXTERNAL SCOUT GAUNTLET</span>
+                <span class="badge badge-grade" id="ext-gauntlet-date-badge">กำลังโหลด...</span>
+              </div>
+              <h3>คัดกรองกลยุทธ์จากภายนอก (YouTube • Google • Quantpedia • Allocate Smartly • GitHub)</h3>
+              <p class="panel-sub">นำกลยุทธ์ดังจากภายนอก <strong>15 ระบบ</strong> มาทดสอบจริงใน Python (<strong>T+1 Strictly Causal • หักค่าคอมฯ 10 bps/side • ดอกเบี้ย SHY จริง • ไร้ Look-Ahead</strong>) ตัวที่ผ่านครบ 5/5 เกณฑ์ถูกบรรจุเข้าคลังกลยุทธ์แล้ว</p>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ext-gauntlet-kpis" style="margin-bottom: 14px;"></div>
+
+          <div class="chip-row" id="ext-gauntlet-filters" style="margin-bottom: 12px;">
+            <button type="button" class="ext-gauntlet-pill active" data-ext-filter="all">ทั้งหมด (15)</button>
+            <button type="button" class="ext-gauntlet-pill" data-ext-filter="PROMOTED">✓ ผ่าน &amp; เก็บเข้าคลังแล้ว (6)</button>
+            <button type="button" class="ext-gauntlet-pill" data-ext-filter="NON_PROMOTED">⚠ เฉียดเกณฑ์ / คัดตก (9)</button>
+            <button type="button" class="ext-gauntlet-pill" data-ext-filter="YouTube">📺 YouTube</button>
+            <button type="button" class="ext-gauntlet-pill" data-ext-filter="GoogleBlogs">🌐 Google / Quant Blogs / GitHub</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="ext-gauntlet-table"></table>
+          </div>
         </div>
 
         <!-- Saved Papers Queue -->
@@ -452,7 +487,12 @@
                 <option value="all">ทุกแขนง</option>
               </select>
               <select id="catalog-source-filter" class="select-input">
-                <option value="all">ทุกแหล่ง</option>
+                <option value="all">ทุกแหล่ง (10 แหล่ง)</option>
+                <option value="youtube">📺 YouTube Quant</option>
+                <option value="google">🔎 Google Search</option>
+                <option value="quant blog">📰 Quant Blogs</option>
+                <option value="github">💻 GitHub Quant</option>
+                <option value="hackernews">🟠 HackerNews</option>
                 <option value="arxiv">arXiv q-fin</option>
                 <option value="openalex">OpenAlex OA</option>
                 <option value="doaj">DOAJ</option>
@@ -514,7 +554,7 @@
             </label>
             <label class="toggle-box">
               <input type="checkbox" id="sync-auto-papers-toggle" checked />
-              <span>ดึงงานวิจัยใหม่จาก 5 แหล่งฟรีอัตโนมัติ</span>
+              <span>ดึงกลยุทธ์และงานวิจัยใหม่จาก 10 แหล่งฟรี (YouTube/Google/Blogs/GitHub/OA) อัตโนมัติ</span>
             </label>
             <label class="field-box" style="min-width: 180px;">
               <span>ความถี่ในการซิงค์อัตโนมัติ</span>
@@ -546,8 +586,8 @@
         <div class="panel-card" style="margin-top: 20px;">
           <div class="panel-header">
             <div>
-              <h3>แหล่งงานวิจัยเชิงปริมาณฟรี (5 Open-Access Research Repositories)</h3>
-              <p class="panel-sub">ระบบค้นหาและดึงเปเปอร์ใหม่สะสมเข้า SQLite แบบขนานจากทั้ง 5 แหล่ง</p>
+              <h3>แหล่งกลยุทธ์ภายนอกและงานวิจัยเชิงปริมาณฟรี (10 Free Research &amp; External Strategy Sources)</h3>
+              <p class="panel-sub">รวม YouTube Quant (10 ช่อง), Google Search RSS, Quant Blogs, GitHub, Hacker News และ 5 คลังวิชาการ Open-Access สะสมเข้า SQLite อัตโนมัติ</p>
             </div>
           </div>
           <div class="sources-grid" id="paper-sources-grid"></div>

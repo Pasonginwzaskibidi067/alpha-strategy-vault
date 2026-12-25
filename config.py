@@ -516,7 +516,10 @@ DEFAULT_SYNC_SETTINGS = {
     "interval_hours": 1.0,
     "auto_rerun_backtests": True,
     "auto_harvest_papers": True,
-    "enabled_paper_sources": ["arxiv", "openalex", "doaj", "zenodo", "crossref"],
+    "enabled_paper_sources": [
+        "arxiv", "openalex", "doaj", "zenodo", "crossref",
+        "youtube", "google", "quant_blogs", "github", "hackernews",
+    ],
     "enabled_data_sources": [
         "yfinance",
         "fred",
@@ -577,6 +580,46 @@ PAPER_SOURCES = [
         "url": "https://www.crossref.org/",
         "license_badge": "Public DOI Metadata API",
         "description_th": "ระบบดัชนี DOI ทางการ กรองเฉพาะงานวิจัยที่มี Full-Text Link และ Abstract เปิดเผยต่อสาธารณะ",
+    },
+    {
+        "id": "youtube",
+        "name": "YouTube Quant Channels (10 RSS Feeds)",
+        "category": "Video Research & Python Backtests",
+        "url": "https://www.youtube.com/@QuantifiedStrategies",
+        "license_badge": "100% Free • Atom XML RSS (No Key)",
+        "description_th": "ดึงวิดีโอกลยุทธ์เทรดและผล Backtest ล่าสุดจาก 10 ช่อง Quant ชั้นนำ (QuantifiedStrategies, PartTimeLarry, QuantPy, Algovibes, MoonDev, AlphaArchitect, QuantConnect, RaynerTeo, QuantInsti, DimitriBianco)",
+    },
+    {
+        "id": "google",
+        "name": "Google Strategy Search (News RSS)",
+        "category": "Web Articles & Quant Research",
+        "url": "https://news.google.com/",
+        "license_badge": "100% Free • Public RSS (No Key)",
+        "description_th": "ค้นหาบทความกลยุทธ์การลงทุน ข่าววิจัย Backtest และ Tactical Asset Allocation ทั่วโลกผ่าน Google News RSS แบบเรียลไทม์",
+    },
+    {
+        "id": "quant_blogs",
+        "name": "Quant Blogs (Quantpedia, Alpha Architect, Allocate Smartly, Robot Wealth)",
+        "category": "Institutional Strategy Blogs",
+        "url": "https://quantpedia.com/",
+        "license_badge": "100% Free • Official RSS Feeds",
+        "description_th": "รวมฟีดบทความเชิงลึกจาก 4 เว็บไซต์วิจัย Quant ระดับสถาบัน พร้อมกฎกติกาซื้อขายและผลทดสอบระยะยาว",
+    },
+    {
+        "id": "github",
+        "name": "GitHub Quant Repositories API",
+        "category": "Open-Source Python Backtests",
+        "url": "https://github.com/topics/algorithmic-trading",
+        "license_badge": "Public GitHub API • Star Ranked",
+        "description_th": "ค้นหาโปรเจกต์กลยุทธ์เทรดและโค้ด Backtest โอเพนซอร์สยอดนิยมบน GitHub เรียงตามจำนวน Star",
+    },
+    {
+        "id": "hackernews",
+        "name": "Hacker News Quant Stories (Algolia API)",
+        "category": "Community Research & Critiques",
+        "url": "https://news.ycombinator.com/",
+        "license_badge": "Public Algolia API • No Key",
+        "description_th": "รวมโพสต์และบทวิจารณ์กลยุทธ์เชิงปริมาณที่ได้รับคะแนนโหวตสูงจากชุมชนวิศวกรและ Quant ทั่วโลก",
     },
 ]
 
