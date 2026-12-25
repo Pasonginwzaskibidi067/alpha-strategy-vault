@@ -18,7 +18,12 @@ concurrency:
 jobs:
   sync-and-snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,7 +40,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-backtest.txt
 
-      - name: Sync 10 data feeds, USD/THB & harvest papers (full 52-strategy backtest)
+      - name: Restore & cache data feeds + SQLite DB
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: alphavault-data-v1-${{ github.run_id }}
+          restore-keys: |
+            alphavault-data-v1-
+
+      - name: Sync 10 data feeds, USD/THB & harvest papers (full 54-strategy backtest)
         run: |
           python -u sync_manager.py --once --force-backtest
 
@@ -55,7 +68,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No snapshot changes detected."
           else
-            git commit -m "chore(sync): auto-update market snapshots & 52 backtests ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git commit -m "chore(sync): auto-update market snapshots & 54 backtests ($(date -u '+%Y-%m-%d %H:%M UTC'))"
             git pull --rebase origin main
             git push origin main
           fi

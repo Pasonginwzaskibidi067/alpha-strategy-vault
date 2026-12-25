@@ -10,10 +10,12 @@ with a 3-Stage Recovery Pipeline & Causal Self-Healing Rotation Proof:
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 import json
 import math
+import multiprocessing
+import os
 from pathlib import Path
 import time
 from typing import Any, Optional
@@ -929,18 +931,35 @@ def simulate_self_healing_portfolio(
 # ==============================================================================
 # Master Diagnosis & System Overview Builders
 # ==============================================================================
-def _worker_diagnose_red(args: tuple[str, dict[str, Any], dict[str, dict[str, Any]], float, str, int]) -> dict[str, Any]:
+_WORKER_PRICES: Optional[pd.DataFrame] = None
+_WORKER_SAVED_BT: Optional[dict[str, dict[str, Any]]] = None
+_WORKER_ROB_MAP: Optional[dict[str, dict[str, Any]]] = None
+
+
+def _init_regen_worker() -> None:
+    global _WORKER_PRICES, _WORKER_SAVED_BT, _WORKER_ROB_MAP
+    _WORKER_PRICES = get_prices()
+    _WORKER_SAVED_BT = db.get_all_backtest_results()
+    _WORKER_ROB_MAP = db.get_all_robustness_results()
+
+
+def _worker_diagnose_red(args: tuple[str, float, str, int]) -> tuple[str, dict[str, Any]]:
     """ProcessPool worker to run deep 3-Stage regeneration scan for one RED strategy."""
-    sid, bt, robs, cost_bps, eval_start, max_cands = args
+    sid, cost_bps, eval_start, max_cands = args
     meta = backtester.get_strategy_metadata(sid)
     if not meta:
-        return {}
+        return sid, {}
+    saved = _WORKER_SAVED_BT if _WORKER_SAVED_BT is not None else db.get_all_backtest_results()
+    robs = _WORKER_ROB_MAP if _WORKER_ROB_MAP is not None else db.get_all_robustness_results()
     req = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
-    px = get_prices(req)
-    return diagnose_strategy_regen(
+    if _WORKER_PRICES is not None and all(t in _WORKER_PRICES.columns for t in req):
+        px = _WORKER_PRICES[req]
+    else:
+        px = get_prices(req)
+    plan = diagnose_strategy_regen(
         sid,
         prices=px,
-        saved_backtests={sid: bt, **db.get_all_backtest_results()},
+        saved_backtests=saved,
         rob_map=robs,
         deep=True,
         cost_bps=cost_bps,
@@ -948,6 +967,7 @@ def _worker_diagnose_red(args: tuple[str, dict[str, Any], dict[str, dict[str, An
         max_candidates=max_cands,
         record_trials=False,
     )
+    return sid, plan
 
 
 def diagnose_strategy_regen(
@@ -1067,6 +1087,7 @@ def build_alpha_regen_overview(
     time_budget_sec: float = 90.0,
     use_parallel: bool = True,
     batch_max_candidates: int = 6,
+    max_workers: int = 4,
 ) -> dict[str, Any]:
     """Build complete Alpha Regeneration hub payload: RED deep plans, YELLOW matches, Self-Healing proof & log."""
     t0 = time.time()
@@ -1092,21 +1113,32 @@ def build_alpha_regen_overview(
 
     if use_parallel and len(red_ids) > 1:
         tasks = [
-            (sid, saved[sid], robs, DEFAULT_COST_BPS, DEFAULT_EVAL_START, int(batch_max_candidates))
+            (sid, DEFAULT_COST_BPS, DEFAULT_EVAL_START, int(batch_max_candidates))
             for sid in red_ids
             if sid in saved
         ]
-        workers = min(6, max(1, len(tasks)))
+        workers = min(int(max_workers), max(1, os.cpu_count() or 2), len(tasks))
         try:
-            with ProcessPoolExecutor(max_workers=workers) as pool:
-                for sid, plan in zip(red_ids, pool.map(_worker_diagnose_red, tasks)):
-                    if not plan:
-                        continue
-                    plans[sid] = plan
-                    if plan["stage1_recalibration"].get("status") == "RECALIBRATE_OK":
-                        recal_ok_cnt += 1
-                    if any(c.get("beats_baseline") for c in plan.get("stage3_challengers") or []):
-                        synth_win_cnt += 1
+            mp_ctx = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_init_regen_worker) as pool:
+                fut_map = {pool.submit(_worker_diagnose_red, t): t[0] for t in tasks}
+                for fut in as_completed(fut_map):
+                    sid_key = fut_map[fut]
+                    try:
+                        sid, plan = fut.result()
+                        if not plan:
+                            continue
+                        plans[sid] = plan
+                        if plan["stage1_recalibration"].get("status") == "RECALIBRATE_OK":
+                            recal_ok_cnt += 1
+                        if any(c.get("beats_baseline") for c in plan.get("stage3_challengers") or []):
+                            synth_win_cnt += 1
+                        print(
+                            f"[AlphaRegen] [{len(plans)}/{len(tasks)}] {sid} -> {plan.get('primary_action')} ({time.time() - t0:.1f}s)",
+                            flush=True,
+                        )
+                    except Exception as exc:
+                        print(f"[AlphaRegen] Worker failed for {sid_key}: {exc}", flush=True)
         except Exception:
             # Fallback to sequential scan if multiprocessing is unavailable
             plans.clear()

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import math
+import multiprocessing
 import time
 from typing import Any, Optional
 
@@ -1762,7 +1763,8 @@ def run_all_robustness_audits(
                     flush=True,
                 )
     else:
-        with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker) as pool:
+        mp_ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_init_worker) as pool:
             for idx, (sid, payload) in enumerate(pool.map(_audit_one_worker, tasks), 1):
                 db.save_robustness_result(sid, payload, cost_bps=cost_bps, eval_start=eval_start)
                 sm = payload["summary"]
