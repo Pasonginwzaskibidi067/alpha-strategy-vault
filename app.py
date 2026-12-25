@@ -52,19 +52,25 @@ import broker_planner
 import clenow_adaptive
 import exness_nexus
 import exness_mt5_bots
+import cockpit_pure
+import crisis_and_thai_lab
+import event_risk_guard
 import exness_trade_planner
 import external_strategies
 import global_rotation
 import kelly_hyper_compounder
+import live_cockpit
 import market_pulse
 import meta_strategy
 import news_sentiment
 from paper_harvester import search_open_access_papers
 import quant_vi_compounder
+import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
 import velocity_surge
+import webhook_alerts
 
 EXECUTOR = ThreadPoolExecutor(max_workers=6)
 INTERACTIVE_EXECUTOR = ThreadPoolExecutor(max_workers=4)
@@ -84,6 +90,12 @@ _ALPHA_REGEN_CACHE: dict[str, Any] = {}
 _PORT_OVERLAY_CACHE: dict[str, Any] = {}
 _VELOCITY_SURGE_CACHE: dict[str, Any] = {}
 _EXTERNAL_GAUNTLET_CACHE: dict[str, Any] = {}
+_COCKPIT_CACHE: dict[str, Any] = {}
+_FORWARD_TEST_CACHE: dict[str, Any] = {}
+_EVENT_RISK_CACHE: dict[str, Any] = {}
+_CRISIS_REPLAY_CACHE: dict[str, Any] = {}
+_THAI_REALITY_CACHE: dict[str, Any] = {}
+_DSL_PRESETS_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -102,6 +114,12 @@ def _invalidate_report_caches() -> None:
     _PORT_OVERLAY_CACHE.clear()
     _VELOCITY_SURGE_CACHE.clear()
     _EXTERNAL_GAUNTLET_CACHE.clear()
+    _COCKPIT_CACHE.clear()
+    _FORWARD_TEST_CACHE.clear()
+    _EVENT_RISK_CACHE.clear()
+    _CRISIS_REPLAY_CACHE.clear()
+    _THAI_REALITY_CACHE.clear()
+    _DSL_PRESETS_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1245,6 +1263,345 @@ class ExternalGauntletHandler(BaseAPIHandler):
 
         rep = await loop.run_in_executor(EXECUTOR, _work)
         self.write_json(rep)
+
+
+def _hydrate_from_snapshot(filename: str) -> dict[str, Any] | None:
+    try:
+        p = Path(__file__).resolve().parent / "api" / "_snapshot" / filename
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return None
+
+
+def _ensure_cockpit_overview_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _COCKPIT_CACHE:
+        return _COCKPIT_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("cockpit_overview.json")
+        if snap:
+            _COCKPIT_CACHE["default"] = snap
+            return snap
+    prices = get_prices()
+    tracker = _ensure_tracker_payload(force=False)
+    if "default" not in _VELOCITY_SURGE_CACHE:
+        p_vel = get_prices(velocity_surge.VELOCITY_ALL_UNIVERSE)
+        _VELOCITY_SURGE_CACHE["default"] = velocity_surge.build_velocity_surge_report(p_vel)
+    vel_rep = _VELOCITY_SURGE_CACHE["default"]
+    fx, _ = get_live_usdthb_rate(force_refresh=False)
+    mp = _MARKET_PULSE_CACHE.get("default")
+    ev_rep = _ensure_event_risk_sync(force=False)
+    rep = live_cockpit.build_cockpit_overview(
+        prices=prices,
+        tracker_payload=tracker,
+        velocity_rep=vel_rep,
+        market_pulse_snap=mp,
+        fx_usdthb=fx,
+        earnings_warnings=ev_rep.get("earnings_warnings") or [],
+    )
+    _COCKPIT_CACHE["default"] = rep
+    return rep
+
+
+def _ensure_event_risk_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _EVENT_RISK_CACHE:
+        return _EVENT_RISK_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("event_risk_guard.json")
+        if snap:
+            _EVENT_RISK_CACHE["default"] = snap
+            return snap
+    prices = get_prices()
+    held: set[str] = set()
+    try:
+        for tr in db.list_my_portfolio_trades("pf_main"):
+            if str(tr.get("ticker") or "").strip():
+                held.add(str(tr["ticker"]).strip().upper())
+    except Exception:
+        pass
+    if "default" in _VELOCITY_SURGE_CACHE:
+        diag = _VELOCITY_SURGE_CACHE["default"].get("pure_1x_diagnostics") or _VELOCITY_SURGE_CACHE["default"].get("diagnostics") or {}
+        for h in diag.get("current_holdings") or []:
+            held.add(str(h.get("ticker") or "").upper())
+    rep = event_risk_guard.build_event_risk_report(prices, held_tickers=held)
+    _EVENT_RISK_CACHE["default"] = rep
+    return rep
+
+
+class CockpitOverviewHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_cockpit_overview_sync(force=force))
+        self.write_json(rep)
+
+
+class CockpitTradeDiffHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            ov = _ensure_cockpit_overview_sync(force=False)
+            mkey = str(body.get("strategy_key") or ov.get("default_strategy_key") or "velocity_surge_1x")
+            model = (ov.get("models") or {}).get(mkey) or next(iter((ov.get("models") or {}).values()), {})
+            prices = get_prices()
+            px_map = {str(c).upper(): float(prices[c].dropna().iloc[-1]) for c in prices.columns if len(prices[c].dropna()) > 0}
+            fx = float(body.get("fx_usdthb") or ov.get("fx_usdthb") or 34.0)
+            comm = float(body.get("commission_bps") if body.get("commission_bps") is not None else 10.0)
+            min_trd = float(body.get("min_trade_usd") if body.get("min_trade_usd") is not None else 25.0)
+            use_mp = bool(body.get("use_my_portfolio", True))
+            actual_pos = body.get("actual_positions")
+            if actual_pos is None:
+                actual_pos = ov.get("actual_positions") if use_mp else []
+            cap_thb = float(body.get("capital_thb") or 100000.0)
+            extra_cash = float(body.get("extra_cash_usd") or 0.0)
+            return cockpit_pure.compute_trade_diff_ticket(
+                target_weights=model.get("weights_pct") or {"SHY": 100.0},
+                actual_positions=actual_pos,
+                latest_prices=px_map,
+                extra_cash_usd=extra_cash,
+                budget_usd=cap_thb / max(fx, 1.0),
+                fx_usdthb=fx,
+                commission_bps=comm,
+                min_trade_usd=min_trd,
+                strategy_label=model.get("label_th") or mkey,
+                as_of_date=ov.get("as_of_date") or "",
+                regime_label=ov.get("regime_label") or "",
+                dd_brake_mult=float(model.get("dd_brake_mult") or 1.0),
+                earnings_warnings=ov.get("earnings_warnings") or [],
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class CockpitSendBriefHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        title = str(body.get("title") or "📋 AlphaVault Morning Brief")
+        msg = str(body.get("message") or "").strip()
+        if not msg:
+            self.write_json({"dispatched": False, "reason": "ไม่มีข้อความ Morning Brief"}, status=400)
+            return
+        res = webhook_alerts.dispatch_custom_brief(
+            settings=db.get_alert_settings(),
+            title=title,
+            message_text=msg,
+            record_history_fn=db.record_alert_history,
+        )
+        self.write_json(res)
+
+
+class CockpitForwardTestHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _FORWARD_TEST_CACHE:
+            self.write_json(_FORWARD_TEST_CACHE["default"])
+            return
+        if not force:
+            snap = _hydrate_from_snapshot("forward_test.json")
+            if snap:
+                _FORWARD_TEST_CACHE["default"] = snap
+                self.write_json(snap)
+                return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            rep = live_cockpit.build_forward_test_report(get_prices(), db.get_all_backtest_results())
+            _FORWARD_TEST_CACHE["default"] = rep
+            return rep
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class CockpitEventRiskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_event_risk_sync(force=force))
+        self.write_json(rep)
+
+
+class CockpitCrisisReplayHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _CRISIS_REPLAY_CACHE:
+            self.write_json(_CRISIS_REPLAY_CACHE["default"])
+            return
+        if not force:
+            snap = _hydrate_from_snapshot("crisis_replay.json")
+            if snap:
+                _CRISIS_REPLAY_CACHE["default"] = snap
+                self.write_json(snap)
+                return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            ov = _ensure_cockpit_overview_sync(force=False)
+            def_w = ((ov.get("models") or {}).get("velocity_surge_1x") or {}).get("weights_pct")
+            rep = crisis_and_thai_lab.build_crisis_replay_report(get_prices(), db.get_all_backtest_results(), default_weights=def_w)
+            _CRISIS_REPLAY_CACHE["default"] = rep
+            return rep
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class CockpitMacroShockHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            ov = _ensure_cockpit_overview_sync(force=False)
+            mkey = str(body.get("strategy_key") or "velocity_surge_1x")
+            weights = body.get("weights") or ((ov.get("models") or {}).get(mkey) or {}).get("weights_pct") or {"SPY": 60, "TLT": 25, "GLD": 15}
+            return cockpit_pure.simulate_custom_macro_shock(
+                portfolio_weights=weights,
+                capital_thb=float(body.get("capital_thb") or 500000.0),
+                fx_usdthb=float(body.get("fx_usdthb") or ov.get("fx_usdthb") or 34.0),
+                shocks=body.get("shocks") or body,
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class CockpitThaiRealityHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _THAI_REALITY_CACHE:
+            self.write_json(_THAI_REALITY_CACHE["default"])
+            return
+        if not force:
+            snap = _hydrate_from_snapshot("thai_reality.json")
+            if snap:
+                _THAI_REALITY_CACHE["default"] = snap
+                self.write_json(snap)
+                return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            rep = crisis_and_thai_lab.build_thai_reality_report(get_prices(), db.get_all_backtest_results())
+            _THAI_REALITY_CACHE["default"] = rep
+            return rep
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class CockpitThaiRealitySimHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            if "default" not in _THAI_REALITY_CACHE:
+                snap = _hydrate_from_snapshot("thai_reality.json")
+                if snap:
+                    _THAI_REALITY_CACHE["default"] = snap
+                else:
+                    _THAI_REALITY_CACHE["default"] = crisis_and_thai_lab.build_thai_reality_report(get_prices(), db.get_all_backtest_results())
+            base = _THAI_REALITY_CACHE["default"]
+            sid = str(body.get("strategy_id") or base.get("default_strategy_id") or "SPY")
+            st = next((x for x in (base.get("strategies") or []) if x.get("id") == sid), (base.get("strategies") or [{}])[0])
+            return cockpit_pure.simulate_thai_investor_reality(
+                strategy_stats=st,
+                fx_stats=base.get("fx_stats") or {},
+                params=body,
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class DslPresetsHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _DSL_PRESETS_CACHE:
+            self.write_json(_DSL_PRESETS_CACHE["default"])
+            return
+        if not force:
+            snap = _hydrate_from_snapshot("dsl_presets.json")
+            if snap:
+                _DSL_PRESETS_CACHE["default"] = snap
+                self.write_json(snap)
+                return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            rep = rule_dsl_builder.build_dsl_presets_snapshot(get_prices())
+            _DSL_PRESETS_CACHE["default"] = rep
+            return rep
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class DslParseHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        prompt = str(body.get("prompt") or "")
+        yt_url = str(body.get("youtube_url") or "")
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices()
+            return cockpit_pure.parse_strategy_prompt_pure(prompt, youtube_url=yt_url, known_tickers=list(prices.columns))
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class DslTestHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        spec = body.get("dsl_spec") or body
+        cost_bps = float(body.get("cost_bps") if body.get("cost_bps") is not None else DEFAULT_COST_BPS)
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            return rule_dsl_builder.test_dsl_strategy(get_prices(), spec, cost_bps=cost_bps)
+
+        try:
+            self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class DslPromoteHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        spec = body.get("dsl_spec") or {}
+        tickers = [str(t).strip().upper() for t in (spec.get("tickers") or ["QQQ", "SPY"])]
+        name_en = str(spec.get("name_en") or "Custom DSL Strategy").strip()
+        name_th = str(spec.get("name_th") or name_en).strip()
+        strategy_id = f"custom_dsl_{_slugify(name_en)}_{int(time.time()) % 10000}"
+        custom_spec = {
+            "strategy_id": strategy_id,
+            "name_en": name_en,
+            "name_th": name_th,
+            "branch_id": "momentum_rotation" if spec.get("mode") == "momentum_rank" else "trend_following",
+            "template_id": "dsl_rule_graph",
+            "paper_title": name_en,
+            "paper_authors": "Rule-to-Backtest DSL Builder",
+            "paper_year": 2026,
+            "paper_url": str(body.get("youtube_url") or ""),
+            "summary_th": str(body.get("summary_th") or "สร้างและทดสอบจาก Safe Rule-to-Backtest DSL Builder (T+1 ไร้ eval/exec)"),
+            "tickers": tickers,
+            "params": dict(spec),
+        }
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(list(dict.fromkeys(tickers + [str(spec.get("defensive_asset") or "SHY"), BENCHMARK_TICKER, RISK_FREE_TICKER])))
+            res = run_strategy_backtest(strategy_id, prices, params=dict(spec), cost_bps=DEFAULT_COST_BPS, eval_start=DEFAULT_EVAL_START, custom_spec=custom_spec, trial_source="dsl_promote")
+            db.save_custom_strategy(custom_spec)
+            ev = res["evaluation"]
+            db.save_backtest_result(strategy_id, ev["passed"], ev["grade"], ev["score"], ev["max_score"], res["metrics"], res["equity"], res["params"], res["cost_bps"], res["eval_start"])
+            return res
+
+        try:
+            res = await loop.run_in_executor(EXECUTOR, _work)
+            overview = await loop.run_in_executor(EXECUTOR, _build_overview_payload)
+            self.write_json({"strategy_id": strategy_id, "result": res, "overview": overview}, status=201)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
 
 
 class VelocitySurgeReportHandler(BaseAPIHandler):
@@ -2845,6 +3202,19 @@ def make_app() -> tornado.web.Application:
             (r"/api/velocity-surge/report", VelocitySurgeReportHandler),
             (r"/api/velocity-surge/simulate", VelocitySurgeSimulateHandler),
             (r"/api/external-scout/gauntlet", ExternalGauntletHandler),
+            (r"/api/cockpit/overview", CockpitOverviewHandler),
+            (r"/api/cockpit/trade-diff", CockpitTradeDiffHandler),
+            (r"/api/cockpit/send-brief", CockpitSendBriefHandler),
+            (r"/api/cockpit/forward-test", CockpitForwardTestHandler),
+            (r"/api/cockpit/event-risk", CockpitEventRiskHandler),
+            (r"/api/cockpit/crisis-replay", CockpitCrisisReplayHandler),
+            (r"/api/cockpit/macro-shock", CockpitMacroShockHandler),
+            (r"/api/cockpit/thai-reality", CockpitThaiRealityHandler),
+            (r"/api/cockpit/thai-reality/simulate", CockpitThaiRealitySimHandler),
+            (r"/api/dsl-builder/presets", DslPresetsHandler),
+            (r"/api/dsl-builder/parse", DslParseHandler),
+            (r"/api/dsl-builder/test", DslTestHandler),
+            (r"/api/dsl-builder/promote", DslPromoteHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

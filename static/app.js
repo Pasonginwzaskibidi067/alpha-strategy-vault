@@ -30,6 +30,16 @@ const STATE = {
   velRadarFilter: "all",
   externalGauntlet: null,
   extGauntletFilter: "all",
+  cockpitOverview: null,
+  cockpitTicket: null,
+  cockpitEventRisk: null,
+  cockpitEvFilter: "all",
+  cockpitForward: null,
+  cockpitSelectedFwdId: null,
+  cockpitCrisis: null,
+  cockpitCrisisId: "covid_2020",
+  cockpitThai: null,
+  cockpitDslPresets: null,
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -321,6 +331,9 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     if (view === "research") {
       if (!STATE.externalGauntlet) loadExternalGauntlet();
       else renderExternalGauntlet(STATE.externalGauntlet);
+    }
+    if (view === "cockpit") {
+      loadLiveCockpitAll();
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -12247,4 +12260,600 @@ $("ext-gauntlet-filters")?.addEventListener("click", (e) => {
   STATE.extGauntletFilter = btn.dataset.extFilter || "all";
   document.querySelectorAll("#ext-gauntlet-filters .ext-gauntlet-pill").forEach((b) => b.classList.toggle("active", b === btn));
   if (STATE.externalGauntlet) renderExternalGauntlet(STATE.externalGauntlet);
+});
+
+// ===========================================================================
+// Live Trading Cockpit (6 Hedge-Fund Systems)
+// ===========================================================================
+$("btn-jump-dsl-from-research")?.addEventListener("click", () => {
+  const btn = document.querySelector('.nav-tab[data-view="cockpit"]');
+  if (btn) btn.click();
+  setTimeout(() => $("cockpit-dsl-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 180);
+});
+
+document.querySelectorAll(".cockpit-jump-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const target = pill.dataset.cjump ? document.querySelector(pill.dataset.cjump) : null;
+    if (!target) return;
+    document.querySelectorAll(".cockpit-jump-pill").forEach((p) => p.classList.toggle("active", p === pill));
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+});
+
+let _cockpitLoadedOnce = false;
+async function loadLiveCockpitAll(force = false) {
+  if (_cockpitLoadedOnce && !force) {
+    resizeVisibleCharts();
+    return;
+  }
+  _cockpitLoadedOnce = true;
+  await Promise.allSettled([
+    loadCockpitOverview(),
+    loadCockpitEventRisk(),
+    loadCockpitForwardTest(),
+    loadCockpitCrisisReplay(),
+    loadCockpitDslPresets(),
+    loadCockpitThaiReality(),
+  ]);
+  resizeVisibleCharts();
+}
+
+// --- System 1: Trade Diff & Morning Brief ---
+async function loadCockpitOverview() {
+  try {
+    const ov = await apiFetch("/api/cockpit/overview");
+    STATE.cockpitOverview = ov;
+    STATE.cockpitTicket = ov.default_ticket;
+    if ($("cockpit-regime-badge")) $("cockpit-regime-badge").textContent = ov.regime_label || "Neutral";
+    if ($("cockpit-date-badge")) $("cockpit-date-badge").textContent = `ณ ${ov.as_of_date || "-"} • FX ${fmtNum(ov.fx_usdthb, 2)}`;
+    if ($("ck-td-mp-badge")) {
+      $("ck-td-mp-badge").textContent = (ov.actual_positions_count || 0) > 0
+        ? `ดึงจริงจาก My Portfolio (${ov.actual_positions_count} ไม้)`
+        : "จำลองจากเงินทุนตั้งต้น";
+    }
+    if ($("ck-td-strategy") && (ov.model_list || []).length) {
+      $("ck-td-strategy").innerHTML = ov.model_list.map((m) => `<option value="${_escHtml(m.key)}">${_escHtml(m.label_th)}</option>`).join("");
+      $("ck-td-strategy").value = ov.default_strategy_key || ov.model_list[0].key;
+    }
+    if (ov.default_ticket) renderCockpitTradeTicket(ov.default_ticket);
+  } catch (_) {}
+}
+
+function renderCockpitTradeTicket(tk) {
+  if (!tk || !$("ck-td-table")) return;
+  const sm = tk.summary || {};
+  if ($("ck-td-kpis")) {
+    $("ck-td-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">มูลค่าพอร์ตอ้างอิง</div><div class="kpi-value text-cyan">$${Number(sm.total_equity_usd || 0).toLocaleString()}</div><div class="kpi-sub">฿${Number(sm.total_equity_thb || 0).toLocaleString()} (@ ${fmtNum(sm.fx_usdthb, 2)})</div></div>
+      <div class="kpi-card"><div class="kpi-label">Portfolio Drift รวม</div><div class="kpi-value text-amber">${fmtNum(sm.l1_drift_pct, 1, "%")}</div><div class="kpi-sub">ต้องส่งคำสั่ง ${sm.trade_count || 0} รายการ</div></div>
+      <div class="kpi-card"><div class="kpi-label">ยอด BUY / SELL รวม</div><div class="kpi-value text-emerald">$${Number(sm.buy_total_usd || 0).toLocaleString()}</div><div class="kpi-sub">ขาย $${Number(sm.sell_total_usd || 0).toLocaleString()}</div></div>
+      <div class="kpi-card"><div class="kpi-label">ค่าธรรมเนียมประมาณการ</div><div class="kpi-value text-rose">$${fmtNum(sm.est_fee_usd, 2)}</div><div class="kpi-sub">฿${Number(sm.est_fee_thb || 0).toLocaleString()}</div></div>
+    `;
+  }
+  const actBadge = (a) => a === "BUY" ? '<span class="ext-status-promoted">BUY</span>' : (a === "SELL" ? '<span class="ext-status-rejected">SELL</span>' : '<span class="badge badge-branch">HOLD</span>');
+  $("ck-td-table").innerHTML = `
+    <thead><tr><th>Action</th><th>Ticker</th><th class="num">Actual%</th><th class="num">Target%</th><th class="num">Δ Qty</th><th class="num">Δ USD</th><th class="num">Δ THB</th><th>เหตุผล</th></tr></thead>
+    <tbody>
+      ${(tk.rows || []).map((r) => `
+        <tr>
+          <td>${actBadge(r.action)}</td>
+          <td><strong>${_escHtml(r.ticker)}</strong></td>
+          <td class="num">${fmtNum(r.actual_weight_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.target_weight_pct, 1, "%")}</td>
+          <td class="num ${r.delta_qty > 0 ? "text-emerald" : (r.delta_qty < 0 ? "text-rose" : "")}">${fmtSigned(r.delta_qty, 3)}</td>
+          <td class="num">${r.delta_usd >= 0 ? "+" : "-"}$${Math.abs(Math.round(r.delta_usd || 0)).toLocaleString()}</td>
+          <td class="num">${r.delta_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(r.delta_thb || 0)).toLocaleString()}</td>
+          <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.reason_th)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+  if ($("ck-td-brief")) $("ck-td-brief").textContent = tk.morning_brief_text || "";
+}
+
+$("btn-ck-calc-diff")?.addEventListener("click", async () => {
+  try {
+    const tk = await apiFetch("/api/cockpit/trade-diff", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_key: $("ck-td-strategy")?.value || "velocity_surge_1x",
+        capital_thb: Number($("ck-td-capital")?.value || 100000),
+        extra_cash_usd: Number($("ck-td-cash")?.value || 0),
+        commission_bps: Number($("ck-td-comm")?.value || 10),
+        use_my_portfolio: Boolean($("ck-td-use-mp")?.checked),
+      }),
+    });
+    STATE.cockpitTicket = tk;
+    renderCockpitTradeTicket(tk);
+    showToast(`คำนวณใบสั่งซื้อ/ขายสำเร็จ: ${tk.summary?.trade_count || 0} รายการ`);
+  } catch (err) {
+    showToast(`คำนวณ Trade Diff ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-ck-copy-csv")?.addEventListener("click", () => {
+  const txt = STATE.cockpitTicket?.csv_text || "";
+  if (!txt) return;
+  navigator.clipboard?.writeText(txt).then(() => showToast("คัดลอก CSV ใบสั่งซื้อ/ขายแล้ว")).catch(() => showToast("คัดลอกไม่สำเร็จ"));
+});
+
+$("btn-ck-send-brief")?.addEventListener("click", async () => {
+  const msg = STATE.cockpitTicket?.morning_brief_text || "";
+  if (!msg) return;
+  try {
+    const res = await apiFetch("/api/cockpit/send-brief", {
+      method: "POST",
+      body: JSON.stringify({ title: "📋 AlphaVault Morning Brief", message: msg }),
+    });
+    showToast(res.dispatched ? "ส่ง Morning Brief เข้า Telegram/Discord สำเร็จ!" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook ในแท็บ Data Hub"));
+  } catch (err) {
+    showToast(`ส่งไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- System 2: Earnings & Macro Event Risk Guard ---
+async function loadCockpitEventRisk() {
+  try {
+    const rep = await apiFetch("/api/cockpit/event-risk");
+    STATE.cockpitEventRisk = rep;
+    renderCockpitEventRisk(rep);
+  } catch (_) {}
+}
+
+function renderCockpitEventRisk(rep) {
+  if (!rep) return;
+  const vt = rep.vix_term || {};
+  const sm = rep.summary || {};
+  if ($("ck-ev-vix-badge")) $("ck-ev-vix-badge").textContent = `VIX/VIX3M ${fmtNum(vt.term_ratio, 3)} (${vt.contango_pct >= 0 ? "Contango" : "Backwardation"})`;
+  if ($("ck-ev-kpis")) {
+    $("ck-ev-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">VIX Spot / VIX3M</div><div class="kpi-value text-cyan">${fmtNum(vt.vix_spot, 1)} <span style="font-size:14px;color:var(--text-muted);">/ ${fmtNum(vt.vix3m, 1)}</span></div><div class="kpi-sub">${_escHtml(vt.regime_th || "")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Vol Risk Premium (IV−RV)</div><div class="kpi-value ${vt.vol_risk_premium >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(vt.vol_risk_premium, 1)}</div><div class="kpi-sub">SPY RV20: ${fmtNum(vt.realized_spy_vol20, 1, "%")} • Hedge แนะนำ: ${fmtNum(vt.tail_hedge_budget_pct, 0, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">หุ้นใกล้งบออก (≤ 14 วัน)</div><div class="kpi-value text-amber">${sm.earnings_within_14d || 0} <span style="font-size:14px;">/ ${sm.stocks_monitored || 0}</span></div><div class="kpi-sub">ถืออยู่ในพอร์ต: <strong class="${(sm.held_earnings_alerts || 0) > 0 ? "text-rose" : "text-emerald"}">${sm.held_earnings_alerts || 0} ตัว</strong></div></div>
+      <div class="kpi-card"><div class="kpi-label">ข่าวเศรษฐกิจใหญ่ถัดไป</div><div class="kpi-value text-cyan" style="font-size:18px;">${_escHtml(sm.next_macro_event?.event || "-")}</div><div class="kpi-sub">${_escHtml(sm.next_macro_event?.date || "-")} (อีก ${sm.next_macro_event?.days_away ?? "-"} วัน)</div></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-cockpit-vix");
+  const vc = vt.chart || {};
+  if (ch && (vc.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["VIX", "VIX3M"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      grid: { left: 40, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: vc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "VIX", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2 }, data: vc.vix },
+        { name: "VIX3M", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8, type: "dashed" }, data: vc.vix3m },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+  if ($("ck-ev-macro-table")) {
+    $("ck-ev-macro-table").innerHTML = `
+      <thead><tr><th>วันที่</th><th>เหตุการณ์</th><th>ระดับ</th><th class="num">อีก(วัน)</th><th>คำแนะนำ</th></tr></thead>
+      <tbody>
+        ${(rep.macro_events || []).map((m) => `
+          <tr>
+            <td class="num">${m.date}</td>
+            <td><strong>${_escHtml(m.event)}</strong><div style="font-size:10px;color:var(--text-dim);">${_escHtml(m.affected_assets)}</div></td>
+            <td><span class="event-${_escHtml(m.impact)}">${_escHtml(m.impact)}</span></td>
+            <td class="num">${m.days_away}</td>
+            <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(m.playbook_th)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+  const hs = rep.halving_sim || {};
+  if ($("ck-ev-halving-box") && hs.baseline) {
+    $("ck-ev-halving-box").innerHTML = `🛡️ <strong>ผลจำลอง Pre-Earnings Size-Halving (${_escHtml(hs.strategy_label || "")}):</strong> ${_escHtml(hs.rule_th || "")} → ปกติ CAGR <strong>${fmtNum(hs.baseline.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-rose">${fmtNum(hs.baseline.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.baseline.worst_day_pct, 1, "%")}</strong> vs กันชนงบ CAGR <strong>${fmtNum(hs.guarded.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-emerald">${fmtNum(hs.guarded.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.guarded.worst_day_pct, 1, "%")}</strong>`;
+  }
+  renderCockpitEarningsTable();
+}
+
+function renderCockpitEarningsTable() {
+  const tbl = $("ck-ev-earnings-table");
+  const all = STATE.cockpitEventRisk?.earnings_radar || [];
+  if (!tbl) return;
+  const f = STATE.cockpitEvFilter || "all";
+  const rows = all.filter((r) => f === "all" ? true : (f === "held" ? r.is_held : r.days_to_earnings <= 14));
+  tbl.innerHTML = `
+    <thead><tr><th>Ticker</th><th>ถือ?</th><th>งบล่าสุด</th><th class="num">คาดงบถัดไป</th><th class="num">อีก(วัน)</th><th>ความเสี่ยง</th><th>คำแนะนำ</th></tr></thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.ticker)}</strong> <span style="font-size:10px;color:var(--text-dim);">${_escHtml(r.sector_id)}</span></td>
+          <td>${r.is_held ? '<span class="ext-status-promoted">HOLDING</span>' : "-"}</td>
+          <td class="num">${_escHtml(r.last_form)} ${r.last_filed}</td>
+          <td class="num">${r.est_next_earnings}</td>
+          <td class="num"><strong>${r.days_to_earnings}</strong></td>
+          <td><span class="event-${_escHtml(r.risk_level)}">${_escHtml(r.risk_level)}</span></td>
+          <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.advice_th)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+$("ck-ev-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".cockpit-filter-pill");
+  if (!btn) return;
+  STATE.cockpitEvFilter = btn.dataset.evf || "all";
+  document.querySelectorAll("#ck-ev-filters .cockpit-filter-pill").forEach((b) => b.classList.toggle("active", b === btn));
+  renderCockpitEarningsTable();
+});
+
+// --- System 3: Live Forward-Test / Shadow Paper-Trading ---
+async function loadCockpitForwardTest() {
+  try {
+    const rep = await apiFetch("/api/cockpit/forward-test");
+    STATE.cockpitForward = rep;
+    if (!STATE.cockpitSelectedFwdId && (rep.strategies || []).length) {
+      STATE.cockpitSelectedFwdId = rep.strategies[0].strategy_id;
+    }
+    renderCockpitForwardTest(rep);
+  } catch (_) {}
+}
+
+function renderCockpitForwardTest(rep) {
+  if (!rep || !$("ck-fw-table")) return;
+  const sm = rep.summary || {};
+  if ($("ck-fw-badge")) $("ck-fw-badge").textContent = `${sm.total_tracked || 0} กลยุทธ์ • เริ่ม ${rep.default_inception_date || "-"}`;
+  if ($("ck-fw-kpis")) {
+    $("ck-fw-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">ติดตามกลยุทธ์ผ่านเกณฑ์</div><div class="kpi-value text-cyan">${sm.total_tracked || 0} <span style="font-size:14px;">ตัว</span></div><div class="kpi-sub">ผลตอบแทนสดเฉลี่ย: ${fmtSigned(sm.avg_live_return_pct, 2, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Outperforming / On-Track</div><div class="kpi-value text-emerald">${sm.outperforming || 0} <span style="font-size:14px;color:var(--cyan);">/ ${sm.on_track || 0}</span></div><div class="kpi-sub">ยังอยู่ในกรอบคาดหวัง Backtest</div></div>
+      <div class="kpi-card"><div class="kpi-label">Watch Drift / Alert -2σ</div><div class="kpi-value text-amber">${sm.watch_drift || 0} <span style="font-size:14px;color:var(--rose);">/ ${sm.alert_2sigma || 0}</span></div><div class="kpi-sub">Drift Z-Score เฉลี่ย: ${fmtSigned(sm.avg_drift_z, 2)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">ข้อมูลถึงวันที่</div><div class="kpi-value text-cyan" style="font-size:20px;">${_escHtml(rep.as_of_date || "-")}</div><div class="kpi-sub">ล็อก Inception Date ถาวรใน SQLite</div></div>
+    `;
+  }
+  const rows = rep.strategies || [];
+  $("ck-fw-table").innerHTML = `
+    <thead><tr><th>กลยุทธ์ (คลิกดูกรวย)</th><th class="num">วัน</th><th class="num">Live%</th><th class="num">Live/BT SR</th><th class="num">Drift Z</th><th>สถานะ</th></tr></thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr style="cursor:pointer;${r.strategy_id === STATE.cockpitSelectedFwdId ? "background:rgba(56,189,248,0.12);" : ""}" data-fwid="${_escHtml(r.strategy_id)}">
+          <td><strong>${_escHtml(r.name_en)}</strong><div style="font-size:10px;color:var(--text-dim);">Grade ${r.grade} • Inception ${r.inception_date}</div></td>
+          <td class="num">${r.live_days}</td>
+          <td class="num ${r.live_return_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.live_return_pct, 2, "%")}</strong></td>
+          <td class="num">${fmtNum(r.live_sharpe, 2)} / ${fmtNum(r.backtest_sharpe, 2)}</td>
+          <td class="num">${fmtSigned(r.drift_z_score, 2)}</td>
+          <td><span class="drift-${_escHtml(r.health_status)}">${_escHtml(r.health_status)}</span></td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+  $("ck-fw-table").querySelectorAll("tr[data-fwid]").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      STATE.cockpitSelectedFwdId = tr.dataset.fwid;
+      renderCockpitForwardTest(STATE.cockpitForward);
+    });
+  });
+  const sel = rows.find((r) => r.strategy_id === STATE.cockpitSelectedFwdId) || rows[0];
+  if (sel) {
+    if ($("ck-fw-chart-title")) $("ck-fw-chart-title").textContent = `📈 ${sel.name_en} — Live NAV vs Expected Cone (±1σ / -2σ)`;
+    const cc = sel.cone_chart || {};
+    const ch = getOrCreateChart("chart-cockpit-cone");
+    if (ch && (cc.dates || []).length) {
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        legend: { data: ["Live NAV", "Expected", "+1σ", "-1σ", "-2σ Alert"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+        grid: { left: 46, right: 16, top: 28, bottom: 26 },
+        xAxis: { type: "category", data: cc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [
+          { name: "Live NAV", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.5 }, data: cc.actual_nav },
+          { name: "Expected", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6, type: "dashed" }, data: cc.expected_nav },
+          { name: "+1σ", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1, type: "dotted" }, data: cc.upper_1s },
+          { name: "-1σ", type: "line", showSymbol: false, lineStyle: { color: "#fbbf24", width: 1, type: "dotted" }, data: cc.lower_1s },
+          { name: "-2σ Alert", type: "line", showSymbol: false, lineStyle: { color: "#fb7185", width: 1.4, type: "dashed" }, data: cc.lower_2s },
+        ],
+      }, true);
+      requestAnimationFrame(() => ch.resize());
+    }
+  }
+}
+
+// --- System 4: Crisis Replay & Custom Macro Shock ---
+async function loadCockpitCrisisReplay() {
+  try {
+    const rep = await apiFetch("/api/cockpit/crisis-replay");
+    STATE.cockpitCrisis = rep;
+    if ((rep.episodes || []).length && !rep.episodes.some((e) => e.id === STATE.cockpitCrisisId)) {
+      STATE.cockpitCrisisId = rep.episodes[0].id;
+    }
+    const gfc = rep.gfc_2008_context_mdd_pct || {};
+    if ($("ck-cr-gfc-badge") && gfc.SPY !== undefined) {
+      $("ck-cr-gfc-badge").textContent = `2008 GFC อ้างอิง: SPY ${gfc.SPY}% • GLD ${gfc.GLD ?? "-"}%`;
+    }
+    renderCockpitCrisisEpisode();
+    if (rep.default_shock) renderCockpitShock(rep.default_shock);
+  } catch (_) {}
+}
+
+function renderCockpitCrisisEpisode() {
+  const rep = STATE.cockpitCrisis;
+  if (!rep || !$("ck-cr-pills")) return;
+  const eps = rep.episodes || [];
+  $("ck-cr-pills").innerHTML = eps.map((e) => `<button type="button" class="cockpit-filter-pill ${e.id === STATE.cockpitCrisisId ? "active" : ""}" data-crid="${_escHtml(e.id)}">${_escHtml(e.name_en)}</button>`).join("");
+  $("ck-cr-pills").querySelectorAll("[data-crid]").forEach((b) => {
+    b.addEventListener("click", () => {
+      STATE.cockpitCrisisId = b.dataset.crid;
+      renderCockpitCrisisEpisode();
+    });
+  });
+  const ep = eps.find((e) => e.id === STATE.cockpitCrisisId) || eps[0];
+  if (!ep) return;
+  if ($("ck-cr-desc")) $("ck-cr-desc").textContent = `${ep.name_th} (${ep.start} → ${ep.end}): ${ep.desc_th}`;
+  const ch = getOrCreateChart("chart-cockpit-crisis");
+  if (ch && (ep.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: (ep.curves || []).map((c) => c.name), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 46, right: 14, top: 44, bottom: 26 },
+      xAxis: { type: "category", data: ep.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: (ep.curves || []).map((c) => ({ name: c.name, type: "line", showSymbol: false, lineStyle: { color: c.color, width: c.name.includes("SPY") ? 1.5 : 2, type: c.name.includes("SPY") ? "dashed" : "solid" }, data: c.data })),
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+  if ($("ck-cr-table")) {
+    $("ck-cr-table").innerHTML = `
+      <thead><tr><th>พอร์ต</th><th class="num">Return%</th><th class="num">MaxDD%</th><th class="num">vs SPY</th><th class="num">ฟื้นตัว(วัน)</th></tr></thead>
+      <tbody>
+        ${(ep.rows || []).map((r) => `
+          <tr>
+            <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color};margin-right:6px;"></span><strong>${_escHtml(r.label)}</strong></td>
+            <td class="num ${r.return_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.return_pct, 1, "%")}</td>
+            <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
+            <td class="num ${r.dd_saved_vs_spy_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.dd_saved_vs_spy_pct, 1, "%")}</td>
+            <td class="num">${r.recovery_days !== null && r.recovery_days !== undefined ? r.recovery_days : "ยังไม่ฟื้น"}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+["sk-eq", "sk-dy", "sk-gold", "sk-btc", "sk-fx"].forEach((id) => {
+  $(id)?.addEventListener("input", () => {
+    const v = Number($(id).value);
+    const lbl = { "sk-eq": `${v >= 0 ? "+" : ""}${v}%`, "sk-dy": `${v >= 0 ? "+" : ""}${v} bps`, "sk-gold": `${v >= 0 ? "+" : ""}${v}%`, "sk-btc": `${v >= 0 ? "+" : ""}${v}%`, "sk-fx": `${v >= 0 ? "+" : ""}${v}%` }[id];
+    const el = $("lbl-" + id);
+    if (el) el.textContent = lbl;
+  });
+});
+
+function renderCockpitShock(res) {
+  if (!res || !$("ck-sk-kpis")) return;
+  $("ck-sk-kpis").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">ผลกระทบเป็น USD</div><div class="kpi-value ${res.usd_impact_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(res.usd_impact_pct, 2, "%")}</div><div class="kpi-sub">${res.pnl_usd >= 0 ? "+" : "-"}$${Math.abs(Math.round(res.pnl_usd || 0)).toLocaleString()}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ผลกระทบสุทธิเป็น THB</div><div class="kpi-value ${res.thb_impact_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(res.thb_impact_pct, 2, "%")}</div><div class="kpi-sub">${res.pnl_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(res.pnl_thb || 0)).toLocaleString()}</div></div>
+    <div class="kpi-card"><div class="kpi-label">กันชนจากอัตราแลกเปลี่ยน (FX)</div><div class="kpi-value ${res.fx_offset_pct >= 0 ? "text-cyan" : "text-amber"}">${fmtSigned(res.fx_offset_pct, 2, "%")}</div><div class="kpi-sub">พอร์ตหลัง Shock: ฿${Math.round(res.post_value_thb || 0).toLocaleString()}</div></div>
+  `;
+  if ($("ck-sk-hedge")) $("ck-sk-hedge").textContent = `🛡️ คำแนะนำ Hedge: ${res.hedge_prescription_th || ""}`;
+}
+
+$("btn-ck-run-shock")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/macro-shock", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_key: $("sk-strategy")?.value || "velocity_surge_1x",
+        capital_thb: Number($("sk-capital")?.value || 500000),
+        shocks: {
+          us_equity_pct: Number($("sk-eq")?.value || -25),
+          bond_yield_bps: Number($("sk-dy")?.value || 100),
+          gold_pct: Number($("sk-gold")?.value || 12),
+          btc_pct: Number($("sk-btc")?.value || -40),
+          usdthb_pct: Number($("sk-fx")?.value || 6),
+        },
+      }),
+    });
+    renderCockpitShock(res);
+  } catch (err) {
+    showToast(`จำลอง Shock ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- System 5: Safe Rule-to-Backtest DSL Builder ---
+async function loadCockpitDslPresets() {
+  try {
+    const rep = await apiFetch("/api/dsl-builder/presets");
+    STATE.cockpitDslPresets = rep.presets || [];
+    if ($("ck-dsl-presets")) {
+      $("ck-dsl-presets").innerHTML = (rep.presets || []).map((p, idx) => `<button type="button" class="cockpit-filter-pill ${idx === 0 ? "active" : ""}" data-dslidx="${idx}">${_escHtml(p.label_th)}</button>`).join("");
+      $("ck-dsl-presets").querySelectorAll("[data-dslidx]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const item = (STATE.cockpitDslPresets || [])[Number(b.dataset.dslidx)];
+          if (!item) return;
+          document.querySelectorAll("#ck-dsl-presets .cockpit-filter-pill").forEach((x) => x.classList.toggle("active", x === b));
+          if ($("dsl-prompt")) $("dsl-prompt").value = item.prompt || "";
+          if ($("dsl-json-box")) $("dsl-json-box").value = JSON.stringify(item.result?.dsl_spec || {}, null, 2);
+          if ($("dsl-py-preview")) $("dsl-py-preview").textContent = item.result?.python_preview || "";
+          if (item.result) renderDslResult(item.result);
+        });
+      });
+    }
+    const first = (rep.presets || [])[0];
+    if (first && first.result) {
+      if ($("dsl-prompt")) $("dsl-prompt").value = first.prompt || "";
+      if ($("dsl-json-box")) $("dsl-json-box").value = JSON.stringify(first.result.dsl_spec || {}, null, 2);
+      if ($("dsl-py-preview")) $("dsl-py-preview").textContent = first.result.python_preview || "";
+      renderDslResult(first.result);
+    }
+  } catch (_) {}
+}
+
+function renderDslResult(res) {
+  if (!res || !$("dsl-result-kpis")) return;
+  const f = res.full || {};
+  const o = res.out_of_sample || {};
+  const ev = res.evaluation || {};
+  $("dsl-result-kpis").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">ผลตรวจเกณฑ์ 5 ข้อ</div><div class="kpi-value ${ev.passed ? "text-emerald" : "text-amber"}">${ev.passed ? "✓ PASS" : "✕ FAIL"} (${ev.score ?? 0}/5)</div><div class="kpi-sub">เกรด ${ev.grade || "-"} • ${res.cloud_snapshot ? "Snapshot Preset" : "Live Python Backtest"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">CAGR / OOS (2020+)</div><div class="kpi-value text-emerald">${fmtNum(f.cagr_pct, 2, "%")}</div><div class="kpi-sub">OOS CAGR: ${fmtNum(o.cagr_pct, 2, "%")}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Sharpe / Max Drawdown</div><div class="kpi-value text-cyan">${fmtNum(f.sharpe, 2)} <span style="font-size:14px;color:var(--rose);">/ ${fmtNum(f.max_drawdown_pct, 1, "%")}</span></div><div class="kpi-sub">OOS Sharpe: ${fmtNum(o.sharpe, 2)} • Calmar: ${fmtNum(f.calmar, 2)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Zero Look-Ahead Check</div><div class="kpi-value ${res.zero_lookahead_pass ? "text-emerald" : "text-rose"}">${res.zero_lookahead_pass ? "0.0 PASS" : "LEAK"}</div><div class="kpi-sub">Cutoff 2022-06-30 • T+1 • 10 bps/side</div></div>
+  `;
+  const ec = res.equity_chart || {};
+  const ch = getOrCreateChart("chart-cockpit-dsl");
+  if (ch && (ec.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["DSL Strategy", "SPY Benchmark"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      grid: { left: 48, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: ec.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "DSL Strategy", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: ec.strategy },
+        { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: ec.benchmark },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+$("btn-dsl-parse")?.addEventListener("click", async () => {
+  try {
+    const out = await apiFetch("/api/dsl-builder/parse", {
+      method: "POST",
+      body: JSON.stringify({ prompt: $("dsl-prompt")?.value || "", youtube_url: $("dsl-yt-url")?.value || "" }),
+    });
+    if ($("dsl-json-box")) $("dsl-json-box").value = JSON.stringify(out.dsl_spec || {}, null, 2);
+    if ($("dsl-py-preview")) $("dsl-py-preview").textContent = out.python_preview || "";
+    if ($("dsl-status-msg")) $("dsl-status-msg").textContent = `✓ แปลงสำเร็จ: ${out.rules_summary_th || ""}${(out.warnings || []).length ? " • หมายเหตุ: " + out.warnings.join(" / ") : ""}`;
+  } catch (err) {
+    showToast(`แปลง DSL ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-dsl-test")?.addEventListener("click", async () => {
+  try {
+    const spec = JSON.parse($("dsl-json-box")?.value || "{}");
+    const res = await apiFetch("/api/dsl-builder/test", { method: "POST", body: JSON.stringify({ dsl_spec: spec }) });
+    renderDslResult(res);
+    if ($("dsl-status-msg")) {
+      $("dsl-status-msg").textContent = res.cloud_snapshot
+        ? `ℹ️ แสดงผลพรีเซ็ตใกล้เคียง (${res.matched_preset_label || ""}) — รันกติกาใหม่เต็มรูปแบบได้ที่ Local Server`
+        : `✓ Backtest เสร็จ: CAGR ${fmtNum(res.full?.cagr_pct, 2, "%")} • Sharpe ${fmtNum(res.full?.sharpe, 2)} • Leak ${res.lookahead_leak}`;
+    }
+  } catch (err) {
+    showToast(`รันทดสอบไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-dsl-promote")?.addEventListener("click", async () => {
+  try {
+    const spec = JSON.parse($("dsl-json-box")?.value || "{}");
+    const res = await apiFetch("/api/dsl-builder/promote", {
+      method: "POST",
+      body: JSON.stringify({ dsl_spec: spec, youtube_url: $("dsl-yt-url")?.value || "" }),
+    });
+    if (res.cloud_readonly) {
+      showToast(res.message_th || "การบันทึกเข้าคลังถาวรต้องรันบนเครื่อง Local");
+      return;
+    }
+    if (res.overview) {
+      STATE.overview = res.overview;
+      renderOverview();
+    }
+    showToast(`🏆 บรรจุกลยุทธ์ ${res.strategy_id} เข้าคลังเรียบร้อยแล้ว!`);
+  } catch (err) {
+    showToast(`บรรจุไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- System 6: Thai Investor Tax, WHT, UCITS & USD/THB Reality ---
+async function loadCockpitThaiReality() {
+  try {
+    const rep = await apiFetch("/api/cockpit/thai-reality");
+    STATE.cockpitThai = rep;
+    const fx = rep.fx_stats || {};
+    if ($("ck-th-fx-badge")) {
+      $("ck-th-fx-badge").textContent = `USD/THB ${fmtNum(fx.current_fx, 2)} • Drift ${fmtSigned(fx.fx_cagr_pct, 2, "%/yr")} • Vol ${fmtNum(fx.fx_vol_pct, 1, "%")}`;
+    }
+    if ($("th-strategy") && (rep.strategies || []).length) {
+      $("th-strategy").innerHTML = rep.strategies.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(s.label_th)} (USD ${fmtNum(s.cagr_pct, 1, "%")})</option>`).join("");
+      $("th-strategy").value = rep.default_strategy_id || rep.strategies[0].id;
+    }
+    if ($("ck-th-hist-table")) {
+      $("ck-th-hist-table").innerHTML = `
+        <thead><tr><th>กลยุทธ์</th><th class="num">CAGR (USD)</th><th class="num">CAGR (THB)</th><th class="num">FX Tailwind</th><th class="num">MDD (USD)</th><th class="num">MDD (THB)</th><th class="num">Div Yield</th></tr></thead>
+        <tbody>
+          ${(rep.strategies || []).map((s) => `
+            <tr>
+              <td><strong>${_escHtml(s.label_th)}</strong></td>
+              <td class="num text-cyan">${fmtNum(s.cagr_pct, 2, "%")}</td>
+              <td class="num text-emerald"><strong>${fmtNum(s.cagr_thb_pct, 2, "%")}</strong></td>
+              <td class="num ${s.fx_tailwind_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(s.fx_tailwind_pct, 2, "%")}</td>
+              <td class="num text-rose">${fmtNum(s.max_dd_usd_pct, 1, "%")}</td>
+              <td class="num text-rose">${fmtNum(s.max_dd_thb_pct, 1, "%")}</td>
+              <td class="num">${fmtNum(s.div_yield_pct, 1, "%")}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      `;
+    }
+    if (rep.default_simulation) renderThaiSim(rep.default_simulation);
+  } catch (_) {}
+}
+
+function renderThaiSim(sim) {
+  if (!sim || !$("ck-th-kpis")) return;
+  const sm = sim.summary || {};
+  $("ck-th-kpis").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">เงินสุทธิปลายทาง (THB)</div><div class="kpi-value text-emerald">฿${Math.round(sm.final_net_thb || 0).toLocaleString()}</div><div class="kpi-sub">เงินต้นสะสม ฿${Math.round(sm.total_contributed_thb || 0).toLocaleString()} (~$${Math.round(sm.final_usd_equiv || 0).toLocaleString()})</div></div>
+    <div class="kpi-card"><div class="kpi-label">ต้นทุน WHT + FX Spread</div><div class="kpi-value text-rose">-฿${Math.round((sm.wht_drag_thb || 0) + (sm.fx_spread_cost_thb || 0)).toLocaleString()}</div><div class="kpi-sub">WHT: ฿${Math.round(sm.wht_drag_thb || 0).toLocaleString()} • Spread: ฿${Math.round(sm.fx_spread_cost_thb || 0).toLocaleString()}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ภาษีนำกลับ &amp; ผลค่าเงิน FX</div><div class="kpi-value text-amber">฿${Math.round(sm.remittance_tax_thb || 0).toLocaleString()}</div><div class="kpi-sub">ผลจาก FX Drift: ${sm.fx_effect_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(sm.fx_effect_thb || 0)).toLocaleString()}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ส่วนต่าง Irish UCITS vs US ETF</div><div class="kpi-value ${sm.ucits_advantage_thb >= 0 ? "text-cyan" : "text-amber"}">${sm.ucits_advantage_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(sm.ucits_advantage_thb || 0)).toLocaleString()}</div><div class="kpi-sub">UCITS ฿${Math.round(sm.ucits_final_thb || 0).toLocaleString()} • Hedged ฿${Math.round(sm.hedged_final_thb || 0).toLocaleString()}</div></div>
+  `;
+  const ys = sim.yearly_series || {};
+  const ch = getOrCreateChart("chart-cockpit-thai");
+  if (ch && (ys.years || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Gross Ref (THB)", "US ETF Net (Unhedged)", "Irish UCITS Net", "FX Hedged Net"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 68, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: ys.years, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => v >= 1e6 ? `฿${(v / 1e6).toFixed(1)}M` : `฿${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Gross Ref (THB)", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.4, type: "dashed" }, data: ys.gross_usd_in_thb },
+        { name: "US ETF Net (Unhedged)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 2 }, data: ys.unhedged_thb_net },
+        { name: "Irish UCITS Net", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: ys.ucits_ireland_net },
+        { name: "FX Hedged Net", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 1.7 }, data: ys.hedged_thb_net },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+  if ($("ck-th-estate-warn")) $("ck-th-estate-warn").textContent = `⚠️ ${sim.estate_tax_warning_th || ""}`;
+}
+
+$("btn-ck-run-thai")?.addEventListener("click", async () => {
+  try {
+    const sim = await apiFetch("/api/cockpit/thai-reality/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_id: $("th-strategy")?.value || "apex_kelly_etf_1x",
+        initial_thb: Number($("th-init")?.value || 300000),
+        monthly_dca_thb: Number($("th-dca")?.value || 15000),
+        horizon_years: Number($("th-years")?.value || 10),
+        wrapper: $("th-wrapper")?.value || "US_ETF_WHT15",
+        fx_mode: $("th-fx-mode")?.value || "UNHEDGED_THB",
+        broker_fx_spread_pct: Number($("th-spread")?.value || 0.25),
+        remittance_tax_mode: $("th-tax-mode")?.value || "DEFER_OVERSEAS",
+        pit_bracket_pct: Number($("th-pit")?.value || 15),
+      }),
+    });
+    renderThaiSim(sim);
+    showToast(`จำลองพอร์ตเงินบาท ${sim.params?.horizon_years || 10} ปีเรียบร้อย!`);
+  } catch (err) {
+    showToast(`จำลองไม่สำเร็จ: ${err.message}`);
+  }
 });

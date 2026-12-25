@@ -82,6 +82,13 @@
           <span class="nav-text-short">ตลาด</span>
           <span class="nav-badge" id="nav-pulse-badge">LIVE</span>
         </button>
+        <button class="nav-tab" data-view="cockpit">
+          <span class="nav-dot" style="background:#f97316;box-shadow:0 0 8px #f97316;"></span>
+          <span class="nav-icon" aria-hidden="true">🎯</span>
+          <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
+          <span class="nav-text-short">เทรดจริง</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">6 TOOLS</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -446,6 +453,9 @@
               </div>
               <h3>คัดกรองกลยุทธ์จากภายนอก (YouTube • Google • Quantpedia • Allocate Smartly • GitHub)</h3>
               <p class="panel-sub">นำกลยุทธ์ดังจากภายนอก <strong>15 ระบบ</strong> มาทดสอบจริงใน Python (<strong>T+1 Strictly Causal • หักค่าคอมฯ 10 bps/side • ดอกเบี้ย SHY จริง • ไร้ Look-Ahead</strong>) ตัวที่ผ่านครบ 5/5 เกณฑ์ถูกบรรจุเข้าคลังกลยุทธ์แล้ว</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" id="btn-jump-dsl-from-research">🧠 เปิด Rule-to-Backtest DSL Builder →</button>
             </div>
           </div>
 
@@ -2816,6 +2826,305 @@
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 8: LIVE TRADING COCKPIT (6 HEDGE-FUND SYSTEMS)             -->
+      <!-- =============================================================== -->
+      <section id="view-cockpit" class="view-section">
+        <div class="panel-card cockpit-hero-bar">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+            <div>
+              <h2 style="margin:0;">🎯 ห้องควบคุมการเทรดจริงระดับกองทุน (Live Trading Cockpit)</h2>
+              <p class="panel-sub" style="margin:4px 0 0;">6 ระบบปฏิบัติการจริงครบวงจร: ใบสั่งซื้อ/ขายประจำวัน • กันชนงบ/FOMC/VIX • Shadow Forward-Test • จำลองวิกฤต &amp; Shock • YouTube/Rule-to-Backtest DSL • ภาษีและค่าเงินบาทนักลงทุนไทย</p>
+            </div>
+            <div class="badge-group">
+              <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
+              <span class="badge badge-branch" id="cockpit-date-badge">as of -</span>
+            </div>
+          </div>
+          <div class="chip-row" style="margin-top:12px;">
+            <button type="button" class="cockpit-jump-pill active" data-cjump="#cockpit-trade-panel">📋 1. Trade Diff &amp; Morning Brief</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-events-panel">📅 2. Earnings &amp; Macro Guard</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-forward-panel">⏱️ 3. Shadow Forward-Test</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-crisis-panel">🌪️ 4. Crisis Replay &amp; Shock Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-dsl-panel">🧠 5. Rule-to-Backtest DSL</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">🇹🇭 6. Thai Tax / UCITS / FX</button>
+          </div>
+        </div>
+
+        <!-- SYSTEM 1: Daily Execution Cockpit & Trade Diff Ticket -->
+        <div class="panel-card cockpit-card" id="cockpit-trade-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 1 • EXECUTION TICKET</span>
+                <span class="badge badge-branch" id="ck-td-mp-badge">กำลังเทียบพอร์ต...</span>
+              </div>
+              <h3>📋 ใบสั่งซื้อ/ขายส่วนต่างประจำวัน &amp; Morning Brief</h3>
+              <p class="panel-sub">เทียบสัดส่วนพอร์ตจริงใน My Portfolio (หรือเงินทุนจำลอง) กับน้ำหนักเป้าหมายล่าสุดจากกลยุทธ์ที่เลือก คำนวณจำนวนหุ้น ค่าธรรมเนียม และส่งแจ้งเตือน Telegram/Discord ได้ทันที</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-ck-copy-csv">📄 คัดลอก CSV</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-ck-send-brief">📨 ส่ง Morning Brief</button>
+            </div>
+          </div>
+
+          <div class="exness-controls-grid" style="margin-bottom:12px;">
+            <label class="field-box">
+              <span>กลยุทธ์เป้าหมาย (Target Model)</span>
+              <select id="ck-td-strategy" class="select-input"></select>
+            </label>
+            <label class="field-box">
+              <span>เงินทุนอ้างอิง (THB — กรณีไม่พบไม้ในพอร์ต)</span>
+              <input type="number" id="ck-td-capital" value="100000" min="5000" step="10000" />
+            </label>
+            <label class="field-box">
+              <span>เงินสดเติมเพิ่มวันนี้ (USD)</span>
+              <input type="number" id="ck-td-cash" value="0" min="0" step="100" />
+            </label>
+            <label class="field-box">
+              <span>ค่าคอมฯ (bps/side)</span>
+              <input type="number" id="ck-td-comm" value="10" min="0" max="100" step="1" />
+            </label>
+            <label class="field-box" style="justify-content:flex-end;">
+              <span style="display:flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="ck-td-use-mp" checked />
+                ดึงไม้จริงจาก My Portfolio
+              </span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-ck-calc-diff">🔄 คำนวณใบสั่งซื้อ/ขาย</button>
+            </label>
+          </div>
+
+          <div class="kpi-grid" id="ck-td-kpis" style="margin-bottom:12px;"></div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div class="table-wrap" style="max-height:340px;overflow:auto;">
+              <table class="data-table compact" id="ck-td-table"></table>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">📨 ตัวอย่าง Morning Brief (Telegram / Discord)</h4>
+              <pre class="dsl-code-box" id="ck-td-brief" style="min-height:220px;white-space:pre-wrap;"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 2: Earnings & Macro Event Risk Guard -->
+        <div class="panel-card cockpit-card" id="cockpit-events-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-rescue">SYSTEM 2 • EVENT RISK GUARD</span>
+                <span class="badge badge-branch" id="ck-ev-vix-badge">กำลังโหลด VIX...</span>
+              </div>
+              <h3>📅 กันชนวันงบออกหุ้น 73 ตัว • ปฏิทิน FOMC/CPI/NFP • VIX Term Structure</h3>
+              <p class="panel-sub">คาดการณ์รอบประกาศงบจากประวัติ SEC EDGAR (10-K/10-Q) พร้อมเช็กภาวะ Contango/Backwardation ของ VIX/VIX3M และจำลองการลดไม้ 50% ก่อนงบออก</p>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ck-ev-kpis" style="margin-bottom:12px;"></div>
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:14px;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">📈 โครงสร้างความผันผวน VIX vs VIX3M (120 วันล่าสุด)</h4>
+              <div id="chart-cockpit-vix" style="width:100%;height:240px;"></div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🏛️ ปฏิทินข่าวเศรษฐกิจใหญ่สหรัฐฯ (FOMC / CPI / NFP / PCE)</h4>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="ck-ev-macro-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <div id="ck-ev-halving-box" class="alert-strip" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;border:1px solid rgba(56,189,248,0.28);background:rgba(15,23,42,0.7);font-size:12px;"></div>
+
+          <div class="chip-row" id="ck-ev-filters" style="margin-bottom:10px;">
+            <button type="button" class="cockpit-filter-pill active" data-evf="all">หุ้นทั้งหมด (73)</button>
+            <button type="button" class="cockpit-filter-pill" data-evf="held">ถืออยู่ในพอร์ต/กลยุทธ์</button>
+            <button type="button" class="cockpit-filter-pill" data-evf="soon">ใกล้ประกาศ ≤ 14 วัน</button>
+          </div>
+          <div class="table-wrap" style="max-height:300px;overflow:auto;">
+            <table class="data-table compact" id="ck-ev-earnings-table"></table>
+          </div>
+        </div>
+
+        <!-- SYSTEM 3: Live Forward-Test / Shadow Paper-Trading Tracker -->
+        <div class="panel-card cockpit-card" id="cockpit-forward-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 3 • SHADOW FORWARD-TEST</span>
+                <span class="badge badge-branch" id="ck-fw-badge">กำลังโหลด...</span>
+              </div>
+              <h3>⏱️ ติดตามผลเดินหน้าจริง (Live Forward-Test vs Backtest ±2σ Drift Cone)</h3>
+              <p class="panel-sub">ล็อกวันเริ่มต้น Shadow Paper-Trading ของกลยุทธ์ที่ผ่านเกณฑ์ทั้งหมด <strong>27 ตัว</strong> เทียบผลเดินหน้าจริงกับกรวยความคาดหวังจาก Backtest เพื่อตรวจจับการเสื่อมถอยเกิน 2σ ทันที</p>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ck-fw-kpis" style="margin-bottom:12px;"></div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div class="table-wrap" style="max-height:340px;overflow:auto;">
+              <table class="data-table compact" id="ck-fw-table"></table>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;" id="ck-fw-chart-title">กรวยผลตอบแทนเดินหน้าจริง vs Backtest (±1σ / -2σ)</h4>
+              <div id="chart-cockpit-cone" style="width:100%;height:310px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 4: Historical Crisis Replay & Custom Macro Shock Lab -->
+        <div class="panel-card cockpit-card" id="cockpit-crisis-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-ai">SYSTEM 4 • CRISIS &amp; SHOCK LAB</span>
+                <span class="badge badge-branch" id="ck-cr-gfc-badge">6 วิกฤตจริง × 8 พอร์ต</span>
+              </div>
+              <h3>🌪️ จำลองวิกฤตประวัติศาสตร์ &amp; สไลเดอร์ Macro Shock แบบเรียลไทม์</h3>
+              <p class="panel-sub">เปรียบเทียบการร่วงลึกและเวลาฟื้นตัวของพอร์ตหลักทั้ง 8 แบบใน 6 วิกฤตจริง พร้อมสไลเดอร์ทดสอบแรงกระแทกเองทั้ง USD และ THB</p>
+            </div>
+          </div>
+
+          <div class="chip-row" id="ck-cr-pills" style="margin-bottom:10px;"></div>
+          <p class="panel-sub" id="ck-cr-desc" style="margin:0 0 10px;"></p>
+
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:16px;">
+            <div id="chart-cockpit-crisis" style="width:100%;height:280px;"></div>
+            <div class="table-wrap" style="max-height:280px;overflow:auto;">
+              <table class="data-table compact" id="ck-cr-table"></table>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border);padding-top:14px;">
+            <h4 style="margin:0 0 8px;font-size:13.5px;">⚡ สไลเดอร์ทดสอบแรงกระแทกเอง (Custom Macro Shock Simulator)</h4>
+            <div class="shock-sliders-grid">
+              <label class="field-box"><span>หุ้นสหรัฐฯ Shock: <strong id="lbl-sk-eq">-25%</strong></span><input type="range" id="sk-eq" min="-50" max="25" step="5" value="-25" /></label>
+              <label class="field-box"><span>US Bond Yield: <strong id="lbl-sk-dy">+100 bps</strong></span><input type="range" id="sk-dy" min="-150" max="250" step="25" value="100" /></label>
+              <label class="field-box"><span>ทองคำ (Gold): <strong id="lbl-sk-gold">+12%</strong></span><input type="range" id="sk-gold" min="-25" max="35" step="1" value="12" /></label>
+              <label class="field-box"><span>Bitcoin: <strong id="lbl-sk-btc">-40%</strong></span><input type="range" id="sk-btc" min="-70" max="50" step="5" value="-40" /></label>
+              <label class="field-box"><span>USD/THB: <strong id="lbl-sk-fx">+6%</strong></span><input type="range" id="sk-fx" min="-15" max="20" step="1" value="6" /></label>
+              <label class="field-box"><span>กลยุทธ์ที่ทดสอบ</span>
+                <select id="sk-strategy" class="select-input">
+                  <option value="velocity_surge_1x">Velocity Surge 1.0x</option>
+                  <option value="kelly_etf_1x">Apex Kelly ETF 1.0x</option>
+                  <option value="quant_vi">Quant VI 1.0x</option>
+                  <option value="all_weather">All Weather Dynamic</option>
+                  <option value="ext_haa_balanced">HAA-Balanced</option>
+                </select>
+              </label>
+              <label class="field-box"><span>เงินทุน (THB)</span><input type="number" id="sk-capital" value="500000" min="10000" step="50000" /></label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-ck-run-shock" style="width:100%;">⚡ คำนวณแรงกระแทก</button>
+              </div>
+            </div>
+            <div class="kpi-grid" id="ck-sk-kpis" style="margin-top:12px;"></div>
+            <div id="ck-sk-hedge" style="margin-top:8px;font-size:12px;color:#cbd5e1;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,0.65);border:1px solid rgba(56,189,248,0.22);"></div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 5: YouTube / Natural-Language Rule-to-Backtest DSL Builder -->
+        <div class="panel-card cockpit-card" id="cockpit-dsl-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 5 • SAFE RULE-TO-BACKTEST DSL</span>
+                <span class="badge badge-grade">ZERO eval/exec • T+1</span>
+              </div>
+              <h3>🧠 แปลงกติกาไทย/อังกฤษ หรือลิงก์ YouTube → กลยุทธ์ Backtest อัตโนมัติ</h3>
+              <p class="panel-sub">วางกติกาซื้อขายหรือลิงก์ YouTube ระบบจะแปลงเป็น Rule-Graph DSL ที่ปลอดภัย (ไม่ใช้ <code>eval</code>) ทดสอบ T+1 + ตรวจ Zero Look-Ahead + เกณฑ์ 5 ข้อ และบรรจุเข้าคลังได้ทันที</p>
+            </div>
+          </div>
+
+          <div class="chip-row" id="ck-dsl-presets" style="margin-bottom:10px;"></div>
+          <div class="split-2" style="gap:14px;align-items:start;">
+            <div>
+              <label class="field-box" style="margin-bottom:8px;">
+                <span>ลิงก์ YouTube กลยุทธ์ (ถ้ามี — ดึงชื่อวิดีโอผ่าน oEmbed อัตโนมัติ)</span>
+                <input type="text" id="dsl-yt-url" placeholder="https://www.youtube.com/watch?v=..." />
+              </label>
+              <label class="field-box" style="margin-bottom:8px;">
+                <span>อธิบายกติกาซื้อขาย (ภาษาไทยหรืออังกฤษ)</span>
+                <textarea id="dsl-prompt" rows="3" class="search-input" style="width:100%;resize:vertical;" placeholder="เช่น ซื้อ QQQ SPY เมื่อ RSI(2) ต่ำกว่า 15 และราคาเหนือ SMA(200) มิฉะนั้นพัก SHY ปรับรายวัน">ซื้อ QQQ SPY เมื่อ RSI(2) ต่ำกว่า 15 และราคาเหนือ SMA(200) มิฉะนั้นพัก SHY ปรับรายวัน</textarea>
+              </label>
+              <div class="inline-actions" style="flex-wrap:wrap;gap:8px;">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-dsl-parse">🔍 1. แปลงเป็น DSL Spec</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-dsl-test">⚡ 2. รัน Backtest T+1 &amp; ตรวจ Look-Ahead</button>
+                <button type="button" class="btn btn-success btn-sm" id="btn-dsl-promote">🏆 3. บรรจุเข้าคลังกลยุทธ์</button>
+              </div>
+              <div id="dsl-status-msg" style="margin-top:8px;font-size:12px;color:var(--cyan);"></div>
+            </div>
+            <div>
+              <label class="field-box" style="margin-bottom:6px;">
+                <span>Rule-Graph JSON Spec (แก้ไขก่อนรันทดสอบได้)</span>
+                <textarea id="dsl-json-box" class="dsl-code-box" rows="7" style="width:100%;resize:vertical;"></textarea>
+              </label>
+              <pre class="dsl-code-box" id="dsl-py-preview" style="max-height:110px;overflow:auto;font-size:10.5px;"></pre>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="dsl-result-kpis" style="margin-top:12px;"></div>
+          <div id="chart-cockpit-dsl" style="width:100%;height:240px;margin-top:10px;"></div>
+        </div>
+
+        <!-- SYSTEM 6: Thai Investor Tax, WHT, Irish UCITS & USD/THB FX Reality Simulator -->
+        <div class="panel-card cockpit-card" id="cockpit-thai-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-grade">SYSTEM 6 • THAI INVESTOR REALITY</span>
+                <span class="badge badge-branch" id="ck-th-fx-badge">กำลังโหลด USD/THB...</span>
+              </div>
+              <h3>🇹🇭 จำลองผลตอบแทนจริงนักลงทุนไทย (USD/THB • WHT 15%/30% • Irish UCITS • ภาษีเงินโอนกลับ)</h3>
+              <p class="panel-sub">เทียบผลตอบแทนจริงย้อนหลัง 2012–2026 เป็นเงิน USD เทียบเงินบาท (Unhedged THB) และจำลองพอร์ตระยะยาวรวมค่าธรรมเนียม FX Spread, ภาษีหัก ณ ที่จ่ายปันผล, Irish UCITS (<code>CSPX/VWRA</code>) และภาษีมรดกสหรัฐฯ</p>
+            </div>
+          </div>
+
+          <div class="table-wrap" style="margin-bottom:14px;max-height:240px;overflow:auto;">
+            <table class="data-table compact" id="ck-th-hist-table"></table>
+          </div>
+
+          <div class="exness-controls-grid" style="margin-bottom:12px;">
+            <label class="field-box">
+              <span>กลยุทธ์ที่จำลอง</span>
+              <select id="th-strategy" class="select-input"></select>
+            </label>
+            <label class="field-box"><span>เงินตั้งต้น (THB)</span><input type="number" id="th-init" value="300000" min="10000" step="50000" /></label>
+            <label class="field-box"><span>DCA ต่อเดือน (THB)</span><input type="number" id="th-dca" value="15000" min="0" step="5000" /></label>
+            <label class="field-box"><span>ระยะเวลา (ปี)</span><input type="number" id="th-years" value="10" min="1" max="30" step="1" /></label>
+            <label class="field-box">
+              <span>โครงสร้างกองทุน / WHT</span>
+              <select id="th-wrapper" class="select-input">
+                <option value="US_ETF_WHT15">US ETF (มี W-8BEN • WHT 15%)</option>
+                <option value="US_NO_W8BEN_30">US ETF (ไม่มี W-8BEN • WHT 30%)</option>
+                <option value="UCITS_IRELAND_15">Irish UCITS (CSPX/VWRA • 15% + ปลอดภาษีมรดก)</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>การป้องกันความเสี่ยง FX</span>
+              <select id="th-fx-mode" class="select-input">
+                <option value="UNHEDGED_THB">Unhedged THB (รับความเสี่ยงค่าเงิน)</option>
+                <option value="FX_HEDGED">FX Hedged (หักต้นทุน Hedging/ปี)</option>
+              </select>
+            </label>
+            <label class="field-box"><span>FX Spread ขาเข้า (%)</span><input type="number" id="th-spread" value="0.25" min="0" max="3" step="0.05" /></label>
+            <label class="field-box">
+              <span>สมมติฐานภาษีเงินได้นำกลับไทย</span>
+              <select id="th-tax-mode" class="select-input">
+                <option value="DEFER_OVERSEAS">ยังไม่นำกลับไทย (0% Defer)</option>
+                <option value="REMIT_EFFECTIVE_15">นำกลับก้อนเดียวปลายทาง (15% บนกำไร)</option>
+                <option value="REMIT_ANNUAL_PIT">เสียภาษีตามฐานปีต่อปี</option>
+              </select>
+            </label>
+            <label class="field-box"><span>ฐานภาษี PIT (%)</span><input type="number" id="th-pit" value="15" min="0" max="35" step="5" /></label>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-ck-run-thai" style="width:100%;">🇹🇭 คำนวณผลลัพธ์เป็นเงินบาท</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ck-th-kpis" style="margin-bottom:10px;"></div>
+          <div id="chart-cockpit-thai" style="width:100%;height:280px;"></div>
+          <div id="ck-th-estate-warn" style="margin-top:10px;font-size:11.5px;color:#fcd34d;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);"></div>
         </div>
       </section>
     </main>

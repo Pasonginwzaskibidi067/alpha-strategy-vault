@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+import cockpit_pure
 import news_sentiment
 import webhook_alerts
 
@@ -80,6 +81,12 @@ _SNAPSHOT_ROUTES = {
     "/api/kelly-compounder/report": "kelly_compounder.json",
     "/api/velocity-surge/report": "velocity_surge.json",
     "/api/external-scout/gauntlet": "external_gauntlet.json",
+    "/api/cockpit/overview": "cockpit_overview.json",
+    "/api/cockpit/forward-test": "forward_test.json",
+    "/api/cockpit/event-risk": "event_risk_guard.json",
+    "/api/cockpit/crisis-replay": "crisis_replay.json",
+    "/api/cockpit/thai-reality": "thai_reality.json",
+    "/api/dsl-builder/presets": "dsl_presets.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -1914,6 +1921,105 @@ class handler(BaseHTTPRequestHandler):
                 out["params"] = matched.get("params") or rep.get("params")
             out["cloud_snapshot"] = True
             self._send_json(out)
+            return
+
+        if path == "/api/cockpit/trade-diff":
+            ov = _load_snap("cockpit_overview.json") or {}
+            lp = _load_snap("latest_prices.json") or {}
+            mkey = str(body.get("strategy_key") or ov.get("default_strategy_key") or "velocity_surge_1x")
+            model = (ov.get("models") or {}).get(mkey) or next(iter((ov.get("models") or {}).values()), {})
+            fx = float(body.get("fx_usdthb") or ov.get("fx_usdthb") or lp.get("fx_usdthb") or 34.0)
+            comm = float(body.get("commission_bps") if body.get("commission_bps") is not None else 10.0)
+            min_trd = float(body.get("min_trade_usd") if body.get("min_trade_usd") is not None else 25.0)
+            use_mp = bool(body.get("use_my_portfolio", True))
+            actual_pos = body.get("actual_positions")
+            if actual_pos is None:
+                actual_pos = (ov.get("actual_positions") or []) if use_mp else []
+            cap_thb = float(body.get("capital_thb") or 100000.0)
+            extra_cash = float(body.get("extra_cash_usd") or 0.0)
+            out = cockpit_pure.compute_trade_diff_ticket(
+                target_weights=model.get("weights_pct") or {"SHY": 100.0},
+                actual_positions=actual_pos,
+                latest_prices=lp.get("prices") or {},
+                extra_cash_usd=extra_cash,
+                budget_usd=cap_thb / max(fx, 1.0),
+                fx_usdthb=fx,
+                commission_bps=comm,
+                min_trade_usd=min_trd,
+                strategy_label=model.get("label_th") or mkey,
+                as_of_date=ov.get("as_of_date") or "",
+                regime_label=ov.get("regime_label") or "",
+                dd_brake_mult=float(model.get("dd_brake_mult") or 1.0),
+                earnings_warnings=ov.get("earnings_warnings") or [],
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/send-brief":
+            res = webhook_alerts.dispatch_custom_brief(
+                settings=body.get("settings") or {},
+                title=str(body.get("title") or "📋 AlphaVault Morning Brief"),
+                message_text=str(body.get("message") or ""),
+            )
+            self._send_json({**res, "cloud_stateless": True})
+            return
+
+        if path == "/api/cockpit/macro-shock":
+            ov = _load_snap("cockpit_overview.json") or {}
+            mkey = str(body.get("strategy_key") or "velocity_surge_1x")
+            weights = body.get("weights") or ((ov.get("models") or {}).get(mkey) or {}).get("weights_pct") or {"SPY": 60, "TLT": 25, "GLD": 15}
+            out = cockpit_pure.simulate_custom_macro_shock(
+                portfolio_weights=weights,
+                capital_thb=float(body.get("capital_thb") or 500000.0),
+                fx_usdthb=float(body.get("fx_usdthb") or ov.get("fx_usdthb") or 34.0),
+                shocks=body.get("shocks") or body,
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/thai-reality/simulate":
+            base = _load_snap("thai_reality.json") or {}
+            sid = str(body.get("strategy_id") or base.get("default_strategy_id") or "SPY")
+            st = next((x for x in (base.get("strategies") or []) if x.get("id") == sid), (base.get("strategies") or [{}])[0])
+            out = cockpit_pure.simulate_thai_investor_reality(
+                strategy_stats=st,
+                fx_stats=base.get("fx_stats") or {},
+                params=body,
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/dsl-builder/parse":
+            lp = _load_snap("latest_prices.json") or {}
+            known = list((lp.get("prices") or {}).keys())
+            out = cockpit_pure.parse_strategy_prompt_pure(
+                str(body.get("prompt") or ""),
+                youtube_url=str(body.get("youtube_url") or ""),
+                known_tickers=known,
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/dsl-builder/test":
+            dp = _load_snap("dsl_presets.json") or {}
+            presets = dp.get("presets") or []
+            req_spec = body.get("dsl_spec") or body
+            req_mode = str(req_spec.get("mode") or "").lower()
+            matched = next(
+                (p for p in presets if str(((p.get("result") or {}).get("dsl_spec") or {}).get("mode") or "").lower() == req_mode),
+                presets[0] if presets else None,
+            )
+            if matched and isinstance(matched.get("result"), dict):
+                self._send_json({**matched["result"], "cloud_snapshot": True, "matched_preset_label": matched.get("label_th", "")})
+            else:
+                self._send_json({"error": "No DSL preset snapshot found"}, status=404)
+            return
+
+        if path == "/api/dsl-builder/promote":
+            self._send_json({
+                "cloud_readonly": True,
+                "message_th": "การบันทึกกลยุทธ์ DSL เข้าคลังถาวรต้องรันบนเครื่อง Local (python app.py) เพื่อบันทึกลง SQLite และรัน Python Backtest จริง",
+            })
             return
 
         if path == "/api/alerts/evaluate":

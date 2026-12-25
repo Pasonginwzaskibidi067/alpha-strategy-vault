@@ -385,3 +385,46 @@ def evaluate_and_dispatch_alerts(
         "dispatched_count": len(dispatched),
         "dispatched": dispatched,
     }
+
+
+def dispatch_custom_brief(
+    settings: Optional[dict[str, Any]],
+    title: str,
+    message_text: str,
+    record_history_fn: Optional[Callable[[dict[str, Any]], Any]] = None,
+) -> dict[str, Any]:
+    """Send a Morning Brief or custom execution summary to configured Telegram/Discord webhooks."""
+    s = resolve_effective_settings(settings)
+    has_tg = bool(s["telegram_bot_token"] and s["telegram_chat_id"])
+    has_dc = bool(s["discord_webhook_url"])
+    if not has_tg and not has_dc:
+        return {
+            "dispatched": False,
+            "channels": [],
+            "reason": "ยังไม่ได้ตั้งค่า Telegram Bot หรือ Discord Webhook (ตั้งค่าได้ที่แท็บ Data Hub)",
+        }
+    body = f"{title}\n{message_text}".strip()
+    results: list[dict[str, Any]] = []
+    if has_tg:
+        results.append(send_telegram_message(s["telegram_bot_token"], s["telegram_chat_id"], body))
+    if has_dc:
+        results.append(send_discord_message(s["discord_webhook_url"], body))
+    ok = any(r.get("ok") for r in results)
+    if record_history_fn is not None:
+        try:
+            record_history_fn(
+                {
+                    "alert_type": "MORNING_BRIEF",
+                    "severity": "INFO",
+                    "channel": ",".join(r["channel"] for r in results),
+                    "message": f"{title} ({len(message_text)} chars)",
+                    "status": "sent" if ok else "failed",
+                }
+            )
+        except Exception:
+            pass
+    return {
+        "dispatched": ok,
+        "channels": results,
+        "reason": "" if ok else "ส่งแจ้งเตือนไม่สำเร็จ กรุณาตรวจสอบ Token/Webhook URL",
+    }

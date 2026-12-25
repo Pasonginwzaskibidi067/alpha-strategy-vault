@@ -258,6 +258,18 @@ def init_db() -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_my_portfolio_trades_pf ON my_portfolio_trades(portfolio_id)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS forward_test_inception (
+                    strategy_id TEXT PRIMARY KEY,
+                    inception_date TEXT NOT NULL,
+                    backtest_sharpe REAL,
+                    backtest_cagr_pct REAL,
+                    backtest_vol_pct REAL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
             if conn.execute("SELECT 1 FROM my_portfolios LIMIT 1").fetchone() is None:
                 conn.execute(
                     """
@@ -1727,3 +1739,52 @@ def list_alert_history(limit: int = 30) -> list[dict[str, Any]]:
         ]
     finally:
         conn.close()
+
+
+def get_all_forward_inceptions() -> dict[str, dict[str, Any]]:
+    init_db()
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM forward_test_inception").fetchall()
+        return {
+            str(r["strategy_id"]): {
+                "strategy_id": str(r["strategy_id"]),
+                "inception_date": str(r["inception_date"]),
+                "backtest_sharpe": float(r["backtest_sharpe"] or 0.0),
+                "backtest_cagr_pct": float(r["backtest_cagr_pct"] or 0.0),
+                "backtest_vol_pct": float(r["backtest_vol_pct"] or 0.0),
+                "updated_at": str(r["updated_at"]),
+            }
+            for r in rows
+        }
+    finally:
+        conn.close()
+
+
+def ensure_forward_inceptions(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Insert missing shadow forward-test inception dates without overwriting existing rows."""
+    init_db()
+    now = _utc_now()
+    conn = get_connection()
+    try:
+        with conn:
+            for rec in records:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO forward_test_inception (
+                        strategy_id, inception_date, backtest_sharpe,
+                        backtest_cagr_pct, backtest_vol_pct, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(rec["strategy_id"]),
+                        str(rec.get("inception_date") or "2026-09-01"),
+                        float(rec.get("backtest_sharpe") or 0.0),
+                        float(rec.get("backtest_cagr_pct") or 0.0),
+                        float(rec.get("backtest_vol_pct") or 0.0),
+                        now,
+                    ),
+                )
+    finally:
+        conn.close()
+    return get_all_forward_inceptions()

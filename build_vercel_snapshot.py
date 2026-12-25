@@ -12,7 +12,9 @@ import all_weather
 import alpha_regen
 import app as web_app
 import clenow_adaptive
+import crisis_and_thai_lab
 import database as db
+import event_risk_guard
 import exness_nexus
 import exness_mt5_bots
 import exness_trade_planner
@@ -20,10 +22,12 @@ import external_feeds
 import external_strategies
 import global_rotation
 import kelly_hyper_compounder
+import live_cockpit
 import market_pulse
 import meta_strategy
 import portfolio_optimizer
 import quant_vi_compounder
+import rule_dsl_builder
 import sync_manager
 import velocity_surge
 import webhook_alerts
@@ -327,6 +331,29 @@ def build_all_snapshots() -> dict[str, Any]:
         batch_max_candidates=4,
     )
     _write_json(SNAP_DIR / "alpha_regen.json", regen_snap)
+
+    print("[Snapshot] Building 6-System Live Trading Cockpit snapshots...")
+    held_vel = {str(h.get("ticker") or "").upper() for h in ((vel_rep.get("pure_1x_diagnostics") or {}).get("current_holdings") or [])}
+    ev_snap = event_risk_guard.build_event_risk_report(all_prices, held_tickers=held_vel)
+    _write_json(SNAP_DIR / "event_risk_guard.json", ev_snap)
+    cockpit_ov = live_cockpit.build_cockpit_overview(
+        prices=all_prices,
+        tracker_payload=tracker_rep,
+        velocity_rep=vel_rep,
+        market_pulse_snap=pulse_snap,
+        fx_usdthb=live_fx,
+        earnings_warnings=ev_snap.get("earnings_warnings") or [],
+    )
+    _write_json(SNAP_DIR / "cockpit_overview.json", cockpit_ov)
+    fwd_snap = live_cockpit.build_forward_test_report(all_prices, saved_all)
+    _write_json(SNAP_DIR / "forward_test.json", fwd_snap)
+    def_w_shock = ((cockpit_ov.get("models") or {}).get("velocity_surge_1x") or {}).get("weights_pct")
+    crisis_snap = crisis_and_thai_lab.build_crisis_replay_report(all_prices, saved_all, default_weights=def_w_shock)
+    _write_json(SNAP_DIR / "crisis_replay.json", crisis_snap)
+    thai_snap = crisis_and_thai_lab.build_thai_reality_report(all_prices, saved_all)
+    _write_json(SNAP_DIR / "thai_reality.json", thai_snap)
+    dsl_snap = rule_dsl_builder.build_dsl_presets_snapshot(all_prices)
+    _write_json(SNAP_DIR / "dsl_presets.json", dsl_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

@@ -2923,6 +2923,25 @@ CUSTOM_TEMPLATES = [
             {"key": "target_vol", "label": "Target Volatility", "type": "float", "min": 0.06, "max": 0.22, "step": 0.02},
         ],
     },
+    {
+        "id": "dsl_rule_graph",
+        "name_en": "Safe Rule-Graph DSL Strategy (No eval/exec)",
+        "name_th": "กลยุทธ์จาก Rule-to-Backtest DSL Builder (ปลอดภัยไร้ eval)",
+        "branch_id": "momentum_rotation",
+        "default_tickers": ["QQQ", "SPY", "EFA", "GLD", "TLT"],
+        "default_params": {
+            "defensive_asset": "SHY",
+            "mode": "momentum_rank",
+            "rebalance": "monthly",
+            "weighting": "inv_vol",
+            "top_k": 2,
+            "rank_indicator": "MOM",
+            "rank_window": 126,
+            "vol_target": 0.0,
+            "rules": [{"indicator": "MOM", "window": 126, "op": ">", "threshold": 0.0}],
+        },
+        "param_schema": [],
+    },
 ]
 
 
@@ -2932,6 +2951,10 @@ def run_custom_template(
     clean = [t.strip().upper() for t in tickers if t.strip().upper() in prices.columns and t.strip().upper() != "SHY"]
     if not clean:
         clean = ["SPY"]
+
+    if template_id == "dsl_rule_graph":
+        from rule_dsl_builder import run_dsl_rule_graph
+        return run_dsl_rule_graph(prices, clean, params)
 
     if template_id == "tsmom_template":
         lookback = int(params.get("lookback_days", 252))
