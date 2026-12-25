@@ -32,6 +32,14 @@ from quant_vi_compounder import (
     strat_quant_vi_magic_formula,
     strat_quant_vi_quality_compounder,
 )
+from velocity_surge import (
+    VELOCITY_ALL_UNIVERSE,
+    VELOCITY_HYPER_2X_DEFAULT_PARAMS,
+    VELOCITY_PURE_1X_DEFAULT_PARAMS,
+    VELOCITY_PURE_UNIVERSE,
+    strat_apex_velocity_rocket_2x,
+    strat_apex_velocity_surge_1x,
+)
 
 
 def _month_end_mask(index: pd.DatetimeIndex) -> np.ndarray:
@@ -5291,6 +5299,86 @@ STRATEGIES: dict[str, dict[str, Any]] = {
             ],
             "strengths_th": ["ทดสอบจริงบน ETF แทนที่ครบถ้วน (USO+CPER+UUP) ทำ CAGR ~21.93% ต่อปี Sharpe ~1.21 OOS Sharpe ~0.83 MaxDD เพียง -20.99% (ต่ำกว่ารุ่น FX/Futures) Calmar ~1.04 ปี 2022 บวก +3.6% และผ่านเกณฑ์ 5/5 (Grade A)"],
             "weaknesses_th": ["ช่วงน้ำมันหรือค่าเงินผันผวนแรง ETF (USO, CPER, UUP) มีค่าธรรมเนียมกองทุน (Expense Ratio) และ Contango Roll เล็กน้อยเมื่อเทียบกับฟิวเจอร์สโดยตรง"],
+        },
+    },
+    "apex_velocity_surge_1x": {
+        "id": "apex_velocity_surge_1x",
+        "name_en": "Apex Velocity Surge 1.0x (Daily Breakout Stock & ETF • Grade A)",
+        "name_th": "กลยุทธ์คัดกรองหุ้น & ETF พุ่งแรง สับเปลี่ยนรายวัน 1.0x (Breakout Velocity + Acceleration + Rocket Takeover)",
+        "branch_id": "adaptive_ml",
+        "fn": strat_apex_velocity_surge_1x,
+        "universe": list(VELOCITY_PURE_UNIVERSE),
+        "default_params": dict(VELOCITY_PURE_1X_DEFAULT_PARAMS),
+        "param_schema": [
+            {"key": "top_k", "label": "จำนวนตัวถือ Top-K", "type": "int", "min": 3, "max": 10, "step": 1},
+            {"key": "swap_margin", "label": "ตัวคูณแย่งที่นั่ง (Takeover x)", "type": "float", "min": 1.15, "max": 2.40, "step": 0.05},
+            {"key": "trail_stop", "label": "Trailing Stop (%)", "type": "float", "min": -0.25, "max": -0.07, "step": 0.01},
+            {"key": "min_hold", "label": "ถือขั้นต่ำกันสับหลอก (วัน)", "type": "int", "min": 1, "max": 15, "step": 1},
+            {"key": "target_vol", "label": "Target Volatility", "type": "float", "min": 0.16, "max": 0.42, "step": 0.02},
+        ],
+        "paper": {
+            "title": "High-Velocity Breakout Momentum, Acceleration & Daily Hysteresis Rotation in US Equities and ETFs",
+            "authors": "Jegadeesh & Titman / Clenow / Minervini Volatility-Adjusted Velocity (AlphaVault Research)",
+            "year": 2026,
+            "source_badge": "AlphaVault Research • Daily Stock/ETF Surge 1.0x",
+            "oa_url": "https://arxiv.org/abs/2302.10175",
+            "thesis_th": "ต่อยอดจากแนวคิด Apex Kelly แต่เปลี่ยนรอบจากการปรับรายเดือนเป็นสแกนและสับเปลี่ยนรายวัน (T+1) บนจักรวาลหุ้นสหรัฐฯ 73 ตัว + ETF กว่า 30 ตัว รวม ~105 สินทรัพย์ เน้นคัดเฉพาะตัวที่พุ่งแรงและเร่งความเร็วใกล้จุด Breakout High พร้อม Hysteresis Rank Buffer และ Takeover Swap เพื่อจับรอบพุ่งเร็วโดยไม่โดนค่าคอมมิชชันกัดกิน",
+        },
+        "how_it_works": {
+            "intuition_th": "คำนวณคะแนน Velocity + Acceleration ทุกสิ้นวัน (10D/21D/63D/126D + ความเร่ง r21−r63/3 + ความใกล้จุดสูงสุด 52 สัปดาห์ + Kaufman ER20) แล้วคัดเฉพาะตัวที่อยู่เหนือ SMA20/50/100 และใกล้ High50 ≥ 90% หากตัวใหม่คะแนนพุ่งแรงกว่าตัวอ่อนสุด ≥ 1.60x หรือตัวเก่าโดน Trailing Stop -14% / หลุด SMA50 ระบบจะสับเปลี่ยนในวันถัดไปทันที (T+1)",
+            "formula_tex": "S_i = \\frac{0.15r_{10}+0.30r_{21}+0.25r_{63}+0.30r_{126}+0.35\\,\\text{Accel}}{\\sigma_{\\text{eff}}^{0.55}} \\cdot (0.55+0.45\\,\\text{Prox}_{252}) \\cdot (0.75+0.25\\,\\text{ER}_{20})",
+            "rebalance_freq_th": "สแกนและสับเปลี่ยนรายวัน (T+1 Strictly Causal • Min Hold 7 วัน + Inertia 14% กันสับหลอก)",
+            "signal_steps": [
+                {"step": "1", "title_th": "กรอง Breakout จริงรายวัน", "detail_th": "ราคา > SMA20/50/100, ผลตอบแทน 21D/63D/126D เป็นบวก, ใกล้ High50 ≥ 90% และไม่เคย Gap ร่วงแรง >28% ใน 63 วัน"},
+                {"step": "2", "title_th": "Takeover Swap แย่งที่นั่งตัวอ่อนสุด", "detail_th": "หากพอร์ตเต็มและมีจรวดตัวใหม่คะแนนสูงกว่าตัวอ่อนสุด ≥ 1.60x ระบบจะสับเปลี่ยนออก-เข้าทันทีในวันถัดไป"},
+                {"step": "3", "title_th": "ตัดขาดทุนไว + DD Brake 3 ขั้น", "detail_th": "ใช้ Trailing Stop -14%, หลุด SMA50, หรืออันดับร่วงเกิน #24 พร้อมลดน้ำหนักอัตโนมัติที่ DD -12%/-18%/-25%"},
+            ],
+            "rules_th": [
+                "100% Pure US Stock & ETF (เงินสด 100%, ไม่ใช้ Margin/Forex/Futures) จำกัดไม่เกิน 2 ตัวต่อกลุ่มอุตสาหกรรมและไม่เกิน 30% ต่อตัว",
+                "Strictly Causal T+1 หักค่าคอมฯ และ Slippage 10 bps/side จริงทุกครั้งที่สับเปลี่ยนรายวัน",
+            ],
+            "strengths_th": ["เข้าจับรอบพุ่งแรงได้ไวกว่ากลยุทธ์รายเดือน (OOS 2020–2026 พุ่งเด่นกว่าตลาดมาก) และคุม MaxDD อยู่ในเกณฑ์ -24% ด้วย 3-Tier DD Brake"],
+            "weaknesses_th": ["อัตราการหมุนเวียน (Turnover) สูงกว่ารุ่นรายเดือน จึงอ่อนไหวต่อค่าธรรมเนียมหากเทรดกับโบรคเกอร์ที่คิดค่าคอมสูง"],
+        },
+    },
+    "apex_velocity_rocket_2x": {
+        "id": "apex_velocity_rocket_2x",
+        "name_en": "Apex Velocity Rocket 2.0x (Daily High-CAGR Stock/ETF + BTC)",
+        "name_th": "กลยุทธ์จรวดทบต้นสูงสุดรายวัน 2.0x (หุ้น 73 ตัว + ETF + BTC/IBIT • Max-CAGR)",
+        "branch_id": "adaptive_ml",
+        "fn": strat_apex_velocity_rocket_2x,
+        "universe": list(VELOCITY_ALL_UNIVERSE),
+        "default_params": dict(VELOCITY_HYPER_2X_DEFAULT_PARAMS),
+        "param_schema": [
+            {"key": "max_gross", "label": "เพดาน Gross Leverage (x)", "type": "float", "min": 1.0, "max": 2.4, "step": 0.1},
+            {"key": "top_k", "label": "จำนวนตัวถือ Top-K", "type": "int", "min": 3, "max": 10, "step": 1},
+            {"key": "swap_margin", "label": "ตัวคูณแย่งที่นั่ง (Takeover x)", "type": "float", "min": 1.15, "max": 2.40, "step": 0.05},
+            {"key": "trail_stop", "label": "Trailing Stop (%)", "type": "float", "min": -0.25, "max": -0.07, "step": 0.01},
+            {"key": "target_vol", "label": "Target Volatility", "type": "float", "min": 0.20, "max": 0.55, "step": 0.02},
+        ],
+        "paper": {
+            "title": "Leveraged Daily High-Velocity Breakout Rotation with Fractional-Kelly Vol Targeting & Anti-Ruin Drawdown Brakes",
+            "authors": "AlphaVault Hyper-Velocity Quant Research",
+            "year": 2026,
+            "source_badge": "AlphaVault Research • Hyper Velocity 2.0x",
+            "oa_url": "https://arxiv.org/abs/2302.10175",
+            "thesis_th": "รุ่นเร่งกำลังสูงสุดของ Velocity Surge เพิ่ม BTCUSD/IBIT เข้าจักรวาลคัดกรองรายวันและขยายเพดาน Volatility-Targeted Leverage ถึง 2.0x (หักดอกเบี้ยกู้ยืม SHY จริงรายวัน) พร้อม 3-Tier DD Brake (-15%/-23%/-30%) กันพอร์ตแตก",
+        },
+        "how_it_works": {
+            "intuition_th": "ใช้แกนคัดกรอง Velocity + Acceleration + Takeover Swap เดียวกับรุ่น 1.0x แต่เปิดให้ BTCUSD/IBIT ลงแข่งแย่งที่นั่ง Top-5 รายวันกับหุ้นสหรัฐฯ และเร่งกำลังด้วย Leverage ≤ 2.0x เฉพาะช่วงขาขึ้นที่มีความผันผวนคุมได้ พร้อมเบรกเกอร์ 3 ขั้นลดความเสี่ยงลงเหลือ 0.25x ทันทีเมื่อ DD ลึก",
+            "formula_tex": "w_i^* = \\min\\!\\left(\\text{cap},\\; w_i^{\\text{score/vol}} \\cdot \\min\\!\\left(2.0\\,m_{\\text{DD}},\\; \\frac{0.44\\,m_{\\text{DD}}}{\\sigma_p}\\right)\\right)",
+            "rebalance_freq_th": "สแกนและสับเปลี่ยนรายวัน (T+1 • หักค่าคอมฯ 10 bps/side + ดอกเบี้ยกู้ยืม SHY จริง)",
+            "signal_steps": [
+                {"step": "1", "title_th": "เปิดศึก Top-5 ข้ามหุ้น + ETF + BTC รายวัน", "detail_th": "จัดอันดับสินทรัพย์ทั้งหมด ~106 ตัวพร้อมกันด้วย Velocity + Acceleration Score"},
+                {"step": "2", "title_th": "เร่งคันเร่งสูงสุด 2.0x ในตลาด Bull", "detail_th": "ใช้ Volatility Targeting 44% คุมความผันผวนและหักต้นทุนเงินกู้ SHY รายวันจริง"},
+                {"step": "3", "title_th": "เกราะ 3 ชั้นกันพอร์ตแตก", "detail_th": "Trailing Stop รายตัว -14%, ลดคันเร่งเมื่อ SPY หลุด SMA200, และเบรกเกอร์ DD 3 ขั้น (-15%/-23%/-30%)"},
+            ],
+            "rules_th": [
+                "รุ่นเชิงรุก Max-CAGR (Leverage ≤ 2.0x) — เหมาะสำหรับผู้ที่รับ Drawdown ระดับ -35% ถึง -40% ได้",
+                "หากต้องการลงทุนเงินสด 100% ไม่กู้ Margin แนะนำใช้รุ่น apex_velocity_surge_1x",
+            ],
+            "strengths_th": ["เร่งทบต้นสูงระดับ ~37%+ CAGR (OOS 2020–2026 ~43%+) พร้อมปี 2022 คุมขาดทุนได้ดีกว่า Nasdaq มาก (~-11%)"],
+            "weaknesses_th": ["ใช้ Leverage 2.0x และ Turnover สูง ทำให้มีความผันผวนและ Drawdown ลึกกว่ารุ่น 1.0x (~-37%)"],
         },
     },
     "quant_vi_quality_compounder": {

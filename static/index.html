@@ -678,6 +678,7 @@
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#broker-planner-panel">🏦 คำนวณ DCA &amp; ETF</button>
           <button type="button" class="factory-jump-pill" data-jump="#rebalance-tracker-panel">📋 ปรับพอร์ต &amp; DD Brake</button>
           <button type="button" class="factory-jump-pill" data-jump="#kelly-compounder-panel">🔥 Apex Kelly</button>
+          <button type="button" class="factory-jump-pill is-highlight" data-jump="#velocity-surge-panel">⚡ Velocity Surge (รายวัน)</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#quant-vi-panel">💎 Quant VI งบการเงิน</button>
           <button type="button" class="factory-jump-pill" data-jump="#global-rotation-panel">🌍 Global + BTC</button>
           <button type="button" class="factory-jump-pill" data-jump="#clenow-adaptive-panel">🚀 Clenow 11-Sec</button>
@@ -1155,6 +1156,124 @@
           </div>
         </div>
 
+        <!-- Section 0.955: Apex Velocity Surge (Daily Breakout Rocket Screener & Rotator) -->
+        <div class="panel-card velocity-surge-card" id="velocity-surge-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">⚡ APEX VELOCITY SURGE • DAILY ROTATION</span>
+                <span class="badge badge-pass" id="vel-pure-badge">Pure 1.0x Stock/ETF: กำลังโหลด...</span>
+                <span class="badge badge-rescue" id="vel-hyper-badge">Hyper 2.0x Rocket: Max-CAGR</span>
+                <span class="badge badge-branch" id="vel-date-chip">~106 Stock &amp; ETF Screener</span>
+              </div>
+              <h2>⚡ Apex Velocity Surge — คัดกรองหุ้น &amp; ETF พุ่งแรง สับเปลี่ยนรายวัน (Daily Rocket Rotator)</h2>
+              <p class="panel-sub">สแกนและสับเปลี่ยนทุกวันทำการ (<strong>T+1 Strictly Causal • หักค่าคอม 10 bps/side จริง</strong>) เพื่อจับตัวที่กำลังเร่งความเร็วและทะลุ Breakout High ใกล้จุดสูงสุด 52 สัปดาห์ พร้อม <strong>Super-Rocket Takeover Swap</strong> (แย่งที่นั่งตัวอ่อนเมื่อตัวใหม่แรงกว่า ≥ 1.55x), <strong>Trailing Stop -14%</strong>, <strong>Hysteresis Rank Buffer</strong> กันค่าคอมกัดกิน และ <strong>3-Tier DD Brake</strong></p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-xs" onclick="jumpToRebalanceTracker('velocity_surge_1x')">📋 ติดตามสัดส่วน</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="jumpToBrokerPlanner('velocity_surge_1x')">🏦 คำนวณหุ้น/บาท</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('apex_velocity_surge_1x', 'how')">เจาะลึก 1.0x →</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openStrategyModal('apex_velocity_rocket_2x', 'how')">เจาะลึก 2.0x →</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="vel-kpis-grid" style="margin-bottom: 14px;"></div>
+
+          <div class="two-col-grid">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 การเติบโตของเงินทุน $10,000 (Log Scale: Hyper 2.0x vs Pure 1.0x vs QQQ vs SPY)</h4>
+              </div>
+              <div id="chart-vel-equity" class="echarts-box" style="height: 265px;"></div>
+              <h4 style="margin-top: 10px;">🎛️ เปรียบเทียบ 4 ระดับคันเร่ง (คลิกแถวเพื่อโหลดค่าและจำลอง)</h4>
+              <div class="table-wrap" style="margin-top: 6px;">
+                <table class="data-table compact" id="vel-presets-table"></table>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>🛡️ สถานะเบรกเกอร์สด &amp; คลังจรวดที่ถือครองตอนนี้</h4>
+              </div>
+              <div id="vel-live-banner" class="fw-note-box" style="margin-bottom: 10px;">⏳ กำลังสแกนหุ้นและ ETF พุ่งแรง...</div>
+
+              <h4>📅 ผลตอบแทนรายปีเทียบ QQQ &amp; S&amp;P 500 (2012–2026)</h4>
+              <div class="table-wrap" style="max-height: 265px; overflow-y: auto; margin-top: 6px;">
+                <table class="data-table compact" id="vel-yearly-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Daily Rocket Radar -->
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🚀 Live Daily Rocket Radar — Top 25 หุ้น &amp; ETF ที่พุ่งแรงที่สุดล่าสุด</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">เรียงตาม Composite Surge Score (10D/21D/63D/126D + Acceleration + ความใกล้ High 52W + Kaufman ER20) พร้อมราคา Trailing Stop อัตโนมัติ</p>
+              </div>
+              <div class="filter-pills" id="vel-radar-filters">
+                <button type="button" class="topic-chip active" data-vrf="all">ทั้งหมด</button>
+                <button type="button" class="topic-chip" data-vrf="IN_PORTFOLIO">อยู่ในพอร์ต</button>
+                <button type="button" class="topic-chip" data-vrf="Stock">เฉพาะหุ้น</button>
+                <button type="button" class="topic-chip" data-vrf="ETF">เฉพาะ ETF/Crypto</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="vel-radar-table"></table>
+            </div>
+          </div>
+
+          <!-- Daily Swap Audit Ledger -->
+          <div class="subcard" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <h4>📜 ประวัติการสับเปลี่ยนเข้า-ออกพอร์ตรายวันล่าสุด (Daily Swap &amp; Takeover Audit Ledger)</h4>
+              <span class="gate-summary-chip" id="vel-swaps-chip">-</span>
+            </div>
+            <div class="table-wrap" style="max-height: 280px; overflow-y: auto; margin-top: 8px;">
+              <table class="data-table compact" id="vel-swaps-table"></table>
+            </div>
+          </div>
+
+          <!-- Interactive Simulation Controls -->
+          <div class="factory-controls-row" style="margin-top: 14px;">
+            <label class="field-box">
+              <span>Max Gross Leverage (x)</span>
+              <input type="number" id="vel-max-gross" value="2.0" min="0.5" max="2.4" step="0.1" />
+            </label>
+            <label class="field-box">
+              <span>Top-K ที่ถือ</span>
+              <input type="number" id="vel-top-k" value="5" min="3" max="10" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Trailing Stop (%)</span>
+              <input type="number" id="vel-trail-stop" value="-14" min="-30" max="-6" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Takeover Swap (x)</span>
+              <input type="number" id="vel-swap-margin" value="1.55" min="1.1" max="2.5" step="0.05" />
+            </label>
+            <label class="field-box">
+              <span>Min Hold (วัน)</span>
+              <input type="number" id="vel-min-hold" value="7" min="1" max="20" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Target Vol (%)</span>
+              <input type="number" id="vel-target-vol" value="44" min="14" max="55" step="2" />
+            </label>
+            <label class="field-box">
+              <span>Cost (bps/side)</span>
+              <input type="number" id="vel-cost-bps" value="10" min="0" max="40" step="2" />
+            </label>
+            <label class="toggle-box" style="align-self: center;">
+              <input type="checkbox" id="vel-include-btc" checked />
+              <span>รวม BTC/IBIT</span>
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-vel-simulate">⚡ จำลอง Velocity Surge</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Section 0.96: Quant VI Financial-Statement Compounder Dashboard -->
         <div class="panel-card quant-vi-card" id="quant-vi-panel" style="margin-top: 20px;">
           <div class="panel-header">
@@ -1295,6 +1414,7 @@
             <button type="button" class="tracker-pill" data-track-id="kelly_safe">🛡️ Kelly Safe-Pass 1.5x</button>
             <button type="button" class="tracker-pill" data-track-id="kelly_cash_1x">💵 1.0x Cash (No Leverage)</button>
             <button type="button" class="tracker-pill" data-track-id="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only</button>
+            <button type="button" class="tracker-pill" data-track-id="velocity_surge_1x">⚡ Velocity Surge 1.0x (รายวัน)</button>
             <button type="button" class="tracker-pill" data-track-id="quant_vi">💎 Quant VI Compounder</button>
             <button type="button" class="tracker-pill" data-track-id="global_btc">🌍 Global Multi-Asset + BTC</button>
             <button type="button" class="tracker-pill" data-track-id="clenow_11sec">🚀 Clenow 2.0 11-Sector</button>
@@ -1400,6 +1520,7 @@
               <span>กลยุทธ์ที่ต้องการจัดพอร์ต</span>
               <select id="bp-strategy" class="select-input">
                 <option value="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only (No Forex/Futures • แนะนำ)</option>
+                <option value="velocity_surge_1x">⚡ Velocity Surge 1.0x (หุ้น &amp; ETF พุ่งแรง สับเปลี่ยนรายวัน)</option>
                 <option value="kelly_cash_1x">💵 1.0x Cash Compounder (แปลง ETF ให้อัตโนมัติ)</option>
                 <option value="quant_vi">💎 Quant VI Financial-Statement Compounder (หุ้นสหรัฐฯ งบแกร่ง + GLD/SHY)</option>
                 <option value="global_btc">🌍 Global Multi-Asset + BTC (แปลง BTC เป็น ETF)</option>
@@ -2359,6 +2480,7 @@
                 <select id="mp-compare-strategy" class="select-input select-xs">
                   <option value="none">ไม่เทียบสัดส่วนเป้าหมาย</option>
                   <option value="kelly_etf_1x">🏦 1.0x Stock &amp; ETF-Only</option>
+                  <option value="velocity_surge_1x">⚡ Velocity Surge 1.0x (Daily)</option>
                   <option value="kelly_cash_1x">💵 1.0x Cash Compounder</option>
                   <option value="quant_vi">💎 Quant VI Compounder</option>
                   <option value="global_btc">🌍 Global Multi-Asset + BTC</option>

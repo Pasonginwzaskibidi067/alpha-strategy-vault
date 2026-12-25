@@ -15,6 +15,7 @@ DEFAULT_FX_THB_USD = 34.50
 
 SUPPORTED_PLANNER_STRATEGIES: list[dict[str, str]] = [
     {"id": "kelly_etf_1x", "label_th": "🏦 1.0x Stock & ETF-Only (No Forex/Futures • แนะนำสำหรับโบรคหุ้น/ETF)"},
+    {"id": "velocity_surge_1x", "label_th": "⚡ Velocity Surge 1.0x (หุ้น & ETF พุ่งแรง สับเปลี่ยนรายวัน • สายเร่งโต)"},
     {"id": "kelly_cash_1x", "label_th": "💵 1.0x Cash Compounder (แปลงเทียบ ETF ให้อัตโนมัติ)"},
     {"id": "quant_vi", "label_th": "💎 Quant VI Financial-Statement Compounder (หุ้นสหรัฐฯ งบแกร่ง + GLD/SHY 100%)"},
     {"id": "global_btc", "label_th": "🌍 Global Multi-Asset + BTC (แปลง BTC เป็น ETF)"},

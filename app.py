@@ -63,6 +63,7 @@ import quant_vi_compounder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
+import velocity_surge
 
 EXECUTOR = ThreadPoolExecutor(max_workers=6)
 INTERACTIVE_EXECUTOR = ThreadPoolExecutor(max_workers=4)
@@ -80,6 +81,7 @@ _MT5_BOTS_CACHE: dict[str, Any] = {}
 _MARKET_PULSE_CACHE: dict[str, Any] = {}
 _ALPHA_REGEN_CACHE: dict[str, Any] = {}
 _PORT_OVERLAY_CACHE: dict[str, Any] = {}
+_VELOCITY_SURGE_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -96,6 +98,7 @@ def _invalidate_report_caches() -> None:
     _MARKET_PULSE_CACHE.clear()
     _ALPHA_REGEN_CACHE.clear()
     _PORT_OVERLAY_CACHE.clear()
+    _VELOCITY_SURGE_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1223,6 +1226,66 @@ class KellyCompounderSimulateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+class VelocitySurgeReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        if not force and "default" in _VELOCITY_SURGE_CACHE:
+            self.write_json(_VELOCITY_SURGE_CACHE["default"])
+            return
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(velocity_surge.VELOCITY_ALL_UNIVERSE)
+            rep = velocity_surge.build_velocity_surge_report(prices)
+            _VELOCITY_SURGE_CACHE["default"] = rep
+            return rep
+
+        rep = await loop.run_in_executor(EXECUTOR, _work)
+        self.write_json(rep)
+
+
+class VelocitySurgeSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        params: dict[str, Any] = dict(velocity_surge.VELOCITY_HYPER_2X_DEFAULT_PARAMS)
+        if body.get("preset_id"):
+            pid = str(body["preset_id"]).strip()
+            for xid, _, _, pcfg in velocity_surge.VELOCITY_PRESETS:
+                if xid == pid:
+                    params = dict(pcfg)
+                    break
+        if body.get("include_btc") is not None:
+            params["include_btc"] = bool(body["include_btc"])
+        for ik in ("top_k", "rank_buf", "min_hold", "max_per_sec"):
+            if body.get(ik) is not None:
+                params[ik] = int(body[ik])
+        for fk in ("swap_margin", "max_gross", "target_vol", "asset_cap", "trail_stop", "dd_brake_1", "dd_brake_2", "dd_brake_3", "inertia"):
+            if body.get(fk) is not None:
+                v = float(body[fk])
+                if fk in ("target_vol", "asset_cap", "inertia") and v > 1.0:
+                    v = v / 100.0
+                elif fk in ("trail_stop", "dd_brake_1", "dd_brake_2", "dd_brake_3"):
+                    if v > 1.0:
+                        v = -abs(v) / 100.0
+                    elif v < -1.0:
+                        v = v / 100.0
+                    elif v > 0.0:
+                        v = -abs(v)
+                params[fk] = v
+        cost_bps = float(body.get("cost_bps", DEFAULT_COST_BPS))
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            prices = get_prices(velocity_surge.VELOCITY_ALL_UNIVERSE)
+            return velocity_surge.build_velocity_surge_report(prices, params=params, cost_bps=cost_bps)
+
+        try:
+            rep = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
+            self.write_json(rep)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class QuantVIReportHandler(BaseAPIHandler):
     async def get(self) -> None:
         force = self.get_argument("refresh", "0") == "1"
@@ -1286,6 +1349,9 @@ def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
     if force or "default" not in _KELLY_COMPOUNDER_CACHE:
         prices_kel = get_prices(kelly_hyper_compounder.KELLY_ALL_UNIVERSE)
         _KELLY_COMPOUNDER_CACHE["default"] = kelly_hyper_compounder.build_kelly_compounder_report(prices_kel)
+    if force or "default" not in _VELOCITY_SURGE_CACHE:
+        prices_vel = get_prices(velocity_surge.VELOCITY_ALL_UNIVERSE)
+        _VELOCITY_SURGE_CACHE["default"] = velocity_surge.build_velocity_surge_report(prices_vel)
     if force or "default" not in _QUANT_VI_CACHE:
         prices_vi = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)
         _QUANT_VI_CACHE["default"] = quant_vi_compounder.build_quant_vi_report(prices_vi)
@@ -1299,6 +1365,7 @@ def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
         )
 
     kel_rep = _KELLY_COMPOUNDER_CACHE["default"]
+    vel_rep = _VELOCITY_SURGE_CACHE["default"]
     vi_rep = _QUANT_VI_CACHE["default"]
     glb_rep = _GLOBAL_ROTATION_CACHE["default"]
     clw_rep = _CLENOW_ADAPTIVE_CACHE["default"]
@@ -1365,6 +1432,32 @@ def _ensure_tracker_payload(force: bool = False) -> dict[str, Any]:
             "monthly_tracker": kel_etf_diag.get("monthly_tracker", {}),
             "protection_events": kel_etf_diag.get("protection_events", []),
             "protection_summary": kel_etf_diag.get("protection_summary", {}),
+        },
+        "velocity_surge_1x": {
+            "id": "velocity_surge_1x",
+            "strategy_id": "apex_velocity_surge_1x",
+            "title_th": "⚡ Velocity Surge 1.0x (Daily)",
+            "subtitle_th": "คัดกรองหุ้น & ETF พุ่งแรง สับเปลี่ยนรายวัน T+1 (~105 สินทรัพย์) • Breakout + Takeover Swap + Trailing Stop -14%",
+            "cagr_pct": (vel_rep.get("pure_1x") or {}).get("cagr_pct"),
+            "sharpe": (vel_rep.get("pure_1x") or {}).get("sharpe"),
+            "max_drawdown_pct": (vel_rep.get("pure_1x") or {}).get("max_drawdown_pct"),
+            "passed": bool((vel_rep.get("pure_1x") or {}).get("passed", True)),
+            "monthly_tracker": (vel_rep.get("pure_1x_diagnostics") or {}).get("monthly_tracker", {}),
+            "protection_events": (vel_rep.get("pure_1x_diagnostics") or {}).get("protection_events", []),
+            "protection_summary": (vel_rep.get("pure_1x_diagnostics") or {}).get("protection_summary", {}),
+        },
+        "velocity_rocket_2x": {
+            "id": "velocity_rocket_2x",
+            "strategy_id": "apex_velocity_rocket_2x",
+            "title_th": "🚀 Velocity Rocket 2.0x (Daily)",
+            "subtitle_th": "รุ่นเร่งกำลังสูงสุด 2.0x (+BTC/IBIT) สับเปลี่ยนรายวัน • Max-CAGR พร้อม 3-Tier DD Brake",
+            "cagr_pct": (vel_rep.get("active") or {}).get("cagr_pct"),
+            "sharpe": (vel_rep.get("active") or {}).get("sharpe"),
+            "max_drawdown_pct": (vel_rep.get("active") or {}).get("max_drawdown_pct"),
+            "passed": bool((vel_rep.get("active") or {}).get("passed", False)),
+            "monthly_tracker": (vel_rep.get("diagnostics") or {}).get("monthly_tracker", {}),
+            "protection_events": (vel_rep.get("diagnostics") or {}).get("protection_events", []),
+            "protection_summary": (vel_rep.get("diagnostics") or {}).get("protection_summary", {}),
         },
         "quant_vi": {
             "id": "quant_vi",
@@ -2728,6 +2821,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/global-rotation/simulate", GlobalRotationSimulateHandler),
             (r"/api/kelly-compounder/report", KellyCompounderReportHandler),
             (r"/api/kelly-compounder/simulate", KellyCompounderSimulateHandler),
+            (r"/api/velocity-surge/report", VelocitySurgeReportHandler),
+            (r"/api/velocity-surge/simulate", VelocitySurgeSimulateHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

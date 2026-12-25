@@ -26,6 +26,8 @@ const STATE = {
   clenowEventFilter: "all",
   globalRotationReport: null,
   kellyCompounderReport: null,
+  velocitySurgeReport: null,
+  velRadarFilter: "all",
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -290,6 +292,7 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (STATE.clenowAdaptiveReport) renderClenowAdaptiveReport(STATE.clenowAdaptiveReport);
       if (STATE.globalRotationReport) renderGlobalRotationReport(STATE.globalRotationReport);
       if (STATE.kellyCompounderReport) renderKellyCompounderReport(STATE.kellyCompounderReport);
+      if (STATE.velocitySurgeReport) renderVelocitySurgeReport(STATE.velocitySurgeReport);
       if (STATE.quantVIReport) renderQuantVIReport(STATE.quantVIReport);
       if (STATE.rebalanceTracker) renderRebalanceTracker();
       if (STATE.brokerPlan) renderBrokerPlan(STATE.brokerPlan);
@@ -1768,6 +1771,7 @@ async function triggerFullSync(rerunBacktests = false) {
       loadClenowAdaptiveReport(),
       loadGlobalRotationReport(),
       loadKellyCompounderReport(),
+      loadVelocitySurgeReport(),
       loadRebalanceTracker(),
       refreshBrokerPlannerAfterSync(),
       refreshExnessPlannerAfterSync(),
@@ -3973,6 +3977,7 @@ async function pollAutoSyncStatus() {
         loadClenowAdaptiveReport(),
         loadGlobalRotationReport(),
         loadKellyCompounderReport(),
+        loadVelocitySurgeReport(),
         loadQuantVIReport(),
         loadRebalanceTracker(),
         refreshBrokerPlannerAfterSync(),
@@ -4373,6 +4378,7 @@ async function _loadFactoryReportsQueued() {
   if (!STATE.clenowAdaptiveReport) jobs.push(() => loadClenowAdaptiveReport());
   if (!STATE.globalRotationReport) jobs.push(() => loadGlobalRotationReport());
   if (!STATE.kellyCompounderReport) jobs.push(() => loadKellyCompounderReport());
+  if (!STATE.velocitySurgeReport) jobs.push(() => loadVelocitySurgeReport());
   if (!STATE.quantVIReport) jobs.push(() => loadQuantVIReport());
   if (!STATE.rebalanceTracker) jobs.push(() => loadRebalanceTracker());
   if (!STATE.brokerPlan) jobs.push(() => loadBrokerPlanner());
@@ -11817,3 +11823,296 @@ async function sendAlertTest() {
 $("btn-alert-save")?.addEventListener("click", saveAlertSettings);
 $("btn-alert-evaluate")?.addEventListener("click", evaluateAlertsNow);
 $("btn-alert-test")?.addEventListener("click", sendAlertTest);
+
+// ===========================================================================
+// 7. Apex Velocity Surge (Daily Breakout Rocket Screener & Rotator)
+// ===========================================================================
+async function loadVelocitySurgeReport() {
+  if (!STATE.velocitySurgeReport && $("vel-live-banner")) {
+    $("vel-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังสแกน ~106 หุ้น &amp; ETF เพื่อคัดกรองจรวดพุ่งแรงรายวัน...</span>`;
+  }
+  try {
+    const rep = await apiFetch("/api/velocity-surge/report");
+    STATE.velocitySurgeReport = rep;
+    renderVelocitySurgeReport(rep);
+  } catch (err) {
+    if ($("vel-live-banner")) {
+      $("vel-live-banner").innerHTML = `<span class="text-rose" style="font-size:12px;">โหลด Velocity Surge ไม่สำเร็จ: ${_escHtml(err.message)}</span>`;
+    }
+  }
+}
+
+function applyVelocityPreset(presetId) {
+  const rep = STATE.velocitySurgeReport;
+  const p = (rep?.presets || []).find((x) => x.id === presetId)?.params;
+  if (!p) return;
+  if ($("vel-max-gross")) $("vel-max-gross").value = p.max_gross;
+  if ($("vel-top-k")) $("vel-top-k").value = p.top_k;
+  if ($("vel-trail-stop")) $("vel-trail-stop").value = Math.round(Number(p.trail_stop || -0.14) * 100);
+  if ($("vel-swap-margin")) $("vel-swap-margin").value = p.swap_margin;
+  if ($("vel-min-hold")) $("vel-min-hold").value = p.min_hold;
+  if ($("vel-target-vol")) $("vel-target-vol").value = Math.round(Number(p.target_vol || 0.44) * 100);
+  if ($("vel-include-btc")) $("vel-include-btc").checked = Boolean(p.include_btc);
+  simulateVelocitySurge(presetId);
+}
+
+async function simulateVelocitySurge(presetId = "") {
+  const btn = $("btn-vel-simulate");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลองรายวัน..."; }
+  try {
+    const body = {
+      preset_id: presetId || undefined,
+      max_gross: Number($("vel-max-gross")?.value || 2.0),
+      top_k: Number($("vel-top-k")?.value || 5),
+      trail_stop: Number($("vel-trail-stop")?.value || -14),
+      swap_margin: Number($("vel-swap-margin")?.value || 1.55),
+      min_hold: Number($("vel-min-hold")?.value || 7),
+      target_vol: Number($("vel-target-vol")?.value || 44),
+      cost_bps: Number($("vel-cost-bps")?.value || 10),
+      include_btc: Boolean($("vel-include-btc")?.checked),
+    };
+    const rep = await apiFetch("/api/velocity-surge/simulate", { method: "POST", body: JSON.stringify(body) });
+    STATE.velocitySurgeReport = rep;
+    renderVelocitySurgeReport(rep);
+    if (rep.cloud_snapshot) {
+      showToast("โหลดPreset Velocity Surge ล่าสุดแล้ว (รันพารามิเตอร์อิสระได้บนเครื่อง Local)");
+    } else {
+      showToast(`จำลอง Velocity Surge เสร็จ: CAGR ${fmtNum(rep.active?.cagr_pct, 1, "%")} • Sharpe ${fmtNum(rep.active?.sharpe, 2)}`);
+    }
+  } catch (err) {
+    showToast(`จำลอง Velocity Surge ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "⚡ จำลอง Velocity Surge"; }
+  }
+}
+
+$("btn-vel-simulate")?.addEventListener("click", () => simulateVelocitySurge(""));
+
+function renderVelocitySurgeReport(rep) {
+  if (!rep || !$("vel-kpis-grid")) return;
+  const act = rep.active || {};
+  const p1 = rep.pure_1x || {};
+  const diag = rep.diagnostics || {};
+
+  if ($("vel-pure-badge")) {
+    $("vel-pure-badge").className = `badge ${p1.passed ? "badge-pass" : "badge-rescue"}`;
+    $("vel-pure-badge").textContent = `Pure 1.0x Stock/ETF: CAGR ${fmtNum(p1.cagr_pct, 1, "%")} • OOS ${fmtNum(p1.oos_cagr_pct, 1, "%")}`;
+  }
+  if ($("vel-hyper-badge")) {
+    $("vel-hyper-badge").textContent = `Active ${fmtNum(rep.params?.max_gross, 1)}x: CAGR ${fmtNum(act.cagr_pct, 1, "%")} • Calmar ${fmtNum(act.calmar, 2)}`;
+  }
+  if ($("vel-date-chip")) {
+    $("vel-date-chip").textContent = `${diag.universe_size || 105} Assets • ณ ${rep.as_of_date || "-"}`;
+  }
+
+  $("vel-kpis-grid").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">Active CAGR / OOS (2020+)</div>
+      <div class="kpi-value text-emerald">${fmtNum(act.cagr_pct, 1, "%")} <span style="font-size:15px;color:var(--cyan);">/ OOS ${fmtNum(act.oos_cagr_pct, 1, "%")}</span></div>
+      <div class="kpi-sub">1.0x ล้วน: ${fmtNum(p1.cagr_pct, 1, "%")} (OOS ${fmtNum(p1.oos_cagr_pct, 1, "%")}) • $10k → $${Number(act.wealth_10k_usd || 0).toLocaleString()}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Sharpe / Calmar (หลังหัก 10 bps)</div>
+      <div class="kpi-value text-cyan">${fmtNum(act.sharpe, 2)} <span style="font-size:15px;color:var(--indigo);">/ Cal ${fmtNum(act.calmar, 2)}</span></div>
+      <div class="kpi-sub">OOS Sharpe ${fmtNum(act.oos_sharpe, 2)} • ปี 2022: ${fmtSigned(act.ret_2022_pct, 1, "%")}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Max Drawdown / Boot DD95%</div>
+      <div class="kpi-value text-rose">${fmtNum(act.max_drawdown_pct, 1, "%")}</div>
+      <div class="kpi-sub">Boot DD95: ${fmtNum(act.boot_dd_95_pct, 1, "%")} • P(Ruin -70%): ${fmtNum(act.prob_dd_70_ruin_pct, 1, "%")}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Daily Rotation / Avg Hold</div>
+      <div class="kpi-value text-amber">${fmtNum(diag.avg_hold_days, 1, " วัน")}</div>
+      <div class="kpi-sub">Swaps: ${diag.total_swaps || 0} ครั้ง • Turnover: ${fmtNum(act.ann_turnover_x, 1, "x/yr")}</div>
+    </div>
+  `;
+
+  if ($("vel-live-banner")) {
+    const holds = (diag.current_holdings || []).filter((h) => h.ticker !== "SHY").map((h) => `<strong>${h.ticker}</strong> ${fmtNum(h.weight_pct, 1, "%")}`).join(" • ") || "พัก SHY 100%";
+    const shyPct = fmtNum(diag.shy_pct, 1, "%");
+    $("vel-live-banner").innerHTML = `
+      <div style="font-size:12px;line-height:1.6;">
+        <div><strong>สถานะตลาด:</strong> ${diag.spy_above_sma200 ? '<span class="text-emerald">▲ SPY > SMA200 (Bull Full Slots)</span>' : '<span class="text-amber">▼ SPY ≤ SMA200 (Defensive Slots)</span>'} • Rolling DD: <strong class="${(diag.live_dd_pct || 0) <= -12 ? "text-rose" : "text-cyan"}">${fmtNum(diag.live_dd_pct, 1, "%")}</strong> • DD Brake: <strong>${fmtNum(diag.live_brake_mult, 2, "x")}</strong></div>
+        <div style="margin-top:4px;"><strong>จรวดที่ถือครองตอนนี้:</strong> ${holds} <span style="color:var(--text-dim);">• SHY/Margin: ${shyPct}</span></div>
+      </div>
+    `;
+  }
+
+  // Presets table
+  if ($("vel-presets-table")) {
+    $("vel-presets-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>โหมดคันเร่ง (คลิกโหลด)</th>
+          <th class="num">CAGR</th>
+          <th class="num">OOS</th>
+          <th class="num">Sharpe</th>
+          <th class="num">MaxDD</th>
+          <th class="num">2022</th>
+          <th class="num">$10k→</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${(rep.presets || []).map((p) => `
+          <tr style="cursor:pointer;" onclick="applyVelocityPreset('${_escHtml(p.id)}')" title="${_escHtml(p.label_th)}">
+            <td><strong>${_escHtml(p.label_en)}</strong><div style="font-size:10px;color:var(--text-dim);">${_escHtml(p.label_th)}</div></td>
+            <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 1, "%")}</strong></td>
+            <td class="num text-cyan">${fmtNum(p.oos_cagr_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(p.sharpe, 2)}</td>
+            <td class="num text-rose">${fmtNum(p.max_drawdown_pct, 1, "%")}</td>
+            <td class="num ${p.ret_2022_pct >= 0 ? "text-emerald" : "text-amber"}">${fmtSigned(p.ret_2022_pct, 1, "%")}</td>
+            <td class="num">$${Number(p.wealth_10k_usd || 0).toLocaleString()}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // Yearly returns table
+  if ($("vel-yearly-table")) {
+    const yrs = [...(rep.yearly || [])].reverse();
+    $("vel-yearly-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ปี</th>
+          <th class="num">Hyper 2x</th>
+          <th class="num">Pure 1x</th>
+          <th class="num">QQQ</th>
+          <th class="num">SPY</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${yrs.map((y) => `
+          <tr>
+            <td class="num"><strong>${y.year}</strong></td>
+            <td class="num ${y.hyper_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(y.hyper_pct, 1, "%")}</strong></td>
+            <td class="num ${y.pure1x_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(y.pure1x_pct, 1, "%")}</td>
+            <td class="num ${y.qqq_pct >= 0 ? "text-cyan" : "text-rose"}">${fmtSigned(y.qqq_pct, 1, "%")}</td>
+            <td class="num ${y.spy_pct >= 0 ? "" : "text-rose"}">${fmtSigned(y.spy_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // Log-scale wealth chart
+  const wc = rep.wealth_chart || {};
+  const ch = getOrCreateChart("chart-vel-equity");
+  if (ch && (wc.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Velocity 2.0x", "Pure 1.0x", "QQQ", "SPY"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      grid: { left: 60, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "log", min: 5000, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Velocity 2.0x", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2.3 }, data: wc.hyper_10k },
+        { name: "Pure 1.0x", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: wc.pure1x_10k },
+        { name: "QQQ", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5 }, data: wc.qqq_10k },
+        { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.3, type: "dashed" }, data: wc.spy_10k },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+
+  renderVelRadarTable();
+
+  // Daily swap ledger
+  const swaps = diag.daily_swaps || [];
+  if ($("vel-swaps-chip")) $("vel-swaps-chip").textContent = `${swaps.length} รายการล่าสุด (จากทั้งหมด ${diag.total_swaps || 0} ครั้ง)`;
+  if ($("vel-swaps-table")) {
+    const actCls = { ROCKET_TAKEOVER: "vel-act-takeover", NEW_BREAKOUT: "vel-act-breakout", TRAILING_STOP: "vel-act-stop", SMA50_BREAK: "vel-act-stop", RANK_FADE: "vel-act-fade", REGIME_TRIM: "vel-act-fade" };
+    $("vel-swaps-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>วันที่</th>
+          <th>เหตุการณ์</th>
+          <th>สินทรัพย์ (เข้า/ออก)</th>
+          <th class="num">ราคา</th>
+          <th class="num">ถือ (วัน)</th>
+          <th class="num">PnL ไม้เก่า</th>
+          <th>เหตุผล</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${swaps.map((s) => `
+          <tr>
+            <td class="num">${s.date}</td>
+            <td><span class="${actCls[s.action] || ""}">${_escHtml(s.action)}</span></td>
+            <td><strong>${_escHtml(s.ticker)}</strong>${s.replaced_ticker ? ` <span style="color:var(--text-dim);">← ${_escHtml(s.replaced_ticker)}</span>` : ""}</td>
+            <td class="num">$${fmtNum(s.price, 2)}</td>
+            <td class="num">${s.hold_days ?? "-"}</td>
+            <td class="num ${(s.trade_pnl_pct ?? 0) > 0 ? "text-emerald" : ((s.trade_pnl_pct ?? 0) < 0 ? "text-rose" : "")}">${s.trade_pnl_pct !== null && s.trade_pnl_pct !== undefined ? fmtSigned(s.trade_pnl_pct, 1, "%") : "-"}</td>
+            <td style="font-size:11px;color:var(--text-muted);">${_escHtml(s.reason_th)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+}
+
+function renderVelRadarTable() {
+  const tbl = $("vel-radar-table");
+  const rowsAll = STATE.velocitySurgeReport?.diagnostics?.live_radar || [];
+  if (!tbl) return;
+  const f = STATE.velRadarFilter || "all";
+  const rows = rowsAll.filter((r) => {
+    if (f === "all") return true;
+    if (f === "IN_PORTFOLIO") return r.status === "IN_PORTFOLIO";
+    if (f === "Stock") return r.asset_type === "Stock";
+    return r.asset_type !== "Stock";
+  });
+  const stHtml = (r) => {
+    if (r.status === "IN_PORTFOLIO") return `<span class="vel-pill-hold">IN PORT ${fmtNum(r.weight_pct, 1, "%")}</span>`;
+    if (r.status === "BREAKOUT_READY") return `<span class="vel-pill-ready">🔥 BREAKOUT</span>`;
+    return `<span class="vel-pill-watch">WATCH</span>`;
+  };
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th class="num">#</th>
+        <th>Ticker / กลุ่ม</th>
+        <th>ประเภท</th>
+        <th class="num">ราคา</th>
+        <th class="num">5D%</th>
+        <th class="num">10D%</th>
+        <th class="num">21D%</th>
+        <th class="num">63D%</th>
+        <th class="num">Accel</th>
+        <th class="num">%52W Hi</th>
+        <th class="num">Score</th>
+        <th class="num">Stop Px</th>
+        <th>สถานะ</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr>
+          <td class="num">${r.rank}</td>
+          <td><strong>${_escHtml(r.ticker)}</strong><div style="font-size:10px;color:var(--text-dim);">${_escHtml(r.sector_th)}</div></td>
+          <td><span class="badge badge-branch" style="font-size:9.5px;">${_escHtml(r.asset_type)}</span></td>
+          <td class="num">$${fmtNum(r.price, 2)}</td>
+          <td class="num ${r.r5_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.r5_pct, 1, "%")}</td>
+          <td class="num ${r.r10_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.r10_pct, 1, "%")}</td>
+          <td class="num ${r.r21_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.r21_pct, 1, "%")}</strong></td>
+          <td class="num ${r.r63_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.r63_pct, 1, "%")}</td>
+          <td class="num ${r.accel_pct >= 0 ? "text-cyan" : "text-amber"}">${fmtSigned(r.accel_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.prox252_pct, 0, "%")}</td>
+          <td class="num"><strong>${fmtNum(r.surge_score, 2)}</strong></td>
+          <td class="num text-rose">$${fmtNum(r.trail_stop_px, 2)}</td>
+          <td>${stHtml(r)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+$("vel-radar-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-vrf]");
+  if (!btn) return;
+  STATE.velRadarFilter = btn.dataset.vrf;
+  document.querySelectorAll("#vel-radar-filters .topic-chip").forEach((b) => b.classList.toggle("active", b === btn));
+  renderVelRadarTable();
+});

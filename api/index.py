@@ -57,6 +57,7 @@ _BTC_SET = {"BTCUSD", "IBIT", "BITO", "MSTR", "COIN"}
 
 _PLANNER_STRATEGIES = [
     {"id": "kelly_etf_1x", "label_th": "🏦 1.0x Stock & ETF-Only (No Forex/Futures • แนะนำสำหรับโบรคหุ้น/ETF)"},
+    {"id": "velocity_surge_1x", "label_th": "⚡ Velocity Surge 1.0x (หุ้น & ETF พุ่งแรง สับเปลี่ยนรายวัน • สายเร่งโต)"},
     {"id": "kelly_cash_1x", "label_th": "💵 1.0x Cash Compounder (แปลงเทียบ ETF ให้อัตโนมัติ)"},
     {"id": "quant_vi", "label_th": "💎 Quant VI Financial-Statement Compounder (หุ้นสหรัฐฯ งบแกร่ง + GLD/SHY 100%)"},
     {"id": "global_btc", "label_th": "🌍 Global Multi-Asset + BTC (แปลง BTC เป็น ETF)"},
@@ -77,6 +78,7 @@ _SNAPSHOT_ROUTES = {
     "/api/clenow-adaptive/report": "clenow_adaptive.json",
     "/api/global-rotation/report": "global_rotation.json",
     "/api/kelly-compounder/report": "kelly_compounder.json",
+    "/api/velocity-surge/report": "velocity_surge.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -1744,6 +1746,29 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(_simulate_equity_overlays_stdlib(body))
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/velocity-surge/simulate":
+            rep = _load_snap("velocity_surge.json") or {}
+            presets = rep.get("presets") or []
+            req_mg = float(body.get("max_gross") or 2.0)
+            req_btc = bool(body.get("include_btc", req_mg >= 1.1 or body.get("preset_id") != "surge_pure_1x"))
+            matched = None
+            pid = str(body.get("preset_id") or "").strip()
+            if pid:
+                matched = next((p for p in presets if p.get("id") == pid), None)
+            if not matched and presets:
+                matched = min(
+                    presets,
+                    key=lambda p: abs(float((p.get("params") or {}).get("max_gross", 1.0)) - req_mg)
+                    + (0.4 if bool((p.get("params") or {}).get("include_btc", True)) != req_btc else 0.0),
+                )
+            out = dict(rep)
+            if matched:
+                out["active"] = {k: v for k, v in matched.items() if k not in ("id", "label_en", "label_th", "params")}
+                out["params"] = matched.get("params") or rep.get("params")
+            out["cloud_snapshot"] = True
+            self._send_json(out)
             return
 
         if path == "/api/alerts/evaluate":

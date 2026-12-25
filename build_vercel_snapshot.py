@@ -24,6 +24,7 @@ import meta_strategy
 import portfolio_optimizer
 import quant_vi_compounder
 import sync_manager
+import velocity_surge
 import webhook_alerts
 from config import (
     BENCHMARK_TICKER,
@@ -122,6 +123,23 @@ def build_all_snapshots() -> dict[str, Any]:
             k: v for k, v in kel_slim["diagnostics"].items() if k not in ("monthly_tracker", "protection_events")
         }
     _write_json(SNAP_DIR / "kelly_compounder.json", kel_slim)
+
+    print("[Snapshot] Building Apex Velocity Surge (Daily Rocket Rotator) snapshot...")
+    p_vel = get_prices(velocity_surge.VELOCITY_ALL_UNIVERSE)
+    vel_rep = velocity_surge.build_velocity_surge_report(p_vel)
+    web_app._VELOCITY_SURGE_CACHE["default"] = vel_rep
+    vel_slim = {
+        k: v
+        for k, v in vel_rep.items()
+        if k not in ("pure_1x_diagnostics", "monthly_tracker", "protection_events")
+    }
+    if isinstance(vel_slim.get("diagnostics"), dict):
+        vel_slim["diagnostics"] = {
+            k: v
+            for k, v in vel_slim["diagnostics"].items()
+            if k not in ("monthly_tracker", "protection_events")
+        }
+    _write_json(SNAP_DIR / "velocity_surge.json", vel_slim)
 
     print("[Snapshot] Building Quant VI Financial-Statement Compounder snapshot...")
     p_vi = get_prices(quant_vi_compounder.QUANT_VI_UNIVERSE)

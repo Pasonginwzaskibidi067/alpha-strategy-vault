@@ -4198,3 +4198,42 @@ html, body {
 .stress-pill-warn { color: #fbbf24; font-weight: 700; }
 .stress-pill-mc { color: #fb923c; font-weight: 700; }
 .stress-pill-so { color: #fb7185; font-weight: 700; }
+
+/* Apex Velocity Surge (Daily Rocket Rotator) */
+.velocity-surge-card {
+  border-color: rgba(249, 115, 22, 0.38);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(234, 88, 12, 0.08) 55%, rgba(16, 185, 129, 0.05));
+}
+.vel-pill-hold {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.vel-pill-ready {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(249, 115, 22, 0.18);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+.vel-pill-watch {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.vel-act-takeover { color: #fb923c; font-weight: 700; }
+.vel-act-breakout { color: #34d399; font-weight: 700; }
+.vel-act-stop { color: #fb7185; font-weight: 700; }
+.vel-act-fade { color: #fbbf24; font-weight: 600; }
