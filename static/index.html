@@ -553,6 +553,95 @@
           <div class="sources-grid" id="paper-sources-grid"></div>
         </div>
 
+        <!-- Webhook Alert Center (Telegram / Discord) -->
+        <div class="panel-card" id="webhook-alerts-panel" style="margin-top: 20px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🔔 WEBHOOK ALERTS</span>
+                <span class="badge badge-branch" id="alert-status-badge">กำลังโหลด...</span>
+              </div>
+              <h3>แจ้งเตือนอัตโนมัติ (Telegram / Discord Webhook Alert)</h3>
+              <p class="panel-sub">ส่งแจ้งเตือนทันทีเมื่อ <strong>Data Feed ค้าง</strong>, <strong>Portfolio Drawdown เข้าใกล้/ทะลุขีดจำกัด</strong> หรือเกิด <strong>Regime Shift</strong> — บน GitHub Actions ตั้ง Secrets (<code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>, <code>DISCORD_WEBHOOK_URL</code>) เพื่อให้แจ้งเตือนแม้ปิดคอม</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-alert-evaluate">🔍 ตรวจเงื่อนไขตอนนี้</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-alert-test">📨 ส่งข้อความทดสอบ</button>
+            </div>
+          </div>
+
+          <div class="sync-controls-row" style="margin-bottom: 12px;">
+            <label class="toggle-box">
+              <input type="checkbox" id="alert-enabled-toggle" />
+              <span>เปิดส่งแจ้งเตือนอัตโนมัติเมื่อซิงค์</span>
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="alert-regime-toggle" checked />
+              <span>แจ้งเตือน Regime Shift</span>
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="alert-feed-toggle" checked />
+              <span>แจ้งเตือน Data Feed ค้าง</span>
+            </label>
+            <label class="toggle-box">
+              <input type="checkbox" id="alert-dd-toggle" checked />
+              <span>แจ้งเตือน Drawdown ใกล้ลิมิต</span>
+            </label>
+          </div>
+
+          <div class="exness-controls-grid">
+            <label class="field-box">
+              <span>Telegram Bot Token</span>
+              <input type="password" id="alert-tg-token" placeholder="123456:ABC-DEF... (เก็บเฉพาะเครื่อง Local)" autocomplete="off" />
+            </label>
+            <label class="field-box">
+              <span>Telegram Chat ID</span>
+              <input type="text" id="alert-tg-chat" placeholder="เช่น -1001234567890" autocomplete="off" />
+            </label>
+            <label class="field-box">
+              <span>Discord Webhook URL</span>
+              <input type="password" id="alert-discord-url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
+            </label>
+            <label class="field-box">
+              <span>Feed ค้างเกินกี่ชั่วโมง</span>
+              <input type="number" id="alert-stale-hours" value="36" min="1" max="336" step="1" />
+            </label>
+            <label class="field-box">
+              <span>Drawdown Alert Limit (%)</span>
+              <input type="number" id="alert-max-dd" value="-10" min="-80" max="-1" step="0.5" />
+            </label>
+            <label class="field-box">
+              <span>Cooldown กันแจ้งซ้ำ (นาที)</span>
+              <input type="number" id="alert-cooldown" value="180" min="5" max="10080" step="15" />
+            </label>
+            <label class="field-box">
+              <span>ทดสอบเช็ก Drawdown ปัจจุบัน (%)</span>
+              <input type="number" id="alert-check-dd" placeholder="เว้นว่างหรือใส่ เช่น -9.2" step="0.1" />
+            </label>
+            <div class="factory-build-btn-wrap">
+              <button type="button" class="btn btn-primary" id="btn-alert-save">💾 บันทึกตั้งค่า Alert</button>
+            </div>
+          </div>
+
+          <div id="alert-eval-box" class="fw-note-box" style="margin-top: 12px; font-size: 12px;">กด "ตรวจเงื่อนไขตอนนี้" เพื่อสแกนสถานะ Feed, Drawdown และ Regime Shift ล่าสุด</div>
+
+          <div class="table-wrap" style="margin-top: 12px; max-height: 220px; overflow-y: auto;">
+            <table class="data-table compact">
+              <thead>
+                <tr>
+                  <th>เวลา (UTC)</th>
+                  <th>ประเภท</th>
+                  <th>ระดับ</th>
+                  <th>ช่องทาง</th>
+                  <th>สถานะ</th>
+                  <th>ข้อความ</th>
+                </tr>
+              </thead>
+              <tbody id="alert-history-body"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Sync History Table -->
         <div class="panel-card" style="margin-top: 20px;">
           <div class="panel-header">
@@ -1569,6 +1658,44 @@
             </div>
           </div>
 
+          <div class="subcard" id="ex-margin-stress-card" style="margin-top: 14px;">
+            <div class="panel-header-mini">
+              <div>
+                <h4>🛡️ Combined Margin &amp; Stop-Out Simulator (Exness Black-Swan / Spike 3–5 ATR)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">จำลองกรณีทุกขาโดน SL พร้อมกัน, เกิด Spike 3–5 ATR (Correlation พุ่ง +1.0) หรือ HMR News Margin ×2 — เช็กได้ทั้งกลยุทธ์เดี่ยวและรวมหลาย Engine บนพอร์ตเดียว</p>
+              </div>
+              <div class="inline-actions">
+                <label class="field-box" style="min-width: 140px;">
+                  <span>Stop-Out Level (%)</span>
+                  <select id="ex-stop-out-pct" class="select-input select-xs">
+                    <option value="0" selected>0% (Exness Standard)</option>
+                    <option value="20">20% (Conservative)</option>
+                    <option value="50">50% (Prop / Tight)</option>
+                  </select>
+                </label>
+                <span class="badge badge-pass" id="ex-stress-worst-badge">-</span>
+              </div>
+            </div>
+
+            <div class="stress-engine-bar" style="margin-top: 10px;">
+              <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">โหมดเช็กรวมหลาย Engine:</span>
+              <label class="stress-chk"><input type="checkbox" class="ex-multi-chk" value="ai_exness_uncorr_nexus_ls" checked /> Nexus 5-Engine</label>
+              <label class="stress-chk"><input type="checkbox" class="ex-multi-chk" value="ai_exness_apex_macro_ls" checked /> Apex Macro L/S</label>
+              <label class="stress-chk"><input type="checkbox" class="ex-multi-chk" value="ai_exness_gold_barbell_ls" checked /> Gold Barbell</label>
+              <label class="stress-chk"><input type="checkbox" class="ex-multi-chk" value="exness_ewmac_ls" /> EWMAC +BTC</label>
+              <label class="stress-chk"><input type="checkbox" class="ex-multi-chk" value="exness_tsmom_ls" /> TSMOM +BTC</label>
+              <button type="button" class="btn btn-outline btn-xs" id="btn-ex-multi-stress">⚡ Stress-Test รวมหลาย Engine</button>
+              <span class="gate-summary-chip" id="ex-stress-safe-mult">Max Safe Exp: -</span>
+            </div>
+
+            <div class="two-col-grid" style="margin-top: 10px;">
+              <div class="table-wrap">
+                <table class="data-table compact" id="ex-stress-table"></table>
+              </div>
+              <div id="chart-exness-stress" class="echarts-box" style="height: 230px;"></div>
+            </div>
+          </div>
+
           <div class="subcard" style="margin-top: 14px;">
             <div class="panel-header-mini">
               <div>
@@ -1826,10 +1953,16 @@
 
               <div class="subcard">
                 <div class="panel-header-mini">
-                  <h4>🧩 เมทริกซ์สหสัมพันธ์ระหว่างกลยุทธ์ (Correlation Heatmap)</h4>
-                  <span class="gate-summary-chip">Clustered Order</span>
+                  <h4>🧩 เมทริกซ์สหสัมพันธ์ &amp; Crisis Tail 5%</h4>
+                  <div class="inline-actions" id="factory-corr-tabs">
+                    <button type="button" class="topic-chip active" data-cmode="normal">ปกติ</button>
+                    <button type="button" class="topic-chip" data-cmode="crisis">วิกฤต Tail 5%</button>
+                    <button type="button" class="topic-chip" data-cmode="delta">Δ Spike</button>
+                  </div>
                 </div>
-                <div id="chart-factory-corr" class="echarts-box" style="height: 330px;"></div>
+                <div id="factory-tail-summary" class="tail-kpi-strip"></div>
+                <div id="chart-factory-corr" class="echarts-box" style="height: 310px;"></div>
+                <div id="factory-tail-pairs" class="tail-pairs-wrap"></div>
               </div>
             </div>
 
@@ -1839,6 +1972,71 @@
                 <span class="gate-summary-chip" id="factory-bench-compare">-</span>
               </div>
               <div id="chart-factory-equity" class="echarts-box" style="height: 300px;"></div>
+            </div>
+
+            <!-- Equity-Curve Circuit Breaker & Profit-Skimming Simulator -->
+            <div class="subcard overlay-sim-card" id="hrp-overlay-panel" style="margin-top: 14px;">
+              <div class="panel-header-mini">
+                <div>
+                  <h4>🧯 Equity-Curve Circuit Breaker &amp; Profit-Skimming Vault Simulator</h4>
+                  <p class="panel-sub" style="font-size: 11.5px;">จำลองการ <strong>รินกำไรออก (High-Water Mark Profit Sweep)</strong> ไปพักในสินทรัพย์เสี่ยงต่ำ (SHY/SPY/Cash) และกฎ <strong>ลด Risk Multiplier ครึ่งหนึ่ง</strong> อัตโนมัติเมื่อ Equity ตกต่ำกว่าค่าเฉลี่ยเคลื่อนที่ของ Equity Curve</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-run-overlay">⚡ จำลอง Breaker + Profit-Sweep</button>
+              </div>
+
+              <div class="overlay-controls-grid" style="margin-top: 10px;">
+                <label class="field-box">
+                  <span>เงินทุนเริ่มต้น ($)</span>
+                  <input type="number" id="ov-init-cap" value="100000" min="1000" step="5000" />
+                </label>
+                <label class="field-box">
+                  <span>Trigger รินกำไร (+% เหนือ HWM)</span>
+                  <input type="number" id="ov-sweep-trig" value="15" min="5" max="100" step="5" />
+                </label>
+                <label class="field-box">
+                  <span>สัดส่วนรินกำไรออก (% ของส่วนเกิน)</span>
+                  <input type="number" id="ov-skim-pct" value="50" min="10" max="100" step="10" />
+                </label>
+                <label class="field-box">
+                  <span>พักกำไรไว้ที่ (Vault Asset)</span>
+                  <select id="ov-park-asset" class="select-input">
+                    <option value="SHY" selected>SHY (พันธบัตรระยะสั้น)</option>
+                    <option value="SPY">SPY (S&amp;P 500)</option>
+                    <option value="CASH">CASH (เงินสด 0%)</option>
+                  </select>
+                </label>
+                <label class="field-box">
+                  <span>เพดานทุน Active ($, 0=ไม่จำกัด)</span>
+                  <input type="number" id="ov-max-cap" value="0" min="0" step="10000" />
+                </label>
+                <label class="field-box">
+                  <span>Equity Curve MA (วัน)</span>
+                  <select id="ov-ec-ma" class="select-input">
+                    <option value="50">SMA 50 วัน (ไว)</option>
+                    <option value="100" selected>SMA 100 วัน (แนะนำ)</option>
+                    <option value="150">SMA 150 วัน</option>
+                    <option value="200">SMA 200 วัน (ช้า)</option>
+                  </select>
+                </label>
+                <label class="field-box">
+                  <span>De-risk เมื่อต่ำกว่า MA</span>
+                  <select id="ov-derisk-mult" class="select-input">
+                    <option value="0.5" selected>0.50x (ลดครึ่งหนึ่ง)</option>
+                    <option value="0.25">0.25x (ปลอดภัยสูง)</option>
+                    <option value="0">0.00x (พัก SHY ทั้งหมด)</option>
+                  </select>
+                </label>
+                <label class="field-box">
+                  <span>Hard DD Stop (%, 0=ปิด)</span>
+                  <input type="number" id="ov-hard-dd" value="0" min="0" max="40" step="2" />
+                </label>
+              </div>
+
+              <div id="ov-kpi-grid" class="kpi-grid" style="margin-top: 12px;"></div>
+              <div id="chart-factory-overlay" class="echarts-box" style="height: 280px; margin-top: 10px;"></div>
+              <div class="table-wrap" style="max-height: 230px; overflow-y: auto; margin-top: 10px;">
+                <table class="data-table compact" id="ov-ledger-table"></table>
+              </div>
             </div>
           </div>
         </div>
@@ -1903,6 +2101,7 @@
                   <th class="num">DSR</th>
                   <th class="num">Bootstrap DD95%</th>
                   <th class="num">WFER</th>
+                  <th class="num">WFM%</th>
                   <th></th>
                 </tr>
               </thead>
@@ -2257,6 +2456,64 @@
           </div>
         </div>
 
+        <!-- Panel 1B: Regime-Switching Allocation Map & Cross-Asset Tail-5% Crisis Correlation -->
+        <div class="panel-card" id="pulse-regime-alloc-panel" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-ai">🧭 REGIME-SWITCHING ALLOCATION MAP</span>
+                <span class="badge badge-pass" id="pulse-ralloc-badge">กำลังคำนวณ...</span>
+              </div>
+              <h2>🧭 แผนผังจัดสรรน้ำหนักอัตโนมัติตามสภาวะตลาด (Live Regime → Target Weights)</h2>
+              <p class="panel-sub">เชื่อมสัญญาณมหภาค (SPY vs SMA200, VIX/Vol, Kaufman ER Chop Filter) เข้ากับสัดส่วนกลยุทธ์จริง 4 สภาวะ พร้อมผลพิสูจน์ <strong>Causal Regime-Switching Backtest</strong> เทียบ Static Equal Basket</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pulse-send-hrp">⚡ ส่งชุดกลยุทธ์เข้า HRP Factory →</button>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📋 ตารางน้ำหนักเป้าหมาย 4 สภาวะ (แถวสว่าง = สภาวะปัจจุบัน)</h4>
+                <span class="gate-summary-chip" id="pulse-ralloc-signals">-</span>
+              </div>
+              <div class="table-wrap" style="margin-top: 8px;">
+                <table class="data-table compact" id="pulse-ralloc-matrix"></table>
+              </div>
+              <h4 style="margin-top: 14px; font-size: 13px;">🎯 น้ำหนักแนะนำล่าสุดรายกลยุทธ์ (Non-RED Champions)</h4>
+              <div id="pulse-ralloc-weights" class="weights-bars" style="margin-top: 8px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>📈 พิสูจน์ Causal Regime-Switching vs Static Equal vs SPY</h4>
+                <span class="gate-summary-chip" id="pulse-ralloc-bt-chip">-</span>
+              </div>
+              <div id="chart-pulse-regime-bt" class="echarts-box" style="height: 280px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card" id="pulse-tail-corr-panel" style="margin-top: 18px;">
+          <div class="panel-header">
+            <div>
+              <h3>🧨 Cross-Asset Dynamic Tail-Correlation (ตลาดปกติ vs วิกฤต Tail 5%)</h3>
+              <p class="panel-sub">เทียบค่า Correlation ระหว่าง <strong>XAUUSD, BTCUSD, SPY, QQQ, TLT, USOIL, USDJPY, EURUSD</strong> ในวันปกติกับวันร่วงแรงสุด 5% เพื่อระวังความเสี่ยง "ล้มพร้อมกัน"</p>
+            </div>
+            <div class="filter-pills" id="pulse-tail-tabs">
+              <button type="button" class="topic-chip" data-ptmode="normal">ตลาดปกติ</button>
+              <button type="button" class="topic-chip active" data-ptmode="crisis">วิกฤต Tail 5%</button>
+              <button type="button" class="topic-chip" data-ptmode="delta">Δ Correlation Spike</button>
+            </div>
+          </div>
+          <div id="pulse-tail-summary" class="tail-kpi-strip"></div>
+          <div class="two-col-grid" style="margin-top: 10px;">
+            <div id="chart-pulse-tail-corr" class="echarts-box" style="height: 300px;"></div>
+            <div class="subcard">
+              <h4 style="font-size: 13px; margin-bottom: 8px;">⚠️ คู่สินทรัพย์ที่ Correlation พุ่งแรงสุดช่วงวิกฤต</h4>
+              <div id="pulse-tail-pairs" class="tail-pairs-wrap"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Panel 2: Multi-Asset Heatmap & 11-GICS Sectors -->
         <div class="panel-card" style="margin-top: 18px;">
           <div class="panel-header">
@@ -2600,6 +2857,26 @@
             </div>
             <div class="table-wrap" style="margin-top: 12px;">
               <table class="data-table compact" id="fw-wfer-folds"></table>
+            </div>
+
+            <div class="two-col-grid" style="margin-top: 14px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>📉 DSR Multiple-Testing Sensitivity (N Trials vs Luck %)</h4>
+                  <span class="gate-summary-chip" id="fw-dsr-luck-chip">-</span>
+                </div>
+                <div id="chart-modal-dsr-sens" class="echarts-box" style="height: 220px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>🗓️ Rolling Walk-Forward Grid (Consistency Summary)</h4>
+                  <span class="gate-summary-chip" id="fw-wfm-grade-chip">-</span>
+                </div>
+                <div id="fw-wfm-grid-summary" class="tail-kpi-strip" style="margin-top: 8px;"></div>
+                <div class="table-wrap" style="max-height: 175px; overflow-y: auto; margin-top: 8px;">
+                  <table class="data-table compact" id="fw-wfm-table"></table>
+                </div>
+              </div>
             </div>
           </div>
 

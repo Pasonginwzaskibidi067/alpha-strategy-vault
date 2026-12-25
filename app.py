@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import re
 import time
 from typing import Any
@@ -78,6 +79,7 @@ _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 _MT5_BOTS_CACHE: dict[str, Any] = {}
 _MARKET_PULSE_CACHE: dict[str, Any] = {}
 _ALPHA_REGEN_CACHE: dict[str, Any] = {}
+_PORT_OVERLAY_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -93,6 +95,7 @@ def _invalidate_report_caches() -> None:
     _MT5_BOTS_CACHE.clear()
     _MARKET_PULSE_CACHE.clear()
     _ALPHA_REGEN_CACHE.clear()
+    _PORT_OVERLAY_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -525,6 +528,7 @@ def _build_governance_summary() -> dict[str, Any]:
         dsr_obj = fw.get("dsr") or {}
         boot_obj = fw.get("bootstrap") or {}
         wfer_obj = fw.get("wfer") or {}
+        wfm_obj = fw.get("wfm_matrix") or {}
         forensic = dec.get("forensic_audit_th") or {}
 
         tier = str(dec.get("tier") or "GREEN").upper()
@@ -556,10 +560,14 @@ def _build_governance_summary() -> dict[str, Any]:
                 "bocpd_cp_prob": bocpd.get("latest_cp_prob"),
                 "bocpd_expected_run_weeks": bocpd.get("latest_expected_run_weeks"),
                 "dsr": dsr_obj.get("dsr"),
+                "dsr_luck_pct": dsr_obj.get("luck_probability_pct"),
                 "passed_dsr": bool(dsr_obj.get("passed_dsr", False)),
                 "dd_95_pct": boot_obj.get("dd_95_pct"),
                 "dd_99_pct": boot_obj.get("dd_99_pct"),
                 "wfer": wfer_obj.get("wfer"),
+                "wfm_pct_positive": wfm_obj.get("pct_positive_oos"),
+                "wfm_n_windows": wfm_obj.get("n_windows"),
+                "wfm_grade": wfm_obj.get("consistency_grade"),
                 "firewall_score": fw.get("firewall_score"),
                 "triggers_th": dec.get("triggers_th") or [],
                 "verdict_label": forensic.get("verdict_label", "NORMAL"),
@@ -2494,6 +2502,206 @@ class AlphaRegenApplyHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+class PortfolioOverlaySimulateHandler(BaseAPIHandler):
+    """Simulate Profit-Sweep HWM Vault + Equity-Curve MA Circuit Breaker on a portfolio."""
+
+    async def post(self) -> None:
+        import risk_overlays
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            raw_ids = body.get("strategy_ids") or []
+            clean_ids = [str(s).strip() for s in raw_ids if str(s).strip()]
+            if not clean_ids:
+                saved = db.get_all_backtest_results()
+                clean_ids = [sid for sid in STRATEGIES.keys() if saved.get(sid, {}).get("passed")][:8]
+                if not clean_ids:
+                    clean_ids = list(STRATEGIES.keys())[:4]
+            method = str(body.get("method") or "hrp")
+            target_vol = float(body.get("target_vol") or 0.12)
+            kelly_frac = float(body.get("kelly_fraction") or 0.50)
+            inertia = float(body.get("inertia_buffer") or 0.10)
+            cost_bps = float(body.get("cost_bps") or DEFAULT_COST_BPS)
+
+            _PORT_OV_CACHE = globals().setdefault("_PORT_OVERLAY_CACHE", {})
+            pkey = (tuple(sorted(clean_ids)), method, round(target_vol, 4), round(kelly_frac, 4), round(inertia, 4), round(cost_bps, 2))
+            if pkey in _PORT_OV_CACHE:
+                port, rf_base = _PORT_OV_CACHE[pkey]
+            else:
+                tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+                for sid in clean_ids:
+                    if sid in STRATEGIES:
+                        tickers_set.update(STRATEGIES[sid]["universe"])
+                prices = get_prices(sorted(tickers_set))
+                port = portfolio_optimizer.build_multi_strategy_portfolio(
+                    strategy_ids=clean_ids,
+                    prices=prices,
+                    method=method,
+                    target_vol=target_vol,
+                    kelly_fraction=kelly_frac,
+                    inertia_buffer=inertia,
+                    cost_bps=cost_bps,
+                )
+                import pandas as _pd
+                rf_base = _pd.to_numeric(prices[RISK_FREE_TICKER], errors="coerce").pct_change().fillna(0.0)
+                if len(_PORT_OV_CACHE) > 8:
+                    _PORT_OV_CACHE.clear()
+                _PORT_OV_CACHE[pkey] = (port, rf_base)
+            eq_obj = port.get("equity") or {}
+            dates = eq_obj.get("dates") or []
+            p_eq = eq_obj.get("portfolio_equity") or []
+            b_eq = eq_obj.get("benchmark_equity") or []
+            if len(dates) >= 30 and len(p_eq) == len(dates):
+                import pandas as _pd
+                idx = _pd.to_datetime(dates)
+                p_ser = _pd.Series(p_eq, index=idx, dtype=float).pct_change().fillna(0.0)
+                b_ser = _pd.Series(b_eq, index=idx, dtype=float).pct_change().fillna(0.0) if len(b_eq) == len(dates) else None
+                rf_raw = rf_base.reindex(idx, method="ffill").fillna(0.0)
+                overlay = risk_overlays.simulate_equity_overlays(
+                    p_ser,
+                    rf_ret=rf_raw,
+                    bench_ret=b_ser,
+                    initial_capital=float(body.get("initial_capital") or 100000.0),
+                    sweep_trigger_pct=float(body.get("sweep_trigger_pct") or 15.0),
+                    skim_ratio_pct=float(body.get("skim_ratio_pct") or 50.0),
+                    park_asset=str(body.get("park_asset") or "SHY"),
+                    max_active_cap_usd=float(body.get("max_active_cap_usd") or 0.0),
+                    ec_ma_days=int(body.get("ec_ma_days") or 100),
+                    derisk_mult=float(body.get("derisk_mult") if body.get("derisk_mult") is not None else 0.50),
+                    dd_hard_stop_pct=float(body.get("dd_hard_stop_pct") or 0.0),
+                )
+            else:
+                overlay = port.get("risk_overlay") or {"computed": False}
+            return {"overlay": overlay, "method": method, "strategy_ids": clean_ids}
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class ExnessMultiStressHandler(BaseAPIHandler):
+    """Combined margin & stop-out stress test across multiple Exness engines."""
+
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _EXNESS_PLANNER_CACHE.get("default")
+            if snap is None:
+                snap_path = Path(__file__).resolve().parent / "api" / "_snapshot" / "exness_tracker.json"
+                if snap_path.exists():
+                    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+                    _EXNESS_PLANNER_CACHE["default"] = snap
+                else:
+                    snap = _ensure_exness_tracker_snapshot(force=False)
+            return exness_trade_planner.calculate_multi_engine_exness_stress(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class AlertSettingsHandler(BaseAPIHandler):
+    def get(self) -> None:
+        import webhook_alerts
+        raw = db.get_alert_settings()
+        self.write_json(
+            {
+                "settings": webhook_alerts.sanitize_settings_for_ui(raw),
+                "history": db.list_alert_history(limit=25),
+            }
+        )
+
+    def post(self) -> None:
+        import webhook_alerts
+        body = self.parse_json_body()
+        saved = db.save_alert_settings(body)
+        self.write_json(
+            {
+                "saved": True,
+                "settings": webhook_alerts.sanitize_settings_for_ui(saved),
+                "history": db.list_alert_history(limit=25),
+            }
+        )
+
+
+class AlertEvaluateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        import webhook_alerts
+        body = self.parse_json_body()
+        force_send = bool(body.get("send_now", False))
+        dd_in = body.get("portfolio_dd_pct")
+        port_dd = float(dd_in) if (dd_in is not None and str(dd_in).strip() != "") else None
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            mp = _MARKET_PULSE_CACHE.get("default")
+            if mp is None:
+                mp_path = Path(__file__).resolve().parent / "api" / "_snapshot" / "market_pulse.json"
+                if mp_path.exists():
+                    mp = json.loads(mp_path.read_text(encoding="utf-8"))
+                    _MARKET_PULSE_CACHE["default"] = mp
+                else:
+                    import market_pulse as _mp
+                    mp = _mp.build_market_pulse_snapshot(include_news=False)
+                    _MARKET_PULSE_CACHE["default"] = mp
+            return webhook_alerts.evaluate_and_dispatch_alerts(
+                auto_sync_status=sync_manager.get_auto_sync_status(),
+                feed_statuses=sync_manager.get_sources_overview().get("data_sources") or [],
+                market_pulse=mp,
+                portfolio_dd_pct=port_dd,
+                settings=db.get_alert_settings(),
+                save_settings_fn=db.save_alert_settings,
+                record_history_fn=db.record_alert_history,
+                force_send=force_send,
+            )
+
+        try:
+            res = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
+            self.write_json({**res, "history": db.list_alert_history(limit=25)})
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class AlertTestHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        import webhook_alerts
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            base = dict(db.get_alert_settings())
+            for k in ("telegram_bot_token", "telegram_chat_id", "discord_webhook_url"):
+                val = str(body.get(k) or "").strip()
+                if val and not val.startswith("••••"):
+                    base[k] = val
+            res = webhook_alerts.dispatch_test_alert(base, custom_text=str(body.get("message") or ""))
+            db.record_alert_history(
+                {
+                    "alert_type": "TEST",
+                    "severity": "INFO",
+                    "channel": ",".join(r.get("channel", "") for r in (res.get("results") or [])),
+                    "message": "ทดสอบส่ง Webhook Alert (Telegram / Discord)",
+                    "status": "sent" if res.get("sent") else "failed",
+                }
+            )
+            return {**res, "history": db.list_alert_history(limit=25)}
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class AlertHistoryHandler(BaseAPIHandler):
+    def get(self) -> None:
+        self.write_json({"history": db.list_alert_history(limit=30)})
+
+
 def make_app() -> tornado.web.Application:
     return tornado.web.Application(
         [
@@ -2509,6 +2717,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/robustness/run-all", RobustnessRunAllHandler),
             (r"/api/governance/summary", GovernanceSummaryHandler),
             (r"/api/portfolio/build", PortfolioBuildHandler),
+            (r"/api/portfolio/overlay-simulate", PortfolioOverlaySimulateHandler),
             (r"/api/meta-strategy/report", MetaStrategyReportHandler),
             (r"/api/meta-strategy/simulate", MetaStrategySimulateHandler),
             (r"/api/all-weather/report", AllWeatherReportHandler),
@@ -2526,6 +2735,11 @@ def make_app() -> tornado.web.Application:
             (r"/api/broker-planner/calculate", BrokerPlannerCalculateHandler),
             (r"/api/exness-planner/meta", ExnessPlannerMetaHandler),
             (r"/api/exness-planner/calculate", ExnessPlannerCalculateHandler),
+            (r"/api/exness-planner/multi-stress", ExnessMultiStressHandler),
+            (r"/api/alerts/settings", AlertSettingsHandler),
+            (r"/api/alerts/evaluate", AlertEvaluateHandler),
+            (r"/api/alerts/test", AlertTestHandler),
+            (r"/api/alerts/history", AlertHistoryHandler),
             (r"/api/mt5-bots/report", MT5BotsReportHandler),
             (r"/api/mt5-bots/simulate", MT5BotsSimulateHandler),
             (r"/api/mt5-bots/download", MT5BotsDownloadHandler),

@@ -47,6 +47,7 @@ from external_feeds import (
 )
 from metrics import sanitize_json
 from paper_harvester import harvest_continuous_batch
+import webhook_alerts
 
 _SYNC_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
@@ -341,6 +342,28 @@ def run_full_sync(
 
             _notify_post_sync()
 
+            alert_summary: dict[str, Any] = {"dispatched_count": 0, "ok": True}
+            try:
+                alert_cfg = db.get_alert_settings()
+                eff_cfg = webhook_alerts.resolve_effective_settings(alert_cfg)
+                if eff_cfg.get("enabled") and (
+                    (eff_cfg.get("telegram_bot_token") and eff_cfg.get("telegram_chat_id"))
+                    or eff_cfg.get("discord_webhook_url")
+                ):
+                    import market_pulse as _mp_mod
+                    mp_quick = _mp_mod.build_market_pulse_snapshot(include_news=False)
+                    alert_summary = webhook_alerts.evaluate_and_dispatch_alerts(
+                        auto_sync_status=get_auto_sync_status(),
+                        feed_statuses=get_feed_statuses(),
+                        market_pulse=mp_quick,
+                        portfolio_dd_pct=None,
+                        settings=alert_cfg,
+                        save_settings_fn=db.save_alert_settings,
+                        record_history_fn=db.record_alert_history,
+                    )
+            except Exception as _al_exc:
+                alert_summary = {"error": str(_al_exc), "dispatched_count": 0}
+
             result = sanitize_json(
                 {
                     "sync_type": sync_type,
@@ -351,6 +374,7 @@ def run_full_sync(
                     "backtests_rerun": should_rerun_bt,
                     "feeds": feed_results,
                     "papers": paper_summary,
+                    "alerts": {"dispatched_count": alert_summary.get("dispatched_count", 0), "ok": alert_summary.get("ok", True)},
                 }
             )
             _set_runtime(last_result=result)

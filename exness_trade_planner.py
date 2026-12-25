@@ -646,6 +646,7 @@ def calculate_exness_trade_plan(
                 "tp1_profit_usd": round(tp1_usd, 2),
                 "tp2_profit_usd": round(tp2_usd, 2),
                 "pip_value_usd": round(pip_val_order, 3),
+                "usd_per_1pt": round(usd_per_1pt, 4),
             }
         )
 
@@ -699,6 +700,18 @@ def calculate_exness_trade_plan(
             f"• Effective Leverage จริงของพอร์ต {effective_port_lev:.2f}x (ใช้ Margin แค่ {((total_margin_usd / equity_usd) * 100.0):.1f}% ของพอร์ต)"
         )
 
+    stop_out_pct = min(max(float(r.get("stop_out_pct") if r.get("stop_out_pct") is not None else 0.0), 0.0), 100.0)
+    margin_call_pct = min(max(float(r.get("margin_call_pct") if r.get("margin_call_pct") is not None else 60.0), 10.0), 200.0)
+    margin_stress = simulate_combined_margin_stress(
+        orders=orders,
+        equity_usd=equity_usd,
+        total_margin_usd=total_margin_usd,
+        fx_rate=fx_rate,
+        specs=specs,
+        stop_out_pct=stop_out_pct,
+        margin_call_pct=margin_call_pct,
+    )
+
     contract_specs_list = [
         {"ticker": k, **v} for k, v in specs.items() if k in EXNESS_CONTRACT_SPECS
     ]
@@ -725,6 +738,8 @@ def calculate_exness_trade_plan(
         "max_risk_pct": round(max_risk_pct, 2),
         "sl_atr_mult": round(sl_atr_mult, 2),
         "basis_mode": basis_mode,
+        "stop_out_pct": round(stop_out_pct, 1),
+        "margin_call_pct": round(margin_call_pct, 1),
         "summary": {
             "active_orders_count": active_orders_count,
             "signal_legs_count": len(orders),
@@ -747,8 +762,194 @@ def calculate_exness_trade_plan(
             "suggest_cent_account": suggest_cent,
             "notice_th": notice_th,
         },
+        "margin_stress": margin_stress,
         "orders": orders,
         "monthly_ledger": track.get("monthly_ledger") or [],
         "timeline_chart": track.get("timeline_chart") or {},
         "contract_specs_list": contract_specs_list,
+    }
+
+
+def simulate_combined_margin_stress(
+    orders: list[dict[str, Any]],
+    equity_usd: float,
+    total_margin_usd: float,
+    fx_rate: float = DEFAULT_FX_THB_USD,
+    specs: dict[str, Any] | None = None,
+    stop_out_pct: float = 0.0,
+    margin_call_pct: float = 60.0,
+) -> dict[str, Any]:
+    """Simulate simultaneous Stop-Loss, 3-ATR/5-ATR spikes (Corr=+1), and HMR Vol x2 margin shocks."""
+    eq0 = max(float(equity_usd or 0.0), 1.0)
+    m0 = max(float(total_margin_usd or 0.0), 0.0)
+    fx = max(float(fx_rate or DEFAULT_FX_THB_USD), 1.0)
+    so_lvl = max(0.0, float(stop_out_pct or 0.0))
+    mc_lvl = max(so_lvl, float(margin_call_pct or 60.0))
+
+    if not orders or m0 <= 0.0:
+        return {
+            "stop_out_pct": round(so_lvl, 1),
+            "margin_call_pct": round(mc_lvl, 1),
+            "base_margin_level_pct": None,
+            "max_safe_exposure_mult": 10.0,
+            "worst_status": "SAFE",
+            "scenarios": [],
+        }
+
+    # Estimate USD loss per 1.0 ATR adverse move across every active order simultaneously
+    atr1_loss = 0.0
+    all_sl_loss = 0.0
+    for o in orders:
+        lots = float(o.get("recommended_lots") or 0.0)
+        if lots <= 0.0:
+            continue
+        atr = float(o.get("atr_20") or 0.0)
+        px = max(float(o.get("current_px") or 1.0), 1e-6)
+        all_sl_loss += float(o.get("sl_risk_usd") or 0.0)
+        if o.get("usd_per_1pt"):
+            u_pt = float(o["usd_per_1pt"])
+        else:
+            c_eff = float(o.get("contract_size_eff") or 1.0)
+            spec = (specs or {}).get(str(o.get("ticker") or "").upper()) or {}
+            u_pt = (c_eff / px) if spec.get("quote_mode") == "usd_base" else c_eff
+        atr1_loss += lots * atr * u_pt
+
+    raw_scenarios = [
+        ("all_sl", "ทุกขาโดน SL พร้อมกัน", "All Legs Hit Stop-Loss", all_sl_loss, 1.0),
+        ("swing_15", "แกว่งสวน 1.5 ATR (Corr +1)", "Broad 1.5-ATR Adverse Swing", 1.5 * atr1_loss, 1.0),
+        ("spike_3atr", "Spike 3 ATR พร้อมกัน (Corr +1)", "3-ATR Liquidity Shock", 3.0 * atr1_loss, 1.0),
+        ("hmr_vol2x", "ข่าวแรง HMR Margin ×2 + สวน 2 ATR", "News Vol ×2 Margin Call", 2.0 * atr1_loss, 2.0),
+        ("flash_5atr", "Black Swan 5 ATR Flash Crash", "5-ATR Liquidation Crash", 5.0 * atr1_loss, 1.0),
+    ]
+
+    scenarios: list[dict[str, Any]] = []
+    worst_rank = 0
+    rank_map = {"SAFE": 0, "WARNING": 1, "MARGIN_CALL": 2, "STOP_OUT": 3}
+    for sid, lbl_th, lbl_en, loss_usd, m_mult in raw_scenarios:
+        loss_u = max(0.0, float(loss_usd))
+        rem_eq = eq0 - loss_u
+        eff_m = m0 * m_mult
+        ml = (max(0.0, rem_eq) / eff_m) * 100.0 if eff_m > 0.0 else 9999.0
+        stop_out_hit = bool(rem_eq <= eff_m * (so_lvl / 100.0) or rem_eq <= 0.0)
+        mc_hit = bool(ml <= mc_lvl or stop_out_hit)
+        if stop_out_hit:
+            status = "STOP_OUT"
+        elif mc_hit:
+            status = "MARGIN_CALL"
+        elif ml <= 200.0 or (loss_u / eq0) >= 0.35:
+            status = "WARNING"
+        else:
+            status = "SAFE"
+        worst_rank = max(worst_rank, rank_map[status])
+        buf_usd = max(0.0, rem_eq - eff_m * (so_lvl / 100.0))
+        scenarios.append(
+            {
+                "id": sid,
+                "label_th": lbl_th,
+                "label_en": lbl_en,
+                "margin_mult": m_mult,
+                "shock_loss_usd": round(loss_u, 2),
+                "shock_loss_thb": round(loss_u * fx, 0),
+                "loss_pct_equity": round((loss_u / eq0) * 100.0, 1),
+                "remaining_equity_usd": round(max(0.0, rem_eq), 2),
+                "effective_margin_usd": round(eff_m, 2),
+                "margin_level_pct": round(min(ml, 99999.0), 1),
+                "margin_call_triggered": mc_hit,
+                "stop_out_triggered": stop_out_hit,
+                "buffer_to_stop_out_usd": round(buf_usd, 2),
+                "status": status,
+            }
+        )
+
+    # Max safe multiplier before 5-ATR crash hits stop-out level
+    denom_5 = (5.0 * atr1_loss) + m0 * (so_lvl / 100.0)
+    max_safe_mult = round(min(10.0, eq0 / denom_5), 2) if denom_5 > 1e-6 else 10.0
+    inv_rank = {v: k for k, v in rank_map.items()}
+    return {
+        "stop_out_pct": round(so_lvl, 1),
+        "margin_call_pct": round(mc_lvl, 1),
+        "base_margin_level_pct": round((eq0 / m0) * 100.0, 1),
+        "atr1_total_usd": round(atr1_loss, 2),
+        "max_safe_exposure_mult": max_safe_mult,
+        "worst_status": inv_rank[worst_rank],
+        "scenarios": scenarios,
+    }
+
+
+def calculate_multi_engine_exness_stress(
+    snapshot: dict[str, Any],
+    req: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute combined Exness margin & stop-out stress across multiple selected engines."""
+    r = req or {}
+    tracks = snapshot.get("tracks") or {}
+    specs = snapshot.get("contract_specs") or {}
+    raw_ids = r.get("strategy_ids") or ["ai_exness_uncorr_nexus_ls", "ai_exness_apex_macro_ls", "ai_exness_gold_barbell_ls"]
+    clean_ids = [str(s).strip() for s in raw_ids if str(s).strip() in tracks]
+    if not clean_ids:
+        clean_ids = [next(iter(tracks.keys()), "ai_exness_uncorr_nexus_ls")]
+
+    currency = str(r.get("currency") or "THB").strip().upper()
+    default_fx = float(snapshot.get("fx_usdthb") or DEFAULT_FX_THB_USD)
+    fx_rate = max(float(r.get("fx_rate") or default_fx), 1.0)
+    raw_cap = max(float(r.get("capital", 100000.0 if currency == "THB" else 3000.0) or 0.0), 1.0)
+    total_eq_usd = raw_cap / fx_rate if currency == "THB" else raw_cap
+    per_engine_cap = raw_cap / float(len(clean_ids))
+
+    combined_orders: list[dict[str, Any]] = []
+    engine_summaries: list[dict[str, Any]] = []
+    total_margin = 0.0
+    total_sl = 0.0
+    total_notional = 0.0
+    for sid in clean_ids:
+        plan = calculate_exness_trade_plan(
+            snapshot,
+            {
+                **r,
+                "strategy_id": sid,
+                "capital": per_engine_cap,
+            },
+        )
+        sm = plan.get("summary") or {}
+        total_margin += float(sm.get("total_margin_usd") or 0.0)
+        total_sl += float(sm.get("total_sl_risk_usd") or 0.0)
+        total_notional += float(sm.get("total_notional_usd") or 0.0)
+        for o in plan.get("orders") or []:
+            if float(o.get("recommended_lots") or 0.0) > 0.0:
+                combined_orders.append({**o, "engine_id": sid})
+        engine_summaries.append(
+            {
+                "strategy_id": sid,
+                "name_en": plan.get("strategy_name_en", sid),
+                "allocated_usd": round(total_eq_usd / len(clean_ids), 2),
+                "active_legs": sm.get("active_orders_count", 0),
+                "margin_usd": round(float(sm.get("total_margin_usd") or 0.0), 2),
+                "sl_risk_usd": round(float(sm.get("total_sl_risk_usd") or 0.0), 2),
+            }
+        )
+
+    stop_out_pct = min(max(float(r.get("stop_out_pct") if r.get("stop_out_pct") is not None else 0.0), 0.0), 100.0)
+    margin_call_pct = min(max(float(r.get("margin_call_pct") if r.get("margin_call_pct") is not None else 60.0), 10.0), 200.0)
+    stress = simulate_combined_margin_stress(
+        orders=combined_orders,
+        equity_usd=total_eq_usd,
+        total_margin_usd=total_margin,
+        fx_rate=fx_rate,
+        specs=specs,
+        stop_out_pct=stop_out_pct,
+        margin_call_pct=margin_call_pct,
+    )
+    return {
+        "strategy_ids": clean_ids,
+        "engine_count": len(clean_ids),
+        "equity_usd": round(total_eq_usd, 2),
+        "equity_thb": round(total_eq_usd * fx_rate, 0),
+        "total_notional_usd": round(total_notional, 2),
+        "effective_leverage": round(total_notional / max(total_eq_usd, 1.0), 2),
+        "total_margin_usd": round(total_margin, 2),
+        "total_sl_risk_usd": round(total_sl, 2),
+        "total_sl_risk_pct": round((total_sl / max(total_eq_usd, 1.0)) * 100.0, 2),
+        "active_orders_count": len(combined_orders),
+        "engines": engine_summaries,
+        "margin_stress": stress,
     }

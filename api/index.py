@@ -19,6 +19,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import news_sentiment
+import webhook_alerts
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SNAP_DIR = Path(__file__).resolve().parent / "_snapshot"
@@ -696,6 +697,7 @@ def _compute_exness_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
                 "tp1_profit_usd": round(tp1_usd, 2),
                 "tp2_profit_usd": round(tp2_usd, 2),
                 "pip_value_usd": round(pip_val_order, 3),
+                "usd_per_1pt": round(usd_per_1pt, 4),
             }
         )
 
@@ -749,6 +751,17 @@ def _compute_exness_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
             f"• Effective Leverage จริงของพอร์ต {effective_port_lev:.2f}x (ใช้ Margin แค่ {((total_margin_usd / equity_usd) * 100.0):.1f}% ของพอร์ต)"
         )
 
+    stop_out_pct = min(max(float(req.get("stop_out_pct") if req.get("stop_out_pct") is not None else 0.0), 0.0), 100.0)
+    margin_call_pct = min(max(float(req.get("margin_call_pct") if req.get("margin_call_pct") is not None else 60.0), 10.0), 200.0)
+    margin_stress = _simulate_margin_stress_stdlib(
+        orders=orders,
+        equity_usd=equity_usd,
+        total_margin_usd=total_margin_usd,
+        fx_rate=fx_rate,
+        specs=specs,
+        stop_out_pct=stop_out_pct,
+        margin_call_pct=margin_call_pct,
+    )
     contract_specs_list = [{"ticker": k, **v} for k, v in specs.items()]
 
     return {
@@ -773,6 +786,8 @@ def _compute_exness_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
         "max_risk_pct": round(max_risk_pct, 2),
         "sl_atr_mult": round(sl_atr_mult, 2),
         "basis_mode": basis_mode,
+        "stop_out_pct": round(stop_out_pct, 1),
+        "margin_call_pct": round(margin_call_pct, 1),
         "summary": {
             "active_orders_count": active_orders_count,
             "signal_legs_count": len(orders),
@@ -795,10 +810,234 @@ def _compute_exness_plan_stdlib(req: dict[str, Any]) -> dict[str, Any]:
             "suggest_cent_account": suggest_cent,
             "notice_th": notice_th,
         },
+        "margin_stress": margin_stress,
         "orders": orders,
         "monthly_ledger": track.get("monthly_ledger") or [],
         "timeline_chart": track.get("timeline_chart") or {},
         "contract_specs_list": contract_specs_list,
+    }
+
+
+def _simulate_margin_stress_stdlib(
+    orders: list[dict[str, Any]],
+    equity_usd: float,
+    total_margin_usd: float,
+    fx_rate: float = 34.5,
+    specs: dict[str, Any] | None = None,
+    stop_out_pct: float = 0.0,
+    margin_call_pct: float = 60.0,
+) -> dict[str, Any]:
+    eq0 = max(float(equity_usd or 0.0), 1.0)
+    m0 = max(float(total_margin_usd or 0.0), 0.0)
+    fx = max(float(fx_rate or 34.5), 1.0)
+    so_lvl = max(0.0, float(stop_out_pct or 0.0))
+    mc_lvl = max(so_lvl, float(margin_call_pct or 60.0))
+    if not orders or m0 <= 0.0:
+        return {"stop_out_pct": round(so_lvl, 1), "margin_call_pct": round(mc_lvl, 1), "base_margin_level_pct": None, "max_safe_exposure_mult": 10.0, "worst_status": "SAFE", "scenarios": []}
+    atr1_loss = 0.0
+    all_sl_loss = 0.0
+    for o in orders:
+        lots = float(o.get("recommended_lots") or 0.0)
+        if lots <= 0.0:
+            continue
+        atr = float(o.get("atr_20") or 0.0)
+        px = max(float(o.get("current_px") or 1.0), 1e-6)
+        all_sl_loss += float(o.get("sl_risk_usd") or 0.0)
+        if o.get("usd_per_1pt"):
+            u_pt = float(o["usd_per_1pt"])
+        else:
+            c_eff = float(o.get("contract_size_eff") or 1.0)
+            spec = (specs or {}).get(str(o.get("ticker") or "").upper()) or {}
+            u_pt = (c_eff / px) if spec.get("quote_mode") == "usd_base" else c_eff
+        atr1_loss += lots * atr * u_pt
+    raw_sc = [
+        ("all_sl", "ทุกขาโดน SL พร้อมกัน", "All Legs Hit Stop-Loss", all_sl_loss, 1.0),
+        ("swing_15", "แกว่งสวน 1.5 ATR (Corr +1)", "Broad 1.5-ATR Adverse Swing", 1.5 * atr1_loss, 1.0),
+        ("spike_3atr", "Spike 3 ATR พร้อมกัน (Corr +1)", "3-ATR Liquidity Shock", 3.0 * atr1_loss, 1.0),
+        ("hmr_vol2x", "ข่าวแรง HMR Margin ×2 + สวน 2 ATR", "News Vol ×2 Margin Call", 2.0 * atr1_loss, 2.0),
+        ("flash_5atr", "Black Swan 5 ATR Flash Crash", "5-ATR Liquidation Crash", 5.0 * atr1_loss, 1.0),
+    ]
+    rank_map = {"SAFE": 0, "WARNING": 1, "MARGIN_CALL": 2, "STOP_OUT": 3}
+    worst_rank = 0
+    scenarios = []
+    for sid, lbl_th, lbl_en, loss_usd, m_mult in raw_sc:
+        lu = max(0.0, float(loss_usd))
+        rem_eq = eq0 - lu
+        eff_m = m0 * m_mult
+        ml = (max(0.0, rem_eq) / eff_m) * 100.0 if eff_m > 0.0 else 9999.0
+        so_hit = bool(rem_eq <= eff_m * (so_lvl / 100.0) or rem_eq <= 0.0)
+        mc_hit = bool(ml <= mc_lvl or so_hit)
+        st = "STOP_OUT" if so_hit else ("MARGIN_CALL" if mc_hit else ("WARNING" if (ml <= 200.0 or lu / eq0 >= 0.35) else "SAFE"))
+        worst_rank = max(worst_rank, rank_map[st])
+        scenarios.append({"id": sid, "label_th": lbl_th, "label_en": lbl_en, "margin_mult": m_mult, "shock_loss_usd": round(lu, 2), "shock_loss_thb": round(lu * fx, 0), "loss_pct_equity": round((lu / eq0) * 100.0, 1), "remaining_equity_usd": round(max(0.0, rem_eq), 2), "effective_margin_usd": round(eff_m, 2), "margin_level_pct": round(min(ml, 99999.0), 1), "margin_call_triggered": mc_hit, "stop_out_triggered": so_hit, "buffer_to_stop_out_usd": round(max(0.0, rem_eq - eff_m * (so_lvl / 100.0)), 2), "status": st})
+    denom_5 = (5.0 * atr1_loss) + m0 * (so_lvl / 100.0)
+    max_safe = round(min(10.0, eq0 / denom_5), 2) if denom_5 > 1e-6 else 10.0
+    inv_r = {v: k for k, v in rank_map.items()}
+    return {"stop_out_pct": round(so_lvl, 1), "margin_call_pct": round(mc_lvl, 1), "base_margin_level_pct": round((eq0 / m0) * 100.0, 1), "atr1_total_usd": round(atr1_loss, 2), "max_safe_exposure_mult": max_safe, "worst_status": inv_r[worst_rank], "scenarios": scenarios}
+
+
+def _compute_multi_exness_stress_stdlib(body: dict[str, Any]) -> dict[str, Any]:
+    snap = _load_snap("exness_tracker.json") or {}
+    tracks = snap.get("tracks") or {}
+    specs = snap.get("contract_specs") or {}
+    raw_ids = body.get("strategy_ids") or ["ai_exness_uncorr_nexus_ls", "ai_exness_apex_macro_ls", "ai_exness_gold_barbell_ls"]
+    clean_ids = [str(s).strip() for s in raw_ids if str(s).strip() in tracks]
+    if not clean_ids:
+        clean_ids = [next(iter(tracks.keys()), "ai_exness_uncorr_nexus_ls")]
+    currency = str(body.get("currency") or "THB").strip().upper()
+    fx_rate = max(float(body.get("fx_rate") or snap.get("fx_usdthb") or 34.5), 1.0)
+    raw_cap = max(float(body.get("capital", 100000.0 if currency == "THB" else 3000.0) or 0.0), 1.0)
+    total_eq_usd = raw_cap / fx_rate if currency == "THB" else raw_cap
+    per_cap = raw_cap / float(len(clean_ids))
+    comb_orders = []
+    eng_rows = []
+    tot_m = 0.0
+    tot_sl = 0.0
+    tot_not = 0.0
+    for sid in clean_ids:
+        plan = _compute_exness_plan_stdlib({**body, "strategy_id": sid, "capital": per_cap})
+        sm = plan.get("summary") or {}
+        tot_m += float(sm.get("total_margin_usd") or 0.0)
+        tot_sl += float(sm.get("total_sl_risk_usd") or 0.0)
+        tot_not += float(sm.get("total_notional_usd") or 0.0)
+        for o in plan.get("orders") or []:
+            if float(o.get("recommended_lots") or 0.0) > 0.0:
+                comb_orders.append({**o, "engine_id": sid})
+        eng_rows.append({"strategy_id": sid, "name_en": plan.get("strategy_name_en", sid), "allocated_usd": round(total_eq_usd / len(clean_ids), 2), "active_legs": sm.get("active_orders_count", 0), "margin_usd": round(float(sm.get("total_margin_usd") or 0.0), 2), "sl_risk_usd": round(float(sm.get("total_sl_risk_usd") or 0.0), 2)})
+    stress = _simulate_margin_stress_stdlib(comb_orders, total_eq_usd, tot_m, fx_rate, specs, float(body.get("stop_out_pct") or 0.0), float(body.get("margin_call_pct") or 60.0))
+    return {"strategy_ids": clean_ids, "engine_count": len(clean_ids), "equity_usd": round(total_eq_usd, 2), "equity_thb": round(total_eq_usd * fx_rate, 0), "total_notional_usd": round(tot_not, 2), "effective_leverage": round(tot_not / max(total_eq_usd, 1.0), 2), "total_margin_usd": round(tot_m, 2), "total_sl_risk_usd": round(tot_sl, 2), "total_sl_risk_pct": round((tot_sl / max(total_eq_usd, 1.0)) * 100.0, 2), "active_orders_count": len(comb_orders), "engines": eng_rows, "margin_stress": stress}
+
+
+def _simulate_equity_overlays_stdlib(body: dict[str, Any]) -> dict[str, Any]:
+    port = _load_snap("default_portfolio.json") or {}
+    eq = port.get("equity") or {}
+    dates = eq.get("dates") or []
+    p_eq = [float(x) for x in (eq.get("portfolio_equity") or [])]
+    b_eq = [float(x) for x in (eq.get("benchmark_equity") or [])]
+    n = min(len(dates), len(p_eq))
+    if n < 20:
+        return {"overlay": port.get("risk_overlay") or {"computed": False}, "cloud_snapshot": True}
+    # Approximate period returns from downsampled curve (exact daily runs on Local Python)
+    r_arr = [0.0] + [((p_eq[i] / p_eq[i - 1]) - 1.0) if p_eq[i - 1] > 0 else 0.0 for i in range(1, n)]
+    spy_arr = [0.0] + [((b_eq[i] / b_eq[i - 1]) - 1.0) if (i < len(b_eq) and b_eq[i - 1] > 0) else 0.0 for i in range(1, n)]
+    try:
+        span_days = max(30, (datetime.fromisoformat(dates[n - 1]) - datetime.fromisoformat(dates[0])).days)
+    except Exception:
+        span_days = n * 10
+    years_tot = max(span_days / 365.25, 1.0)
+    bars_per_yr = max(12.0, n / years_tot)
+    rf_bar = 0.03 / bars_per_yr
+    rf_arr = [rf_bar] * n
+
+    cap0 = max(100.0, float(body.get("initial_capital") or 100000.0))
+    trig = max(0.02, min(2.0, float(body.get("sweep_trigger_pct") or 15.0) / 100.0))
+    skim = max(0.05, min(1.0, float(body.get("skim_ratio_pct") or 50.0) / 100.0))
+    park_key = str(body.get("park_asset") or "SHY").upper()
+    if park_key not in ("SHY", "SPY", "CASH"):
+        park_key = "SHY"
+    park_arr = rf_arr if park_key == "SHY" else (spy_arr if park_key == "SPY" else [0.0] * n)
+    max_cap = float(body.get("max_active_cap_usd") or 0.0)
+    ma_days = max(20, int(body.get("ec_ma_days") or 100))
+    ma_bars = max(3, int(round((ma_days / 252.0) * bars_per_yr)))
+    d_mult = max(0.0, min(1.0, float(body.get("derisk_mult") if body.get("derisk_mult") is not None else 0.50)))
+    hard_dd = -abs(float(body.get("dd_hard_stop_pct") or 0.0)) if float(body.get("dd_hard_stop_pct") or 0.0) != 0.0 else 0.0
+
+    raw_w = [cap0]
+    for i in range(1, n):
+        raw_w.append(max(1e-6, raw_w[-1] * (1.0 + r_arr[i])))
+    mult = [1.0] * n
+    switches = 0
+    peak_raw = raw_w[0]
+    for i in range(1, n):
+        peak_raw = max(peak_raw, raw_w[i - 1])
+        win = raw_w[max(0, i - ma_bars) : i]
+        sma_prev = sum(win) / len(win) if win else raw_w[i - 1]
+        m_i = d_mult if raw_w[i - 1] < sma_prev else 1.0
+        dd_prev = ((raw_w[i - 1] / peak_raw) - 1.0) * 100.0 if peak_raw > 0 else 0.0
+        if hard_dd < 0.0 and dd_prev <= hard_dd:
+            m_i = min(m_i, min(d_mult, 0.25))
+        mult[i] = m_i
+        if i >= 2 and abs(mult[i] - mult[i - 1]) > 1e-6:
+            switches += 1
+
+    brk_r = [mult[i] * r_arr[i] + (1.0 - mult[i]) * rf_arr[i] for i in range(n)]
+    brk_w = [cap0]
+    for i in range(1, n):
+        brk_w.append(max(1e-6, brk_w[-1] * (1.0 + brk_r[i])))
+
+    def _run_sw(a_rets: list[float], rec: bool = False) -> tuple[list[float], list[float], list[float], list[dict[str, Any]]]:
+        act = cap0
+        vlt = 0.0
+        hwm_ref = cap0
+        aw = [act]
+        vw = [vlt]
+        tw = [act + vlt]
+        ldg = []
+        for i in range(1, n):
+            act = max(1e-6, act * (1.0 + a_rets[i]))
+            vlt = max(0.0, vlt * (1.0 + park_arr[i]))
+            swept = 0.0
+            reason = ""
+            if max_cap > 0.0 and act > max_cap:
+                swept = act - max_cap
+                act = max_cap
+                hwm_ref = act
+                reason = f"CAP_LIMIT (${max_cap:,.0f})"
+            elif act >= hwm_ref * (1.0 + trig):
+                swept = (act - hwm_ref) * skim
+                act -= swept
+                hwm_ref = act
+                reason = f"HWM +{trig * 100.0:.0f}%"
+            if swept > 0.0:
+                vlt += swept
+                if rec:
+                    ldg.append({"date": dates[i], "reason": reason, "swept_amount": round(swept, 2), "vault_total": round(vlt, 2), "active_after": round(act, 2), "total_wealth": round(act + vlt, 2), "park_asset": park_key})
+            aw.append(act)
+            vw.append(vlt)
+            tw.append(act + vlt)
+        return aw, vw, tw, ldg
+
+    _, sw_v, sw_t, _ = _run_sw(r_arr, False)
+    cb_a, cb_v, cb_t, cb_ldg = _run_sw(brk_r, True)
+
+    def _summ(w: list[float], rr: list[float]) -> dict[str, float]:
+        end_v = w[-1]
+        cagr = ((max(end_v, 1e-9) / cap0) ** (1.0 / years_tot) - 1.0) * 100.0
+        pk = w[0]
+        mdd = 0.0
+        for v in w:
+            pk = max(pk, v)
+            mdd = min(mdd, ((v / pk) - 1.0) * 100.0)
+        ex = [rr[i] - rf_arr[i] for i in range(n)]
+        mu = sum(ex) / n
+        var = sum((x - mu) ** 2 for x in ex) / max(1, n - 1)
+        sd = math.sqrt(max(var, 0.0))
+        sr = (mu / sd * math.sqrt(bars_per_yr)) if sd > 1e-10 else 0.0
+        return {"final_wealth": round(end_v, 2), "total_return_pct": round(((end_v / cap0) - 1.0) * 100.0, 2), "cagr_pct": round(cagr, 2), "sharpe": round(sr, 2), "max_dd_pct": round(mdd, 2), "calmar": round(cagr / abs(mdd), 2) if abs(mdd) > 0.1 else 0.0}
+
+    sw_r = [0.0] + [((sw_t[i] / sw_t[i - 1]) - 1.0) if sw_t[i - 1] > 0 else 0.0 for i in range(1, n)]
+    cb_r = [0.0] + [((cb_t[i] / cb_t[i - 1]) - 1.0) if cb_t[i - 1] > 0 else 0.0 for i in range(1, n)]
+    m_raw = _summ(raw_w, r_arr)
+    m_sw = _summ(sw_t, sw_r)
+    m_brk = _summ(brk_w, brk_r)
+    m_cb = _summ(cb_t, cb_r)
+    derisk_pct = round(sum(1 for m in mult if m < 0.999) / n * 100.0, 1)
+    step = max(1, n // 180)
+    idxs = sorted(set(list(range(0, n, step)) + [0, n - 1]))
+    return {
+        "cloud_snapshot": True,
+        "overlay": {
+            "computed": True,
+            "params": {"initial_capital": round(cap0, 2), "sweep_trigger_pct": round(trig * 100.0, 1), "skim_ratio_pct": round(skim * 100.0, 1), "park_asset": park_key, "max_active_cap_usd": round(max_cap, 2), "ec_ma_days": ma_days, "derisk_mult": round(d_mult, 2), "dd_hard_stop_pct": round(hard_dd, 1)},
+            "metrics": {
+                "raw": m_raw,
+                "sweep_only": {**m_sw, "vault_final": round(sw_v[-1], 2)},
+                "breaker_only": {**m_brk, "time_derisked_pct": derisk_pct, "n_switches": switches},
+                "combined": {**m_cb, "active_final": round(cb_a[-1], 2), "vault_final": round(cb_v[-1], 2), "vault_pct_of_wealth": round(cb_v[-1] / max(cb_t[-1], 1e-9) * 100.0, 1), "total_swept": round(sum(x["swept_amount"] for x in cb_ldg), 2), "n_sweeps": len(cb_ldg), "time_derisked_pct": derisk_pct, "n_switches": switches, "dd_saved_pct": round(m_cb["max_dd_pct"] - m_raw["max_dd_pct"], 2), "sharpe_gain": round(m_cb["sharpe"] - m_raw["sharpe"], 2)},
+            },
+            "sweep_ledger": list(reversed(cb_ldg[-40:])),
+            "curves": {"dates": [dates[i] for i in idxs], "raw": [round(raw_w[i], 2) for i in idxs], "sweep_only": [round(sw_t[i], 2) for i in idxs], "breaker_only": [round(brk_w[i], 2) for i in idxs], "combined": [round(cb_t[i], 2) for i in idxs], "combined_active": [round(cb_a[i], 2) for i in idxs], "combined_vault": [round(cb_v[i], 2) for i in idxs], "derisk_active": [1 if mult[i] < 0.999 else 0 for i in idxs]},
+        },
     }
 
 
@@ -1463,6 +1702,15 @@ class handler(BaseHTTPRequestHandler):
             self._send_json({"trades": [], "portfolios": [], "cloud_storage": "localStorage"})
             return
 
+        if path == "/api/alerts/settings":
+            prev = _load_snap("alert_preview.json") or {"settings": webhook_alerts.sanitize_settings_for_ui({}), "history": [], "cloud_readonly": True}
+            self._send_json(prev)
+            return
+
+        if path == "/api/alerts/history":
+            self._send_json({"history": []})
+            return
+
         self._send_json({"error": f"Not found: {path}"}, status=404)
 
     def do_POST(self) -> None:
@@ -1482,6 +1730,51 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(_compute_exness_plan_stdlib(body))
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/exness-planner/multi-stress":
+            try:
+                self._send_json(_compute_multi_exness_stress_stdlib(body))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/portfolio/overlay-simulate":
+            try:
+                self._send_json(_simulate_equity_overlays_stdlib(body))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/alerts/evaluate":
+            src = _load_snap("sources.json") or {}
+            mp = _load_snap("market_pulse.json") or {}
+            au = _load_snap("auto_sync_status.json") or {}
+            dd_in = body.get("portfolio_dd_pct")
+            port_dd = float(dd_in) if (dd_in is not None and str(dd_in).strip() != "") else None
+            res = webhook_alerts.evaluate_system_alerts(
+                auto_sync_status=au,
+                feed_statuses=src.get("data_sources") or [],
+                market_pulse=mp,
+                portfolio_dd_pct=port_dd,
+                settings=body if isinstance(body, dict) else {},
+            )
+            self._send_json({**res, "cloud_readonly": True, "history": []})
+            return
+
+        if path == "/api/alerts/test":
+            res = webhook_alerts.dispatch_test_alert(body, custom_text=str(body.get("message") or ""))
+            self._send_json({**res, "cloud_stateless": True, "history": []})
+            return
+
+        if path == "/api/alerts/settings":
+            self._send_json(
+                {
+                    "error": "โหมด Cloud Free (Vercel) ไม่เก็บ Token/Webhook บนเซิร์ฟเวอร์ — สามารถกด 'ส่งทดสอบ' จากหน้านี้ได้ หรือบันทึกถาวรบน Local (python app.py) และตั้ง GitHub Secrets (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID / DISCORD_WEBHOOK_URL) สำหรับแจ้งเตือนอัตโนมัติทุก 4 ชม.",
+                    "cloud_readonly": True,
+                },
+                status=501,
+            )
             return
 
         if path == "/api/mt5-bots/simulate":

@@ -128,6 +128,31 @@ def compute_deflated_sharpe_ratio(
     sr_ann = sr_hat * SQRT_252
     sr0_ann = sr0 * SQRT_252
     passed_dsr = bool(dsr >= 0.95)
+    luck_prob_pct = round(max(0.0, min(100.0, (1.0 - dsr) * 100.0)), 1)
+
+    # Multiple-testing sensitivity ladder (how DSR decays as trial count N grows)
+    grid_n = sorted({1, 10, 54, 200, 1000, n_eff})
+    sensitivity_curve: list[dict[str, Any]] = []
+    for n_pt in grid_n:
+        if n_pt <= 1:
+            sr0_pt = 0.0
+        else:
+            p1_pt = 1.0 - 1.0 / float(n_pt)
+            p2_pt = 1.0 - 1.0 / (float(n_pt) * math.e)
+            sr0_pt = math.sqrt(var_sr) * (
+                (1.0 - EULER_MASCHERONI) * float(norm.ppf(p1_pt))
+                + EULER_MASCHERONI * float(norm.ppf(p2_pt))
+            )
+        z_pt = ((sr_hat - sr0_pt) * math.sqrt(max(t_len - 1, 1))) / math.sqrt(denom_sq)
+        dsr_pt = float(norm.cdf(z_pt))
+        sensitivity_curve.append(
+            {
+                "n_trials": int(n_pt),
+                "sr0_ann": round(sr0_pt * SQRT_252, 3),
+                "dsr_pct": round(dsr_pt * 100.0, 1),
+                "passed": bool(dsr_pt >= 0.95),
+            }
+        )
 
     if passed_dsr:
         verdict_th = (
@@ -148,12 +173,14 @@ def compute_deflated_sharpe_ratio(
     return sanitize_json(
         {
             "dsr": round(dsr, 4),
+            "luck_probability_pct": luck_prob_pct,
             "sr_ann": round(sr_ann, 3),
             "sr0_ann": round(sr0_ann, 3),
             "skewness": round(gamma3, 3),
             "kurtosis": round(gamma4, 3),
             "n_trials": n_eff,
             "passed_dsr": passed_dsr,
+            "sensitivity_curve": sensitivity_curve,
             "verdict_th": verdict_th,
         }
     )
@@ -417,6 +444,162 @@ def compute_walk_forward_efficiency(
             "folds": rolling_folds,
             "anchored_folds": anchored_folds,
             "regime_diagnosis_th": regime_diagnosis_th,
+        }
+    )
+
+
+def _tag_window_regime(oos_start_dt: pd.Timestamp, oos_end_dt: pd.Timestamp, oos_sr: float, oos_mdd: float) -> str:
+    s_yr = int(oos_start_dt.year)
+    e_yr = int(oos_end_dt.year)
+    if (oos_start_dt <= pd.Timestamp("2020-04-01")) and (oos_end_dt >= pd.Timestamp("2020-02-20")):
+        return "2020 COVID"
+    if s_yr == 2022 or e_yr == 2022:
+        return "2022 Bear"
+    if s_yr == 2018 and oos_end_dt >= pd.Timestamp("2018-11-01"):
+        return "2018 Q4"
+    if oos_mdd <= -12.0:
+        return "Stress DD"
+    if oos_sr >= 0.9:
+        return "Strong Bull"
+    if oos_sr >= 0.0:
+        return "Steady / Chop"
+    return "Drawdown"
+
+
+def compute_rolling_walk_forward_matrix(
+    daily_ret: pd.Series,
+    rf_ret: Optional[pd.Series] = None,
+    train_years: float = 2.0,
+    test_months: int = 6,
+    step_months: int = 6,
+) -> dict[str, Any]:
+    """Fixed-calendar sliding Rolling Walk-Forward Matrix (e.g., 2Y Train / 6M Test) + multi-grid summary."""
+    ret, _ = _align_excess_returns(daily_ret, rf_ret)
+    rf = (
+        rf_ret.reindex(ret.index).fillna(0.0).astype(float)
+        if rf_ret is not None and len(ret) > 0
+        else pd.Series(0.0, index=ret.index, dtype=float)
+    )
+    if not isinstance(ret.index, pd.DatetimeIndex) or len(ret) < 252:
+        return sanitize_json(
+            {
+                "computed": False,
+                "train_label": f"{train_years:g}Y",
+                "test_label": f"{test_months}M",
+                "n_windows": 0,
+                "pct_positive_oos": 0.0,
+                "pct_wfe_ge_50": 0.0,
+                "median_oos_sharpe": 0.0,
+                "worst_window_sharpe": 0.0,
+                "consistency_grade": "-",
+                "windows": [],
+                "grid_summary": [],
+            }
+        )
+
+    def _run_grid(tr_yrs: float, te_mos: int, st_mos: int) -> list[dict[str, Any]]:
+        win_list: list[dict[str, Any]] = []
+        tr_mos = max(6, int(round(tr_yrs * 12)))
+        start_dt = ret.index[0]
+        end_dt = ret.index[-1]
+        cur_train_start = start_dt
+        fold_num = 1
+        while True:
+            tr_end = cur_train_start + pd.DateOffset(months=tr_mos) - pd.Timedelta(days=1)
+            te_start = tr_end + pd.Timedelta(days=1)
+            te_end = te_start + pd.DateOffset(months=te_mos) - pd.Timedelta(days=1)
+            if te_start > end_dt or te_end > end_dt + pd.Timedelta(days=20):
+                break
+            r_tr = ret.loc[(ret.index >= cur_train_start) & (ret.index <= tr_end)]
+            rf_tr = rf.reindex(r_tr.index).fillna(0.0)
+            r_te = ret.loc[(ret.index >= te_start) & (ret.index <= te_end)]
+            rf_te = rf.reindex(r_te.index).fillna(0.0)
+            if len(r_tr) >= 120 and len(r_te) >= 30:
+                sr_tr = _annualized_sharpe(r_tr, rf_tr)
+                sr_te = _annualized_sharpe(r_te, rf_te)
+                eq_te = np.cumprod(1.0 + r_te.to_numpy(dtype=float))
+                yrs_te = max(len(r_te) / float(TRADING_DAYS), 1e-6)
+                cagr_te = (float(eq_te[-1]) ** (1.0 / yrs_te) - 1.0) * 100.0 if eq_te[-1] > 0 else -100.0
+                pk_te = np.maximum.accumulate(eq_te)
+                mdd_te = float(np.min(eq_te / np.maximum(pk_te, 1e-9) - 1.0) * 100.0)
+                if sr_tr > 0.10:
+                    wfe = float(np.clip(sr_te / sr_tr, -2.5, 3.0))
+                else:
+                    wfe = 1.0 if sr_te > 0.0 else 0.0
+                win_list.append(
+                    {
+                        "fold": fold_num,
+                        "train_range": f"{r_tr.index[0].strftime('%Y-%m')} → {r_tr.index[-1].strftime('%Y-%m')}",
+                        "test_range": f"{r_te.index[0].strftime('%Y-%m')} → {r_te.index[-1].strftime('%Y-%m')}",
+                        "train_sharpe": round(sr_tr, 2),
+                        "test_sharpe": round(sr_te, 2),
+                        "test_cagr_pct": round(cagr_te, 1),
+                        "test_mdd_pct": round(mdd_te, 1),
+                        "wfe_ratio": round(wfe, 2),
+                        "positive_oos": bool(sr_te > 0.0),
+                        "regime_tag": _tag_window_regime(r_te.index[0], r_te.index[-1], sr_te, mdd_te),
+                    }
+                )
+                fold_num += 1
+            cur_train_start = cur_train_start + pd.DateOffset(months=st_mos)
+            if fold_num > 60:
+                break
+        return win_list
+
+    main_wins = _run_grid(train_years, test_months, step_months)
+    if not main_wins:
+        return sanitize_json({"computed": False, "n_windows": 0, "windows": [], "grid_summary": []})
+
+    pos_pct = float(np.mean([1.0 if w["positive_oos"] else 0.0 for w in main_wins]) * 100.0)
+    wfe50_pct = float(np.mean([1.0 if w["wfe_ratio"] >= 0.50 else 0.0 for w in main_wins]) * 100.0)
+    med_oos = float(np.median([w["test_sharpe"] for w in main_wins]))
+    worst_oos = float(np.min([w["test_sharpe"] for w in main_wins]))
+
+    if pos_pct >= 75.0 and med_oos >= 0.80:
+        grade = "A+"
+    elif pos_pct >= 65.0 and med_oos >= 0.50:
+        grade = "A"
+    elif pos_pct >= 55.0 and med_oos >= 0.25:
+        grade = "B"
+    elif pos_pct >= 45.0:
+        grade = "C"
+    else:
+        grade = "D"
+
+    grid_specs = [
+        ("1Y Train / 3M Test", 1.0, 3, 6),
+        ("2Y Train / 6M Test", 2.0, 6, 6),
+        ("3Y Train / 6M Test", 3.0, 6, 6),
+    ]
+    grid_summary: list[dict[str, Any]] = []
+    for lbl, ty, tm, sm in grid_specs:
+        gw = main_wins if (abs(ty - train_years) < 1e-6 and tm == test_months and sm == step_months) else _run_grid(ty, tm, sm)
+        if not gw:
+            continue
+        grid_summary.append(
+            {
+                "label": lbl,
+                "n_windows": len(gw),
+                "pct_positive_oos": round(float(np.mean([1.0 if w["positive_oos"] else 0.0 for w in gw]) * 100.0), 1),
+                "pct_wfe_ge_50": round(float(np.mean([1.0 if w["wfe_ratio"] >= 0.50 else 0.0 for w in gw]) * 100.0), 1),
+                "median_oos_sharpe": round(float(np.median([w["test_sharpe"] for w in gw])), 2),
+                "worst_window_sharpe": round(float(np.min([w["test_sharpe"] for w in gw])), 2),
+            }
+        )
+
+    return sanitize_json(
+        {
+            "computed": True,
+            "train_label": f"{train_years:g}Y",
+            "test_label": f"{test_months}M",
+            "n_windows": len(main_wins),
+            "pct_positive_oos": round(pos_pct, 1),
+            "pct_wfe_ge_50": round(wfe50_pct, 1),
+            "median_oos_sharpe": round(med_oos, 2),
+            "worst_window_sharpe": round(worst_oos, 2),
+            "consistency_grade": grade,
+            "windows": main_wins,
+            "grid_summary": grid_summary,
         }
     )
 
@@ -858,6 +1041,7 @@ def run_strategy_firewall(
     )
     boot_res = politis_romano_block_bootstrap(daily_ret=daily_ret, n_boot=400, avg_block_len=10, seed=42)
     wfer_res = compute_walk_forward_efficiency(daily_ret=daily_ret, rf_ret=rf_ret, n_folds=5)
+    wfm_matrix = compute_rolling_walk_forward_matrix(daily_ret=daily_ret, rf_ret=rf_ret, train_years=2.0, test_months=6, step_months=6)
 
     cpcv_res: Optional[dict[str, Any]] = None
     if include_cpcv and prices is not None:
@@ -941,6 +1125,7 @@ def run_strategy_firewall(
             "dsr": dsr_res,
             "bootstrap": boot_res,
             "wfer": wfer_res,
+            "wfm_matrix": wfm_matrix,
             "cpcv": cpcv_res,
             "trial_ledger": {
                 "total_trials": int(trial_stats["total_trials"]),

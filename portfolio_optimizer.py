@@ -18,6 +18,7 @@ from metrics import (
     compute_period_metrics,
     sanitize_json,
 )
+import risk_overlays
 from strategies import STRATEGIES, _month_end_mask, run_custom_template
 
 
@@ -509,6 +510,26 @@ def build_multi_strategy_portfolio(
         diversification_multiplier=final_idm,
     )
 
+    tail_corr = risk_overlays.compute_tail_correlation_analysis(
+        rets_eval,
+        order=corr_labels,
+        tail_quantile=0.05,
+        labels_map=name_map,
+    )
+    default_overlay = risk_overlays.simulate_equity_overlays(
+        port_net_ret,
+        rf_ret=rf_eval,
+        bench_ret=bench_eval,
+        initial_capital=100000.0,
+        sweep_trigger_pct=15.0,
+        skim_ratio_pct=50.0,
+        park_asset="SHY",
+        max_active_cap_usd=0.0,
+        ec_ma_days=100,
+        derisk_mult=0.50,
+        dd_hard_stop_pct=0.0,
+    )
+
     return sanitize_json(
         {
             "method": method_norm,
@@ -520,6 +541,8 @@ def build_multi_strategy_portfolio(
             "kelly": kelly_diag,
             "corr_matrix": corr_matrix,
             "corr_labels": corr_labels,
+            "tail_correlation": tail_corr,
+            "risk_overlay": default_overlay,
             "eval_start": eval_ts.strftime("%Y-%m-%d"),
             "eval_end": port_net_ret.index[-1].strftime("%Y-%m-%d"),
             "oos_start": oos_start,

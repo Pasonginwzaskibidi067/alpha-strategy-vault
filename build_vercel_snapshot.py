@@ -24,6 +24,7 @@ import meta_strategy
 import portfolio_optimizer
 import quant_vi_compounder
 import sync_manager
+import webhook_alerts
 from config import (
     BENCHMARK_TICKER,
     BRANCH_MAP,
@@ -257,6 +258,14 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Writing Data Hub sources, auto-sync status, and Open-Access papers...")
     _write_json(SNAP_DIR / "sources.json", sync_manager.get_sources_overview())
     _write_json(SNAP_DIR / "auto_sync_status.json", sync_manager.get_auto_sync_status())
+    _write_json(
+        SNAP_DIR / "alert_preview.json",
+        {
+            "settings": webhook_alerts.sanitize_settings_for_ui(db.get_alert_settings()),
+            "history": [],
+            "cloud_readonly": True,
+        },
+    )
     papers = db.list_discovered_papers(limit=500)
     for p in papers:
         p["branch_name_th"] = BRANCH_MAP.get(p.get("branch_id", ""), {}).get("name_th", "")

@@ -49,6 +49,10 @@ jobs:
             alphavault-data-v1-
 
       - name: Sync 10 data feeds, USD/THB & harvest papers (full 54-strategy backtest)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
           python -u sync_manager.py --once --force-backtest
 

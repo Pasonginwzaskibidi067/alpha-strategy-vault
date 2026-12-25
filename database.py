@@ -195,6 +195,28 @@ def init_db() -> None:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS alert_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    json_data TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS alert_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    alert_type TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    channel TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS my_portfolios (
                     portfolio_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -479,6 +501,93 @@ def get_all_robustness_results() -> dict[str, dict[str, Any]]:
                 "updated_at": row["updated_at"],
             }
         return out
+    finally:
+        conn.close()
+
+
+def get_alert_settings() -> dict[str, Any]:
+    import webhook_alerts
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT json_data FROM alert_settings WHERE id = 1").fetchone()
+        if not row:
+            return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+        return webhook_alerts.merge_with_defaults(json.loads(row["json_data"]))
+    except Exception:
+        return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+    finally:
+        conn.close()
+
+
+def save_alert_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    import webhook_alerts
+    cur = get_alert_settings()
+    # Keep existing secret if UI sends empty/masked value intentionally unchanged
+    for sk in ("telegram_bot_token", "discord_webhook_url"):
+        if sk in patch:
+            val = str(patch[sk] or "").strip()
+            if val.startswith("••••") or val == "__KEEP__":
+                patch = {k: v for k, v in patch.items() if k != sk}
+    merged = dict(cur)
+    merged.update(patch)
+    clean = webhook_alerts.merge_with_defaults(merged)
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO alert_settings (id, json_data, updated_at) VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET json_data=excluded.json_data, updated_at=excluded.updated_at
+                """,
+                (json.dumps(clean), _utc_now()),
+            )
+        return clean
+    finally:
+        conn.close()
+
+
+def record_alert_history(entry: dict[str, Any]) -> int:
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO alert_history (alert_type, severity, channel, message, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(entry.get("alert_type") or "INFO"),
+                    str(entry.get("severity") or "INFO"),
+                    str(entry.get("channel") or ""),
+                    str(entry.get("message") or ""),
+                    str(entry.get("status") or "logged"),
+                    _utc_now(),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def list_alert_history(limit: int = 30) -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM alert_history ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "alert_type": r["alert_type"],
+                "severity": r["severity"],
+                "channel": r["channel"],
+                "message": r["message"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
     finally:
         conn.close()
 
@@ -1371,6 +1480,93 @@ def get_all_strategy_param_overrides() -> dict[str, dict[str, Any]]:
         conn.close()
 
 
+def get_alert_settings() -> dict[str, Any]:
+    import webhook_alerts
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT json_data FROM alert_settings WHERE id = 1").fetchone()
+        if not row:
+            return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+        return webhook_alerts.merge_with_defaults(json.loads(row["json_data"]))
+    except Exception:
+        return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+    finally:
+        conn.close()
+
+
+def save_alert_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    import webhook_alerts
+    cur = get_alert_settings()
+    # Keep existing secret if UI sends empty/masked value intentionally unchanged
+    for sk in ("telegram_bot_token", "discord_webhook_url"):
+        if sk in patch:
+            val = str(patch[sk] or "").strip()
+            if val.startswith("••••") or val == "__KEEP__":
+                patch = {k: v for k, v in patch.items() if k != sk}
+    merged = dict(cur)
+    merged.update(patch)
+    clean = webhook_alerts.merge_with_defaults(merged)
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO alert_settings (id, json_data, updated_at) VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET json_data=excluded.json_data, updated_at=excluded.updated_at
+                """,
+                (json.dumps(clean), _utc_now()),
+            )
+        return clean
+    finally:
+        conn.close()
+
+
+def record_alert_history(entry: dict[str, Any]) -> int:
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO alert_history (alert_type, severity, channel, message, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(entry.get("alert_type") or "INFO"),
+                    str(entry.get("severity") or "INFO"),
+                    str(entry.get("channel") or ""),
+                    str(entry.get("message") or ""),
+                    str(entry.get("status") or "logged"),
+                    _utc_now(),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def list_alert_history(limit: int = 30) -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM alert_history ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "alert_type": r["alert_type"],
+                "severity": r["severity"],
+                "channel": r["channel"],
+                "message": r["message"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
 def delete_strategy_param_override(strategy_id: str) -> bool:
     init_db()
     conn = get_connection()
@@ -1442,5 +1638,92 @@ def list_alpha_regen_history(limit: int = 50) -> list[dict[str, Any]]:
                 }
             )
         return out
+    finally:
+        conn.close()
+
+
+def get_alert_settings() -> dict[str, Any]:
+    import webhook_alerts
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT json_data FROM alert_settings WHERE id = 1").fetchone()
+        if not row:
+            return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+        return webhook_alerts.merge_with_defaults(json.loads(row["json_data"]))
+    except Exception:
+        return dict(webhook_alerts.DEFAULT_ALERT_SETTINGS)
+    finally:
+        conn.close()
+
+
+def save_alert_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    import webhook_alerts
+    cur = get_alert_settings()
+    # Keep existing secret if UI sends empty/masked value intentionally unchanged
+    for sk in ("telegram_bot_token", "discord_webhook_url"):
+        if sk in patch:
+            val = str(patch[sk] or "").strip()
+            if val.startswith("••••") or val == "__KEEP__":
+                patch = {k: v for k, v in patch.items() if k != sk}
+    merged = dict(cur)
+    merged.update(patch)
+    clean = webhook_alerts.merge_with_defaults(merged)
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO alert_settings (id, json_data, updated_at) VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET json_data=excluded.json_data, updated_at=excluded.updated_at
+                """,
+                (json.dumps(clean), _utc_now()),
+            )
+        return clean
+    finally:
+        conn.close()
+
+
+def record_alert_history(entry: dict[str, Any]) -> int:
+    conn = get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO alert_history (alert_type, severity, channel, message, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(entry.get("alert_type") or "INFO"),
+                    str(entry.get("severity") or "INFO"),
+                    str(entry.get("channel") or ""),
+                    str(entry.get("message") or ""),
+                    str(entry.get("status") or "logged"),
+                    _utc_now(),
+                ),
+            )
+            return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def list_alert_history(limit: int = 30) -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM alert_history ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "alert_type": r["alert_type"],
+                "severity": r["severity"],
+                "channel": r["channel"],
+                "message": r["message"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
     finally:
         conn.close()

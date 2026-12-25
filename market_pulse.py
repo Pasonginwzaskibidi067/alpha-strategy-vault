@@ -15,6 +15,7 @@ import database as db
 import external_feeds
 from metrics import sanitize_json
 import news_sentiment
+import risk_overlays
 from strategies import STRATEGIES
 
 _INDICES_BONDS_SPEC = [
@@ -663,12 +664,16 @@ def build_market_pulse_snapshot(
     consensus = compute_consensus_allocation(saved, robs)
     arena = compute_arena_dataset(saved, robs)
     news_snap = news_sentiment.fetch_market_news(topic="market", limit=20) if include_news else None
+    regime_allocation = risk_overlays.compute_regime_allocation_map(px, fred_df, saved, robs)
+    asset_tail_corr = risk_overlays.compute_cross_asset_tail_correlation(px, tail_quantile=0.08)
 
     return sanitize_json(
         {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "as_of_date": as_of_date,
             "macro_regime": macro_regime,
+            "regime_allocation": regime_allocation,
+            "asset_tail_correlation": asset_tail_corr,
             "market_map": market_map,
             "consensus": consensus,
             "arena": arena,
