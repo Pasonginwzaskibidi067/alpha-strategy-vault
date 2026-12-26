@@ -67,6 +67,7 @@ from paper_harvester import search_open_access_papers
 import quant_vi_compounder
 import quantfinance_togo_lab
 import quantpedia_lab
+import quant_academy
 import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
@@ -100,6 +101,7 @@ _THAI_REALITY_CACHE: dict[str, Any] = {}
 _DSL_PRESETS_CACHE: dict[str, Any] = {}
 _QF_LAB_CACHE: dict[str, Any] = {}
 _QP_SCREENER_CACHE: dict[str, Any] = {}
+_QUANT_ACADEMY_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -126,6 +128,7 @@ def _invalidate_report_caches() -> None:
     _DSL_PRESETS_CACHE.clear()
     _QF_LAB_CACHE.clear()
     _QP_SCREENER_CACHE.clear()
+    _QUANT_ACADEMY_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1623,6 +1626,57 @@ class QuantpediaShannonSimHandler(BaseAPIHandler):
                 rebal_weeks=int(body.get("rebal_weeks") or 1),
                 cash_pct=float(body.get("cash_pct") if body.get("cash_pct") is not None else 0.0),
                 fee_bps=float(body.get("fee_bps") if body.get("fee_bps") is not None else 10.0),
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+def _ensure_quant_academy_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _QUANT_ACADEMY_CACHE:
+        return _QUANT_ACADEMY_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("quant_academy.json")
+        if snap:
+            _QUANT_ACADEMY_CACHE["default"] = snap
+            return snap
+    rep = quant_academy.build_quant_academy_report(
+        get_prices(),
+        db.get_all_backtest_results(),
+        db.get_all_robustness_results(),
+    )
+    _QUANT_ACADEMY_CACHE["default"] = rep
+    return rep
+
+
+class QuantAcademyHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_quant_academy_sync(force=force))
+        self.write_json(rep)
+
+
+class QuantAcademyCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            mode = str(body.get("mode") or "drawdown").strip().lower()
+            if mode == "custom_rp":
+                ac = _ensure_quant_academy_sync(force=False)
+                rp = ac.get("risk_parity_infographic") or {}
+                return cockpit_pure.compute_risk_contribution_pure(
+                    weights_pct=body.get("weights_pct") or {},
+                    assets=rp.get("assets") or ["SPY", "EFA", "GLD", "IEF"],
+                    cov_ann=rp.get("cov_ann") or [],
+                    mean_ann_pct=rp.get("mean_ann_pct") or [],
+                )
+            return cockpit_pure.compute_drawdown_recovery_pure(
+                drawdown_pct=float(body.get("drawdown_pct") if body.get("drawdown_pct") is not None else -25.0),
+                expected_cagr_pct=float(body.get("expected_cagr_pct") if body.get("expected_cagr_pct") is not None else 12.0),
+                capital_usd=float(body.get("capital_usd") if body.get("capital_usd") is not None else 10000.0),
+                monthly_dca_usd=float(body.get("monthly_dca_usd") if body.get("monthly_dca_usd") is not None else 0.0),
             )
 
         self.write_json(await loop.run_in_executor(EXECUTOR, _work))
@@ -3336,6 +3390,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/ito-curve", QFItoCurveHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),
             (r"/api/quantpedia/shannon-sim", QuantpediaShannonSimHandler),
+            (r"/api/quant-academy", QuantAcademyHandler),
+            (r"/api/quant-academy/calc", QuantAcademyCalcHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

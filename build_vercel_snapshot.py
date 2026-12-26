@@ -29,6 +29,7 @@ import portfolio_optimizer
 import quant_vi_compounder
 import quantfinance_togo_lab
 import quantpedia_lab
+import quant_academy
 import rule_dsl_builder
 import sync_manager
 import velocity_surge
@@ -361,6 +362,9 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Building Quantpedia Screener & Anomaly Labs snapshot...")
     qp_snap = quantpedia_lab.build_quantpedia_screener_report(all_prices, saved_all, rob_map)
     _write_json(SNAP_DIR / "quantpedia_screener.json", qp_snap)
+    print("[Snapshot] Building Quant Academy & Visual Infographics snapshot...")
+    ac_snap = quant_academy.build_quant_academy_report(all_prices, saved_all, rob_map)
+    _write_json(SNAP_DIR / "quant_academy.json", ac_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

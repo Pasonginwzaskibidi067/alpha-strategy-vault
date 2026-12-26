@@ -89,6 +89,7 @@ _SNAPSHOT_ROUTES = {
     "/api/dsl-builder/presets": "dsl_presets.json",
     "/api/cockpit/qf-lab": "qf_lab.json",
     "/api/quantpedia/screener": "quantpedia_screener.json",
+    "/api/quant-academy": "quant_academy.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -2059,6 +2060,27 @@ class handler(BaseHTTPRequestHandler):
                 cash_pct=float(body.get("cash_pct") if body.get("cash_pct") is not None else 0.0),
                 fee_bps=float(body.get("fee_bps") if body.get("fee_bps") is not None else 10.0),
             )
+            self._send_json(out)
+            return
+
+        if path == "/api/quant-academy/calc":
+            mode = str(body.get("mode") or "drawdown").strip().lower()
+            if mode == "custom_rp":
+                ac = _load_snap("quant_academy.json") or {}
+                rp = ac.get("risk_parity_infographic") or {}
+                out = cockpit_pure.compute_risk_contribution_pure(
+                    weights_pct=body.get("weights_pct") or {},
+                    assets=rp.get("assets") or ["SPY", "EFA", "GLD", "IEF"],
+                    cov_ann=rp.get("cov_ann") or [],
+                    mean_ann_pct=rp.get("mean_ann_pct") or [],
+                )
+            else:
+                out = cockpit_pure.compute_drawdown_recovery_pure(
+                    drawdown_pct=float(body.get("drawdown_pct") if body.get("drawdown_pct") is not None else -25.0),
+                    expected_cagr_pct=float(body.get("expected_cagr_pct") if body.get("expected_cagr_pct") is not None else 12.0),
+                    capital_usd=float(body.get("capital_usd") if body.get("capital_usd") is not None else 10000.0),
+                    monthly_dca_usd=float(body.get("monthly_dca_usd") if body.get("monthly_dca_usd") is not None else 0.0),
+                )
             self._send_json(out)
             return
 

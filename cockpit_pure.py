@@ -1006,3 +1006,142 @@ def simulate_shannon_rebal_pure(
             "bh_eq": [eq_bh_hist[i] for i in idxs],
         },
     }
+
+
+def compute_drawdown_recovery_pure(
+    drawdown_pct: float,
+    expected_cagr_pct: float = 12.0,
+    capital_usd: float = 10000.0,
+    monthly_dca_usd: float = 0.0,
+) -> dict[str, Any]:
+    """Pure-stdlib Drawdown Recovery Asymmetry calculator (with optional monthly DCA)."""
+    dd = max(-95.0, min(-1.0, -abs(float(drawdown_pct or 20.0))))
+    cagr = max(1.0, min(60.0, float(expected_cagr_pct or 12.0)))
+    cap = max(100.0, float(capital_usd or 10000.0))
+    dca = max(0.0, float(monthly_dca_usd or 0.0))
+
+    loss_frac = abs(dd) / 100.0
+    remaining_usd = cap * (1.0 - loss_frac)
+    gain_needed_pct = (1.0 / (1.0 - loss_frac) - 1.0) * 100.0
+    years_no_dca = math.log(1.0 / (1.0 - loss_frac)) / math.log(1.0 + cagr / 100.0)
+    months_no_dca = years_no_dca * 12.0
+
+    months_with_dca = months_no_dca
+    if dca > 0.0:
+        r_m = (1.0 + cagr / 100.0) ** (1.0 / 12.0) - 1.0
+        bal = remaining_usd
+        m_cnt = 0
+        while bal < cap and m_cnt < 360:
+            bal = bal * (1.0 + r_m) + dca
+            m_cnt += 1
+        months_with_dca = float(m_cnt)
+
+    years_with_dca = months_with_dca / 12.0
+    months_saved = max(0, int(round(months_no_dca - months_with_dca)))
+
+    if abs(dd) <= 15.0:
+        sev = "🟢 ปกติ (ฟื้นตัวง่าย)"
+    elif abs(dd) <= 25.0:
+        sev = "🟡 ปานกลาง (กรอบสถาบัน)"
+    elif abs(dd) <= 40.0:
+        sev = "🟠 รุนแรง (ต้องใช้เวลาและวินัย)"
+    else:
+        sev = "🔴 อันตรายมาก (กับดักความไม่สมมาตร)"
+
+    summary_th = (
+        f"ขาดทุน {dd:.1f}% (เงิน ${cap:,.0f} → ${remaining_usd:,.0f}) ต้องทำกำไรคืน +{gain_needed_pct:.1f}% เพื่อกลับเท่าทุน "
+        f"| ที่ผลตอบแทน {cagr:.1f}%/ปี ใช้เวลา {years_no_dca:.2f} ปี"
+        + (f" (เติม DCA ${dca:,.0f}/เดือน ลดเหลือ {years_with_dca:.2f} ปี ประหยัด {months_saved} เดือน)" if dca > 0.0 else "")
+    )
+    return {
+        "drawdown_pct": round(dd, 2),
+        "expected_cagr_pct": round(cagr, 2),
+        "capital_usd": round(cap, 2),
+        "monthly_dca_usd": round(dca, 2),
+        "remaining_usd": round(remaining_usd, 2),
+        "gain_needed_pct": round(gain_needed_pct, 2),
+        "years_no_dca": round(years_no_dca, 2),
+        "years_with_dca": round(years_with_dca, 2),
+        "months_saved": months_saved,
+        "severity_th": sev,
+        "summary_th": summary_th,
+    }
+
+
+def compute_risk_contribution_pure(
+    weights_pct: dict[str, float],
+    assets: list[str],
+    cov_ann: list[list[float]],
+    mean_ann_pct: list[float],
+    rf_pct: float = 3.5,
+) -> dict[str, Any]:
+    """Pure-stdlib exact Volatility Contribution, MRC & Diversification Ratio calculator."""
+    n = len(assets)
+    if n == 0 or len(cov_ann) != n:
+        return {
+            "assets": [],
+            "weights_pct": [],
+            "risk_contrib_pct": [],
+            "asset_vols_pct": [],
+            "port_vol_pct": 0.0,
+            "port_ret_pct": 0.0,
+            "est_sharpe": 0.0,
+            "diversification_ratio": 1.0,
+            "equity_risk_share_pct": 0.0,
+            "warning_th": "ข้อมูล Covariance ไม่สมบูรณ์",
+        }
+
+    raw_w = [max(0.0, float((weights_pct or {}).get(a, 0.0) or 0.0)) for a in assets]
+    tot = sum(raw_w)
+    w = [x / tot for x in raw_w] if tot > 1e-9 else [1.0 / n] * n
+
+    # Sigma * w
+    cw = [sum(float(cov_ann[i][j]) * w[j] for j in range(n)) for i in range(n)]
+    port_var = max(sum(w[i] * cw[i] for i in range(n)), 1e-12)
+    port_vol = math.sqrt(port_var)
+    asset_vols = [math.sqrt(max(float(cov_ann[i][i]), 0.0)) for i in range(n)]
+
+    mrc = [cw[i] / port_vol for i in range(n)]
+    rc = [w[i] * mrc[i] for i in range(n)]
+    rc_sum = max(sum(rc), 1e-12)
+    rc_pct = [(r / rc_sum) * 100.0 for r in rc]
+
+    w_avg_vol = sum(w[i] * asset_vols[i] for i in range(n))
+    div_ratio = w_avg_vol / port_vol if port_vol > 1e-9 else 1.0
+
+    port_ret = sum(w[i] * float(mean_ann_pct[i] if i < len(mean_ann_pct) else 0.0) for i in range(n))
+    est_sharpe = (port_ret - float(rf_pct)) / (port_vol * 100.0) if port_vol > 1e-9 else 0.0
+
+    eq_set = {"SPY", "EFA", "QQQ", "IWM", "EEM", "DIA"}
+    eq_cap_pct = sum(w[i] * 100.0 for i, a in enumerate(assets) if a.upper() in eq_set)
+    eq_risk_pct = sum(rc_pct[i] for i, a in enumerate(assets) if a.upper() in eq_set)
+
+    if eq_risk_pct >= 80.0:
+        warn = (
+            f"⚠️ กับดักเงินทุน vs ความเสี่ยง: แม้ลงหุ้น {eq_cap_pct:.0f}% ของเงิน "
+            f"แต่หุ้นครองความผันผวนของพอร์ตสูงถึง {eq_risk_pct:.1f}%! (DR = {div_ratio:.2f}x)"
+        )
+    elif eq_risk_pct >= 62.0:
+        warn = (
+            f"🟡 ความเสี่ยงเอียงไปฝั่งหุ้นค่อนข้างมาก ({eq_risk_pct:.1f}% จากเงินหุ้น {eq_cap_pct:.0f}%) "
+            f"— Diversification Ratio = {div_ratio:.2f}x"
+        )
+    else:
+        warn = (
+            f"✅ กระจายความเสี่ยงสมดุลแบบสถาบัน: หุ้นถือสัดส่วนความเสี่ยง {eq_risk_pct:.1f}% "
+            f"(เงินหุ้น {eq_cap_pct:.0f}%) • Diversification Ratio = {div_ratio:.2f}x"
+        )
+
+    return {
+        "assets": assets,
+        "weights_pct": [round(x * 100.0, 1) for x in w],
+        "risk_contrib_pct": [round(x, 1) for x in rc_pct],
+        "asset_vols_pct": [round(x * 100.0, 2) for x in asset_vols],
+        "port_vol_pct": round(port_vol * 100.0, 2),
+        "port_ret_pct": round(port_ret, 2),
+        "est_sharpe": round(est_sharpe, 2),
+        "diversification_ratio": round(div_ratio, 2),
+        "equity_cap_share_pct": round(eq_cap_pct, 1),
+        "equity_risk_share_pct": round(eq_risk_pct, 1),
+        "warning_th": warn,
+    }

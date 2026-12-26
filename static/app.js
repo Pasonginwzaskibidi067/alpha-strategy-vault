@@ -45,6 +45,9 @@ const STATE = {
   qpViewMode: "overview",
   qpSort: { key: "sharpe", dir: "desc" },
   qpToggles: { passOnly: false, crisis2022: false, eliteRob: false, highOos: false },
+  quantAcademy: null,
+  acPillar: "all",
+  acXrayId: "qp_shannon_rebal_premium",
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -348,6 +351,15 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     }
     if (view === "cockpit") {
       loadLiveCockpitAll();
+    }
+    if (view === "academy") {
+      if (!STATE.quantAcademy) loadQuantAcademy();
+      else renderQuantAcademy(STATE.quantAcademy);
+      setTimeout(() => {
+        ["chart-ac-dd", "chart-ac-rp", "chart-ac-branch-strip", "chart-ac-branch-bar"].forEach((id) => {
+          try { STATE.charts[id]?.resize(); } catch (_) {}
+        });
+      }, 60);
     }
     resizeVisibleCharts();
     if (isCompactViewport()) {
@@ -1108,6 +1120,7 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
     }
 
     renderPerfMetricsTable(backtest.metrics);
+    renderModalQuantpediaTearsheet(backtest, meta);
     renderLongShortAttribution(ls);
     renderFactorAttribution(backtest.metrics.factor_attribution);
     renderMonthlyHeatmap(backtest.metrics.monthly_matrix || []);
@@ -4663,6 +4676,7 @@ async function _loadFactoryReportsQueued() {
       loadCatalogPapers(),
       loadExternalGauntlet(),
       loadQuantpediaScreener(),
+      loadQuantAcademy(),
       loadSourcesOverview(),
       loadGovernanceSummary(),
       loadAlphaRegenOverview(),
@@ -13468,4 +13482,514 @@ $("btn-qp-send-hrp")?.addEventListener("click", () => {
   document.querySelector('.nav-tab[data-view="factory"]')?.click();
   setTimeout(() => $("hrp-builder-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
   showToast(`ส่ง ${matched.length} กลยุทธ์ที่ผ่านเกณฑ์เข้า HRP Factory แล้ว`);
+});
+
+// ===========================================================================
+// Quant Academy & Visual Infographics Hub + Modal 24-Metric Tear-Sheet
+// ===========================================================================
+async function loadQuantAcademy() {
+  try {
+    const rep = await apiFetch("/api/quant-academy");
+    STATE.quantAcademy = rep;
+    const xSel = $("ac-xray-strategy");
+    if (xSel && rep.strategy_xray) {
+      const ids = Object.keys(rep.strategy_xray).sort((a, b) => {
+        const pa = rep.strategy_xray[a], pb = rep.strategy_xray[b];
+        return (pb.passed - pa.passed) || ((pb.rob_score || 0) - (pa.rob_score || 0));
+      });
+      xSel.innerHTML = ids.map((sid) => {
+        const d = rep.strategy_xray[sid];
+        return `<option value="${_escHtml(sid)}">${d.passed ? "✓" : "✕"} ${_escHtml(d.name_en.split("(")[0].trim())} (${d.grade})</option>`;
+      }).join("");
+      if (!rep.strategy_xray[STATE.acXrayId] && ids.length) STATE.acXrayId = ids[0];
+      xSel.value = STATE.acXrayId;
+    }
+    if (document.querySelector('#view-academy.active')) {
+      renderQuantAcademy(rep);
+    }
+    if (STATE.currentDetail) {
+      renderModalQuantpediaTearsheet(STATE.currentDetail.backtest, STATE.currentDetail.meta);
+    }
+  } catch (_) {}
+}
+
+function _acMetricScorePct(sp, val) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return null;
+  const v = Number(val), lo = Number(sp.poor), hi = Number(sp.elite);
+  if (sp.hib) return Math.max(0, Math.min(100, ((v - lo) / Math.max(hi - lo, 1e-6)) * 100));
+  return Math.max(0, Math.min(100, ((lo - v) / Math.max(lo - hi, 1e-6)) * 100));
+}
+
+function _acScoreColor(pct) {
+  if (pct === null) return "#64748b";
+  if (pct >= 72) return "#10b981";
+  if (pct >= 42) return "#f59e0b";
+  return "#f43f5e";
+}
+
+function _acCrisisBadgeHtml(rating) {
+  if (rating === "Yes") return `<span class="ext-status-promoted">🛡️ Crisis Hedge: YES</span>`;
+  if (rating === "Partially") return `<span class="ext-status-watch">⚖️ Crisis Hedge: PARTIAL</span>`;
+  return `<span class="ext-status-rejected">⚠️ Crisis Hedge: NO</span>`;
+}
+
+function renderQuantAcademy(rep) {
+  if (!rep) return;
+  renderAcademyMetrics();
+  renderAcademyQuilt(rep.asset_quilt);
+  renderAcademyDrawdown(rep.drawdown_asymmetry);
+  renderAcademyRiskParity(rep.risk_parity_infographic);
+  renderAcademyGraphical(rep.graphical_screener);
+  renderAcademyPhases(rep.market_phases_infographic);
+}
+
+function _acXrayVals(xr) {
+  if (!xr) return {};
+  if (Array.isArray(xr.vals)) {
+    const keys = STATE.quantAcademy?.xray_keys || [];
+    const out = {};
+    keys.forEach((k, i) => { out[k] = xr.vals[i]; });
+    return out;
+  }
+  return xr.values || {};
+}
+
+function renderAcademyMetrics() {
+  const rep = STATE.quantAcademy;
+  const grid = $("ac-metrics-grid");
+  if (!rep || !grid) return;
+
+  const xr = (rep.strategy_xray || {})[STATE.acXrayId] || null;
+  const xrVals = _acXrayVals(xr);
+  if ($("ac-xray-summary") && xr) {
+    const r22 = xr.ret_2022_pct !== null && xr.ret_2022_pct !== undefined ? fmtSigned(xr.ret_2022_pct, 1, "%") : "-";
+    $("ac-xray-summary").innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+        <div><strong>X-Ray: ${_escHtml(xr.name_en)}</strong> &nbsp;
+          <span class="badge ${xr.passed ? "badge-pass" : "badge-fail"}">${xr.passed ? `PASS ${xr.grade}` : `FAIL`}</span>
+          ${xr.rob_score !== null ? `<span class="badge badge-grade">Rob ${xr.rob_grade} (${xr.rob_score})</span>` : ""}
+          ${_acCrisisBadgeHtml(xr.crisis_hedge_rating)}
+          <span style="margin-left:6px;color:var(--text-muted);">ปี 2022: <strong class="${Number(xr.ret_2022_pct ?? -99) >= -5 ? "text-emerald" : "text-rose"}">${r22}</strong></span>
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${_escHtml(xr.id)}','perf')">เปิด Tear-Sheet เต็ม →</button>
+      </div>`;
+  }
+
+  const q = ($("ac-metric-search")?.value || "").trim().toLowerCase();
+  const list = (rep.metrics_encyclopedia || []).filter((sp) => {
+    if (STATE.acPillar !== "all" && sp.pillar !== STATE.acPillar) return false;
+    if (q) {
+      const hay = `${sp.name_en} ${sp.name_th} ${sp.key} ${sp.meaning_th} ${sp.formula}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">ไม่พบค่าวัดผลที่ตรงกับคำค้นหา</div>`;
+    return;
+  }
+
+  grid.innerHTML = list.map((sp) => {
+    const val = xr ? xrVals[sp.key] : null;
+    const pct = _acMetricScorePct(sp, val);
+    const col = _acScoreColor(pct);
+    const valStr = val !== null && val !== undefined ? `${fmtNum(val, sp.decimals)}${sp.unit}` : "-";
+    const medStr = sp.passed_median !== null && sp.passed_median !== undefined ? `${fmtNum(sp.passed_median, sp.decimals)}${sp.unit}` : "-";
+    const topHtml = (sp.top3 || []).map((t) =>
+      `<button type="button" class="btn btn-ghost btn-xs" style="padding:1px 5px;font-size:9.5px;border:1px solid rgba(148,163,184,0.22);" onclick="openStrategyModal('${_escHtml(t.id)}','perf')">${_escHtml(t.name)} (${fmtNum(t.value, sp.decimals)}${sp.unit})</button>`
+    ).join(" ");
+
+    return `
+      <div style="background:rgba(15,23,42,0.58);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:11px;display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+          <div>
+            <div style="font-size:12.5px;font-weight:700;color:#f1f5f9;">${_escHtml(sp.name_en)}</div>
+            <div style="font-size:10.5px;color:#7dd3fc;">${_escHtml(sp.name_th)}</div>
+          </div>
+          <div style="text-align:right;white-space:nowrap;">
+            <div style="font-family:var(--font-mono);font-size:15px;font-weight:700;color:${col};">${valStr}</div>
+            <div style="font-size:9px;color:var(--text-dim);">PASS Med: ${medStr}</div>
+          </div>
+        </div>
+        <div style="height:6px;background:rgba(30,41,59,0.9);border-radius:99px;overflow:hidden;position:relative;">
+          <div style="height:100%;width:${pct !== null ? pct.toFixed(0) : 0}%;background:${col};border-radius:99px;transition:width 0.25s;"></div>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:#cbd5e1;background:rgba(2,6,23,0.45);padding:3px 6px;border-radius:6px;">${_escHtml(sp.formula)}</div>
+        <div style="font-size:10.5px;color:#cbd5e1;line-height:1.4;">${_escHtml(sp.meaning_th)}</div>
+        <div style="font-size:9.8px;color:var(--text-muted);">✅ ${_escHtml(sp.good_th)} &nbsp;|&nbsp; ⚠️ ${_escHtml(sp.bad_th)}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px;border-top:1px solid rgba(148,163,184,0.1);">
+          <span style="font-size:9.5px;color:var(--text-dim);align-self:center;">Top-3:</span>${topHtml}
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function renderAcademyQuilt(quilt) {
+  if (!quilt || !$("ac-quilt-table")) return;
+  const cols = quilt.columns || [];
+  const maxRows = Math.max(0, ...cols.map((c) => (c.ranked || []).length));
+  const headHtml = `<thead><tr>${cols.map((c) => `<th style="text-align:center;min-width:68px;padding:4px;">${c.year}</th>`).join("")}</tr></thead>`;
+  const bodyRows = [];
+  for (let r = 0; r < maxRows; r++) {
+    const tds = cols.map((c) => {
+      const it = (c.ranked || [])[r];
+      if (!it) return `<td style="background:rgba(15,23,42,0.35);"></td>`;
+      return `<td style="background:${it.color}22;border:1px solid ${it.color}66;border-radius:6px;text-align:center;padding:4px 3px;">
+        <div style="font-weight:700;color:${it.color};font-size:10px;">${_escHtml(it.ticker)}</div>
+        <div style="font-family:var(--font-mono);font-size:9.5px;color:${it.ret_pct >= 0 ? "#e2e8f0" : "#fda4af"};">${fmtSigned(it.ret_pct, 1, "%")}</div>
+      </td>`;
+    }).join("");
+    bodyRows.push(`<tr>${tds}</tr>`);
+  }
+  $("ac-quilt-table").innerHTML = `${headHtml}<tbody>${bodyRows.join("")}</tbody>`;
+
+  if ($("ac-quilt-summary")) {
+    $("ac-quilt-summary").innerHTML = `
+      <thead><tr><th>สินทรัพย์</th><th class="num">CAGR%</th><th class="num">Vol%</th><th class="num">ปีบวก / ทั้งหมด</th><th class="num">อันดับ #1 (ครั้ง)</th><th class="num">อันดับสุดท้าย (ครั้ง)</th></tr></thead>
+      <tbody>
+        ${(quilt.asset_summary || []).map((a) => `
+          <tr>
+            <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${a.color};margin-right:6px;"></span><strong>${_escHtml(a.ticker)}</strong> <span style="color:var(--text-muted);font-size:10px;">${_escHtml(a.label)}</span></td>
+            <td class="num ${a.cagr_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(a.cagr_pct, 2, "%")}</strong></td>
+            <td class="num">${fmtNum(a.ann_vol_pct, 1, "%")}</td>
+            <td class="num">${a.win_years} / ${a.total_years}</td>
+            <td class="num text-amber">${a.top1_count}</td>
+            <td class="num text-rose">${a.bottom1_count}</td>
+          </tr>`).join("")}
+      </tbody>`;
+  }
+}
+
+function renderAcademyDrawdown(ddObj) {
+  if (!ddObj) return;
+  if (ddObj.default_calc) renderDrawdownCalcOut(ddObj.default_calc);
+  const ch = getOrCreateChart("chart-ac-dd");
+  if (!ch || !(ddObj.curve || []).length) return;
+  const linePts = ddObj.curve.map((c) => [Math.abs(c.dd_pct), c.gain_needed_pct]);
+  const scatterPts = (ddObj.markers || []).map((m) => ({
+    name: m.label,
+    value: [Math.abs(m.dd_pct), m.gain_needed_pct],
+    itemStyle: { color: m.color },
+    label: { show: true, position: "top", formatter: `${m.label} (${m.dd_pct}%)`, color: m.color, fontSize: 9.5 },
+  }));
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+      formatter: (p) => `${p.seriesName === "สินทรัพย์/กลยุทธ์จริง" ? `<strong>${p.data.name}</strong><br/>` : ""}Drawdown: <b>-${p.value[0]}%</b><br/>กำไรที่ต้องทำคืน: <b>+${p.value[1]}%</b>`,
+    },
+    grid: { left: 48, right: 20, top: 24, bottom: 38 },
+    xAxis: { type: "value", name: "Max Drawdown (%)", nameLocation: "middle", nameGap: 24, min: 0, max: 85, axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    yAxis: { type: "value", name: "Gain Needed (%)", min: 0, max: 420, axisLabel: { color: "#94a3b8", formatter: (v) => `+${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    series: [
+      { name: "Recovery Math", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.3 }, data: linePts },
+      { name: "สินทรัพย์/กลยุทธ์จริง", type: "scatter", symbolSize: 11, data: scatterPts },
+    ],
+  }, true);
+  requestAnimationFrame(() => ch.resize());
+}
+
+function renderDrawdownCalcOut(res) {
+  if (!res || !$("ac-dd-kpis")) return;
+  $("ac-dd-kpis").innerHTML = `
+    <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">กำไรที่ต้องทำคืน</div><div class="kpi-value text-rose" style="font-size:16px;">+${fmtNum(res.gain_needed_pct, 1, "%")}</div><div class="kpi-sub">${_escHtml(res.severity_th)}</div></div>
+    <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">เวลาฟื้นตัว (ไม่ DCA / มี DCA)</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(res.years_no_dca, 2)} ปี / ${fmtNum(res.years_with_dca, 2)} ปี</div><div class="kpi-sub">ประหยัด ${res.months_saved} เดือน</div></div>
+  `;
+  if ($("ac-dd-note")) $("ac-dd-note").textContent = res.summary_th || "";
+}
+
+function renderAcademyRiskParity(rp) {
+  if (!rp || !rp.available) return;
+  if ($("ac-rp-table")) {
+    $("ac-rp-table").innerHTML = `
+      <thead><tr><th>พอร์ตเปรียบเทียบ (2012–2026)</th><th class="num">CAR p.a.</th><th class="num">Vol p.a.</th><th class="num">Sharpe</th><th class="num">Max DD</th><th class="num">95% DD</th><th class="num">CAR/95%DD</th><th class="num">Div Ratio</th><th class="num">สัดส่วนความเสี่ยงหุ้น</th></tr></thead>
+      <tbody>
+        ${(rp.portfolios || []).map((p) => `
+          <tr>
+            <td><strong>${_escHtml(p.name_th)}</strong></td>
+            <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 2, "%")}</strong></td>
+            <td class="num">${fmtNum(p.vol_pct, 2, "%")}</td>
+            <td class="num text-cyan"><strong>${fmtNum(p.sharpe, 2)}</strong></td>
+            <td class="num text-rose">${fmtNum(p.max_dd_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(p.dd_95_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(p.car_to_dd95, 2)}</td>
+            <td class="num text-amber"><strong>${fmtNum(p.diversification_ratio, 2)}x</strong></td>
+            <td class="num ${p.equity_risk_share_pct >= 80 ? "text-rose" : "text-emerald"}"><strong>${fmtNum(p.equity_risk_share_pct, 1, "%")}</strong></td>
+          </tr>`).join("")}
+      </tbody>`;
+  }
+  if (rp.default_custom) renderAcademyRiskParityCustom(rp.default_custom);
+}
+
+function renderAcademyRiskParityCustom(res) {
+  if (!res) return;
+  if ($("ac-rp-live-out")) {
+    $("ac-rp-live-out").innerHTML = `
+      <div style="margin-bottom:6px;">${_escHtml(res.warning_th)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:#cbd5e1;">
+        <span>Port Vol: <strong>${fmtNum(res.port_vol_pct, 2, "%")}</strong></span>
+        <span>Est. Return: <strong>${fmtNum(res.port_ret_pct, 2, "%")}</strong></span>
+        <span>Est. Sharpe: <strong>${fmtNum(res.est_sharpe, 2)}</strong></span>
+        <span>DR: <strong class="text-amber">${fmtNum(res.diversification_ratio, 2)}x</strong></span>
+      </div>`;
+  }
+  const ch = getOrCreateChart("chart-ac-rp");
+  if (!ch || !(res.assets || []).length) return;
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+    legend: { data: ["Capital Weight (%)", "Risk Contribution (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 42, right: 14, top: 30, bottom: 26 },
+    xAxis: { type: "category", data: res.assets, axisLabel: { color: "#e2e8f0", fontSize: 11 } },
+    yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    series: [
+      { name: "Capital Weight (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: res.weights_pct },
+      { name: "Risk Contribution (%)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: res.risk_contrib_pct },
+    ],
+  }, true);
+  requestAnimationFrame(() => ch.resize());
+}
+
+function renderAcademyGraphical(gs) {
+  if (!gs) return;
+  const brs = gs.branches || [];
+  const chStrip = getOrCreateChart("chart-ac-branch-strip");
+  if (chStrip && brs.length) {
+    const passPts = [], failPts = [];
+    (gs.points || []).forEach((p) => {
+      const jitter = ((p.id.charCodeAt(0) + p.id.charCodeAt(p.id.length - 1)) % 7 - 3) * 0.06;
+      const item = { name: p.name, sid: p.id, value: [p.sharpe, p.branch_idx + jitter, p.cagr, p.mdd] };
+      if (p.passed) passPts.push(item); else failPts.push(item);
+    });
+    chStrip.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+        formatter: (p) => `<strong>${p.data.name}</strong><br/>Sharpe: <b>${p.value[0]}</b> | CAGR: <b>${p.value[2]}%</b><br/>MaxDD: <b>${p.value[3]}%</b> (คลิกเปิด Modal)`,
+      },
+      legend: { data: ["PASS 5/5", "FAIL"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 82, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "value", name: "Sharpe", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "value", min: -0.5, max: brs.length - 0.5, interval: 1, axisLabel: { color: "#e2e8f0", fontSize: 10, formatter: (v) => brs[Math.round(v)]?.short || "" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "PASS 5/5", type: "scatter", symbolSize: 9, itemStyle: { color: "#10b981" }, data: passPts },
+        { name: "FAIL", type: "scatter", symbolSize: 7, itemStyle: { color: "#f43f5e", opacity: 0.72 }, data: failPts },
+      ],
+    }, true);
+    chStrip.off("click");
+    chStrip.on("click", (params) => { if (params.data?.sid) openStrategyModal(params.data.sid, "perf"); });
+    requestAnimationFrame(() => chStrip.resize());
+  }
+
+  const chBar = getOrCreateChart("chart-ac-branch-bar");
+  if (chBar && brs.length) {
+    chBar.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Pass Rate (%)", "Avg CAGR (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 14, top: 28, bottom: 42 },
+      xAxis: { type: "category", data: brs.map((b) => b.short), axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 20 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Pass Rate (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.pass_rate_pct) },
+        { name: "Avg CAGR (%)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.avg_cagr) },
+      ],
+    }, true);
+    requestAnimationFrame(() => chBar.resize());
+  }
+}
+
+function renderAcademyPhases(mp) {
+  if (!mp) return;
+  if ($("ac-current-phase-badge")) $("ac-current-phase-badge").textContent = `Current Phase (${mp.as_of_date}): ${mp.current_phase}`;
+  if (!$("ac-phases-table")) return;
+  const assets = mp.assets || ["SPY", "QQQ", "GLD", "TLT", "SHY"];
+  $("ac-phases-table").innerHTML = `
+    <thead><tr><th>สภาวะตลาด (SPY 2012–2026)</th><th class="num">% เวลา</th>${assets.map((a) => `<th class="num">${a} Ann%</th>`).join("")}<th>แนวกลยุทธ์ที่เหมาะ</th></tr></thead>
+    <tbody>
+      ${(mp.phases || []).map((p) => `
+        <tr>
+          <td><strong style="color:${p.color};">${_escHtml(p.label_th)}</strong></td>
+          <td class="num">${fmtNum(p.pct_of_time, 1, "%")}</td>
+          ${assets.map((a) => {
+            const v = p.asset_ann_ret_pct?.[a];
+            return `<td class="num ${Number(v) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(v, 1, "%")}</strong></td>`;
+          }).join("")}
+          <td style="font-size:10.5px;color:#cbd5e1;">${_escHtml(p.best_archetype_th)}</td>
+        </tr>`).join("")}
+    </tbody>`;
+}
+
+function renderModalQuantpediaTearsheet(backtest, meta) {
+  const grid = $("perf-qp-tearsheet-grid");
+  const capBox = $("perf-capture-bar");
+  const crBadge = $("perf-crisis-badge");
+  if (!grid || !backtest) return;
+
+  const sid = meta?.id || backtest.strategy_id;
+  const rob = backtest.metrics?.robustness || {};
+  const qm = rob.quant_metrics || {};
+  const et = rob.edge_test || {};
+  const dsr = backtest.metrics?.firewall?.dsr?.dsr;
+  const xr = STATE.quantAcademy?.strategy_xray?.[sid] || null;
+  const vals = xr ? _acXrayVals(xr) : {
+    sharpe: qm.sharpe ?? backtest.metrics?.full?.sharpe,
+    sortino: qm.sortino ?? backtest.metrics?.full?.sortino,
+    calmar: qm.calmar ?? backtest.metrics?.full?.calmar,
+    omega_ratio: qm.omega_ratio,
+    gain_to_pain: qm.gain_to_pain,
+    ulcer_index: qm.ulcer_index,
+    martin_ratio: qm.martin_ratio,
+    recovery_factor: qm.recovery_factor,
+    max_underwater_days: qm.max_underwater_days,
+    cvar_95_daily_pct: qm.cvar_95_daily_pct,
+    var_99_daily_pct: qm.var_99_daily_pct,
+    skewness: qm.skewness,
+    excess_kurtosis: qm.excess_kurtosis,
+    tail_ratio: qm.tail_ratio,
+    up_capture_pct: qm.up_capture_pct,
+    down_capture_pct: qm.down_capture_pct,
+    capture_ratio: qm.capture_ratio,
+    ann_alpha_pct: qm.ann_alpha_pct ?? backtest.metrics?.full?.alpha_pct,
+    correlation_spy: qm.correlation_spy,
+    half_kelly_x: qm.half_kelly_x,
+    profit_factor_monthly: qm.profit_factor_monthly,
+    expectancy_bps_day: qm.expectancy_bps_day,
+    psr_0_pct: et.psr_0_pct,
+    dsr: dsr,
+  };
+
+  if (crBadge) {
+    const rating = xr?.crisis_hedge_rating || ((Number(vals.down_capture_pct ?? 99) < 40 && Number(vals.correlation_spy ?? 1) < 0.45) ? "Yes" : (Number(vals.down_capture_pct ?? 99) < 65 ? "Partially" : "No"));
+    crBadge.outerHTML = `<span id="perf-crisis-badge">${_acCrisisBadgeHtml(rating)}</span>`;
+  }
+
+  const up = Number(vals.up_capture_pct ?? 0);
+  const dn = Number(vals.down_capture_pct ?? 0);
+  if (capBox) {
+    capBox.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:10.5px;">
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><span style="color:#6ee7b7;">▲ Upside Capture (vs SPY)</span><strong>${fmtNum(up, 1, "%")}</strong></div>
+          <div style="height:7px;background:#1e293b;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, up)).toFixed(0)}%;background:#10b981;"></div></div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><span style="color:#fda4af;">▼ Downside Capture (ยิ่งต่ำยิ่งดี)</span><strong>${fmtNum(dn, 1, "%")}</strong></div>
+          <div style="height:7px;background:#1e293b;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, dn)).toFixed(0)}%;background:#f43f5e;"></div></div>
+        </div>
+      </div>`;
+  }
+
+  const specs = STATE.quantAcademy?.metrics_encyclopedia || [];
+  const items = specs.length ? specs : [
+    { key: "omega_ratio", name_en: "Omega Ratio", unit: "", decimals: 2, meaning_th: "สัดส่วนกำไรรวมต่อขาดทุนรวม", hib: true, poor: 1.05, elite: 1.25 },
+    { key: "gain_to_pain", name_en: "Gain-to-Pain", unit: "", decimals: 2, meaning_th: "กำไรสุทธิต่อผลรวมขาดทุน", hib: true, poor: 0.08, elite: 0.25 },
+    { key: "ulcer_index", name_en: "Ulcer Index", unit: "", decimals: 2, meaning_th: "ดัชนีความเครียดจากการติดดอย", hib: false, poor: 12, elite: 4.5 },
+    { key: "martin_ratio", name_en: "Martin Ratio", unit: "", decimals: 2, meaning_th: "CAGR ส่วนเกินต่อ Ulcer Index", hib: true, poor: 0.7, elite: 2.5 },
+    { key: "cvar_95_daily_pct", name_en: "CVaR 95%", unit: "%", decimals: 2, meaning_th: "ขาดทุนเฉลี่ยใน 5% วันแย่สุด", hib: true, poor: -3, elite: -1.3 },
+    { key: "skewness", name_en: "Skewness", unit: "", decimals: 2, meaning_th: "ความเบ้ของผลตอบแทน", hib: true, poor: -0.7, elite: 0.25 },
+    { key: "half_kelly_x", name_en: "Half-Kelly", unit: "x", decimals: 2, meaning_th: "Leverage ปลอดภัยสถาบัน", hib: true, poor: 0.5, elite: 2.2 },
+    { key: "psr_0_pct", name_en: "PSR (SR>0)", unit: "%", decimals: 1, meaning_th: "ความมั่นใจว่า SR > 0", hib: true, poor: 85, elite: 99 },
+  ];
+
+  grid.innerHTML = items.map((sp) => {
+    const v = vals[sp.key];
+    const col = _acScoreColor(_acMetricScorePct(sp, v));
+    const str = v !== null && v !== undefined ? `${fmtNum(v, sp.decimals)}${sp.unit}` : "-";
+    return `
+      <div title="${_escHtml(sp.meaning_th || "")}" style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);border-radius:8px;padding:7px 9px;cursor:help;">
+        <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;gap:4px;"><span>${_escHtml(sp.name_en)}</span><span style="color:#64748b;">?</span></div>
+        <div style="font-family:var(--font-mono);font-size:14px;font-weight:700;color:${col};margin-top:2px;">${str}</div>
+      </div>`;
+  }).join("");
+
+  const jumpBtn = $("btn-modal-jump-academy");
+  if (jumpBtn && sid) {
+    jumpBtn.onclick = () => {
+      STATE.acXrayId = sid;
+      $("strategy-modal")?.classList.add("hidden");
+      document.querySelector('.nav-tab[data-view="academy"]')?.click();
+      setTimeout(() => {
+        if ($("ac-xray-strategy")) $("ac-xray-strategy").value = sid;
+        renderAcademyMetrics();
+        $("ac-metrics-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    };
+  }
+}
+
+document.querySelectorAll(".academy-jump-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const sel = pill.dataset.acJump;
+    const tgt = sel ? document.querySelector(sel) : null;
+    if (!tgt) return;
+    document.querySelectorAll(".academy-jump-pill").forEach((p) => {
+      const act = p === pill;
+      p.classList.toggle("btn-primary", act);
+      p.classList.toggle("btn-outline", !act);
+    });
+    tgt.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+});
+
+document.querySelectorAll(".ac-pillar-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    STATE.acPillar = pill.dataset.acPillar || "all";
+    document.querySelectorAll(".ac-pillar-pill").forEach((p) => {
+      const act = p === pill;
+      p.classList.toggle("active", act);
+      p.classList.toggle("btn-primary", act);
+      p.classList.toggle("btn-outline", !act);
+    });
+    renderAcademyMetrics();
+  });
+});
+
+$("ac-metric-search")?.addEventListener("input", renderAcademyMetrics);
+$("ac-xray-strategy")?.addEventListener("change", () => {
+  STATE.acXrayId = $("ac-xray-strategy").value;
+  renderAcademyMetrics();
+});
+
+$("btn-ac-dd-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/quant-academy/calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "drawdown",
+        drawdown_pct: Number($("ac-dd-input")?.value || -25),
+        expected_cagr_pct: Number($("ac-dd-cagr")?.value || 12),
+        monthly_dca_usd: Number($("ac-dd-dca")?.value || 0),
+        capital_usd: 10000,
+      }),
+    });
+    renderDrawdownCalcOut(res);
+  } catch (err) {
+    showToast(`คำนวณ Drawdown ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+[["ac-rp-w-spy", "lbl-ac-rp-spy"], ["ac-rp-w-efa", "lbl-ac-rp-efa"], ["ac-rp-w-gld", "lbl-ac-rp-gld"], ["ac-rp-w-ief", "lbl-ac-rp-ief"]].forEach(([sid, lid]) => {
+  $(sid)?.addEventListener("input", () => { if ($(lid)) $(lid).textContent = $(sid).value; });
+});
+
+$("btn-ac-rp-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/quant-academy/calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "custom_rp",
+        weights_pct: {
+          SPY: Number($("ac-rp-w-spy")?.value || 0),
+          EFA: Number($("ac-rp-w-efa")?.value || 0),
+          GLD: Number($("ac-rp-w-gld")?.value || 0),
+          IEF: Number($("ac-rp-w-ief")?.value || 0),
+        },
+      }),
+    });
+    renderAcademyRiskParityCustom(res);
+  } catch (err) {
+    showToast(`คำนวณ Risk Contribution ไม่สำเร็จ: ${err.message}`);
+  }
 });
