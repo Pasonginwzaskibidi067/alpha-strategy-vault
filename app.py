@@ -66,6 +66,7 @@ import news_sentiment
 from paper_harvester import search_open_access_papers
 import quant_vi_compounder
 import quantfinance_togo_lab
+import quantpedia_lab
 import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
@@ -98,6 +99,7 @@ _CRISIS_REPLAY_CACHE: dict[str, Any] = {}
 _THAI_REALITY_CACHE: dict[str, Any] = {}
 _DSL_PRESETS_CACHE: dict[str, Any] = {}
 _QF_LAB_CACHE: dict[str, Any] = {}
+_QP_SCREENER_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -123,6 +125,7 @@ def _invalidate_report_caches() -> None:
     _THAI_REALITY_CACHE.clear()
     _DSL_PRESETS_CACHE.clear()
     _QF_LAB_CACHE.clear()
+    _QP_SCREENER_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1575,6 +1578,51 @@ class QFItoCurveHandler(BaseAPIHandler):
                 vol_pct=float(body.get("vol_pct") if body.get("vol_pct") is not None else prof.get("vol_pct", 17.0)),
                 rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
                 strategy_label=str(prof.get("label_th") or sid),
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+def _ensure_qp_screener_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _QP_SCREENER_CACHE:
+        return _QP_SCREENER_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("quantpedia_screener.json")
+        if snap:
+            _QP_SCREENER_CACHE["default"] = snap
+            return snap
+    rep = quantpedia_lab.build_quantpedia_screener_report(
+        get_prices(),
+        db.get_all_backtest_results(),
+        db.get_all_robustness_results(),
+    )
+    _QP_SCREENER_CACHE["default"] = rep
+    return rep
+
+
+class QuantpediaScreenerHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_qp_screener_sync(force=force))
+        self.write_json(rep)
+
+
+class QuantpediaShannonSimHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            qp = _ensure_qp_screener_sync(force=False)
+            wk = ((qp.get("shannon_crypto_audit") or {}).get("weekly_series")) or {}
+            return cockpit_pure.simulate_shannon_rebal_pure(
+                weekly_dates=wk.get("dates") or [],
+                weekly_returns=wk.get("returns") or [],
+                coin_labels=wk.get("coins") or [],
+                rebal_weeks=int(body.get("rebal_weeks") or 1),
+                cash_pct=float(body.get("cash_pct") if body.get("cash_pct") is not None else 0.0),
+                fee_bps=float(body.get("fee_bps") if body.get("fee_bps") is not None else 10.0),
             )
 
         self.write_json(await loop.run_in_executor(EXECUTOR, _work))
@@ -3286,6 +3334,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/qf-lab", QFLabReportHandler),
             (r"/api/cockpit/beta-hedge", QFBetaHedgeHandler),
             (r"/api/cockpit/ito-curve", QFItoCurveHandler),
+            (r"/api/quantpedia/screener", QuantpediaScreenerHandler),
+            (r"/api/quantpedia/shannon-sim", QuantpediaShannonSimHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

@@ -88,6 +88,7 @@ _SNAPSHOT_ROUTES = {
     "/api/cockpit/thai-reality": "thai_reality.json",
     "/api/dsl-builder/presets": "dsl_presets.json",
     "/api/cockpit/qf-lab": "qf_lab.json",
+    "/api/quantpedia/screener": "quantpedia_screener.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -2043,6 +2044,20 @@ class handler(BaseHTTPRequestHandler):
                 vol_pct=float(body.get("vol_pct") if body.get("vol_pct") is not None else prof.get("vol_pct", 17.0)),
                 rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
                 strategy_label=str(prof.get("label_th") or sid),
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/quantpedia/shannon-sim":
+            qp = _load_snap("quantpedia_screener.json") or {}
+            wk = ((qp.get("shannon_crypto_audit") or {}).get("weekly_series")) or {}
+            out = cockpit_pure.simulate_shannon_rebal_pure(
+                weekly_dates=wk.get("dates") or [],
+                weekly_returns=wk.get("returns") or [],
+                coin_labels=wk.get("coins") or [],
+                rebal_weeks=int(body.get("rebal_weeks") or 1),
+                cash_pct=float(body.get("cash_pct") if body.get("cash_pct") is not None else 0.0),
+                fee_bps=float(body.get("fee_bps") if body.get("fee_bps") is not None else 10.0),
             )
             self._send_json(out)
             return

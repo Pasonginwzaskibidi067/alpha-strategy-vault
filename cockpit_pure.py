@@ -859,3 +859,150 @@ def compute_ito_leverage_curve_pure(
         },
         "explanation_th": note,
     }
+
+
+def simulate_shannon_rebal_pure(
+    weekly_dates: list[str],
+    weekly_returns: list[list[float]],
+    coin_labels: list[str],
+    rebal_weeks: int = 1,
+    cash_pct: float = 0.0,
+    fee_bps: float = 10.0,
+    cash_yield_ann_pct: float = 3.5,
+) -> dict[str, Any]:
+    """Pure-stdlib Quantpedia #0701 Shannon's Demon / Crypto Rebalancing Premium simulator."""
+    rb_w = max(1, min(26, int(rebal_weeks or 1)))
+    c_pct = max(0.0, min(50.0, float(cash_pct if cash_pct is not None else 0.0)))
+    fee = max(0.0, min(50.0, float(fee_bps if fee_bps is not None else 10.0)))
+    rf_ann = max(0.0, min(15.0, float(cash_yield_ann_pct if cash_yield_ann_pct is not None else 3.5)))
+
+    n_weeks = len(weekly_returns)
+    n_coins = len(coin_labels)
+    if n_weeks == 0 or n_coins == 0:
+        return {
+            "rebal_cagr_pct": 0.0,
+            "bh_cagr_pct": 0.0,
+            "premium_pct": 0.0,
+            "rebal_sharpe": 0.0,
+            "bh_sharpe": 0.0,
+            "rebal_mdd_pct": 0.0,
+            "bh_mdd_pct": 0.0,
+            "ann_turnover_pct": 0.0,
+            "rebal_weeks": rb_w,
+            "cash_pct": round(c_pct, 1),
+            "fee_bps": round(fee, 1),
+            "summary_th": "ไม่มีข้อมูลคริปโตเพียงพอสำหรับการจำลอง",
+            "chart": {"dates": [], "rebal_eq": [], "bh_eq": []},
+        }
+
+    cash_frac = c_pct / 100.0
+    risky_each = (1.0 - cash_frac) / float(n_coins)
+    w_target = [risky_each] * n_coins + [cash_frac]
+    rf_wk = (1.0 + rf_ann / 100.0) ** (1.0 / 52.0) - 1.0
+    cost_rate = fee / 10000.0
+    n_yr = max(n_weeks / 52.0, 1.0 / 52.0)
+
+    w_bh = list(w_target)
+    w_rb = list(w_target)
+    eq_bh = 100.0
+    eq_rb = 100.0
+    peak_bh = 100.0
+    peak_rb = 100.0
+    mdd_bh = 0.0
+    mdd_rb = 0.0
+    rets_bh: list[float] = []
+    rets_rb: list[float] = []
+    eq_bh_hist: list[float] = [100.0]
+    eq_rb_hist: list[float] = [100.0]
+    dates_hist: list[str] = [str(weekly_dates[0]) if weekly_dates else "start"]
+    tot_turnover = 0.0
+
+    for k, row in enumerate(weekly_returns):
+        r_vec = [float(row[j]) if j < len(row) else 0.0 for j in range(n_coins)] + [rf_wk]
+
+        # Buy & Hold (drifting weights, never rebalanced)
+        pr_bh = sum(w_bh[j] * r_vec[j] for j in range(n_coins + 1))
+        denom_bh = max(1.0 + pr_bh, 1e-9)
+        w_bh = [w_bh[j] * (1.0 + r_vec[j]) / denom_bh for j in range(n_coins + 1)]
+        eq_bh *= 1.0 + pr_bh
+        if eq_bh > peak_bh:
+            peak_bh = eq_bh
+        dd_bh = (eq_bh / peak_bh - 1.0) * 100.0
+        if dd_bh < mdd_bh:
+            mdd_bh = dd_bh
+        rets_bh.append(pr_bh)
+        eq_bh_hist.append(round(eq_bh, 2))
+
+        # Periodic Rebalance (Shannon's Demon)
+        pr_rb = sum(w_rb[j] * r_vec[j] for j in range(n_coins + 1))
+        denom_rb = max(1.0 + pr_rb, 1e-9)
+        w_rb = [w_rb[j] * (1.0 + r_vec[j]) / denom_rb for j in range(n_coins + 1)]
+        net_rb = pr_rb
+        if (k + 1) % rb_w == 0:
+            # Exact one-way drift turnover across risky coins only (cash residual free)
+            to_oneway = 0.5 * sum(abs(w_rb[j] - w_target[j]) for j in range(n_coins + 1))
+            cost = to_oneway * cost_rate
+            tot_turnover += to_oneway
+            net_rb = pr_rb - cost
+            w_rb = list(w_target)
+        eq_rb *= 1.0 + net_rb
+        if eq_rb > peak_rb:
+            peak_rb = eq_rb
+        dd_rb = (eq_rb / peak_rb - 1.0) * 100.0
+        if dd_rb < mdd_rb:
+            mdd_rb = dd_rb
+        rets_rb.append(net_rb)
+        eq_rb_hist.append(round(eq_rb, 2))
+
+        dt_lbl = str(weekly_dates[k]) if k < len(weekly_dates) else f"W{k+1}"
+        dates_hist.append(dt_lbl)
+
+    def _stats(eq_end: float, r_list: list[float]) -> tuple[float, float]:
+        cagr = ((max(eq_end, 1e-6) / 100.0) ** (1.0 / n_yr) - 1.0) * 100.0
+        ex = [r - rf_wk for r in r_list]
+        mean_ex = sum(ex) / len(ex)
+        var_ex = sum((x - mean_ex) ** 2 for x in ex) / max(len(ex) - 1, 1)
+        std_ex = math.sqrt(max(var_ex, 0.0))
+        sharpe = (mean_ex / std_ex) * math.sqrt(52.0) if std_ex > 1e-9 else 0.0
+        return cagr, sharpe
+
+    bh_cagr, bh_sr = _stats(eq_bh, rets_bh)
+    rb_cagr, rb_sr = _stats(eq_rb, rets_rb)
+    prem = rb_cagr - bh_cagr
+    ann_to = (tot_turnover / n_yr) * 100.0
+
+    # Downsample chart to <= 140 points preserving endpoints
+    n_pts = len(dates_hist)
+    if n_pts > 140:
+        step = (n_pts - 1) / 139.0
+        idxs = sorted({min(n_pts - 1, int(round(i * step))) for i in range(140)})
+    else:
+        idxs = list(range(n_pts))
+
+    freq_lbl = f"ทุก {rb_w} สัปดาห์" if rb_w > 1 else "รายสัปดาห์ (1w)"
+    summary_th = (
+        f"รีบาลานซ์ {freq_lbl} ({', '.join(c.replace('CRYPTO:', '') for c in coin_labels)}, เงินสด {c_pct:.0f}%, ค่าคอมฯ {fee:.0f} bps): "
+        f"CAGR {rb_cagr:+.2f}% เทียบ Buy & Hold {bh_cagr:+.2f}% "
+        f"(Rebalancing Premium {prem:+.2f}%/ปี | Sharpe {rb_sr:.2f} vs {bh_sr:.2f} | MaxDD {mdd_rb:.1f}% vs {mdd_bh:.1f}%)"
+    )
+
+    return {
+        "rebal_cagr_pct": round(rb_cagr, 2),
+        "bh_cagr_pct": round(bh_cagr, 2),
+        "premium_pct": round(prem, 2),
+        "rebal_sharpe": round(rb_sr, 2),
+        "bh_sharpe": round(bh_sr, 2),
+        "rebal_mdd_pct": round(mdd_rb, 2),
+        "bh_mdd_pct": round(mdd_bh, 2),
+        "ann_turnover_pct": round(ann_to, 1),
+        "rebal_weeks": rb_w,
+        "cash_pct": round(c_pct, 1),
+        "fee_bps": round(fee, 1),
+        "years_tested": round(n_yr, 2),
+        "summary_th": summary_th,
+        "chart": {
+            "dates": [dates_hist[i] for i in idxs],
+            "rebal_eq": [eq_rb_hist[i] for i in idxs],
+            "bh_eq": [eq_bh_hist[i] for i in idxs],
+        },
+    }

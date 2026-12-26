@@ -41,6 +41,10 @@ const STATE = {
   cockpitThai: null,
   cockpitDslPresets: null,
   cockpitQFLab: null,
+  qpScreener: null,
+  qpViewMode: "overview",
+  qpSort: { key: "sharpe", dir: "desc" },
+  qpToggles: { passOnly: false, crisis2022: false, eliteRob: false, highOos: false },
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -297,6 +301,15 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     });
     if (view === "tiers") {
       renderRiskTiersView();
+    }
+    if (view === "lab") {
+      if (!STATE.qpScreener) loadQuantpediaScreener();
+      else renderQuantpediaAuditPanel(STATE.qpScreener);
+      setTimeout(() => {
+        ["chart-qp-shannon", "chart-qp-xau-ov"].forEach((id) => {
+          try { STATE.charts[id]?.resize(); } catch (_) {}
+        });
+      }, 60);
     }
     if (view === "factory") {
       if (STATE.metaReport) renderMetaStrategyReport(STATE.metaReport);
@@ -712,28 +725,237 @@ function renderStockCards(strategies, branches) {
   }).join("");
 }
 
-function renderLabTable(strategies) {
-  const bFilter = $("lab-branch-filter").value;
-  const tFilter = $("lab-tier-filter") ? $("lab-tier-filter").value : "all";
-  const sFilter = $("lab-status-filter").value;
+function _qpVal(s, key) {
+  const p = (STATE.qpScreener?.strategy_profiles || {})[s.id] || {};
+  switch (key) {
+    case "name": return (s.name_en || s.id).toLowerCase();
+    case "cagr": return Number(s.full?.cagr_pct ?? -999);
+    case "sharpe": return Number(s.full?.sharpe ?? -999);
+    case "oos_sharpe": return Number(s.out_of_sample?.sharpe ?? -999);
+    case "is_sharpe": return Number(p.is_sharpe ?? -999);
+    case "oos_cagr": return Number(p.oos_cagr_pct ?? s.out_of_sample?.cagr_pct ?? -999);
+    case "mdd": return Number(s.full?.max_drawdown_pct ?? -999);
+    case "calmar": return Number(s.full?.calmar ?? -999);
+    case "turnover": return Number(s.full?.ann_turnover_pct ?? 99999);
+    case "ret2022": return Number(p.ret_2022_pct ?? -999);
+    case "rob": return Number(p.rob_score ?? s.robustness_score ?? -999);
+    case "mc_p5": return Number(p.rob_mc_p5 ?? -999);
+    case "edge_p": return p.rob_edge_p !== null && p.rob_edge_p !== undefined ? Number(p.rob_edge_p) : 99;
+    case "plateau": return Number(p.rob_plateau_pct ?? -999);
+    case "delay": return Number(p.rob_delay_ret ?? -999);
+    case "score": return Number(s.score ?? 0);
+    default: return Number(s.full?.sharpe ?? -999);
+  }
+}
 
-  let rows = [...strategies];
+function _getFilteredLabStrategies(strategies) {
+  const profiles = STATE.qpScreener?.strategy_profiles || {};
+  const q = ($("qp-search-input")?.value || "").trim().toLowerCase();
+  const bFilter = $("lab-branch-filter")?.value || "all";
+  const tFilter = $("lab-tier-filter")?.value || "all";
+  const sFilter = $("lab-status-filter")?.value || "all";
+  const mFilter = $("qp-market-filter")?.value || "all";
+  const rbFilter = $("qp-rebal-filter")?.value || "all";
+  const dFilter = $("qp-dir-filter")?.value || "all";
+  const kwFilter = $("qp-keyword-filter")?.value || "all";
+
+  const minSrRaw = $("qp-min-sharpe")?.value;
+  const minOosRaw = $("qp-min-oos")?.value;
+  const maxDdRaw = $("qp-max-dd")?.value;
+  const minRobRaw = $("qp-min-rob")?.value;
+  const minSr = minSrRaw !== "" && minSrRaw !== undefined ? Number(minSrRaw) : null;
+  const minOos = minOosRaw !== "" && minOosRaw !== undefined ? Number(minOosRaw) : null;
+  const maxDd = maxDdRaw !== "" && maxDdRaw !== undefined ? Number(maxDdRaw) : null;
+  const minRob = minRobRaw !== "" && minRobRaw !== undefined ? Number(minRobRaw) : null;
+  const tg = STATE.qpToggles || {};
+
+  let rows = [...(strategies || [])];
   if (bFilter !== "all") rows = rows.filter((s) => s.branch_id === bFilter);
   if (tFilter === "rescued") rows = rows.filter((s) => s.risk_profile?.is_rescued);
   else if (tFilter !== "all") rows = rows.filter((s) => s.risk_profile?.tier_id === tFilter);
-  if (sFilter === "pass") rows = rows.filter((s) => s.passed);
-  if (sFilter === "fail") rows = rows.filter((s) => !s.passed);
+  if (sFilter === "pass" || tg.passOnly) rows = rows.filter((s) => s.passed);
+  if (sFilter === "fail" && !tg.passOnly) rows = rows.filter((s) => !s.passed);
 
-  rows.sort((a, b) => (b.passed - a.passed) || ((b.full.sharpe || 0) - (a.full.sharpe || 0)));
+  rows = rows.filter((s) => {
+    const p = profiles[s.id] || {};
+    if (mFilter !== "all" && !(p.markets || []).includes(mFilter)) return false;
+    if (rbFilter !== "all" && p.rebalance !== rbFilter) return false;
+    if (dFilter !== "all" && p.direction !== dFilter) return false;
+    if (kwFilter !== "all" && !(p.keywords || []).includes(kwFilter)) return false;
+    if (tg.crisis2022 && (p.ret_2022_pct === null || p.ret_2022_pct === undefined || Number(p.ret_2022_pct) < -5.0)) return false;
+    const robVal = p.rob_score ?? s.robustness_score;
+    if (tg.eliteRob && (robVal === null || robVal === undefined || Number(robVal) < 75.0)) return false;
+    if (tg.highOos && Number(s.out_of_sample?.sharpe ?? -99) < 0.70) return false;
+    if (minSr !== null && Number.isFinite(minSr) && Number(s.full?.sharpe ?? -99) < minSr) return false;
+    if (minOos !== null && Number.isFinite(minOos) && Number(s.out_of_sample?.sharpe ?? -99) < minOos) return false;
+    if (maxDd !== null && Number.isFinite(maxDd) && Number(s.full?.max_drawdown_pct ?? -999) < (maxDd > 0 ? -maxDd : maxDd)) return false;
+    if (minRob !== null && Number.isFinite(minRob) && Number(robVal ?? -1) < minRob) return false;
+    if (q) {
+      const hay = [
+        s.id, s.name_en, s.name_th, s.branch_name_th,
+        ...(s.universe || []),
+        ...(p.keywords || []),
+        ...(p.markets || []),
+        p.qp_ref?.id || "",
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
+  const { key, dir } = STATE.qpSort || { key: "sharpe", dir: "desc" };
+  const mult = dir === "asc" ? 1 : -1;
+  rows.sort((a, b) => {
+    const va = _qpVal(a, key);
+    const vb = _qpVal(b, key);
+    if (typeof va === "string" && typeof vb === "string") return va.localeCompare(vb) * mult;
+    if (va !== vb) return (va - vb) * mult;
+    return (b.passed - a.passed) || ((b.full?.sharpe || 0) - (a.full?.sharpe || 0));
+  });
+  return rows;
+}
+
+function _qpSortTh(label, key, isNum = false) {
+  const cur = STATE.qpSort || {};
+  const arrow = cur.key === key ? (cur.dir === "asc" ? " ▲" : " ▼") : "";
+  return `<th class="${isNum ? "num" : ""}" data-qp-sort="${key}" style="cursor:pointer;user-select:none;">${label}${arrow}</th>`;
+}
+
+function _qpRefChip(qpRef) {
+  if (!qpRef || !qpRef.id) return "";
+  return `<a href="${_escHtml(qpRef.url)}" target="_blank" rel="noopener" class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);font-size:9.5px;text-decoration:none;">QP ${_escHtml(qpRef.id)}</a>`;
+}
+
+function renderLabTable(strategies) {
+  const rows = _getFilteredLabStrategies(strategies);
+  const totalCnt = (strategies || []).length;
+  if ($("qp-match-count")) {
+    const pCnt = rows.filter((r) => r.passed).length;
+    $("qp-match-count").textContent = `แสดง ${rows.length} / ${totalCnt} กลยุทธ์ (${pCnt} PASS)`;
+  }
+
+  const mode = STATE.qpViewMode || "overview";
+  const thead = $("lab-table-head");
   const tbody = $("lab-table-body");
+  if (!tbody) return;
+  const profiles = STATE.qpScreener?.strategy_profiles || {};
+
+  if (thead) {
+    if (mode === "is_oos") {
+      thead.innerHTML = `<tr>
+        ${_qpSortTh("กลยุทธ์ & ตลาด", "name")}
+        <th>Rebal / ทิศทาง</th>
+        ${_qpSortTh("IS SR", "is_sharpe", true)}
+        ${_qpSortTh("OOS SR (2020+)", "oos_sharpe", true)}
+        ${_qpSortTh("Full SR", "sharpe", true)}
+        ${_qpSortTh("CAGR%", "cagr", true)}
+        ${_qpSortTh("OOS CAGR%", "oos_cagr", true)}
+        ${_qpSortTh("Max DD%", "mdd", true)}
+        ${_qpSortTh("ปี 2022%", "ret2022", true)}
+        ${_qpSortTh("Calmar", "calmar", true)}
+        ${_qpSortTh("TO%", "turnover", true)}
+        <th>ผล</th>
+        <th></th>
+      </tr>`;
+    } else if (mode === "robustness") {
+      thead.innerHTML = `<tr>
+        ${_qpSortTh("กลยุทธ์ & Quantpedia Tags", "name")}
+        <th>Markets</th>
+        ${_qpSortTh("Rob Score", "rob", true)}
+        ${_qpSortTh("MC P5 CAGR", "mc_p5", true)}
+        ${_qpSortTh("Edge p-val", "edge_p", true)}
+        ${_qpSortTh("Plateau%", "plateau", true)}
+        ${_qpSortTh("T+2 Retain%", "delay", true)}
+        ${_qpSortTh("ปี 2022%", "ret2022", true)}
+        <th>DSR / Gov</th>
+        <th></th>
+      </tr>`;
+    } else {
+      thead.innerHTML = `<tr>
+        ${_qpSortTh("กลยุทธ์ & งานวิจัย", "name")}
+        <th>แขนง</th>
+        <th>โปรไฟล์เสี่ยง/DD</th>
+        ${_qpSortTh("CAGR%", "cagr", true)}
+        ${_qpSortTh("Sharpe", "sharpe", true)}
+        ${_qpSortTh("OOS SR", "oos_sharpe", true)}
+        ${_qpSortTh("Max DD%", "mdd", true)}
+        ${_qpSortTh("Calmar", "calmar", true)}
+        ${_qpSortTh("TO%", "turnover", true)}
+        <th>Firewall &amp; Gov</th>
+        ${_qpSortTh("เกณฑ์", "score", true)}
+        <th>ผลสรุป &amp; สาเหตุ</th>
+        <th></th>
+      </tr>`;
+    }
+    thead.querySelectorAll("th[data-qp-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.qpSort;
+        if (STATE.qpSort.key === k) STATE.qpSort.dir = STATE.qpSort.dir === "desc" ? "asc" : "desc";
+        else STATE.qpSort = { key: k, dir: (k === "name" || k === "edge_p" || k === "turnover") ? "asc" : "desc" };
+        if (STATE.overview) renderLabTable(STATE.overview.strategies);
+      });
+    });
+  }
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:20px;">ไม่พบกลยุทธ์ที่ตรงกับเงื่อนไข Screener — ลองกด "↺ รีเซ็ตตัวกรอง"</td></tr>`;
+    return;
+  }
+
+  const crit = STATE.overview?.criteria || { min_cagr_pct: 6, min_sharpe: 0.7, min_oos_sharpe: 0.55, max_drawdown_pct: -25 };
   tbody.innerHTML = rows.map((s) => {
+    const p = profiles[s.id] || {};
+    const rp = s.risk_profile || {};
+    const qpChip = _qpRefChip(p.qp_ref);
+    const r22 = p.ret_2022_pct;
+    const r22Html = (r22 !== null && r22 !== undefined)
+      ? `<span class="${Number(r22) >= 0 ? "text-emerald" : (Number(r22) >= -5 ? "text-amber" : "text-rose")}">${fmtSigned(r22, 1, "%")}</span>`
+      : "-";
+
+    if (mode === "is_oos") {
+      return `<tr>
+        <td>
+          <strong>${_escHtml(s.name_en)}</strong> ${qpChip}
+          <div style="font-size:10.5px;color:var(--text-muted);">${(p.markets || []).join(" • ")}</div>
+        </td>
+        <td><span class="badge badge-branch">${_escHtml(p.rebalance || "-")}</span> <span style="font-size:10px;color:${p.direction === "Long/Short" ? "#fb923c" : "#94a3b8"};">${_escHtml(p.direction || "Long-Only")}</span></td>
+        <td class="num">${fmtNum(p.is_sharpe, 2)}</td>
+        <td class="num ${s.out_of_sample.sharpe >= crit.min_oos_sharpe ? "text-emerald" : "text-rose"}"><strong>${fmtNum(s.out_of_sample.sharpe, 2)}</strong></td>
+        <td class="num ${s.full.sharpe >= crit.min_sharpe ? "text-cyan" : ""}">${fmtNum(s.full.sharpe, 2)}</td>
+        <td class="num ${s.full.cagr_pct >= crit.min_cagr_pct ? "text-emerald" : ""}">${fmtNum(s.full.cagr_pct, 2, "%")}</td>
+        <td class="num">${fmtNum(p.oos_cagr_pct ?? s.out_of_sample?.cagr_pct, 2, "%")}</td>
+        <td class="num ${s.full.max_drawdown_pct >= crit.max_drawdown_pct ? "text-emerald" : "text-rose"}">${fmtNum(s.full.max_drawdown_pct, 1, "%")}</td>
+        <td class="num">${r22Html}</td>
+        <td class="num">${fmtNum(s.full.calmar, 2)}</td>
+        <td class="num">${fmtNum(s.full.ann_turnover_pct, 0, "%")}</td>
+        <td><span class="badge ${s.passed ? "badge-pass" : "badge-fail"}">${s.passed ? `PASS ${s.grade}` : `FAIL ${s.score}/5`}</span></td>
+        <td><button class="btn btn-outline btn-xs" onclick="openStrategyModal('${s.id}')">เจาะลึก</button></td>
+      </tr>`;
+    }
+
+    if (mode === "robustness") {
+      const kws = (p.keywords || []).filter((k) => !k.startsWith("QP ")).slice(0, 4).map((k) => `<span class="badge badge-branch" style="font-size:9.5px;padding:1px 5px;">${_escHtml(k)}</span>`).join(" ");
+      return `<tr>
+        <td>
+          <strong>${_escHtml(s.name_en)}</strong> ${qpChip}
+          <div style="margin-top:3px;display:flex;gap:3px;flex-wrap:wrap;">${kws}</div>
+        </td>
+        <td style="font-size:10.5px;color:#cbd5e1;">${(p.markets || []).join(", ")}</td>
+        <td class="num">${robBadgeHtml(p.rob_score ?? s.robustness_score, p.rob_grade ?? s.robustness_grade, s.has_param_perturbation)}</td>
+        <td class="num ${Number(p.rob_mc_p5 ?? -99) > 0 ? "text-emerald" : "text-amber"}">${p.rob_mc_p5 !== null && p.rob_mc_p5 !== undefined ? fmtNum(p.rob_mc_p5, 1, "%") : "-"}</td>
+        <td class="num ${p.rob_edge_p !== null && p.rob_edge_p <= 0.10 ? "text-emerald" : ""}">${p.rob_edge_p !== null && p.rob_edge_p !== undefined ? fmtNum(p.rob_edge_p, 3) : "-"}</td>
+        <td class="num">${p.rob_plateau_pct !== null && p.rob_plateau_pct !== undefined ? fmtNum(p.rob_plateau_pct, 0, "%") : "-"}</td>
+        <td class="num">${p.rob_delay_ret !== null && p.rob_delay_ret !== undefined ? fmtNum(p.rob_delay_ret, 0, "%") : "-"}</td>
+        <td class="num">${r22Html}</td>
+        <td><div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${dsrBadgeHtml(s.dsr)}${govPillHtml(s.decay_tier)}</div></td>
+        <td><button class="btn btn-outline btn-xs" onclick="openStrategyModal('${s.id}')">เจาะลึก</button></td>
+      </tr>`;
+    }
+
     const dots = (s.evaluation.checks || []).map((c) =>
       `<span class="chk-dot ${c.passed ? "ok" : "no"}" title="${c.label}: ${c.actual} (เกณฑ์ ${c.op} ${c.threshold})"></span>`
     ).join("");
-
     const reasons = (s.evaluation.failure_reasons_th || []);
-    const rp = s.risk_profile || {};
     const reasonHtml = s.passed
       ? `<span class="badge badge-pass">✓ PASS (${s.grade})</span>`
       : `<span class="badge badge-fail">✕ FAIL (${s.score}/5)</span> ${rescueBadgeHtml(rp)}<div class="fail-reason-text">${reasons[0] || ""}</div>`;
@@ -741,15 +963,15 @@ function renderLabTable(strategies) {
     return `
       <tr>
         <td>
-          <strong>${s.name_en}</strong> ${aiBadgeHtml(s.id)} ${lsBadgeHtml(s.is_bidirectional)}
+          <strong>${s.name_en}</strong> ${aiBadgeHtml(s.id)} ${lsBadgeHtml(s.is_bidirectional)} ${qpChip}
           <div style="font-size:11.5px;color:var(--text-muted);">${s.name_th}</div>
         </td>
         <td><span class="badge badge-branch">${s.branch_name_th.split("(")[0].trim()}</span></td>
         <td>${riskTierBadgeHtml(rp)}<div style="font-size:10.5px;color:var(--text-dim);margin-top:2px;">Vol ${fmtNum(s.full.ann_vol_pct, 1, "%")}</div></td>
-        <td class="num ${s.full.cagr_pct >= STATE.overview.criteria.min_cagr_pct ? "text-emerald" : ""}">${fmtNum(s.full.cagr_pct, 2, "%")}</td>
-        <td class="num ${s.full.sharpe >= STATE.overview.criteria.min_sharpe ? "text-cyan" : ""}">${fmtNum(s.full.sharpe, 2)}</td>
-        <td class="num ${s.out_of_sample.sharpe >= STATE.overview.criteria.min_oos_sharpe ? "text-emerald" : "text-rose"}">${fmtNum(s.out_of_sample.sharpe, 2)}</td>
-        <td class="num ${s.full.max_drawdown_pct >= STATE.overview.criteria.max_drawdown_pct ? "text-emerald" : "text-rose"}">${fmtNum(s.full.max_drawdown_pct, 2, "%")}</td>
+        <td class="num ${s.full.cagr_pct >= crit.min_cagr_pct ? "text-emerald" : ""}">${fmtNum(s.full.cagr_pct, 2, "%")}</td>
+        <td class="num ${s.full.sharpe >= crit.min_sharpe ? "text-cyan" : ""}">${fmtNum(s.full.sharpe, 2)}</td>
+        <td class="num ${s.out_of_sample.sharpe >= crit.min_oos_sharpe ? "text-emerald" : "text-rose"}">${fmtNum(s.out_of_sample.sharpe, 2)}</td>
+        <td class="num ${s.full.max_drawdown_pct >= crit.max_drawdown_pct ? "text-emerald" : "text-rose"}">${fmtNum(s.full.max_drawdown_pct, 2, "%")}</td>
         <td class="num">${fmtNum(s.full.calmar, 2)}</td>
         <td class="num">${fmtNum(s.full.ann_turnover_pct, 0, "%")}</td>
         <td>
@@ -4440,6 +4662,7 @@ async function _loadFactoryReportsQueued() {
       loadSavedPapers(),
       loadCatalogPapers(),
       loadExternalGauntlet(),
+      loadQuantpediaScreener(),
       loadSourcesOverview(),
       loadGovernanceSummary(),
       loadAlphaRegenOverview(),
@@ -13035,4 +13258,214 @@ $("qf-ito-strategy")?.addEventListener("change", async () => {
   } catch (err) {
     showToast(`คำนวณ Itô Curve ไม่สำเร็จ: ${err.message}`);
   }
+});
+
+// ===========================================================================
+// Quantpedia-Style Screener Controls & Empirical Anomaly Lab
+// ===========================================================================
+async function loadQuantpediaScreener() {
+  try {
+    const rep = await apiFetch("/api/quantpedia/screener");
+    STATE.qpScreener = rep;
+    const mkSel = $("qp-market-filter");
+    if (mkSel && (rep.available_markets || []).length) {
+      const prev = mkSel.value || "all";
+      mkSel.innerHTML = `<option value="all">ตลาด: ทั้งหมด (All Markets)</option>` +
+        rep.available_markets.map((m) => `<option value="${_escHtml(m)}">${_escHtml(m)}</option>`).join("");
+      mkSel.value = prev;
+    }
+    const kwSel = $("qp-keyword-filter");
+    if (kwSel && (rep.available_keywords || []).length) {
+      const prev = kwSel.value || "all";
+      kwSel.innerHTML = `<option value="all">Anomaly / Tag: ทั้งหมด</option>` +
+        rep.available_keywords.map((k) => `<option value="${_escHtml(k)}">${_escHtml(k)}</option>`).join("");
+      kwSel.value = prev;
+    }
+    if (STATE.overview) renderLabTable(STATE.overview.strategies);
+    renderQuantpediaAuditPanel(rep);
+  } catch (_) {}
+}
+
+function renderQuantpediaAuditPanel(rep) {
+  if (!rep) return;
+
+  // Block A: 10-Strategy Gauntlet
+  const gBody = $("qp-gauntlet-body");
+  if (gBody) {
+    const stBadge = (st) => {
+      if (st === "PROMOTED") return `<span class="ext-status-promoted">✓ PROMOTED</span>`;
+      if (st === "BORDERLINE") return `<span class="ext-status-watch">⚠ BORDERLINE</span>`;
+      return `<span class="ext-status-rejected">✕ REJECTED</span>`;
+    };
+    gBody.innerHTML = (rep.qp_benchmark_gauntlet || []).map((r) => `
+      <tr>
+        <td><a href="${_escHtml(r.url)}" target="_blank" rel="noopener" style="color:#7dd3fc;font-weight:700;text-decoration:none;">${_escHtml(r.qp_id)}</a></td>
+        <td>
+          <strong>${_escHtml(r.title)}</strong>
+          ${r.strategy_id ? ` <button type="button" class="btn btn-outline btn-xs" style="margin-left:4px;padding:1px 6px;font-size:9.5px;" onclick="openStrategyModal('${_escHtml(r.strategy_id)}')">เปิด Modal</button>` : ""}
+        </td>
+        <td class="num">${fmtNum(r.paper_cagr_pct, 2, "%")} / ${r.paper_sharpe !== null && r.paper_sharpe !== undefined ? fmtNum(r.paper_sharpe, 2) : "-"}</td>
+        <td class="num ${r.passed ? "text-emerald" : ""}"><strong>${fmtNum(r.cagr_pct, 2, "%")}</strong> / ${fmtNum(r.oos_cagr_pct, 2, "%")}</td>
+        <td class="num ${r.sharpe >= 0.7 ? "text-cyan" : "text-rose"}"><strong>${fmtNum(r.sharpe, 2)}</strong> / ${fmtNum(r.oos_sharpe, 2)}</td>
+        <td class="num">${fmtNum(r.mdd_pct, 1, "%")} / <span class="${Number(r.ret_2022_pct) >= -5 ? "text-emerald" : "text-rose"}">${fmtSigned(r.ret_2022_pct, 1, "%")}</span></td>
+        <td class="num">${fmtNum(r.turnover_pct, 0, "%")}</td>
+        <td>${stBadge(r.status)}</td>
+        <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.verdict_th || "")}</td>
+      </tr>
+    `).join("");
+  }
+
+  // Block B Left: #0701 Crypto Rebalancing Premium Simulator
+  const sh = rep.shannon_crypto_audit || {};
+  if (sh.available && $("qp-shannon-meta")) {
+    $("qp-shannon-meta").textContent = `Binance ${(sh.coins || []).join(" / ")} (${sh.start_date} → ${sh.end_date}) • ทดลองรอบรีบาลานซ์สดบน Cloud Pure-Python`;
+  }
+  if (sh.default_sim) renderShannonSimResult(sh.default_sim);
+
+  // Block B Right: #0661 Overnight vs Intraday Radar
+  const ov = rep.overnight_intraday_audit || {};
+  if (ov.source_note_th && $("qp-overnight-note")) $("qp-overnight-note").textContent = ov.source_note_th;
+  if ($("qp-overnight-body")) {
+    const domBadge = (d) => {
+      if (d === "OVERNIGHT") return `<span class="ext-status-promoted">🌙 OVERNIGHT</span>`;
+      if (d === "INTRADAY") return `<span class="ext-status-watch">☀️ INTRADAY</span>`;
+      return `<span class="badge badge-branch">NEUTRAL</span>`;
+    };
+    $("qp-overnight-body").innerHTML = (ov.rows || []).map((r) => `
+      <tr>
+        <td><strong>${_escHtml(r.symbol)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(r.label_th)}</div></td>
+        <td class="num"><span class="${r.overnight_cagr_pct > 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.overnight_cagr_pct, 2, "%")}</strong></span> / ${fmtSigned(r.overnight_sharpe, 2)}</td>
+        <td class="num"><span class="${r.intraday_cagr_pct > 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.intraday_cagr_pct, 2, "%")}</strong></span> / ${fmtSigned(r.intraday_sharpe, 2)}</td>
+        <td>${domBadge(r.dominant_session)}</td>
+      </tr>
+    `).join("");
+  }
+  const xc = ov.xau_chart || {};
+  const chXau = getOrCreateChart("chart-qp-xau-ov");
+  if (chXau && (xc.dates || []).length) {
+    chXau.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["XAUUSD Overnight", "XAUUSD Intraday"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: xc.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "XAUUSD Overnight", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 2.2 }, data: xc.overnight_eq },
+        { name: "XAUUSD Intraday", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: xc.intraday_eq },
+      ],
+    }, true);
+    requestAnimationFrame(() => chXau.resize());
+  }
+}
+
+function renderShannonSimResult(res) {
+  if (!res) return;
+  if ($("qp-shannon-kpis")) {
+    const premCls = Number(res.premium_pct) >= 0 ? "text-emerald" : "text-rose";
+    $("qp-shannon-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Rebal CAGR</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtSigned(res.rebal_cagr_pct, 2, "%")}</div><div class="kpi-sub">SR ${fmtNum(res.rebal_sharpe, 2)} • MDD ${fmtNum(res.rebal_mdd_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Buy &amp; Hold CAGR</div><div class="kpi-value" style="font-size:15px;color:#cbd5e1;">${fmtSigned(res.bh_cagr_pct, 2, "%")}</div><div class="kpi-sub">SR ${fmtNum(res.bh_sharpe, 2)} • MDD ${fmtNum(res.bh_mdd_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Rebal Premium</div><div class="kpi-value ${premCls}" style="font-size:15px;">${fmtSigned(res.premium_pct, 2, "%")}</div><div class="kpi-sub">TO ${fmtNum(res.ann_turnover_pct, 0, "%")}/ปี</div></div>
+    `;
+  }
+  if ($("qp-shannon-note")) $("qp-shannon-note").textContent = res.summary_th || "";
+  const cv = res.chart || {};
+  const ch = getOrCreateChart("chart-qp-shannon");
+  if (ch && (cv.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Periodic Rebalance (Shannon)", "Buy & Hold (No Rebal)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Periodic Rebalance (Shannon)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: cv.rebal_eq },
+        { name: "Buy & Hold (No Rebal)", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: cv.bh_eq },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+async function runShannonSimLive() {
+  try {
+    const res = await apiFetch("/api/quantpedia/shannon-sim", {
+      method: "POST",
+      body: JSON.stringify({
+        rebal_weeks: Number($("qp-shannon-freq")?.value || 1),
+        cash_pct: Number($("qp-shannon-cash")?.value || 0),
+        fee_bps: Number($("qp-shannon-fee")?.value || 10),
+      }),
+    });
+    renderShannonSimResult(res);
+  } catch (err) {
+    showToast(`จำลอง Shannon Rebalancing ไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+$("btn-qp-shannon-sim")?.addEventListener("click", runShannonSimLive);
+["qp-shannon-freq", "qp-shannon-cash", "qp-shannon-fee"].forEach((id) => {
+  $(id)?.addEventListener("change", runShannonSimLive);
+});
+
+["qp-search-input", "qp-min-sharpe", "qp-min-oos", "qp-max-dd", "qp-min-rob"].forEach((id) => {
+  $(id)?.addEventListener("input", () => STATE.overview && renderLabTable(STATE.overview.strategies));
+});
+["qp-market-filter", "qp-rebal-filter", "qp-dir-filter", "qp-keyword-filter"].forEach((id) => {
+  $(id)?.addEventListener("change", () => STATE.overview && renderLabTable(STATE.overview.strategies));
+});
+
+document.querySelectorAll(".qp-toggle-chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const k = btn.dataset.qpToggle;
+    if (!k) return;
+    STATE.qpToggles[k] = !STATE.qpToggles[k];
+    btn.classList.toggle("btn-primary", STATE.qpToggles[k]);
+    btn.classList.toggle("btn-outline", !STATE.qpToggles[k]);
+    if (STATE.overview) renderLabTable(STATE.overview.strategies);
+  });
+});
+
+document.querySelectorAll(".qp-view-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    STATE.qpViewMode = btn.dataset.qpView || "overview";
+    document.querySelectorAll(".qp-view-tab").forEach((b) => {
+      const act = b === btn;
+      b.classList.toggle("active", act);
+      b.classList.toggle("btn-primary", act);
+      b.classList.toggle("btn-outline", !act);
+    });
+    if (STATE.overview) renderLabTable(STATE.overview.strategies);
+  });
+});
+
+$("btn-qp-reset")?.addEventListener("click", () => {
+  ["qp-search-input", "qp-min-sharpe", "qp-min-oos", "qp-max-dd", "qp-min-rob"].forEach((id) => {
+    if ($(id)) $(id).value = "";
+  });
+  ["lab-branch-filter", "lab-tier-filter", "lab-status-filter", "qp-market-filter", "qp-rebal-filter", "qp-dir-filter", "qp-keyword-filter"].forEach((id) => {
+    if ($(id)) $(id).value = "all";
+  });
+  STATE.qpToggles = { passOnly: false, crisis2022: false, eliteRob: false, highOos: false };
+  document.querySelectorAll(".qp-toggle-chip").forEach((b) => {
+    b.classList.remove("btn-primary");
+    b.classList.add("btn-outline");
+  });
+  STATE.qpSort = { key: "sharpe", dir: "desc" };
+  if (STATE.overview) renderLabTable(STATE.overview.strategies);
+});
+
+$("btn-qp-send-hrp")?.addEventListener("click", () => {
+  if (!STATE.overview) return;
+  const matched = _getFilteredLabStrategies(STATE.overview.strategies).filter((s) => !s.is_custom && s.passed);
+  if (matched.length < 2) {
+    showToast("ต้องมีกลยุทธ์ PASS อย่างน้อย 2 ตัวในผลกรองเพื่อส่งเข้า HRP Factory");
+    return;
+  }
+  setFactorySelection(matched.map((s) => s.id));
+  document.querySelector('.nav-tab[data-view="factory"]')?.click();
+  setTimeout(() => $("hrp-builder-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  showToast(`ส่ง ${matched.length} กลยุทธ์ที่ผ่านเกณฑ์เข้า HRP Factory แล้ว`);
 });

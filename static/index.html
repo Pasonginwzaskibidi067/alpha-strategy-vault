@@ -231,12 +231,22 @@
         </div>
 
         <div class="panel-card" style="margin-top: 20px;">
-          <div class="panel-header">
+          <div class="panel-header" style="align-items:flex-start;">
             <div>
-              <h3>ตารางเปรียบเทียบผลทดสอบ Python ทุกกลยุทธ์ (Passed &amp; Rejected Diagnostics)</h3>
-              <p class="panel-sub">หักค่าธรรมเนียมซื้อขายและ Slippage 10 bps/side • วัด Sharpe เหนือผลตอบแทนพันธบัตรระยะสั้น SHY • แยกช่วง Out-of-Sample 2020–ปัจจุบัน</p>
+              <h3>🔍 Quantpedia-Style Strategy Screener &amp; Validation Lab</h3>
+              <p class="panel-sub">คัดกรองกลยุทธ์หลายมิติสไตล์ Quantpedia (Markets • Rebalance • Direction • Keywords • IS/OOS • Robustness) • หักค่าคอมฯ 10 bps/side • T+1 ไร้ Look-Ahead</p>
             </div>
-            <div class="filter-pills">
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
+              <span class="badge badge-pass" id="qp-match-count">แสดง 0 / 0 กลยุทธ์</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-qp-reset">↺ รีเซ็ตตัวกรอง</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-qp-send-hrp">🏭 ส่งเข้า HRP Factory →</button>
+            </div>
+          </div>
+
+          <!-- Quantpedia Multi-Filter Screener Bar -->
+          <div id="qp-screener-bar" style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);border-radius:12px;padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px;">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:center;">
+              <input type="text" id="qp-search-input" class="select-input" placeholder="🔎 ค้นหาชื่อ, Ticker, #QP..." style="grid-column:span 2;min-width:180px;" />
               <select id="lab-branch-filter" class="select-input">
                 <option value="all">ทุกแขนง (All Branches)</option>
               </select>
@@ -244,15 +254,57 @@
                 <option value="all">ทุกโปรไฟล์เสี่ยง/DD (All 6 Tiers)</option>
               </select>
               <select id="lab-status-filter" class="select-input">
-                <option value="all">ทั้งหมด (Passed &amp; Failed)</option>
-                <option value="pass">เฉพาะที่ผ่านเกณฑ์ (PASS)</option>
-                <option value="fail">เฉพาะที่ไม่ผ่านเกณฑ์ (FAIL)</option>
+                <option value="all">สถานะ: ทั้งหมด (PASS &amp; FAIL)</option>
+                <option value="pass">เฉพาะผ่านเกณฑ์ (PASS)</option>
+                <option value="fail">เฉพาะไม่ผ่านเกณฑ์ (FAIL)</option>
+              </select>
+              <select id="qp-market-filter" class="select-input">
+                <option value="all">ตลาด: ทั้งหมด (All Markets)</option>
+              </select>
+              <select id="qp-rebal-filter" class="select-input">
+                <option value="all">รอบปรับพอร์ต: ทั้งหมด</option>
+                <option value="Daily">Daily (รายวัน)</option>
+                <option value="Weekly">Weekly (รายสัปดาห์)</option>
+                <option value="Monthly">Monthly (รายเดือน)</option>
+              </select>
+              <select id="qp-dir-filter" class="select-input">
+                <option value="all">ทิศทาง: ทั้งหมด</option>
+                <option value="Long-Only">Long-Only (1.0x)</option>
+                <option value="Long/Short">Long/Short (2 ฝั่ง)</option>
+              </select>
+              <select id="qp-keyword-filter" class="select-input">
+                <option value="all">Anomaly / Tag: ทั้งหมด</option>
               </select>
             </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                <button type="button" class="btn btn-outline btn-xs qp-toggle-chip" data-qp-toggle="passOnly">✅ PASS 5/5</button>
+                <button type="button" class="btn btn-outline btn-xs qp-toggle-chip" data-qp-toggle="crisis2022">🛡️ 2022 ≥ -5%</button>
+                <button type="button" class="btn btn-outline btn-xs qp-toggle-chip" data-qp-toggle="eliteRob">🎲 Rob ≥ 75</button>
+                <button type="button" class="btn btn-outline btn-xs qp-toggle-chip" data-qp-toggle="highOos">🚀 OOS SR ≥ 0.70</button>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--text-muted);">
+                <label style="display:flex;align-items:center;gap:4px;">Min SR <input type="number" id="qp-min-sharpe" step="0.1" placeholder="-" class="select-input" style="width:62px;padding:3px 6px;font-size:11px;" /></label>
+                <label style="display:flex;align-items:center;gap:4px;">Min OOS <input type="number" id="qp-min-oos" step="0.1" placeholder="-" class="select-input" style="width:62px;padding:3px 6px;font-size:11px;" /></label>
+                <label style="display:flex;align-items:center;gap:4px;">MaxDD% <input type="number" id="qp-max-dd" step="1" placeholder="-35" class="select-input" style="width:66px;padding:3px 6px;font-size:11px;" /></label>
+                <label style="display:flex;align-items:center;gap:4px;">Min Rob <input type="number" id="qp-min-rob" step="5" placeholder="-" class="select-input" style="width:62px;padding:3px 6px;font-size:11px;" /></label>
+              </div>
+            </div>
+
+            <!-- 3 Switchable Quantpedia-Style Table View Tabs -->
+            <div id="qp-view-tabs" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:4px;border-top:1px solid rgba(148,163,184,0.12);">
+              <span style="font-size:11px;color:var(--text-dim);margin-right:4px;">มุมมองตาราง:</span>
+              <button type="button" class="btn btn-primary btn-xs qp-view-tab active" data-qp-view="overview">📋 Overview</button>
+              <button type="button" class="btn btn-outline btn-xs qp-view-tab" data-qp-view="is_oos">📈 IS vs OOS Risk &amp; Return (Free)</button>
+              <button type="button" class="btn btn-outline btn-xs qp-view-tab" data-qp-view="robustness">🛡️ Robustness &amp; Quantpedia Profile</button>
+              <span style="margin-left:auto;font-size:10.5px;color:var(--text-dim);">คลิกหัวตารางเพื่อเรียงลำดับ (▲/▼)</span>
+            </div>
           </div>
+
           <div class="table-wrap">
             <table class="data-table" id="lab-table">
-              <thead>
+              <thead id="lab-table-head">
                 <tr>
                   <th>กลยุทธ์ &amp; งานวิจัย</th>
                   <th>แขนง</th>
@@ -271,6 +323,109 @@
               </thead>
               <tbody id="lab-table-body"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- Quantpedia Free Benchmark Gauntlet & Empirical Anomaly Lab -->
+        <div class="panel-card" id="qp-audit-panel" style="margin-top: 18px;">
+          <div class="panel-header" style="align-items:flex-start;">
+            <div>
+              <h2>🌐 Quantpedia Screener Benchmark &amp; Empirical Anomaly Lab (Free Tier)</h2>
+              <p class="panel-sub">คัดกรอง 82 กลยุทธ์ฟรีจาก <a href="https://quantpedia.com/screener?subscription=Free" target="_blank" rel="noopener" style="color:#38bdf8;">quantpedia.com/screener</a> • ทดสอบจริงใน Python (T+1 ไร้ Look-Ahead, 10 bps/side) เทียบผลอ้างอิงในเปเปอร์ + ห้องทดลอง Shannon's Demon &amp; Overnight Anomaly</p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="openStrategyModal('qp_shannon_rebal_premium')">เปิด #0701 Shannon Rebal (A) →</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('qp_bab_low_beta_stocks')">เปิด #0077 BAB Low-Beta (B+) →</button>
+            </div>
+          </div>
+
+          <!-- Block A: 10-Strategy Gauntlet -->
+          <div style="margin-bottom:14px;">
+            <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:6px;">📊 Quantpedia Free 10-Strategy Gauntlet (เปเปอร์ vs AlphaVault Strict Causal 2012–2026)</div>
+            <div class="table-wrap">
+              <table class="data-table" id="qp-gauntlet-table">
+                <thead>
+                  <tr>
+                    <th>QP ID</th>
+                    <th>กลยุทธ์ (Source Paper)</th>
+                    <th class="num">เปเปอร์ CAGR / SR</th>
+                    <th class="num">Python CAGR / OOS</th>
+                    <th class="num">Sharpe / OOS SR</th>
+                    <th class="num">MaxDD / 2022</th>
+                    <th class="num">TO%</th>
+                    <th>สถานะ</th>
+                    <th>สรุปผลการพิสูจน์</th>
+                  </tr>
+                </thead>
+                <tbody id="qp-gauntlet-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Block B: 2-Column Live Anomaly Labs -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;">
+            <!-- Left: #0701 Crypto Rebalancing Premium Simulator -->
+            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(56,189,248,0.22);border-radius:12px;padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;color:#7dd3fc;">⚡ Quantpedia #0701: Crypto Rebalancing Premium (Shannon's Demon)</div>
+                  <div style="font-size:10.5px;color:var(--text-muted);" id="qp-shannon-meta">Binance BTC / ETH / SOL / BNB (2021–2026) • ทดลองรอบรีบาลานซ์สดบน Cloud Pure-Python</div>
+                </div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;font-size:11px;">
+                <label style="display:flex;align-items:center;gap:4px;color:var(--text-muted);">รอบปรับพอร์ต
+                  <select id="qp-shannon-freq" class="select-input" style="padding:3px 6px;font-size:11px;">
+                    <option value="1" selected>1 สัปดาห์ (Weekly)</option>
+                    <option value="2">2 สัปดาห์ (Bi-Weekly)</option>
+                    <option value="4">4 สัปดาห์ (Monthly)</option>
+                    <option value="12">12 สัปดาห์ (Quarterly)</option>
+                  </select>
+                </label>
+                <label style="display:flex;align-items:center;gap:4px;color:var(--text-muted);">เงินสดกันชน
+                  <select id="qp-shannon-cash" class="select-input" style="padding:3px 6px;font-size:11px;">
+                    <option value="0" selected>0%</option>
+                    <option value="15">15%</option>
+                    <option value="30">30%</option>
+                    <option value="50">50%</option>
+                  </select>
+                </label>
+                <label style="display:flex;align-items:center;gap:4px;color:var(--text-muted);">ค่าคอมฯ
+                  <select id="qp-shannon-fee" class="select-input" style="padding:3px 6px;font-size:11px;">
+                    <option value="0">0 bps</option>
+                    <option value="10" selected>10 bps</option>
+                    <option value="20">20 bps</option>
+                    <option value="30">30 bps</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-qp-shannon-sim">▶ จำลองสด</button>
+              </div>
+              <div id="qp-shannon-kpis" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;"></div>
+              <div id="qp-shannon-note" style="font-size:10.5px;color:#cbd5e1;margin-bottom:6px;line-height:1.45;"></div>
+              <div id="chart-qp-shannon" class="echarts-box" style="height:230px;"></div>
+            </div>
+
+            <!-- Right: #0661 Overnight vs Intraday Session Anomaly Radar -->
+            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(234,179,8,0.22);border-radius:12px;padding:12px;">
+              <div style="margin-bottom:8px;">
+                <div style="font-size:12.5px;font-weight:700;color:#fde047;">🌙 Quantpedia #0661: Overnight vs Intraday Anomaly Radar</div>
+                <div style="font-size:10.5px;color:var(--text-muted);" id="qp-overnight-note">เปรียบเทียบผลตอบแทนช่วงข้ามคืน (Open/Prev Close) vs ในวัน (Close/Open) จากแท่ง 18 ปีจริง</div>
+              </div>
+              <div class="table-wrap" style="margin-bottom:8px;">
+                <table class="data-table" id="qp-overnight-table" style="font-size:11px;">
+                  <thead>
+                    <tr>
+                      <th>สินทรัพย์</th>
+                      <th class="num">Overnight CAGR / SR</th>
+                      <th class="num">Intraday CAGR / SR</th>
+                      <th>เซสชันเด่น</th>
+                    </tr>
+                  </thead>
+                  <tbody id="qp-overnight-body"></tbody>
+                </table>
+              </div>
+              <div style="font-size:10.5px;color:#cbd5e1;margin-bottom:4px;">📈 กราฟเปรียบเทียบทองคำ (XAUUSD) สะสม 18 ปี — Overnight (ทองคำเซสชันนอกสหรัฐฯ) vs Intraday (ฐาน = 100)</div>
+              <div id="chart-qp-xau-ov" class="echarts-box" style="height:190px;"></div>
+            </div>
           </div>
         </div>
 
