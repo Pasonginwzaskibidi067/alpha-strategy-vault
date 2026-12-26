@@ -48,6 +48,7 @@ from data_loader import get_data_info, get_live_usdthb_rate, get_prices
 from metrics import classify_risk_profile, compute_period_metrics, downsample_series, sanitize_json
 import all_weather
 import alpha_regen
+import ai_trading_desk
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -110,6 +111,7 @@ _BLENDER_CACHE: dict[str, Any] = {}
 _FACTOR_LAB_CACHE: dict[str, Any] = {}
 _INTRADAY_CACHE: dict[str, Any] = {}
 _SURV_DIGEST_CACHE: dict[str, Any] = {}
+_AI_DESK_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -143,6 +145,7 @@ def _invalidate_report_caches() -> None:
     _FACTOR_LAB_CACHE.clear()
     _INTRADAY_CACHE.clear()
     _SURV_DIGEST_CACHE.clear()
+    _AI_DESK_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1820,6 +1823,62 @@ class IntradayFundingHandler(BaseAPIHandler):
         force = self.get_argument("refresh", "0") == "1"
         loop = asyncio.get_running_loop()
         self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_intraday_sync(force=force)))
+
+
+def _ensure_ai_desk_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _AI_DESK_CACHE:
+        return _AI_DESK_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("ai_trading_desk.json")
+        if snap and snap.get("assets"):
+            _AI_DESK_CACHE["default"] = snap
+            return snap
+        disk = ai_trading_desk.load_cached_ai_desk()
+        if disk is not None:
+            _AI_DESK_CACHE["default"] = disk
+            return disk
+    rep = ai_trading_desk.build_ai_trading_desk_snapshot(prices=get_prices(), live_binance=True)
+    _AI_DESK_CACHE["default"] = rep
+    return rep
+
+
+class AiTradingDeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_ai_desk_sync(force=force)))
+
+
+class AiTradingDeskReplayHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            desk = _ensure_ai_desk_sync(force=False)
+            sym = str(body.get("symbol") or "BTCUSD").upper()
+            asset = (desk.get("assets") or {}).get(sym)
+            if not asset:
+                raise ValueError(f"Asset '{sym}' not found")
+            fv = ((asset.get("committee") or {}).get("final_verdict")) or {}
+            return cockpit_pure.simulate_kronos_forecast_replay_pure(
+                symbol=sym,
+                last_price=float(asset.get("last_price") or 1.0),
+                recent_daily_rets=asset.get("recent_daily_rets") or [],
+                vol_scale=max(0.70, min(1.60, float(asset.get("vol_ratio") or 1.0))),
+                horizon_days=int(body.get("horizon_days") or 20),
+                side=str(body.get("side") or fv.get("pref_side") or "LONG"),
+                entry_px=body.get("entry_px"),
+                stop_px=body.get("stop_px"),
+                t1_px=body.get("t1_px"),
+                t2_px=body.get("t2_px"),
+                n_paths=int(body.get("n_paths") or 1000),
+            )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
 
 
 class SurvivorshipDigestHandler(BaseAPIHandler):
@@ -3839,6 +3898,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/factor-lab", FactorLabHandler),
             (r"/api/cockpit/intraday-funding", IntradayFundingHandler),
             (r"/api/cockpit/survivorship-digest", SurvivorshipDigestHandler),
+            (r"/api/cockpit/ai-desk", AiTradingDeskHandler),
+            (r"/api/cockpit/ai-desk/replay", AiTradingDeskReplayHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

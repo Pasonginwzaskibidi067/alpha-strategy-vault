@@ -10,6 +10,7 @@ import pandas as pd
 
 import all_weather
 import alpha_regen
+import ai_trading_desk
 import app as web_app
 import clenow_adaptive
 import crisis_and_thai_lab
@@ -397,6 +398,9 @@ def build_all_snapshots() -> dict[str, Any]:
         sources=sources_snap,
     )
     _write_json(SNAP_DIR / "survivorship_digest.json", sd_snap)
+    print("[Snapshot] Building System 12 AI Trading Desk snapshot (SMC + 4-Agent Committee + Forecast + Order Flow)...")
+    desk_snap = ai_trading_desk.build_ai_trading_desk_snapshot(prices=all_prices, live_binance=True)
+    _write_json(SNAP_DIR / "ai_trading_desk.json", desk_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">11 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">12 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
@@ -3332,6 +3332,7 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-factor-panel">🧬 9. Cross-Sectional Factor Lab</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-intraday-panel">⚡ 10. Intraday 1H &amp; Crypto Funding</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">🛡️ 11. Survivorship Stress &amp; Digest</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-aidesk-panel">🤖 12. AI Trading Desk</button>
           </div>
         </div>
 
@@ -3883,6 +3884,110 @@
               </div>
               <div id="ck-digest-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
               <pre id="ck-digest-preview" style="white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.55;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.22);border-radius:10px;padding:12px;max-height:310px;overflow:auto;color:#e2e8f0;margin:0;"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- System 12: AI Trading Desk (5-in-1 from @wavaai.feeds 16-Repo Stack) -->
+        <div class="panel-card cockpit-card" id="cockpit-aidesk-panel" style="margin-top:18px;border-color:rgba(168,85,247,0.42);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:6px;">
+                <span class="badge badge-ai">SYSTEM 12 • AI TRADING DESK</span>
+                <span class="badge badge-pass" id="aidesk-status-badge">@wavaai.feeds 5-in-1</span>
+              </div>
+              <h3>🤖 AI Trading Desk — 4-Agent Committee, SMC Structure, 1,000-Path Forecast &amp; Live Order Flow</h3>
+              <p class="panel-sub">คัดเฉพาะ 5 ความสามารถที่ AlphaVault ยังไม่มีจาก 16 GitHub repos (@wavaai.feeds): <strong>(1) 4-Agent Debate + Vol Size</strong>, <strong>(2) ICT SMC (BOS/CHoCH, FVG, OB, Sweeps)</strong>, <strong>(3) 0–100 AI Setup Scorer</strong>, <strong>(4) 1,000-Path Forecast &amp; Pre-Trade Replay</strong> และ <strong>(5) Live Binance Order Book Walls, Taker Delta &amp; OI</strong></p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-aidesk-refresh">🔄 รีเฟรช Order Flow สด</button>
+            </div>
+          </div>
+
+          <div id="aidesk-scanner-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:14px;"></div>
+
+          <div class="inline-actions" id="aidesk-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <button type="button" class="topic-chip active" data-adtab="committee">🏛️ 4-Agent Desk &amp; SMC Structure</button>
+            <button type="button" class="topic-chip" data-adtab="forecast">🔮 1,000-Path Forecast &amp; Pre-Trade Replay</button>
+            <button type="button" class="topic-chip" data-adtab="orderflow">🌊 Live Binance Order Flow &amp; Walls</button>
+          </div>
+
+          <!-- Sub-Tab 1: 4-Agent Committee & SMC Candlestick Chart -->
+          <div id="aidesk-pane-committee">
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4 id="aidesk-smc-title">📊 Candlestick + ICT Smart Money Concepts (Causal)</h4>
+                  <span class="gate-summary-chip" id="aidesk-smc-bias">-</span>
+                </div>
+                <div id="chart-aidesk-smc" class="echarts-box" style="height:340px;"></div>
+                <div class="table-wrap" style="max-height:200px;overflow:auto;margin-top:10px;">
+                  <table class="data-table compact" id="aidesk-smc-table"></table>
+                </div>
+              </div>
+              <div class="subcard" id="aidesk-committee-box"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: 1,000-Path Price Forecast & Pre-Trade Replay -->
+          <div id="aidesk-pane-forecast" class="hidden">
+            <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px;">
+              <label class="field-box"><span>ฝั่ง (Side)</span>
+                <select id="ad-rp-side" class="select-input">
+                  <option value="LONG">LONG</option>
+                  <option value="SHORT">SHORT</option>
+                </select>
+              </label>
+              <label class="field-box"><span>Horizon (วัน)</span>
+                <select id="ad-rp-horizon" class="select-input">
+                  <option value="5">5 วัน</option>
+                  <option value="10">10 วัน</option>
+                  <option value="20" selected>20 วัน</option>
+                  <option value="30">30 วัน</option>
+                  <option value="45">45 วัน</option>
+                </select>
+              </label>
+              <label class="field-box"><span>Entry</span><input type="number" id="ad-rp-entry" step="any" /></label>
+              <label class="field-box"><span>Stop Loss</span><input type="number" id="ad-rp-stop" step="any" /></label>
+              <label class="field-box"><span>Target 1 (50%)</span><input type="number" id="ad-rp-t1" step="any" /></label>
+              <label class="field-box"><span>Target 2 (Runner)</span><input type="number" id="ad-rp-t2" step="any" /></label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-ad-replay-run" style="width:100%;">🔮 จำลอง 1,000 เส้นทาง</button>
+              </div>
+            </div>
+            <div class="kpi-grid" id="aidesk-forecast-kpis" style="margin-bottom:10px;"></div>
+            <div class="regen-rec-banner" id="aidesk-forecast-note" style="margin-bottom:10px;">-</div>
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4 id="aidesk-forecast-title">🔮 1,000-Path Forecast Fan (P10 / P25 / P50 / P75 / P90 + Entry/SL/T1/T2)</h4>
+                <span class="gate-summary-chip" id="aidesk-forecast-verdict">-</span>
+              </div>
+              <div id="chart-aidesk-forecast" class="echarts-box" style="height:310px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: Live Binance Order Flow & Liquidity Walls -->
+          <div id="aidesk-pane-orderflow" class="hidden">
+            <div class="inline-actions" id="aidesk-of-chips" style="gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
+            <div class="kpi-grid" id="aidesk-of-kpis" style="margin-bottom:12px;"></div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🧱 Order Book Liquidity Depth &amp; Top Walls (USD K)</h4>
+                  <span class="gate-summary-chip" id="aidesk-of-src">-</span>
+                </div>
+                <div id="chart-aidesk-depth" class="echarts-box" style="height:240px;"></div>
+                <div class="table-wrap" style="max-height:200px;overflow:auto;margin-top:8px;">
+                  <table class="data-table compact" id="aidesk-walls-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>⚡ 48h Taker Buy/Sell Delta &amp; CVD ($M)</h4>
+                  <span class="gate-summary-chip" id="aidesk-of-verdict">-</span>
+                </div>
+                <div id="chart-aidesk-cvd" class="echarts-box" style="height:300px;"></div>
+              </div>
             </div>
           </div>
         </div>

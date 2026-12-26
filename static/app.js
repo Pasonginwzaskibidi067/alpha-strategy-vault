@@ -27,6 +27,10 @@ const STATE = {
   cadenceChartMode: "nav",
   cadenceInspectFreq: "1Y",
   cadenceSubTab: "overview",
+  cockpitAiDesk: null,
+  aiDeskSymbol: "BTCUSD",
+  aiDeskSubTab: "committee",
+  aiDeskOfSym: "BTCUSDT",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -13285,6 +13289,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitFactorLab(),
     loadCockpitIntradayFunding(),
     loadCockpitSurvivorshipDigest(),
+    loadCockpitAiDesk(),
   ]);
   resizeVisibleCharts();
 }
@@ -14960,6 +14965,387 @@ $("btn-digest-send")?.addEventListener("click", async () => {
     showToast(`ส่ง Digest ไม่สำเร็จ: ${err.message}`);
   }
 });
+
+// ===========================================================================
+// System 12: AI Trading Desk (5-in-1 from @wavaai.feeds 16-Repo Stack)
+// ===========================================================================
+async function loadCockpitAiDesk(force = false) {
+  try {
+    const rep = await apiFetch(force ? "/api/cockpit/ai-desk?refresh=1" : "/api/cockpit/ai-desk");
+    STATE.cockpitAiDesk = rep;
+    renderCockpitAiDesk(rep);
+  } catch (err) {
+    if ($("aidesk-status-badge")) $("aidesk-status-badge").textContent = "ERROR";
+  }
+}
+
+function _syncAiDeskSubTabs() {
+  const tab = STATE.aiDeskSubTab || "committee";
+  document.querySelectorAll("#aidesk-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.adtab === tab);
+  });
+  $("aidesk-pane-committee")?.classList.toggle("hidden", tab !== "committee");
+  $("aidesk-pane-forecast")?.classList.toggle("hidden", tab !== "forecast");
+  $("aidesk-pane-orderflow")?.classList.toggle("hidden", tab !== "orderflow");
+}
+
+function _adActionBadge(act) {
+  if (act === "LONG") return `<span class="badge badge-pass" style="font-size:10px;">LONG</span>`;
+  if (act === "SHORT") return `<span class="badge badge-fail" style="font-size:10px;">SHORT</span>`;
+  return `<span class="badge badge-rescue" style="font-size:10px;">WAIT</span>`;
+}
+
+function renderCockpitAiDesk(rep) {
+  if (!rep || !rep.assets) return;
+  const order = rep.asset_order || Object.keys(rep.assets);
+  if (!rep.assets[STATE.aiDeskSymbol] && order.length) STATE.aiDeskSymbol = order[0];
+  if ($("aidesk-status-badge")) {
+    const liveOf = Object.values(rep.order_flow || {}).filter((x) => x.status === "LIVE").length;
+    $("aidesk-status-badge").textContent = `OHLC ${rep.as_of_date || "-"} • ${liveOf}/${(rep.order_flow_symbols || []).length} OrderFlow LIVE`;
+  }
+
+  if ($("aidesk-scanner-cards")) {
+    $("aidesk-scanner-cards").innerHTML = order.map((sym) => {
+      const a = rep.assets[sym];
+      const fv = a?.committee?.final_verdict || {};
+      const sel = sym === STATE.aiDeskSymbol;
+      const chgCls = (a.chg_1d_pct ?? 0) >= 0 ? "text-emerald" : "text-rose";
+      return `
+        <button type="button" class="kpi-card ad-scan-card" data-adsym="${_escHtml(sym)}" style="text-align:left;cursor:pointer;padding:9px 11px;border-color:${sel ? "rgba(168,85,247,0.85)" : "var(--border)"};background:${sel ? "rgba(168,85,247,0.14)" : ""};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <strong style="font-size:12.5px;color:#f8fafc;">${_escHtml(sym)}</strong>
+            ${_adActionBadge(fv.action)}
+          </div>
+          <div style="font-family:var(--font-mono);font-size:14.5px;font-weight:700;margin:4px 0 2px;color:#e2e8f0;">
+            ${Number(a.last_price).toLocaleString(undefined, { maximumFractionDigits: a.decimals ?? 2 })}
+            <span class="${chgCls}" style="font-size:10.5px;">${fmtSigned(a.chg_1d_pct, 2, "%")}</span>
+          </div>
+          <div style="font-size:10.5px;color:var(--text-muted);">
+            Score <strong class="text-cyan">${fv.setup_score ?? "-"}/100</strong> • SMC ${a.smc?.bias || "-"} • ${fmtNum(a.size_mult, 2, "x")}
+          </div>
+        </button>
+      `;
+    }).join("");
+    $("aidesk-scanner-cards").querySelectorAll(".ad-scan-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        STATE.aiDeskSymbol = card.dataset.adsym;
+        renderCockpitAiDesk(STATE.cockpitAiDesk);
+      });
+    });
+  }
+
+  const asset = rep.assets[STATE.aiDeskSymbol];
+  if (asset) {
+    renderAiDeskCommitteeAndSmc(asset);
+    _fillAiDeskReplayInputs(asset);
+    renderAiDeskForecast(asset.default_replay, asset);
+  }
+  const ofSyms = rep.order_flow_symbols || Object.keys(rep.order_flow || {});
+  if (ofSyms.length) {
+    if (!ofSyms.includes(STATE.aiDeskOfSym)) STATE.aiDeskOfSym = ofSyms[0];
+    renderAiDeskOrderFlow(STATE.aiDeskOfSym);
+  }
+  _syncAiDeskSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderAiDeskCommitteeAndSmc(asset) {
+  const c = asset.committee || {};
+  const bull = c.bull_analyst || {};
+  const bear = c.bear_analyst || {};
+  const risk = c.risk_officer || {};
+  const fv = c.final_verdict || {};
+  const smc = asset.smc || {};
+  const dec = asset.decimals ?? 2;
+
+  if ($("aidesk-smc-title")) $("aidesk-smc-title").textContent = `📊 ${asset.symbol} Daily Candles + ICT SMC Structure`;
+  if ($("aidesk-smc-bias")) $("aidesk-smc-bias").textContent = `SMC: ${smc.bias || "-"} • ${(smc.active_fvgs || []).length} Open FVGs`;
+
+  if ($("aidesk-committee-box")) {
+    $("aidesk-committee-box").innerHTML = `
+      <div class="panel-header-mini" style="margin-bottom:8px;">
+        <h4>🏛️ 4-Agent Quant Committee Debate (${_escHtml(asset.symbol)})</h4>
+        ${_adActionBadge(fv.action)}
+      </div>
+      <div class="regen-rec-banner" style="margin-bottom:10px;border-color:rgba(168,85,247,0.45);">
+        <strong>⚖️ Final Verdict:</strong> ${_escHtml(fv.headline_th || "-")}
+        <div style="font-family:var(--font-mono);font-size:11.5px;margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;">
+          <span>Entry: <strong>${Number(fv.entry).toFixed(dec)}</strong></span>
+          <span class="text-rose">Stop: <strong>${Number(fv.stop).toFixed(dec)}</strong></span>
+          <span class="text-emerald">T1 (1.5R): <strong>${Number(fv.t1).toFixed(dec)}</strong></span>
+          <span class="text-cyan">T2 (3.0R): <strong>${Number(fv.t2).toFixed(dec)}</strong></span>
+        </div>
+      </div>
+      <div style="display:grid;gap:8px;">
+        <div class="regen-item-card" style="border-left:3px solid #10b981;">
+          <div style="display:flex;justify-content:space-between;"><strong>🐂 Bull Analyst</strong><span class="text-emerald" style="font-family:var(--font-mono);font-size:11.5px;">${bull.score ?? 0}/100 (${_escHtml(bull.stance || "-")})</span></div>
+          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#cbd5e1;">${(bull.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
+        </div>
+        <div class="regen-item-card" style="border-left:3px solid #f43f5e;">
+          <div style="display:flex;justify-content:space-between;"><strong>🐻 Bear Analyst</strong><span class="text-rose" style="font-family:var(--font-mono);font-size:11.5px;">${bear.score ?? 0}/100 (${_escHtml(bear.stance || "-")})</span></div>
+          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#cbd5e1;">${(bear.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
+        </div>
+        <div class="regen-item-card" style="border-left:3px solid #38bdf8;">
+          <div style="display:flex;justify-content:space-between;"><strong>🛡️ Vol-Forecast Risk Officer</strong><span class="text-cyan" style="font-family:var(--font-mono);font-size:11.5px;">Size ${fmtNum(risk.size_mult, 2, "x")} • Vol ${fmtNum(risk.forecast_vol_pct, 1, "%")}</span></div>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;">${_escHtml(risk.verdict_th || "-")}</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;text-align:center;">
+        <div class="sim-metric-box"><div class="mini-metric-label">Setup Score</div><div class="mini-metric-val text-cyan">${fv.setup_score ?? "-"}/100</div></div>
+        <div class="sim-metric-box"><div class="mini-metric-label">Confluence</div><div class="mini-metric-val text-emerald">${fv.confluence ?? 0}/5</div></div>
+        <div class="sim-metric-box"><div class="mini-metric-label">RSI(14)</div><div class="mini-metric-val">${fmtNum(asset.rsi14, 1)}</div></div>
+        <div class="sim-metric-box"><div class="mini-metric-label">ADX(14)</div><div class="mini-metric-val">${fmtNum(asset.adx14, 1)}</div></div>
+      </div>
+    `;
+  }
+
+  // SMC Table
+  const sRows = smc.table_rows || [];
+  if ($("aidesk-smc-table")) {
+    $("aidesk-smc-table").innerHTML = sRows.length ? `
+      <thead><tr><th>วันที่</th><th>โครงสร้าง / โซน</th><th>ฝั่ง</th><th class="num">ระดับราคา</th><th>สถานะ</th></tr></thead>
+      <tbody>${sRows.map((r) => `
+        <tr>
+          <td class="num" style="font-size:10.5px;">${_escHtml(r.date)}</td>
+          <td><strong>${_escHtml(r.type)}</strong></td>
+          <td class="${r.dir === "BULL" ? "text-emerald" : "text-rose"}">${_escHtml(r.dir)}</td>
+          <td class="num" style="font-family:var(--font-mono);font-size:10.5px;">${_escHtml(r.zone)}</td>
+          <td><span class="badge badge-branch" style="font-size:9px;">${_escHtml(r.status)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:12px;">ไม่พบโซน SMC ล่าสุด</td></tr></tbody>`;
+  }
+
+  // Candlestick + EMA50/200 + Entry/Stop/T1/T2 + FVG markAreas
+  const ch = getOrCreateChart("chart-aidesk-smc");
+  const ct = asset.chart || {};
+  if (ch && (ct.dates || []).length) {
+    const fvgAreas = (smc.active_fvgs || []).slice(-3).map((f) => ([
+      { yAxis: f.low, itemStyle: { color: f.dir === "BULL" ? "rgba(16,185,129,0.12)" : "rgba(244,63,94,0.12)" } },
+      { yAxis: f.high },
+    ]));
+    const markLines = [
+      { yAxis: fv.entry, name: "Entry", lineStyle: { color: "#e2e8f0", type: "dashed", width: 1.2 }, label: { formatter: `Entry ${Number(fv.entry).toFixed(dec)}`, color: "#e2e8f0", fontSize: 9.5 } },
+      { yAxis: fv.stop, name: "Stop", lineStyle: { color: "#f43f5e", type: "dashed", width: 1.2 }, label: { formatter: `SL ${Number(fv.stop).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
+      { yAxis: fv.t1, name: "T1", lineStyle: { color: "#10b981", type: "dotted", width: 1.2 }, label: { formatter: `T1 ${Number(fv.t1).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
+    ];
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "cross" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: [asset.symbol, "EMA50", "EMA200"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 56, right: 64, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: ct.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, boundaryGap: true },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        {
+          name: asset.symbol,
+          type: "candlestick",
+          data: ct.ohlc,
+          itemStyle: { color: "#10b981", color0: "#f43f5e", borderColor: "#10b981", borderColor0: "#f43f5e" },
+          markArea: { silent: true, data: fvgAreas },
+          markLine: { symbol: "none", silent: true, data: markLines },
+        },
+        { name: "EMA50", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: ct.ema50 },
+        { name: "EMA200", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.4, type: "dashed" }, data: ct.ema200 },
+      ],
+    }, true);
+  }
+}
+
+function _fillAiDeskReplayInputs(asset) {
+  const fv = asset?.committee?.final_verdict || {};
+  if ($("ad-rp-side")) $("ad-rp-side").value = fv.pref_side || "LONG";
+  if ($("ad-rp-entry")) $("ad-rp-entry").value = fv.entry ?? asset.last_price ?? "";
+  if ($("ad-rp-stop")) $("ad-rp-stop").value = fv.stop ?? "";
+  if ($("ad-rp-t1")) $("ad-rp-t1").value = fv.t1 ?? "";
+  if ($("ad-rp-t2")) $("ad-rp-t2").value = fv.t2 ?? "";
+}
+
+function renderAiDeskForecast(res, asset) {
+  if (!res || res.error) return;
+  if ($("aidesk-forecast-title")) $("aidesk-forecast-title").textContent = `🔮 ${res.symbol} — ${res.n_paths} Forecast Paths (${res.horizon_days} วัน, ${res.side})`;
+  if ($("aidesk-forecast-verdict")) $("aidesk-forecast-verdict").textContent = res.verdict || "-";
+  if ($("aidesk-forecast-note")) $("aidesk-forecast-note").textContent = res.summary_th || "";
+  if ($("aidesk-forecast-kpis")) {
+    const evCls = (res.expected_r ?? 0) >= 0.15 ? "text-emerald" : ((res.expected_r ?? 0) >= 0 ? "text-amber" : "text-rose");
+    $("aidesk-forecast-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">P(Up) / P(Down)</div><div class="kpi-value text-cyan" style="font-size:16px;">${fmtNum(res.p_up_pct, 1, "%")} / ${fmtNum(res.p_down_pct, 1, "%")}</div><div class="kpi-sub">Median P50: ${fmtSigned(res.median_chg_pct, 2, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Hit T1 / Hit T2</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtNum(res.hit_t1_pct, 1, "%")} / ${fmtNum(res.hit_t2_pct, 1, "%")}</div><div class="kpi-sub">Win Rate ${fmtNum(res.win_rate_pct, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Hit Stop / Time-Exit</div><div class="kpi-value text-rose" style="font-size:16px;">${fmtNum(res.hit_stop_pct, 1, "%")} / ${fmtNum(res.time_exit_pct, 1, "%")}</div><div class="kpi-sub">R:R T1=${res.rr_t1} / T2=${res.rr_t2}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Expected R (Pre-Trade)</div><div class="kpi-value ${evCls}" style="font-size:17px;">${fmtSigned(res.expected_r, 2, "R")}</div><div class="kpi-sub">${_escHtml(res.verdict || "-")}</div></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-aidesk-forecast");
+  if (!ch || !(res.labels || []).length) return;
+  const dec = asset?.decimals ?? 2;
+  const series = (res.sample_paths || []).map((pts) => ({
+    type: "line",
+    showSymbol: false,
+    silent: true,
+    lineStyle: { color: "rgba(148,163,184,0.18)", width: 1 },
+    data: pts,
+  }));
+  series.push(
+    { name: "P90", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6, type: "dashed" }, data: res.p90 },
+    { name: "P75", type: "line", showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1 }, data: res.p75 },
+    {
+      name: "P50 (Median)", type: "line", showSymbol: false,
+      lineStyle: { color: "#a855f7", width: 2.5 },
+      data: res.p50,
+      markLine: {
+        symbol: "none", silent: true,
+        data: [
+          { yAxis: res.entry_px, lineStyle: { color: "#e2e8f0", type: "dashed" }, label: { formatter: `Entry ${Number(res.entry_px).toFixed(dec)}`, color: "#e2e8f0", fontSize: 9.5 } },
+          { yAxis: res.stop_px, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `SL ${Number(res.stop_px).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
+          { yAxis: res.t1_px, lineStyle: { color: "#10b981", type: "dotted" }, label: { formatter: `T1 ${Number(res.t1_px).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
+          { yAxis: res.t2_px, lineStyle: { color: "#38bdf8", type: "dotted" }, label: { formatter: `T2 ${Number(res.t2_px).toFixed(dec)}`, color: "#7dd3fc", fontSize: 9.5 } },
+        ],
+      },
+    },
+    { name: "P25", type: "line", showSymbol: false, lineStyle: { color: "rgba(244,63,94,0.5)", width: 1 }, data: res.p25 },
+    { name: "P10", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.6, type: "dashed" }, data: res.p10 },
+  );
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+    legend: { data: ["P90", "P50 (Median)", "P10"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 56, right: 64, top: 28, bottom: 24 },
+    xAxis: { type: "category", data: res.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+    yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    series,
+  }, true);
+}
+
+async function runAiDeskReplay() {
+  const btn = $("btn-ad-replay-run");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลอง..."; }
+  try {
+    const res = await apiFetch("/api/cockpit/ai-desk/replay", {
+      method: "POST",
+      body: JSON.stringify({
+        symbol: STATE.aiDeskSymbol,
+        side: $("ad-rp-side")?.value || "LONG",
+        horizon_days: Number($("ad-rp-horizon")?.value || 20),
+        entry_px: Number($("ad-rp-entry")?.value || 0),
+        stop_px: Number($("ad-rp-stop")?.value || 0),
+        t1_px: Number($("ad-rp-t1")?.value || 0),
+        t2_px: Number($("ad-rp-t2")?.value || 0),
+        n_paths: 1000,
+      }),
+    });
+    if (res.error) {
+      showToast(`Replay error: ${res.error}`);
+      return;
+    }
+    renderAiDeskForecast(res, STATE.cockpitAiDesk?.assets?.[STATE.aiDeskSymbol]);
+  } catch (err) {
+    showToast(`จำลอง 1,000 เส้นทางไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🔮 จำลอง 1,000 เส้นทาง"; }
+  }
+}
+
+function renderAiDeskOrderFlow(sym) {
+  const rep = STATE.cockpitAiDesk;
+  if (!rep || !rep.order_flow) return;
+  const syms = rep.order_flow_symbols || Object.keys(rep.order_flow);
+  if ($("aidesk-of-chips")) {
+    $("aidesk-of-chips").innerHTML = syms.map((s) => {
+      const st = rep.order_flow[s]?.status === "LIVE" ? "🟢" : "⚪";
+      return `<button type="button" class="topic-chip ad-of-chip ${s === sym ? "active" : ""}" data-ofsym="${_escHtml(s)}">${st} ${_escHtml(s)}</button>`;
+    }).join("");
+    $("aidesk-of-chips").querySelectorAll(".ad-of-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        STATE.aiDeskOfSym = b.dataset.ofsym;
+        renderAiDeskOrderFlow(STATE.aiDeskOfSym);
+      });
+    });
+  }
+  const d = rep.order_flow[sym];
+  if (!d || d.status !== "LIVE") {
+    if ($("aidesk-of-kpis")) $("aidesk-of-kpis").innerHTML = `<div class="kpi-card"><div class="kpi-label">${_escHtml(sym)}</div><div class="kpi-value text-rose">OFFLINE</div><div class="kpi-sub">${_escHtml(d?.error || "No data")}</div></div>`;
+    return;
+  }
+  if ($("aidesk-of-src")) $("aidesk-of-src").textContent = d.source || "Binance";
+  if ($("aidesk-of-verdict")) $("aidesk-of-verdict").textContent = d.flow_verdict || "-";
+  const bw = d.top_bid_wall || {};
+  const aw = d.top_ask_wall || {};
+  if ($("aidesk-of-kpis")) {
+    const imbCls = (d.imbalance_pct ?? 0) >= 0 ? "text-emerald" : "text-rose";
+    const dCls = (d.delta_24h_musd ?? 0) >= 0 ? "text-emerald" : "text-rose";
+    $("aidesk-of-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Mid Price / Imbalance</div><div class="kpi-value ${imbCls}" style="font-size:15.5px;">$${Number(d.mid_price).toLocaleString()} (${fmtSigned(d.imbalance_pct, 1, "%")})</div><div class="kpi-sub">Bid $${(d.bid_liq_usd / 1e6).toFixed(2)}M vs Ask $${(d.ask_liq_usd / 1e6).toFixed(2)}M</div></div>
+      <div class="kpi-card"><div class="kpi-label">Biggest Bid / Ask Wall</div><div class="kpi-value text-cyan" style="font-size:13.5px;">${bw.price ? `$${Number(bw.price).toLocaleString()}` : "-"} / ${aw.price ? `$${Number(aw.price).toLocaleString()}` : "-"}</div><div class="kpi-sub">Bid $${((bw.usd || 0) / 1e3).toFixed(0)}K • Ask $${((aw.usd || 0) / 1e3).toFixed(0)}K</div></div>
+      <div class="kpi-card"><div class="kpi-label">24h Net Taker Delta</div><div class="kpi-value ${dCls}" style="font-size:16px;">${fmtSigned(d.delta_24h_musd, 2, "M$")}</div><div class="kpi-sub">Verdict: ${_escHtml(d.flow_verdict)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Open Interest (USD)</div><div class="kpi-value text-amber" style="font-size:16px;">${d.oi_usd != null ? `$${(d.oi_usd / 1e9).toFixed(2)}B` : "Spot N/A"}</div><div class="kpi-sub">${d.oi_coin != null ? `${Number(d.oi_coin).toLocaleString()} coins` : "No Perp OI"}</div></div>
+    `;
+  }
+  if ($("aidesk-walls-table")) {
+    $("aidesk-walls-table").innerHTML = `
+      <thead><tr><th>ฝั่ง</th><th class="num">ราคา</th><th class="num">ขนาด</th><th class="num">มูลค่า ($)</th><th class="num">ห่าง%</th></tr></thead>
+      <tbody>${(d.walls || []).map((w) => `
+        <tr>
+          <td class="${w.side === "BID" ? "text-emerald" : "text-rose"}"><strong>${w.side}</strong></td>
+          <td class="num" style="font-family:var(--font-mono);">$${Number(w.price).toLocaleString()}</td>
+          <td class="num">${w.qty}</td>
+          <td class="num">$${(Number(w.usd) / 1e3).toFixed(0)}K</td>
+          <td class="num">${fmtSigned(w.dist_pct, 3, "%")}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  const chDepth = getOrCreateChart("chart-aidesk-depth");
+  const dp = d.depth_profile || [];
+  if (chDepth && dp.length) {
+    chDepth.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Bid Wall ($K)", "Ask Wall ($K)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 48, right: 12, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: dp.map((x) => x.px), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${v}K` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Bid Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#10b981" }, data: dp.map((x) => x.bid) },
+        { name: "Ask Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#f43f5e" }, data: dp.map((x) => x.ask) },
+      ],
+    }, true);
+  }
+  const chCvd = getOrCreateChart("chart-aidesk-cvd");
+  if (chCvd && (d.klines_dates || []).length) {
+    chCvd.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["1H Delta ($M)", "CVD ($M)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 46, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: d.klines_dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#38bdf8", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "1H Delta ($M)", type: "bar", data: (d.delta_musd || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "rgba(16,185,129,0.75)" : "rgba(244,63,94,0.75)" } })) },
+        { name: "CVD ($M)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 2.2 }, data: d.cvd_musd || [] },
+      ],
+    }, true);
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+$("aidesk-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-adtab]");
+  if (!btn) return;
+  STATE.aiDeskSubTab = btn.dataset.adtab;
+  _syncAiDeskSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+});
+$("btn-aidesk-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-aidesk-refresh");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึงข้อมูลสด..."; }
+  await loadCockpitAiDesk(true);
+  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Order Flow สด"; }
+  showToast("อัปเดต AI Trading Desk & Binance Order Flow สดเรียบร้อย");
+});
+$("btn-ad-replay-run")?.addEventListener("click", runAiDeskReplay);
 
 // ===========================================================================
 // Quantpedia-Style Screener Controls & Empirical Anomaly Lab

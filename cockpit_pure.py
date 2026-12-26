@@ -3410,6 +3410,7 @@ def simulate_param_cadence_pure(
     }
 
 
+# ==============================================================================
 def aggregate_cadence_studies_pure(studies: list[dict[str, Any]]) -> dict[str, Any]:
     """Cross-strategy aggregate proof comparing Static vs 1M/3M/1Y/3Y/5Y across N strategies."""
     valid = [s for s in (studies or []) if s and not s.get("error") and s.get("comparison_rows")]
@@ -4007,4 +4008,213 @@ def simulate_strategy_swap_cadence_pure(
             "spy_nav": spy_navs,
         },
         "windows_by_cadence": windows_by_cadence,
+    }
+
+
+# ==============================================================================
+# System 12: AI Trading Desk — 1,000-Path Forecast & Pre-Trade Entry Replay
+# Pure stdlib (runs in <40ms on both Local & Vercel Serverless)
+# ==============================================================================
+def simulate_kronos_forecast_replay_pure(
+    symbol: str,
+    last_price: float,
+    recent_daily_rets: list[float],
+    vol_scale: float = 1.0,
+    horizon_days: int = 20,
+    side: str = "LONG",
+    entry_px: Optional[float] = None,
+    stop_px: Optional[float] = None,
+    t1_px: Optional[float] = None,
+    t2_px: Optional[float] = None,
+    n_paths: int = 1000,
+    block_size: int = 5,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Regime-conditioned 1,000-path block-bootstrap price forecast + pre-trade replay."""
+    rets = [float(x) for x in (recent_daily_rets or []) if x is not None and math.isfinite(float(x))]
+    px0 = max(1e-6, float(last_price or 1.0))
+    if len(rets) < 30:
+        return {"error": "insufficient_return_history", "symbol": symbol}
+
+    h_days = max(5, min(45, int(horizon_days or 20)))
+    paths_n = max(100, min(2000, int(n_paths or 1000)))
+    vscale = max(0.70, min(1.60, float(vol_scale or 1.0)))
+    blk = max(2, min(10, int(block_size or 5)))
+    side_u = "SHORT" if str(side or "LONG").upper() == "SHORT" else "LONG"
+
+    # Estimate daily volatility for realistic intrabar range proxy & default levels
+    mu_r = sum(rets) / len(rets)
+    var_r = sum((x - mu_r) ** 2 for x in rets) / max(len(rets) - 1, 1)
+    daily_vol = max(0.002, math.sqrt(var_r) * vscale)
+
+    ent = float(entry_px) if (entry_px is not None and float(entry_px) > 0) else px0
+    if side_u == "LONG":
+        stp = float(stop_px) if (stop_px is not None and float(stop_px) > 0 and float(stop_px) < ent) else ent * (1.0 - 2.0 * daily_vol)
+        risk = max(ent - stp, ent * 0.001)
+        tp1 = float(t1_px) if (t1_px is not None and float(t1_px) > ent) else ent + 1.5 * risk
+        tp2 = float(t2_px) if (t2_px is not None and float(t2_px) > tp1) else ent + 3.0 * risk
+        rr_t1 = (tp1 - ent) / risk
+        rr_t2 = (tp2 - ent) / risk
+    else:
+        stp = float(stop_px) if (stop_px is not None and float(stop_px) > ent) else ent * (1.0 + 2.0 * daily_vol)
+        risk = max(stp - ent, ent * 0.001)
+        tp1 = float(t1_px) if (t1_px is not None and float(t1_px) > 0 and float(t1_px) < ent) else ent - 1.5 * risk
+        tp2 = float(t2_px) if (t2_px is not None and float(t2_px) > 0 and float(t2_px) < tp1) else ent - 3.0 * risk
+        rr_t1 = (ent - tp1) / risk
+        rr_t2 = (ent - tp2) / risk
+
+    # Price precision helper
+    dec = 4 if px0 < 5.0 else (2 if px0 < 5000.0 else 1)
+    r_px = lambda v: round(float(v), dec)
+
+    # Generate 1,000 regime-conditioned block-bootstrap paths
+    rng = random.Random(int(seed))
+    max_st = max(1, len(rets) - blk)
+    # Cross-sectional price buckets for each day d = 0..h_days
+    day_cols: list[list[float]] = [[] for _ in range(h_days + 1)]
+    sample_stride = max(1, paths_n // 14)
+    sample_paths: list[list[float]] = []
+
+    hit_stop_cnt = 0
+    hit_t1_cnt = 0
+    hit_t2_cnt = 0
+    time_exit_cnt = 0
+    win_cnt = 0
+    up_end_cnt = 0
+    r_outcomes: list[float] = []
+    range_pad = 0.55 * daily_vol
+
+    for p_idx in range(paths_n):
+        cur = px0
+        path_pts = [r_px(cur)] if (p_idx % sample_stride == 0 and len(sample_paths) < 14) else None
+        day_cols[0].append(px0)
+
+        t1_done = False
+        outcome_r: Optional[float] = None
+        active_stop = stp
+
+        for d in range(1, h_days + 1):
+            # Pull next daily return from random 5-day block
+            if (d - 1) % blk == 0:
+                st_i = rng.randint(0, max_st - 1)
+            raw_r = rets[min(len(rets) - 1, st_i + ((d - 1) % blk))]
+            # Volatility-scale around mean to preserve drift without blowing tails
+            sim_r = max(-0.35, min(0.35, mu_r + (raw_r - mu_r) * vscale))
+            nxt = max(1e-6, cur * (1.0 + sim_r))
+            hi = max(cur, nxt) * (1.0 + range_pad)
+            lo = min(cur, nxt) * max(0.01, 1.0 - range_pad)
+            cur = nxt
+            day_cols[d].append(cur)
+            if path_pts is not None:
+                path_pts.append(r_px(cur))
+
+            # Conservative Stop-First Pre-Trade Replay (50% partial lock at T1 + BE runner)
+            if outcome_r is None:
+                if side_u == "LONG":
+                    if lo <= active_stop:
+                        outcome_r = 0.5 * rr_t1 if t1_done else -1.0
+                        if not t1_done:
+                            hit_stop_cnt += 1
+                    else:
+                        if not t1_done and hi >= tp1:
+                            t1_done = True
+                            hit_t1_cnt += 1
+                            active_stop = ent
+                        if t1_done and hi >= tp2:
+                            hit_t2_cnt += 1
+                            outcome_r = 0.5 * rr_t1 + 0.5 * rr_t2
+                else:
+                    if hi >= active_stop:
+                        outcome_r = 0.5 * rr_t1 if t1_done else -1.0
+                        if not t1_done:
+                            hit_stop_cnt += 1
+                    else:
+                        if not t1_done and lo <= tp1:
+                            t1_done = True
+                            hit_t1_cnt += 1
+                            active_stop = ent
+                        if t1_done and lo <= tp2:
+                            hit_t2_cnt += 1
+                            outcome_r = 0.5 * rr_t1 + 0.5 * rr_t2
+
+        if cur > px0:
+            up_end_cnt += 1
+        if outcome_r is None:
+            time_exit_cnt += 1
+            mtm_r = ((cur - ent) / risk) if side_u == "LONG" else ((ent - cur) / risk)
+            outcome_r = (0.5 * rr_t1 + 0.5 * max(0.0, mtm_r)) if t1_done else mtm_r
+        r_outcomes.append(outcome_r)
+        if outcome_r > 0.0:
+            win_cnt += 1
+        if path_pts is not None:
+            sample_paths.append(path_pts)
+
+    # Compute forecast cone percentiles
+    p10, p25, p50, p75, p90 = [], [], [], [], []
+    for d in range(h_days + 1):
+        col = sorted(day_cols[d])
+        p10.append(r_px(_pct_quantile(col, 0.10)))
+        p25.append(r_px(_pct_quantile(col, 0.25)))
+        p50.append(r_px(_pct_quantile(col, 0.50)))
+        p75.append(r_px(_pct_quantile(col, 0.75)))
+        p90.append(r_px(_pct_quantile(col, 0.90)))
+
+    p_up = round((up_end_cnt / paths_n) * 100.0, 1)
+    p_dn = round(100.0 - p_up, 1)
+    exp_r = round(sum(r_outcomes) / paths_n, 3)
+    hit_t1_pct = round((hit_t1_cnt / paths_n) * 100.0, 1)
+    hit_t2_pct = round((hit_t2_cnt / paths_n) * 100.0, 1)
+    hit_stop_pct = round((hit_stop_cnt / paths_n) * 100.0, 1)
+    time_exit_pct = round((time_exit_cnt / paths_n) * 100.0, 1)
+    win_rate_pct = round((win_cnt / paths_n) * 100.0, 1)
+    med_chg = round(((p50[-1] / px0) - 1.0) * 100.0, 2)
+
+    if exp_r >= 0.15:
+        verdict = "GREEN_LIGHT"
+        v_th = "อนุมัติเข้าเทรด (ค่าคาดหวัง +EV ชัดเจน)"
+    elif exp_r >= 0.0:
+        verdict = "MARGINAL"
+        v_th = "ก้ำกึ่ง (ลดขนาดไม้ลงหรือรอราคาย่อ)"
+    else:
+        verdict = "REJECT"
+        v_th = "ชะลอ/ปฏิเสธไม้ (ค่าคาดหวังติดลบหลังจำลอง 1,000 เส้นทาง)"
+
+    return {
+        "symbol": str(symbol),
+        "side": side_u,
+        "horizon_days": h_days,
+        "n_paths": paths_n,
+        "vol_scale": round(vscale, 2),
+        "last_price": r_px(px0),
+        "entry_px": r_px(ent),
+        "stop_px": r_px(stp),
+        "t1_px": r_px(tp1),
+        "t2_px": r_px(tp2),
+        "rr_t1": round(rr_t1, 2),
+        "rr_t2": round(rr_t2, 2),
+        "labels": ["Now"] + [f"+{d}d" for d in range(1, h_days + 1)],
+        "p10": p10,
+        "p25": p25,
+        "p50": p50,
+        "p75": p75,
+        "p90": p90,
+        "sample_paths": sample_paths,
+        "p_up_pct": p_up,
+        "p_down_pct": p_dn,
+        "median_end_px": p50[-1],
+        "median_chg_pct": med_chg,
+        "p10_end_px": p10[-1],
+        "p90_end_px": p90[-1],
+        "hit_t1_pct": hit_t1_pct,
+        "hit_t2_pct": hit_t2_pct,
+        "hit_stop_pct": hit_stop_pct,
+        "time_exit_pct": time_exit_pct,
+        "win_rate_pct": win_rate_pct,
+        "expected_r": exp_r,
+        "verdict": verdict,
+        "summary_th": (
+            f"จำลอง {paths_n} เส้นทาง ({h_days} วัน, {side_u}): "
+            f"โอกาสขึ้น {p_up:.1f}% / ลง {p_dn:.1f}% (P50 {med_chg:+.2f}%) | "
+            f"แตะ T1 {hit_t1_pct:.1f}% • T2 {hit_t2_pct:.1f}% • Stop {hit_stop_pct:.1f}% • E[R] {exp_r:+.2f}R → {v_th}"
+        ),
     }

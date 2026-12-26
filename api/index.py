@@ -93,6 +93,7 @@ _SNAPSHOT_ROUTES = {
     "/api/cockpit/factor-lab": "factor_lab.json",
     "/api/cockpit/intraday-funding": "intraday_funding.json",
     "/api/cockpit/survivorship-digest": "survivorship_digest.json",
+    "/api/cockpit/ai-desk": "ai_trading_desk.json",
     "/api/quantpedia/screener": "quantpedia_screener.json",
     "/api/quant-academy": "quant_academy.json",
     "/api/quant-vi/report": "quant_vi.json",
@@ -2149,6 +2150,30 @@ class handler(BaseHTTPRequestHandler):
                 model_monthly_rets=strat_rets.get(model_id) or [],
                 latest_prices=body.get("latest_prices") or px_snap.get("prices") or {},
                 fx_usdthb=float(body.get("fx_usdthb") or px_snap.get("fx_usdthb") or 34.5),
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/ai-desk/replay":
+            desk = _load_snap("ai_trading_desk.json") or {}
+            sym = str(body.get("symbol") or "BTCUSD").upper()
+            asset = (desk.get("assets") or {}).get(sym)
+            if not asset:
+                self._send_json({"error": f"Asset '{sym}' not found in snapshot"}, status=404)
+                return
+            fv = ((asset.get("committee") or {}).get("final_verdict")) or {}
+            out = cockpit_pure.simulate_kronos_forecast_replay_pure(
+                symbol=sym,
+                last_price=float(asset.get("last_price") or 1.0),
+                recent_daily_rets=asset.get("recent_daily_rets") or [],
+                vol_scale=max(0.70, min(1.60, float(asset.get("vol_ratio") or 1.0))),
+                horizon_days=int(body.get("horizon_days") or 20),
+                side=str(body.get("side") or fv.get("pref_side") or "LONG"),
+                entry_px=body.get("entry_px"),
+                stop_px=body.get("stop_px"),
+                t1_px=body.get("t1_px"),
+                t2_px=body.get("t2_px"),
+                n_paths=int(body.get("n_paths") or 1000),
             )
             self._send_json(out)
             return
