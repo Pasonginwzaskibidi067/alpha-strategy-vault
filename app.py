@@ -65,6 +65,7 @@ import meta_strategy
 import news_sentiment
 from paper_harvester import search_open_access_papers
 import quant_vi_compounder
+import quantfinance_togo_lab
 import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
@@ -96,6 +97,7 @@ _EVENT_RISK_CACHE: dict[str, Any] = {}
 _CRISIS_REPLAY_CACHE: dict[str, Any] = {}
 _THAI_REALITY_CACHE: dict[str, Any] = {}
 _DSL_PRESETS_CACHE: dict[str, Any] = {}
+_QF_LAB_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -120,6 +122,7 @@ def _invalidate_report_caches() -> None:
     _CRISIS_REPLAY_CACHE.clear()
     _THAI_REALITY_CACHE.clear()
     _DSL_PRESETS_CACHE.clear()
+    _QF_LAB_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1507,6 +1510,71 @@ class CockpitThaiRealitySimHandler(BaseAPIHandler):
                 strategy_stats=st,
                 fx_stats=base.get("fx_stats") or {},
                 params=body,
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+def _ensure_qf_lab_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _QF_LAB_CACHE:
+        return _QF_LAB_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("qf_lab.json")
+        if snap:
+            _QF_LAB_CACHE["default"] = snap
+            return snap
+    fx, _ = get_live_usdthb_rate(force_refresh=False)
+    rep = quantfinance_togo_lab.build_qf_lab_report(get_prices(), db.get_all_backtest_results(), fx_usdthb=fx)
+    _QF_LAB_CACHE["default"] = rep
+    return rep
+
+
+class QFLabReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_qf_lab_sync(force=force))
+        self.write_json(rep)
+
+
+class QFBetaHedgeHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            qf = _ensure_qf_lab_sync(force=False)
+            profs = qf.get("ito_profiles") or []
+            sid = str(body.get("strategy_id") or (profs[0]["id"] if profs else "SPY"))
+            prof = next((p for p in profs if p.get("id") == sid), profs[0] if profs else {"beta": 1.0, "label_th": sid})
+            return cockpit_pure.simulate_beta_hedge_pure(
+                portfolio_beta=float(body.get("portfolio_beta") if body.get("portfolio_beta") is not None else prof.get("beta", 0.6)),
+                portfolio_value_usd=float(body.get("portfolio_value_usd") or 10000.0),
+                target_beta=float(body.get("target_beta") if body.get("target_beta") is not None else 0.0),
+                spy_price=float(qf.get("spy_price") or 580.0),
+                us500_price=float(qf.get("us500_price") or 5800.0),
+                fx_usdthb=float(qf.get("fx_usdthb") or 34.0),
+                strategy_label=str(prof.get("label_th") or sid),
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class QFItoCurveHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            qf = _ensure_qf_lab_sync(force=False)
+            profs = qf.get("ito_profiles") or []
+            sid = str(body.get("strategy_id") or (profs[0]["id"] if profs else "SPY"))
+            prof = next((p for p in profs if p.get("id") == sid), profs[0] if profs else {"cagr_pct": 14.0, "vol_pct": 17.0, "label_th": sid})
+            return cockpit_pure.compute_ito_leverage_curve_pure(
+                cagr_pct=float(body.get("cagr_pct") if body.get("cagr_pct") is not None else prof.get("cagr_pct", 14.0)),
+                vol_pct=float(body.get("vol_pct") if body.get("vol_pct") is not None else prof.get("vol_pct", 17.0)),
+                rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
+                strategy_label=str(prof.get("label_th") or sid),
             )
 
         self.write_json(await loop.run_in_executor(EXECUTOR, _work))
@@ -3215,6 +3283,9 @@ def make_app() -> tornado.web.Application:
             (r"/api/dsl-builder/parse", DslParseHandler),
             (r"/api/dsl-builder/test", DslTestHandler),
             (r"/api/dsl-builder/promote", DslPromoteHandler),
+            (r"/api/cockpit/qf-lab", QFLabReportHandler),
+            (r"/api/cockpit/beta-hedge", QFBetaHedgeHandler),
+            (r"/api/cockpit/ito-curve", QFItoCurveHandler),
             (r"/api/quant-vi/report", QuantVIReportHandler),
             (r"/api/quant-vi/simulate", QuantVISimulateHandler),
             (r"/api/rebalance-tracker", RebalanceTrackerHandler),

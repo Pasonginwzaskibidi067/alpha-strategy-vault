@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">6 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">7 TOOLS</span>
         </button>
       </nav>
 
@@ -2837,7 +2837,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2 style="margin:0;">🎯 ห้องควบคุมการเทรดจริงระดับกองทุน (Live Trading Cockpit)</h2>
-              <p class="panel-sub" style="margin:4px 0 0;">6 ระบบปฏิบัติการจริงครบวงจร: ใบสั่งซื้อ/ขายประจำวัน • กันชนงบ/FOMC/VIX • Shadow Forward-Test • จำลองวิกฤต &amp; Shock • YouTube/Rule-to-Backtest DSL • ภาษีและค่าเงินบาทนักลงทุนไทย</p>
+              <p class="panel-sub" style="margin:4px 0 0;">7 ระบบปฏิบัติการจริงครบวงจร: ใบสั่งซื้อ/ขาย • กันชนงบ/FOMC/VIX • Shadow Forward-Test • วิกฤต &amp; Shock • Rule-to-Backtest DSL • ภาษี/ค่าเงินบาท • QuantFinanceToGo Lab</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
@@ -2851,6 +2851,7 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-crisis-panel">🌪️ 4. Crisis Replay &amp; Shock Lab</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-dsl-panel">🧠 5. Rule-to-Backtest DSL</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">🇹🇭 6. Thai Tax / UCITS / FX</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-qf-panel">🎓 7. QuantFinanceToGo Lab</button>
           </div>
         </div>
 
@@ -3125,6 +3126,82 @@
           <div class="kpi-grid" id="ck-th-kpis" style="margin-bottom:10px;"></div>
           <div id="chart-cockpit-thai" style="width:100%;height:280px;"></div>
           <div id="ck-th-estate-warn" style="margin-top:10px;font-size:11.5px;color:#fcd34d;padding:8px 12px;border-radius:8px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);"></div>
+        </div>
+
+        <!-- SYSTEM 7: QuantFinanceToGo Lab (@quantfinancetogo Parts 62-92) -->
+        <div class="panel-card cockpit-card" id="cockpit-qf-panel" style="margin-top:18px;border-color:rgba(168,85,247,0.4);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-ai">SYSTEM 7 • QUANTFINANCETOGO LAB</span>
+                <span class="badge badge-pass" id="ck-qf-corr-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🎓 QuantFinanceToGo Lab — รวมคณิตศาสตร์การเงินจาก TikTok @quantfinancetogo (Parts 62–92)</h3>
+              <p class="panel-sub">ถอดแนวคิดจาก <a href="https://www.tiktok.com/@quantfinancetogo" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">@quantfinancetogo</a> เป็น 6 เครื่องมือสด + <strong>2 กลยุทธ์ใหม่ที่ผ่านครบ 5/5 เกณฑ์</strong> (<code>Itô Vol-Drag 1.0x</code> เกรด A+ และ <code>Stock-Bond Corr Regime</code> เกรด B+)</p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="openStrategyModal('qf_ito_vol_drag_optimal','perf')">เปิด Itô 1.0x (A+) →</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('qf_stock_bond_corr_regime','perf')">เปิด Corr Regime →</button>
+            </div>
+          </div>
+
+          <!-- Sub-Grid A: Stock-Bond Correlation + Mandelbrot Hurst Radar -->
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:16px;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">📈 Part 78: Stock-Bond Correlation Regime — Rolling 126d Corr(SPY, TLT)</h4>
+              <div id="ck-qf-corr-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
+              <div id="chart-cockpit-sbcorr" style="width:100%;height:240px;"></div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🌀 Part 66: Mandelbrot Hurst Exponent (H) Regime Radar</h4>
+              <div class="table-wrap" style="max-height:270px;overflow:auto;">
+                <table class="data-table compact" id="ck-qf-hurst-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Grid B: Interactive Beta Hedger + Itô Volatility-Drag Optimal Leverage Curve -->
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:16px;border-top:1px solid var(--border);padding-top:14px;">
+            <div>
+              <h4 style="margin:0 0 8px;font-size:13px;">🛡️ Part 86 + 71: Portfolio Beta Hedger &amp; Jensen's Alpha</h4>
+              <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:8px;">
+                <label class="field-box"><span>กลยุทธ์</span><select id="qf-beta-strategy" class="select-input"></select></label>
+                <label class="field-box"><span>มูลค่าพอร์ต (USD)</span><input type="number" id="qf-beta-usd" value="10000" min="500" step="1000" /></label>
+                <label class="field-box"><span>Target Beta: <strong id="lbl-qf-tgt-beta">0.20</strong></span><input type="range" id="qf-target-beta" min="0" max="1" step="0.1" value="0.2" /></label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-qf-beta-calc" style="width:100%;">คำนวณ Hedge</button>
+                </div>
+              </div>
+              <div class="kpi-grid" id="ck-qf-beta-kpis" style="grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px;"></div>
+              <div id="ck-qf-beta-note" style="font-size:11.5px;color:#cbd5e1;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.65);border:1px solid rgba(168,85,247,0.28);"></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                <h4 style="margin:0;font-size:13px;">📐 Part 64: Itô Vol-Drag Curve (g = μ − ½L²σ²)</h4>
+                <select id="qf-ito-strategy" class="select-input" style="max-width:220px;font-size:11px;"></select>
+              </div>
+              <div id="ck-qf-ito-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
+              <div id="chart-cockpit-ito" style="width:100%;height:240px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Grid C: Merton Jump-Diffusion + Fixed Income/Credit + Santa Claus Rally Audit -->
+          <div class="split-2" style="gap:16px;align-items:start;border-top:1px solid var(--border);padding-top:14px;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">⚡ Part 68–69: Merton Jump-Diffusion Fat-Tail Crash Audit</h4>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="ck-qf-merton-table"></table>
+              </div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🏦 Part 62/63/74/75/79: Yield Curve • Fisher • Credit PD • Convexity</h4>
+              <div id="ck-qf-fi-kpis" class="kpi-grid" style="grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px;"></div>
+              <div class="table-wrap" style="margin-bottom:10px;">
+                <table class="data-table compact" id="ck-qf-cvx-table"></table>
+              </div>
+              <div id="ck-qf-santa-box" style="font-size:11.5px;color:#cbd5e1;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.7);border:1px solid rgba(56,189,248,0.22);"></div>
+            </div>
+          </div>
         </div>
       </section>
     </main>

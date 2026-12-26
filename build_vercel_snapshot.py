@@ -27,6 +27,7 @@ import market_pulse
 import meta_strategy
 import portfolio_optimizer
 import quant_vi_compounder
+import quantfinance_togo_lab
 import rule_dsl_builder
 import sync_manager
 import velocity_surge
@@ -354,6 +355,8 @@ def build_all_snapshots() -> dict[str, Any]:
     _write_json(SNAP_DIR / "thai_reality.json", thai_snap)
     dsl_snap = rule_dsl_builder.build_dsl_presets_snapshot(all_prices)
     _write_json(SNAP_DIR / "dsl_presets.json", dsl_snap)
+    qf_snap = quantfinance_togo_lab.build_qf_lab_report(all_prices, saved_all, fx_usdthb=live_fx)
+    _write_json(SNAP_DIR / "qf_lab.json", qf_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

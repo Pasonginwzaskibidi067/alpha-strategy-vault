@@ -40,6 +40,7 @@ const STATE = {
   cockpitCrisisId: "covid_2020",
   cockpitThai: null,
   cockpitDslPresets: null,
+  cockpitQFLab: null,
   quantVIReport: null,
   viScreenerFilter: "all",
   viScreenerSearch: "",
@@ -12294,6 +12295,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitCrisisReplay(),
     loadCockpitDslPresets(),
     loadCockpitThaiReality(),
+    loadCockpitQFLab(),
   ]);
   resizeVisibleCharts();
 }
@@ -12855,5 +12857,182 @@ $("btn-ck-run-thai")?.addEventListener("click", async () => {
     showToast(`จำลองพอร์ตเงินบาท ${sim.params?.horizon_years || 10} ปีเรียบร้อย!`);
   } catch (err) {
     showToast(`จำลองไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- System 7: QuantFinanceToGo Lab (@quantfinancetogo Parts 62-92) ---
+async function loadCockpitQFLab() {
+  try {
+    const rep = await apiFetch("/api/cockpit/qf-lab");
+    STATE.cockpitQFLab = rep;
+    renderCockpitQFLab(rep);
+  } catch (_) {}
+}
+
+function renderCockpitQFLab(rep) {
+  if (!rep) return;
+  const sb = rep.stock_bond_corr || {};
+  if ($("ck-qf-corr-badge")) $("ck-qf-corr-badge").textContent = `Corr(SPY,TLT) 126d: ${fmtSigned(sb.corr_126d, 3)}`;
+  if ($("ck-qf-corr-note")) {
+    $("ck-qf-corr-note").innerHTML = `<strong>${_escHtml(sb.regime_th || "")}</strong> • 63d: ${fmtSigned(sb.corr_63d, 3)} | 252d: ${fmtSigned(sb.corr_252d, 3)} — ${_escHtml(sb.hedge_playbook_th || "")}`;
+  }
+  const sbc = sb.chart || {};
+  const chCorr = getOrCreateChart("chart-cockpit-sbcorr");
+  if (chCorr && (sbc.dates || []).length) {
+    chCorr.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      grid: { left: 42, right: 14, top: 20, bottom: 26 },
+      xAxis: { type: "category", data: sbc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", min: -0.9, max: 0.9, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Corr 126d", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2 }, markLine: { silent: true, lineStyle: { color: "#f97316", type: "dashed" }, data: [{ yAxis: 0.15 }, { yAxis: 0 }] }, data: sbc.corr_126d }],
+    }, true);
+    requestAnimationFrame(() => chCorr.resize());
+  }
+
+  // Hurst Exponent Radar
+  if ($("ck-qf-hurst-table")) {
+    const hBadge = (r) => r === "TREND" ? '<span class="ext-status-promoted">TREND</span>' : (r === "MEAN_REV" ? '<span class="ext-status-watch">MEAN_REV</span>' : '<span class="badge badge-branch">RANDOM</span>');
+    $("ck-qf-hurst-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">H (252d)</th><th class="num">H (126d)</th><th>สภาวะ</th><th>กลยุทธ์ที่เหมาะ</th></tr></thead>
+      <tbody>
+        ${(rep.hurst_radar || []).map((r) => `
+          <tr>
+            <td><strong>${_escHtml(r.ticker)}</strong></td>
+            <td class="num"><strong>${fmtNum(r.hurst_252d, 3)}</strong></td>
+            <td class="num">${fmtNum(r.hurst_126d, 3)}</td>
+            <td>${hBadge(r.regime)}</td>
+            <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.strategy_fit_th)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // Selectors for Beta Hedger & Itô Leverage
+  const profs = rep.ito_profiles || [];
+  ["qf-beta-strategy", "qf-ito-strategy"].forEach((sid) => {
+    const el = $(sid);
+    if (el && profs.length) {
+      el.innerHTML = profs.map((p) => `<option value="${_escHtml(p.id)}">${_escHtml(p.label_th)} (${sid.includes("beta") ? "β=" + p.beta : "L*=" + p.optimal_leverage + "x"})</option>`).join("");
+    }
+  });
+  if (rep.default_beta_hedge) renderBetaHedge(rep.default_beta_hedge);
+  if (rep.default_ito_curve) renderItoCurve(rep.default_ito_curve);
+
+  // Merton Jump-Diffusion Table
+  if ($("ck-qf-merton-table")) {
+    $("ck-qf-merton-table").innerHTML = `
+      <thead><tr><th>พอร์ต/สินทรัพย์</th><th class="num">λ/ปี</th><th class="num">Jump μ/σ</th><th class="num">Kurt</th><th class="num">GBM VaR99</th><th class="num">Merton VaR99</th><th class="num">P(DD≤-25%)</th></tr></thead>
+      <tbody>
+        ${(rep.merton_jumps || []).map((j) => `
+          <tr>
+            <td><strong>${_escHtml(j.label)}</strong></td>
+            <td class="num">${fmtNum(j.lambda_yr, 1)}</td>
+            <td class="num">${fmtSigned(j.jump_mean_pct, 1, "%")} / ${fmtNum(j.jump_std_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(j.kurtosis, 1)}</td>
+            <td class="num text-cyan">${fmtNum(j.gbm_var99_pct, 1, "%")}</td>
+            <td class="num text-rose"><strong>${fmtNum(j.merton_var99_pct, 1, "%")}</strong></td>
+            <td class="num text-amber">${fmtNum(j.merton_prob_dd25_pct, 1, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // Fixed Income, Credit PD & Convexity
+  const fi = rep.fixed_income_credit || {};
+  if ($("ck-qf-fi-kpis")) {
+    $("ck-qf-fi-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-label">Yield 10Y / 10Y-2Y</div><div class="kpi-value text-cyan" style="font-size:16px;">${fmtNum(fi.yield_10y_pct, 2, "%")} / ${fmtSigned(fi.spread_10y2y_pct, 2, "%")}</div><div class="kpi-sub">${_escHtml(fi.curve_status_th || "")}</div></div>
+      <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-label">Fisher Real / Implied PD</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtNum(fi.fisher_real_rate_pct, 2, "%")} / ${fmtNum(fi.implied_default_pd_pct, 2, "%")}</div><div class="kpi-sub">CPI ~${fmtNum(fi.assumed_cpi_pct, 1, "%")} • BAA ${fmtNum(fi.baa_spread_pct, 2, "%")}</div></div>
+    `;
+  }
+  if ($("ck-qf-cvx-table")) {
+    $("ck-qf-cvx-table").innerHTML = `
+      <thead><tr><th>Bond</th><th class="num">ModDur</th><th class="num">Convex</th><th class="num">+100bp Lin</th><th class="num">+100bp Cvx</th><th class="num">-100bp Cvx</th></tr></thead>
+      <tbody>
+        ${(fi.convexity_table || []).map((c) => `
+          <tr>
+            <td><strong>${_escHtml(c.ticker)}</strong></td>
+            <td class="num">${fmtNum(c.mod_dur, 1)}</td>
+            <td class="num">${fmtNum(c.convexity, 1)}</td>
+            <td class="num text-rose">${fmtSigned(c.shock_plus100_linear_pct, 2, "%")}</td>
+            <td class="num text-amber">${fmtSigned(c.shock_plus100_convex_pct, 2, "%")}</td>
+            <td class="num text-emerald">${fmtSigned(c.shock_minus100_convex_pct, 2, "%")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // Santa Claus Rally Audit (Part 92)
+  const sa = rep.santa_audit || {};
+  if ($("ck-qf-santa-box") && sa.spy_full) {
+    $("ck-qf-santa-box").innerHTML = `🎅 <strong>Part 92 Santa Claus Rally Audit:</strong> ${_escHtml(sa.rule_th || "")}<br/>• <strong>SPY (2008–2026):</strong> ${fmtSigned(sa.spy_full.santa_avg_bps, 1, " bps/d")} vs อื่นๆ ${fmtSigned(sa.spy_full.other_avg_bps, 1, " bps/d")} (t=${sa.spy_full.t_stat}, p=${sa.spy_full.p_value} — ${sa.spy_full.significant_95 ? '<span class="text-emerald">มีนัยสำคัญ</span>' : '<span class="text-amber">ไม่ผ่าน 95% (ระวัง Data Snooping)</span>'})<br/>• <strong>SPY OOS (2020–2026):</strong> ${fmtSigned(sa.spy_oos.santa_avg_bps, 1, " bps/d")} (t=${sa.spy_oos.t_stat}, p=${sa.spy_oos.p_value}) | <strong>QQQ (Full):</strong> ${fmtSigned(sa.qqq_full.santa_avg_bps, 1, " bps/d")} (t=${sa.qqq_full.t_stat}, p=${sa.qqq_full.p_value})`;
+  }
+}
+
+function renderBetaHedge(res) {
+  if (!res || !$("ck-qf-beta-kpis")) return;
+  $("ck-qf-beta-kpis").innerHTML = `
+    <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-label">Beta เดิม → เป้าหมาย</div><div class="kpi-value text-cyan" style="font-size:16px;">${fmtNum(res.portfolio_beta, 2)} → ${fmtNum(res.target_beta, 2)}</div><div class="kpi-sub">Hedge: $${Math.round(res.hedge_notional_usd || 0).toLocaleString()}</div></div>
+    <div class="kpi-card" style="padding:8px 10px;"><div class="kpi-label">Short SPY / Exness US500</div><div class="kpi-value text-amber" style="font-size:16px;">${fmtNum(res.short_spy_shares, 2)} sh / ${fmtNum(res.short_us500_lots, 2)} lot</div><div class="kpi-sub">ประหยัดขาดทุน (-20%): ฿${Math.round(res.crash_loss_saved_thb || 0).toLocaleString()}</div></div>
+  `;
+  if ($("ck-qf-beta-note")) $("ck-qf-beta-note").textContent = res.summary_th || "";
+}
+
+function renderItoCurve(res) {
+  if (!res) return;
+  if ($("ck-qf-ito-note")) $("ck-qf-ito-note").textContent = res.explanation_th || "";
+  const cv = res.curve || {};
+  const ch = getOrCreateChart("chart-cockpit-ito");
+  if (ch && (cv.leverages || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Net Compound g(L)", "Gross Linear Drift", "Vol Drag (-½L²σ²)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 46, right: 14, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: (cv.leverages || []).map((v) => `${v}x`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Net Compound g(L)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: cv.net_compound_pct },
+        { name: "Gross Linear Drift", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: cv.gross_drift_pct },
+        { name: "Vol Drag (-½L²σ²)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#fb7185", width: 1.8 }, data: cv.vol_drag_pct },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+$("qf-target-beta")?.addEventListener("input", () => {
+  if ($("lbl-qf-tgt-beta")) $("lbl-qf-tgt-beta").textContent = Number($("qf-target-beta").value).toFixed(2);
+});
+
+$("btn-qf-beta-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/beta-hedge", {
+      method: "POST",
+      body: JSON.stringify({
+        strategy_id: $("qf-beta-strategy")?.value || "qf_ito_vol_drag_optimal",
+        portfolio_value_usd: Number($("qf-beta-usd")?.value || 10000),
+        target_beta: Number($("qf-target-beta")?.value || 0.0),
+      }),
+    });
+    renderBetaHedge(res);
+  } catch (err) {
+    showToast(`คำนวณ Beta Hedge ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("qf-ito-strategy")?.addEventListener("change", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/ito-curve", {
+      method: "POST",
+      body: JSON.stringify({ strategy_id: $("qf-ito-strategy").value }),
+    });
+    renderItoCurve(res);
+  } catch (err) {
+    showToast(`คำนวณ Itô Curve ไม่สำเร็จ: ${err.message}`);
   }
 });

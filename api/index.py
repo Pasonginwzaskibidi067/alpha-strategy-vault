@@ -87,6 +87,7 @@ _SNAPSHOT_ROUTES = {
     "/api/cockpit/crisis-replay": "crisis_replay.json",
     "/api/cockpit/thai-reality": "thai_reality.json",
     "/api/dsl-builder/presets": "dsl_presets.json",
+    "/api/cockpit/qf-lab": "qf_lab.json",
     "/api/quant-vi/report": "quant_vi.json",
     "/api/rebalance-tracker": "rebalance_tracker.json",
     "/api/broker-planner/meta": "broker_planner_meta.json",
@@ -2013,6 +2014,37 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json({**matched["result"], "cloud_snapshot": True, "matched_preset_label": matched.get("label_th", "")})
             else:
                 self._send_json({"error": "No DSL preset snapshot found"}, status=404)
+            return
+
+        if path == "/api/cockpit/beta-hedge":
+            qf = _load_snap("qf_lab.json") or {}
+            profs = qf.get("ito_profiles") or []
+            sid = str(body.get("strategy_id") or (profs[0]["id"] if profs else "SPY"))
+            prof = next((p for p in profs if p.get("id") == sid), profs[0] if profs else {"beta": 1.0, "label_th": sid})
+            out = cockpit_pure.simulate_beta_hedge_pure(
+                portfolio_beta=float(body.get("portfolio_beta") if body.get("portfolio_beta") is not None else prof.get("beta", 0.6)),
+                portfolio_value_usd=float(body.get("portfolio_value_usd") or 10000.0),
+                target_beta=float(body.get("target_beta") if body.get("target_beta") is not None else 0.0),
+                spy_price=float(qf.get("spy_price") or 580.0),
+                us500_price=float(qf.get("us500_price") or 5800.0),
+                fx_usdthb=float(qf.get("fx_usdthb") or 34.0),
+                strategy_label=str(prof.get("label_th") or sid),
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/ito-curve":
+            qf = _load_snap("qf_lab.json") or {}
+            profs = qf.get("ito_profiles") or []
+            sid = str(body.get("strategy_id") or (profs[0]["id"] if profs else "SPY"))
+            prof = next((p for p in profs if p.get("id") == sid), profs[0] if profs else {"cagr_pct": 14.0, "vol_pct": 17.0, "label_th": sid})
+            out = cockpit_pure.compute_ito_leverage_curve_pure(
+                cagr_pct=float(body.get("cagr_pct") if body.get("cagr_pct") is not None else prof.get("cagr_pct", 14.0)),
+                vol_pct=float(body.get("vol_pct") if body.get("vol_pct") is not None else prof.get("vol_pct", 17.0)),
+                rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
+                strategy_label=str(prof.get("label_th") or sid),
+            )
+            self._send_json(out)
             return
 
         if path == "/api/dsl-builder/promote":

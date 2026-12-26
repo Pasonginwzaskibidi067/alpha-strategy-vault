@@ -733,3 +733,129 @@ def parse_strategy_prompt_pure(
         "rules_summary_th": " | ".join(summary_parts),
         "warnings": warnings,
     }
+
+
+# ------------------------------------------------------------------------------
+# 5. QuantFinanceToGo Pure-Stdlib Calculators (Part 86 Beta Hedge & Part 64 Itô Curve)
+# ------------------------------------------------------------------------------
+def simulate_beta_hedge_pure(
+    portfolio_beta: float,
+    portfolio_value_usd: float,
+    target_beta: float = 0.0,
+    spy_price: float = 580.0,
+    us500_price: float = 5800.0,
+    fx_usdthb: float = 34.0,
+    strategy_label: str = "Portfolio",
+) -> dict[str, Any]:
+    """Compute exact index hedge (Short SPY / SH Inverse ETF / Exness US500 CFD) to hit target beta."""
+    beta_cur = float(portfolio_beta if portfolio_beta is not None else 0.6)
+    beta_tgt = max(-0.5, min(1.5, float(target_beta if target_beta is not None else 0.0)))
+    val_usd = max(float(portfolio_value_usd or 10000.0), 100.0)
+    spy_px = max(float(spy_price or 580.0), 1.0)
+    us500_px = max(float(us500_price or (spy_px * 10.0)), 10.0)
+    fx = max(float(fx_usdthb or 34.0), 1.0)
+
+    delta_beta = beta_cur - beta_tgt
+    hedge_notional_usd = delta_beta * val_usd  # positive = short market beta
+    short_spy_shares = hedge_notional_usd / spy_px
+    long_sh_usd = max(0.0, hedge_notional_usd)
+    short_us500_lots = round(hedge_notional_usd / us500_px, 2)  # Exness US500 contract size = 1 index unit
+
+    # Compare -20% SPY crash impact before vs after hedge
+    spy_drop = -0.20
+    unhedged_drop_usd = val_usd * beta_cur * spy_drop
+    hedged_drop_usd = val_usd * beta_tgt * spy_drop
+    saved_usd = hedged_drop_usd - unhedged_drop_usd
+
+    if abs(delta_beta) < 0.02:
+        note = f"Beta ปัจจุบัน ({beta_cur:.2f}) ใกล้เป้าหมาย ({beta_tgt:.2f}) แล้ว — ไม่จำเป็นต้องเปิด Hedge เพิ่ม"
+    elif delta_beta > 0:
+        note = (
+            f"ลด Beta จาก {beta_cur:.2f} → {beta_tgt:.2f} ด้วย Hedge ${hedge_notional_usd:,.0f} "
+            f"(Short SPY {short_spy_shares:.2f} หุ้น หรือซื้อ SH ${long_sh_usd:,.0f} หรือ Exness Short US500 {short_us500_lots:.2f} Lots) "
+            f"— หาก SPY ร่วง -20% จะประหยัดขาดทุนได้ ฿{saved_usd * fx:,.0f}"
+        )
+    else:
+        note = (
+            f"เพิ่ม Beta จาก {beta_cur:.2f} → {beta_tgt:.2f} โดยเพิ่ม Long SPY ${abs(hedge_notional_usd):,.0f} "
+            f"({abs(short_spy_shares):.2f} หุ้น หรือ Exness Long US500 {abs(short_us500_lots):.2f} Lots)"
+        )
+
+    return {
+        "strategy_label": strategy_label,
+        "portfolio_beta": round(beta_cur, 2),
+        "target_beta": round(beta_tgt, 2),
+        "delta_beta": round(delta_beta, 2),
+        "portfolio_value_usd": round(val_usd, 2),
+        "portfolio_value_thb": round(val_usd * fx, 0),
+        "hedge_notional_usd": round(hedge_notional_usd, 2),
+        "hedge_notional_thb": round(hedge_notional_usd * fx, 0),
+        "short_spy_shares": round(short_spy_shares, 3),
+        "long_sh_etf_usd": round(long_sh_usd, 2),
+        "short_us500_lots": short_us500_lots,
+        "unhedged_spy_drop20_usd": round(unhedged_drop_usd, 2),
+        "hedged_spy_drop20_usd": round(hedged_drop_usd, 2),
+        "crash_loss_saved_thb": round(saved_usd * fx, 0),
+        "summary_th": note,
+    }
+
+
+def compute_ito_leverage_curve_pure(
+    cagr_pct: float,
+    vol_pct: float,
+    rf_pct: float = 3.5,
+    strategy_label: str = "Strategy",
+) -> dict[str, Any]:
+    """Itô's Lemma log-growth curve: g(L) = r_f + L*(mu - r_f) - 0.5 * L^2 * sigma^2."""
+    g = float(cagr_pct or 10.0) / 100.0
+    sig = max(float(vol_pct or 15.0) / 100.0, 0.02)
+    rf = float(rf_pct if rf_pct is not None else 3.5) / 100.0
+
+    var = sig * sig
+    mu_arith = g + 0.5 * var
+    excess = mu_arith - rf
+    l_star = max(0.0, excess / var)
+    half_kelly = 0.5 * l_star
+    max_net_g = rf + l_star * excess - 0.5 * (l_star ** 2) * var
+
+    levs: list[float] = []
+    gross_arr: list[float] = []
+    drag_arr: list[float] = []
+    net_arr: list[float] = []
+    for k in range(16):  # 0.0 .. 3.0 step 0.2
+        L = round(k * 0.2, 1)
+        gr = rf + L * excess
+        dr = -0.5 * (L * L) * var
+        nt = gr + dr
+        levs.append(L)
+        gross_arr.append(round(gr * 100.0, 2))
+        drag_arr.append(round(dr * 100.0, 2))
+        net_arr.append(round(nt * 100.0, 2))
+
+    # Vol drag at 1.0x
+    drag_1x_pct = -0.5 * var * 100.0
+    note = (
+        f"ตามกฎของ Itô ({strategy_label}): Volatility Drag ที่ 1.0x = {drag_1x_pct:.2f}%/ปี | "
+        f"จุดทบต้นสูงสุด Full-Kelly L* = {l_star:.2f}x (คาด {max_net_g * 100:.1f}%/ปี) | "
+        f"ระดับปลอดภัยสถาบัน Half-Kelly = {half_kelly:.2f}x (หากกู้เกิน 2L* = {2 * l_star:.2f}x พอร์ตจะเริ่มเสื่อมจากความผันผวน)"
+    )
+
+    return {
+        "strategy_label": strategy_label,
+        "cagr_pct": round(g * 100.0, 2),
+        "vol_pct": round(sig * 100.0, 2),
+        "rf_pct": round(rf * 100.0, 2),
+        "mu_arith_pct": round(mu_arith * 100.0, 2),
+        "vol_drag_1x_pct": round(drag_1x_pct, 2),
+        "optimal_leverage_lstar": round(l_star, 2),
+        "half_kelly_leverage": round(half_kelly, 2),
+        "ruin_cliff_2lstar": round(2.0 * l_star, 2),
+        "max_growth_pct": round(max_net_g * 100.0, 2),
+        "curve": {
+            "leverages": levs,
+            "gross_drift_pct": gross_arr,
+            "vol_drag_pct": drag_arr,
+            "net_compound_pct": net_arr,
+        },
+        "explanation_th": note,
+    }
