@@ -205,6 +205,49 @@ METRIC_SPECS: list[dict[str, Any]] = [
         "good_th": "≥ 0.50 (ชนะเกณฑ์ทดสอบหลายสิบครั้ง)", "bad_th": "< 0.20 ระวัง Overfitting / Data Mining",
         "meaning_th": "ยิ่งทดสอบกลยุทธ์ในคลังเยอะ ยิ่งต้องใช้ DSR ตรวจว่าตัวที่ชนะ 'เก่งจริง' ไม่ใช่ฟลุ๊ก",
     },
+    # Phase 2 Expansion (+6 metrics inspired by @quantfinancetogo Parts 1-61 & E-book)
+    {
+        "key": "smart_sharpe", "pillar": "return_efficiency", "name_en": "Smart Sharpe (AC-Adj)", "name_th": "Sharpe ปรับแก้ Autocorrelation",
+        "formula": "SR × √(penalty(ρ₁))", "unit": "", "decimals": 2, "hib": True,
+        "poor": 0.4, "watch": 0.7, "elite": 1.1,
+        "good_th": "≥ 0.70 (ไม่พึ่งภาพลวงตาจากความสัมพันธ์รายวัน)", "bad_th": "< 0.45 ค่า Sharpe ถูกปั่นจากสัญญาณค้าง",
+        "meaning_th": "ลดทอน Sharpe ของกลยุทธ์ที่ผลตอบแทนวันติดกันเกาะกลุ่มเกินจริง (Lo 2002 / QuantFinanceToGo Mod 23)",
+    },
+    {
+        "key": "treynor_ratio", "pillar": "benchmark_crisis", "name_en": "Treynor Ratio", "name_th": "กำไรส่วนเกินต่อ Market Beta",
+        "formula": "(CAGR − R_f) / β_SPY", "unit": "%", "decimals": 1, "hib": True,
+        "poor": 5.0, "watch": 12.0, "elite": 25.0,
+        "good_th": "≥ 12%/1.0β (ชนะผลตอบแทนส่วนเกินของ SPY)", "bad_th": "< 5%/1.0β แบกความเสี่ยงตลาดแต่ได้กำไรน้อย",
+        "meaning_th": "วัดประสิทธิภาพเทียบกับความเสี่ยงตลาดเชิงระบบ (Beta) แทนความผันผวนรวม (Parts 14–15 CAPM)",
+    },
+    {
+        "key": "information_ratio", "pillar": "benchmark_crisis", "name_en": "Information Ratio", "name_th": "กำไรชนะ SPY ต่อ Tracking Error",
+        "formula": "(R_p − R_SPY) / σ(R_p − R_SPY)", "unit": "", "decimals": 2, "hib": True,
+        "poor": -0.3, "watch": 0.0, "elite": 0.5,
+        "good_th": "> 0.0 (ชนะ SPY แบบสม่ำเสมอ), ≥ 0.5 (ยอดเยี่ยม)", "bad_th": "< −0.30 แพ้ดัชนีเทียบความต่าง",
+        "meaning_th": "วัดว่าผลตอบแทนที่ต่างจาก S&P 500 คุ้มค่ากับความเสี่ยงที่เบี่ยงออกจากดัชนีหรือไม่",
+    },
+    {
+        "key": "lag1_autocorr", "pillar": "sizing_stat", "name_en": "Autocorrelation (Lag-1)", "name_th": "สหสัมพันธ์ผลตอบแทนวันติดกัน (ρ₁)",
+        "formula": "Corr(r_t, r_{t−1})", "unit": "", "decimals": 3, "hib": True,
+        "poor": -0.12, "watch": 0.0, "elite": 0.08,
+        "good_th": "≈ 0 (Random) หรือ > 0 (Trending Persistence)", "bad_th": "< −0.10 มีจังหวะ Mean-Reversion / Whipsaw",
+        "meaning_th": "บอกว่าวันที่บวกมักตามด้วยบวก (ρ₁ > 0) หรือมักเด้งกลับสวนทาง (ρ₁ < 0) (E-book / Mod 23)",
+    },
+    {
+        "key": "sharpe_ci95_low", "pillar": "sizing_stat", "name_en": "Sharpe 95% CI Lower", "name_th": "ขอบล่างช่วงความเชื่อมั่น 95% ของ SR",
+        "formula": "SR − 1.96 × SE(SR)", "unit": "", "decimals": 2, "hib": True,
+        "poor": -0.2, "watch": 0.15, "elite": 0.55,
+        "good_th": "> 0.0 (ยืนยัน SR > 0 อย่างมีนัยสำคัญ 95%)", "bad_th": "≤ 0.0 ยังมีโอกาสสูงที่เกิดจากความบังเอิญ",
+        "meaning_th": "แสดงช่วงความไม่แน่นอนของ Sharpe จาก Part 22 Hypothesis Testing & /free Module",
+    },
+    {
+        "key": "min_trl_years", "pillar": "sizing_stat", "name_en": "Min Track Record (MinTRL)", "name_th": "จำนวนปีขั้นต่ำที่พิสูจน์ว่า SR > 0",
+        "formula": "T_min (95% confidence, Skew/Kurt adj)", "unit": "y", "decimals": 1, "hib": False,
+        "poor": 15.0, "watch": 6.0, "elite": 2.5,
+        "good_th": "≤ 3.5 ปี (พิสูจน์ Edge ได้เร็ว)", "bad_th": "≥ 12 ปี ต้องรอนานมากถึงจะมั่นใจได้ว่าไม่ฟลุ๊ก",
+        "meaning_th": "จำนวนปีข้อมูลที่จำเป็นต้องมีเพื่อยืนยันที่ความเชื่อมั่น 95% ว่า Sharpe ที่เห็นไม่ได้มาจากการเดาสุ่ม",
+    },
 ]
 
 
@@ -224,6 +267,7 @@ def _extract_2022_ret(monthly_matrix: Any) -> float | None:
 def _build_metrics_encyclopedia(
     saved_backtests: dict[str, Any],
     rob_map: dict[str, Any],
+    rf_cagr_pct: float = 1.5,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     import strategies as strat_mod
 
@@ -252,6 +296,13 @@ def _build_metrics_encyclopedia(
         else:
             crisis_rating = "No"
 
+        beta_val = qm.get("beta", fm.get("beta"))
+        cagr_val = fm.get("cagr_pct")
+        treynor = (
+            (float(cagr_val) - rf_cagr_pct) / float(beta_val)
+            if (beta_val is not None and cagr_val is not None and float(beta_val) >= 0.08)
+            else None
+        )
         vals = {
             "sharpe": qm.get("sharpe", fm.get("sharpe")),
             "sortino": qm.get("sortino", fm.get("sortino")),
@@ -277,6 +328,12 @@ def _build_metrics_encyclopedia(
             "expectancy_bps_day": qm.get("expectancy_bps_day"),
             "psr_0_pct": et.get("psr_0_pct"),
             "dsr": dsr_obj.get("dsr") if isinstance(dsr_obj, dict) else dsr_obj,
+            "smart_sharpe": et.get("smart_sharpe"),
+            "treynor_ratio": treynor,
+            "information_ratio": qm.get("information_ratio"),
+            "lag1_autocorr": et.get("lag1_autocorr"),
+            "sharpe_ci95_low": et.get("sharpe_ci95_low"),
+            "min_trl_years": et.get("min_trl_years"),
         }
         clean_vals = {k: (round(float(v), 3) if v is not None and np.isfinite(float(v)) else None) for k, v in vals.items()}
 
@@ -658,13 +715,323 @@ def _build_market_phases(prices: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def _build_efficient_frontier(prices: pd.DataFrame) -> dict[str, Any]:
+    assets = [a for a in ("SPY", "QQQ", "EFA", "GLD", "TLT", "BTCUSD") if a in prices.columns]
+    if len(assets) < 4:
+        return {"available": False}
+    sub = prices[assets].loc["2015-01-01":].dropna()
+    rets = sub.pct_change().dropna()
+    rf_ann = 0.02
+    if "SHY" in prices.columns:
+        sr_rf = prices["SHY"].pct_change().reindex(rets.index).dropna()
+        if len(sr_rf) > 100:
+            rf_ann = float(sr_rf.mean() * 252.0)
+
+    mu = rets.mean().to_numpy() * 252.0
+    cov = rets.cov().to_numpy() * 252.0
+    n = len(assets)
+    rng = np.random.default_rng(42)
+
+    pts: list[tuple[float, float, float, np.ndarray]] = []
+    # Mix Dirichlet concentrations for rich coverage across corners and interior
+    for alpha in (0.35, 1.0, 2.5):
+        ws = rng.dirichlet(np.full(n, alpha), size=80)
+        for w in ws:
+            r = float(np.dot(w, mu)) * 100.0
+            v = float(math.sqrt(max(float(w @ cov @ w), 1e-12))) * 100.0
+            sh = (r - rf_ann * 100.0) / max(v, 1e-6)
+            pts.append((v, r, sh, w))
+
+    # Add Equal-Weight and individual asset corners
+    w_eq = np.full(n, 1.0 / n)
+    eq_r = float(np.dot(w_eq, mu)) * 100.0
+    eq_v = float(math.sqrt(max(float(w_eq @ cov @ w_eq), 1e-12))) * 100.0
+    eq_sr = (eq_r - rf_ann * 100.0) / max(eq_v, 1e-6)
+
+    min_v = min(pts, key=lambda x: x[0])
+    max_sr = max(pts, key=lambda x: x[2])
+
+    # Build upper-left efficient frontier envelope
+    pts_sorted = sorted(pts, key=lambda x: x[0])
+    frontier: list[list[float]] = []
+    best_r = -1e9
+    for v, r, sh, _ in pts_sorted:
+        if r > best_r and v >= min_v[0] - 0.01:
+            frontier.append([round(v, 2), round(r, 2), round(sh, 2)])
+            best_r = r
+
+    # Thin scatter cloud to 96 points
+    cloud = [[round(v, 2), round(r, 2), round(sh, 2)] for v, r, sh, _ in pts[::2][:96]]
+    max_vol_cal = min(max(p[0] for p in pts), max_sr[0] * 1.9 + 5.0)
+    cal = [
+        [0.0, round(rf_ann * 100.0, 2)],
+        [round(max_vol_cal, 2), round(rf_ann * 100.0 + max_sr[2] * max_vol_cal, 2)],
+    ]
+    asset_pts = [
+        {"ticker": a, "vol_pct": round(float(math.sqrt(cov[i, i])) * 100.0, 2), "ret_pct": round(float(mu[i]) * 100.0, 2)}
+        for i, a in enumerate(assets)
+    ]
+
+    return {
+        "available": True,
+        "window": f"{sub.index[0].strftime('%Y-%m-%d')} → {sub.index[-1].strftime('%Y-%m-%d')}",
+        "rf_pct": round(rf_ann * 100.0, 2),
+        "cloud": cloud,
+        "frontier": frontier,
+        "cal": cal,
+        "assets": asset_pts,
+        "equal_weight": {"vol_pct": round(eq_v, 2), "ret_pct": round(eq_r, 2), "sharpe": round(eq_sr, 2)},
+        "min_var": {"vol_pct": round(min_v[0], 2), "ret_pct": round(min_v[1], 2), "sharpe": round(min_v[2], 2)},
+        "max_sharpe": {
+            "vol_pct": round(max_sr[0], 2),
+            "ret_pct": round(max_sr[1], 2),
+            "sharpe": round(max_sr[2], 2),
+            "weights": [{"ticker": a, "pct": round(float(max_sr[3][i]) * 100.0, 1)} for i, a in enumerate(assets)],
+        },
+    }
+
+
+def _build_markov_matrix(prices: pd.DataFrame) -> dict[str, Any]:
+    if "SPY" not in prices.columns:
+        return {"available": False}
+    spy = prices["SPY"]
+    sma200 = spy.rolling(200).mean()
+    dd = (spy / spy.cummax() - 1.0) * 100.0
+    ret63 = (spy / spy.shift(63) - 1.0) * 100.0
+    eval_ts = pd.Timestamp(config.DEFAULT_EVAL_START)
+    states = ["BULL", "CORRECTION", "RECOVERY", "BEAR"]
+    s_idx = {s: i for i, s in enumerate(states)}
+
+    ph = pd.Series("BULL", index=prices.index)
+    for i in range(len(prices)):
+        px, sm, d, r63 = spy.iloc[i], sma200.iloc[i], dd.iloc[i], ret63.iloc[i]
+        if np.isfinite(sm) and px < sm and d <= -12.0:
+            ph.iloc[i] = "BEAR"
+        elif d <= -8.0 and np.isfinite(r63) and r63 > 4.0:
+            ph.iloc[i] = "RECOVERY"
+        elif d <= -5.0:
+            ph.iloc[i] = "CORRECTION"
+        else:
+            ph.iloc[i] = "BULL"
+
+    m_ph = ph.loc[eval_ts:].resample("ME").last().dropna()
+    counts = np.zeros((4, 4), dtype=float)
+    for a, b in zip(m_ph.iloc[:-1], m_ph.iloc[1:]):
+        counts[s_idx[str(a)], s_idx[str(b)]] += 1.0
+    # Add tiny Laplace smoothing 0.25 so empty transitions remain finite
+    probs = (counts + 0.25) / (counts.sum(axis=1, keepdims=True) + 1.0)
+
+    # Stationary distribution pi* via power iteration
+    pi = np.full(4, 0.25)
+    for _ in range(100):
+        pi = pi @ probs
+
+    cur_state = str(m_ph.iloc[-1])
+    cur_i = s_idx[cur_state]
+    dur = [round(1.0 / max(1.0 - float(probs[i, i]), 0.05), 1) for i in range(4)]
+
+    return {
+        "available": True,
+        "states": states,
+        "n_months": int(len(m_ph)),
+        "current_state": cur_state,
+        "matrix_pct": [[round(float(x) * 100.0, 1) for x in row] for row in probs],
+        "expected_duration_months": dur,
+        "stationary_pct": [round(float(x) * 100.0, 1) for x in pi],
+        "next_month_probs_pct": [round(float(x) * 100.0, 1) for x in probs[cur_i]],
+    }
+
+
+def _build_garch_vol_clustering(prices: pd.DataFrame) -> dict[str, Any]:
+    if "SPY" not in prices.columns:
+        return {"available": False}
+    r_spy = prices["SPY"].loc["2015-01-01":].pct_change().dropna()
+    r_arr = r_spy.to_numpy()
+    var_lt = float(np.var(r_arr))
+    alpha, beta = 0.09, 0.89
+    omega = var_lt * (1.0 - alpha - beta)
+    g_var = np.empty_like(r_arr)
+    g_var[0] = var_lt
+    for i in range(1, len(r_arr)):
+        g_var[i] = omega + alpha * (r_arr[i - 1] ** 2) + beta * g_var[i - 1]
+    g_vol = pd.Series(np.sqrt(g_var * 252.0) * 100.0, index=r_spy.index)
+    rv20 = (r_spy.rolling(20).std() * math.sqrt(252.0) * 100.0).bfill()
+
+    step = max(1, len(r_spy) // 119)
+    pos = list(range(0, len(r_spy), step))
+    if pos[-1] != len(r_spy) - 1:
+        pos.append(len(r_spy) - 1)
+
+    asym_rows: list[dict[str, Any]] = []
+    for sym in ("SPY", "QQQ", "BTCUSD", "XAUUSD"):
+        if sym not in prices.columns:
+            continue
+        r = prices[sym].loc[config.DEFAULT_EVAL_START:].pct_change().dropna()
+        if len(r) < 300:
+            continue
+        vol_fwd = r.rolling(10).std().shift(-10) * math.sqrt(252.0) * 100.0
+        dn = float(vol_fwd[r < -r.std()].mean())
+        up = float(vol_fwd[r > r.std()].mean())
+        ac1 = float(r.autocorr(1))
+        vr5 = float(r.rolling(5).sum().var() / (5.0 * r.var()))
+        asym_rows.append({
+            "symbol": sym,
+            "vol_after_down_pct": round(dn, 1),
+            "vol_after_up_pct": round(up, 1),
+            "leverage_asym_pct": round(dn - up, 1),
+            "ac1": round(ac1, 3),
+            "vr5": round(vr5, 3),
+            "vr_regime": "MEAN_REV" if vr5 < 0.94 else ("TREND" if vr5 > 1.06 else "RANDOM"),
+        })
+
+    half_life = math.log(0.5) / math.log(alpha + beta)
+    return {
+        "available": True,
+        "alpha": alpha,
+        "beta": beta,
+        "persistence": round(alpha + beta, 2),
+        "half_life_days": round(half_life, 1),
+        "latest_garch_vol_pct": round(float(g_vol.iloc[-1]), 1),
+        "latest_rv20_pct": round(float(rv20.iloc[-1]), 1),
+        "chart": {
+            "dates": [r_spy.index[i].strftime("%Y-%m-%d") for i in pos],
+            "garch_vol": [round(float(g_vol.iloc[i]), 1) for i in pos],
+            "rv20_vol": [round(float(rv20.iloc[i]), 1) for i in pos],
+        },
+        "assets": asym_rows,
+    }
+
+
+def _build_pca_hidden_drivers(prices: pd.DataFrame) -> dict[str, Any]:
+    assets = [a for a in ("SPY", "QQQ", "IWM", "EFA", "XLK", "XLF", "VNQ", "HYG", "GLD", "TLT") if a in prices.columns]
+    if len(assets) < 5:
+        return {"available": False}
+    rets = prices[assets].loc[config.DEFAULT_EVAL_START:].pct_change().dropna()
+    corr = rets.corr().to_numpy()
+    eigvals, eigvecs = np.linalg.eigh(corr)
+    order = np.argsort(eigvals)[::-1]
+    eigvals = np.maximum(eigvals[order], 0.0)
+    eigvecs = eigvecs[:, order]
+    # Flip sign so PC1 SPY loading is positive for readability
+    if eigvecs[0, 0] < 0:
+        eigvecs[:, 0] = -eigvecs[:, 0]
+
+    p_ev = eigvals / max(eigvals.sum(), 1e-12)
+    cum_ev = np.cumsum(p_ev)
+    enb = float(np.exp(-np.sum(p_ev * np.log(np.maximum(p_ev, 1e-12)))))
+
+    return {
+        "available": True,
+        "n_assets": len(assets),
+        "pc_labels": [f"PC{i+1}" for i in range(min(6, len(assets)))],
+        "explained_var_pct": [round(float(x) * 100.0, 1) for x in p_ev[:6]],
+        "cumulative_var_pct": [round(float(x) * 100.0, 1) for x in cum_ev[:6]],
+        "absorption_ratio_top2_pct": round(float(p_ev[:2].sum()) * 100.0, 1),
+        "effective_num_bets_enb": round(enb, 2),
+        "loadings": [
+            {"ticker": a, "pc1": round(float(eigvecs[i, 0]), 3), "pc2": round(float(eigvecs[i, 1]), 3)}
+            for i, a in enumerate(assets)
+        ],
+    }
+
+
+def _build_vrp_options_lab(prices: pd.DataFrame) -> dict[str, Any]:
+    vix_path = config.DATA_DIR / "vix_term_cache.csv"
+    chart: dict[str, Any] = {"dates": [], "vix": [], "rv20": [], "vrp": []}
+    stats: dict[str, Any] = {"available": False}
+    if vix_path.exists() and "SPY" in prices.columns:
+        vt = pd.read_csv(vix_path, index_col=0, parse_dates=True).sort_index()
+        vix_s = pd.to_numeric(vt["VIX"], errors="coerce").dropna()
+        rv20 = (prices["SPY"].pct_change().dropna().rolling(20).std() * math.sqrt(252.0) * 100.0).dropna()
+        common = vix_s.index.intersection(rv20.index)
+        if len(common) > 60:
+            v_c = vix_s.loc[common]
+            r_c = rv20.loc[common]
+            vrp = v_c - r_c
+            step = max(1, len(common) // 119)
+            pos = list(range(0, len(common), step))
+            if pos[-1] != len(common) - 1:
+                pos.append(len(common) - 1)
+            chart = {
+                "dates": [common[i].strftime("%Y-%m-%d") for i in pos],
+                "vix": [round(float(v_c.iloc[i]), 1) for i in pos],
+                "rv20": [round(float(r_c.iloc[i]), 1) for i in pos],
+                "vrp": [round(float(vrp.iloc[i]), 1) for i in pos],
+            }
+            lat_vrp = float(vrp.iloc[-1])
+            stats = {
+                "available": True,
+                "latest_vix": round(float(v_c.iloc[-1]), 2),
+                "latest_rv20": round(float(r_c.iloc[-1]), 2),
+                "latest_vrp": round(lat_vrp, 2),
+                "mean_vrp": round(float(vrp.mean()), 2),
+                "pct_positive_vrp": round(float((vrp > 0.0).mean()) * 100.0, 1),
+                "regime_th": (
+                    "🟢 ตลาดจ่ายเบี้ยความกลัวแพงกว่าผันผวนจริง (IV > RV)"
+                    if lat_vrp >= 0.0
+                    else "🔴 ผันผวนจริงแซงหน้า VIX แล้ว (RV > IV — ระวังแรงเหวี่ยงต่อ)"
+                ),
+            }
+    return {
+        **stats,
+        "chart": chart,
+        "default_bs": cockpit_pure.compute_black_scholes_pure(100.0, 100.0, 45, 20.0, 4.5, "call"),
+    }
+
+
+def _build_lump_sum_vs_dca(prices: pd.DataFrame) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    spy_dist: dict[str, Any] = {"labels": ["P5 (แย่สุด)", "P25", "Median", "P75", "P95 (ดีสุด)"], "ls": [], "dca": []}
+    for sym in ("SPY", "QQQ", "GLD", "BTCUSD"):
+        if sym not in prices.columns:
+            continue
+        s = prices[sym].loc["2008-01-01":].dropna()
+        m_px = s.resample("ME").last().dropna()
+        if len(m_px) < 36:
+            continue
+        ls_rets, dca_rets = [], []
+        ls_wins = 0
+        for i in range(len(m_px) - 12):
+            w = m_px.iloc[i : i + 13]
+            ls_end = float(w.iloc[-1] / w.iloc[0])
+            dca_sh = sum((1.0 / 12.0) / float(w.iloc[k]) for k in range(12))
+            dca_end = dca_sh * float(w.iloc[-1])
+            ls_rets.append((ls_end - 1.0) * 100.0)
+            dca_rets.append((dca_end - 1.0) * 100.0)
+            if ls_end > dca_end:
+                ls_wins += 1
+        n = len(ls_rets)
+        ls_p5 = float(np.percentile(ls_rets, 5))
+        dca_p5 = float(np.percentile(dca_rets, 5))
+        rows.append({
+            "symbol": sym,
+            "windows": n,
+            "ls_win_rate_pct": round((ls_wins / n) * 100.0, 1),
+            "ls_median_pct": round(float(np.median(ls_rets)), 1),
+            "dca_median_pct": round(float(np.median(dca_rets)), 1),
+            "ls_p5_pct": round(ls_p5, 1),
+            "dca_p5_pct": round(dca_p5, 1),
+            "p5_crash_reduction_pct": round(dca_p5 - ls_p5, 1),
+        })
+        if sym == "SPY":
+            spy_dist["ls"] = [round(float(np.percentile(ls_rets, p)), 1) for p in (5, 25, 50, 75, 95)]
+            spy_dist["dca"] = [round(float(np.percentile(dca_rets, p)), 1) for p in (5, 25, 50, 75, 95)]
+    return {"available": len(rows) > 0, "rows": rows, "spy_dist": spy_dist}
+
+
 def build_quant_academy_report(
     prices: pd.DataFrame,
     saved_backtests: dict[str, Any],
     rob_map: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build complete Quant Academy & Visual Infographics payload."""
-    encyclopedia, xray = _build_metrics_encyclopedia(saved_backtests, rob_map)
+    """Build complete Quant Academy & Visual Infographics payload (30 metrics, 12 panels)."""
+    rf_cagr = 1.5
+    if "SHY" in prices.columns:
+        shy = prices["SHY"].loc[config.DEFAULT_EVAL_START:].dropna()
+        if len(shy) > 252:
+            yrs = max((shy.index[-1] - shy.index[0]).days / 365.25, 0.5)
+            rf_cagr = ((float(shy.iloc[-1]) / float(shy.iloc[0])) ** (1.0 / yrs) - 1.0) * 100.0
+    encyclopedia, xray = _build_metrics_encyclopedia(saved_backtests, rob_map, rf_cagr_pct=rf_cagr)
     payload = {
         "as_of_date": prices.index[-1].strftime("%Y-%m-%d") if len(prices) else "",
         "total_strategies": len(xray),
@@ -677,5 +1044,11 @@ def build_quant_academy_report(
         "risk_parity_infographic": _build_risk_parity_infographic(prices),
         "graphical_screener": _build_graphical_screener(saved_backtests, rob_map),
         "market_phases_infographic": _build_market_phases(prices),
+        "efficient_frontier": _build_efficient_frontier(prices),
+        "markov_matrix": _build_markov_matrix(prices),
+        "garch_vol_clustering": _build_garch_vol_clustering(prices),
+        "pca_hidden_drivers": _build_pca_hidden_drivers(prices),
+        "vrp_options_lab": _build_vrp_options_lab(prices),
+        "lump_sum_vs_dca": _build_lump_sum_vs_dca(prices),
     }
     return sanitize_json(payload)

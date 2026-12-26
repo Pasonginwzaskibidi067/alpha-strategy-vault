@@ -1672,6 +1672,15 @@ class QuantAcademyCalcHandler(BaseAPIHandler):
                     cov_ann=rp.get("cov_ann") or [],
                     mean_ann_pct=rp.get("mean_ann_pct") or [],
                 )
+            if mode == "black_scholes":
+                return cockpit_pure.compute_black_scholes_pure(
+                    spot=float(body.get("spot") or 100.0),
+                    strike=float(body.get("strike") or 100.0),
+                    days_to_exp=int(body.get("days_to_exp") or 45),
+                    vol_pct=float(body.get("vol_pct") or 20.0),
+                    rate_pct=float(body.get("rate_pct") if body.get("rate_pct") is not None else 4.5),
+                    option_type=str(body.get("option_type") or "call"),
+                )
             return cockpit_pure.compute_drawdown_recovery_pure(
                 drawdown_pct=float(body.get("drawdown_pct") if body.get("drawdown_pct") is not None else -25.0),
                 expected_cagr_pct=float(body.get("expected_cagr_pct") if body.get("expected_cagr_pct") is not None else 12.0),

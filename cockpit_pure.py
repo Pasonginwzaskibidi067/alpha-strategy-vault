@@ -1145,3 +1145,110 @@ def compute_risk_contribution_pure(
         "equity_risk_share_pct": round(eq_risk_pct, 1),
         "warning_th": warn,
     }
+
+
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _norm_pdf(x: float) -> float:
+    return math.exp(-0.5 * x * x) / math.sqrt(2.0 * math.pi)
+
+
+def compute_black_scholes_pure(
+    spot: float = 100.0,
+    strike: float = 100.0,
+    days_to_exp: int = 45,
+    vol_pct: float = 20.0,
+    rate_pct: float = 4.5,
+    option_type: str = "call",
+) -> dict[str, Any]:
+    """Pure-stdlib Black-Scholes pricing, 5 Greeks, Put-Call Parity & payoff curve (Parts 30-35)."""
+    S = max(1.0, float(spot or 100.0))
+    K = max(1.0, float(strike or 100.0))
+    dte = max(1, min(1825, int(days_to_exp or 45)))
+    T = dte / 365.0
+    sigma = max(0.02, min(2.50, float(vol_pct or 20.0) / 100.0))
+    r = max(0.0, min(0.20, float(rate_pct if rate_pct is not None else 4.5) / 100.0))
+    opt = "put" if str(option_type or "call").strip().lower() == "put" else "call"
+
+    def _bs(s_val: float) -> tuple[float, float, float, float, float, float, float, float, float]:
+        rt = math.sqrt(T)
+        d1 = (math.log(s_val / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * rt)
+        d2 = d1 - sigma * rt
+        disc_k = K * math.exp(-r * T)
+        nd1 = _norm_cdf(d1)
+        nd2 = _norm_cdf(d2)
+        n_md1 = _norm_cdf(-d1)
+        n_md2 = _norm_cdf(-d2)
+        pdf1 = _norm_pdf(d1)
+
+        c_px = s_val * nd1 - disc_k * nd2
+        p_px = disc_k * n_md2 - s_val * n_md1
+        d_c = nd1
+        d_p = nd1 - 1.0
+        gam = pdf1 / (s_val * sigma * rt)
+        th_c = (-(s_val * pdf1 * sigma) / (2.0 * rt) - r * disc_k * nd2) / 365.0
+        th_p = (-(s_val * pdf1 * sigma) / (2.0 * rt) + r * disc_k * n_md2) / 365.0
+        veg = (s_val * pdf1 * rt) / 100.0
+        rho_c = (disc_k * T * nd2) / 100.0
+        rho_p = (-disc_k * T * n_md2) / 100.0
+        return c_px, p_px, d_c, d_p, gam, th_c, th_p, veg, (rho_c if opt == "call" else rho_p)
+
+    c_px, p_px, d_c, d_p, gam, th_c, th_p, veg, sel_rho = _bs(S)
+    sel_px = c_px if opt == "call" else p_px
+    sel_delta = d_c if opt == "call" else d_p
+    sel_theta = th_c if opt == "call" else th_p
+    parity_lhs = c_px - p_px
+    parity_rhs = S - K * math.exp(-r * T)
+
+    spots: list[float] = []
+    val_now: list[float] = []
+    int_exp: list[float] = []
+    pnl_now: list[float] = []
+    pnl_exp: list[float] = []
+    delta_curve: list[float] = []
+    for i in range(25):
+        sg = round(S * (0.70 + 0.025 * i), 2)
+        cg, pg, dcg, dpg, _, _, _, _, _ = _bs(sg)
+        v_n = cg if opt == "call" else pg
+        v_e = max(0.0, sg - K) if opt == "call" else max(0.0, K - sg)
+        spots.append(sg)
+        val_now.append(round(v_n, 2))
+        int_exp.append(round(v_e, 2))
+        pnl_now.append(round(v_n - sel_px, 2))
+        pnl_exp.append(round(v_e - sel_px, 2))
+        delta_curve.append(round(dcg if opt == "call" else dpg, 3))
+
+    summary_th = (
+        f"{opt.upper()} (S={S:.0f}, K={K:.0f}, {dte}d, σ={sigma*100:.0f}%): "
+        f"ราคา ${sel_px:.2f} | Delta {sel_delta:+.3f}, Gamma {gam:.4f}, Theta {sel_theta:+.3f}/วัน, Vega {veg:.3f}/1%IV "
+        f"— กฎ Market Maker (Part 35): ผู้ขาย Option รับค่าเสื่อม Theta (+${abs(sel_theta):.2f}/วัน) แลกกับความเสี่ยง Gamma เมื่อราคาขยับแรง"
+    )
+    return {
+        "option_type": opt,
+        "spot": round(S, 2),
+        "strike": round(K, 2),
+        "days_to_exp": dte,
+        "vol_pct": round(sigma * 100.0, 1),
+        "rate_pct": round(r * 100.0, 2),
+        "call_price": round(c_px, 2),
+        "put_price": round(p_px, 2),
+        "selected_price": round(sel_px, 2),
+        "delta": round(sel_delta, 3),
+        "gamma": round(gam, 4),
+        "theta_day": round(sel_theta, 3),
+        "vega_1pct": round(veg, 3),
+        "rho_1pct": round(sel_rho, 3),
+        "parity_lhs": round(parity_lhs, 3),
+        "parity_rhs": round(parity_rhs, 3),
+        "summary_th": summary_th,
+        "curve": {
+            "spots": spots,
+            "value_now": val_now,
+            "intrinsic_exp": int_exp,
+            "pnl_now": pnl_now,
+            "pnl_exp": pnl_exp,
+            "delta_curve": delta_curve,
+        },
+    }

@@ -356,7 +356,7 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (!STATE.quantAcademy) loadQuantAcademy();
       else renderQuantAcademy(STATE.quantAcademy);
       setTimeout(() => {
-        ["chart-ac-dd", "chart-ac-rp", "chart-ac-branch-strip", "chart-ac-branch-bar"].forEach((id) => {
+        ["chart-ac-dd", "chart-ac-rp", "chart-ac-branch-strip", "chart-ac-branch-bar", "chart-ac-ef", "chart-ac-garch", "chart-ac-pca", "chart-ac-vrp", "chart-ac-bs", "chart-ac-dca"].forEach((id) => {
           try { STATE.charts[id]?.resize(); } catch (_) {}
         });
       }, 60);
@@ -13541,6 +13541,12 @@ function renderQuantAcademy(rep) {
   renderAcademyRiskParity(rep.risk_parity_infographic);
   renderAcademyGraphical(rep.graphical_screener);
   renderAcademyPhases(rep.market_phases_infographic);
+  renderAcademyEF(rep.efficient_frontier);
+  renderAcademyMarkov(rep.markov_matrix);
+  renderAcademyGarch(rep.garch_vol_clustering);
+  renderAcademyPca(rep.pca_hidden_drivers);
+  renderAcademyVrp(rep.vrp_options_lab);
+  renderAcademyDca(rep.lump_sum_vs_dca);
 }
 
 function _acXrayVals(xr) {
@@ -13993,3 +13999,275 @@ $("btn-ac-rp-calc")?.addEventListener("click", async () => {
     showToast(`คำนวณ Risk Contribution ไม่สำเร็จ: ${err.message}`);
   }
 });
+
+// --- Phase 2 @quantfinancetogo Infographics (Panels 7–12) ---
+function renderAcademyEF(ef) {
+  if (!ef || !ef.available) return;
+  if ($("ac-ef-kpis")) {
+    const ms = ef.max_sharpe || {}, mv = ef.min_var || {}, eq = ef.equal_weight || {};
+    $("ac-ef-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">Max-Sharpe Tangency</div><div class="kpi-value text-emerald" style="font-size:15px;">SR ${fmtNum(ms.sharpe, 2)}</div><div class="kpi-sub">Ret ${fmtNum(ms.ret_pct, 1, "%")} • Vol ${fmtNum(ms.vol_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">Min-Variance Portfolio</div><div class="kpi-value text-cyan" style="font-size:15px;">Vol ${fmtNum(mv.vol_pct, 1, "%")}</div><div class="kpi-sub">Ret ${fmtNum(mv.ret_pct, 1, "%")} • SR ${fmtNum(mv.sharpe, 2)}</div></div>
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">Equal-Weight (1/6)</div><div class="kpi-value text-amber" style="font-size:15px;">SR ${fmtNum(eq.sharpe, 2)}</div><div class="kpi-sub">Ret ${fmtNum(eq.ret_pct, 1, "%")} • Vol ${fmtNum(eq.vol_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">ช่วงข้อมูล / Rf (SHY)</div><div class="kpi-value" style="font-size:14px;">${fmtNum(ef.rf_pct, 2, "%")}</div><div class="kpi-sub">${_escHtml(ef.window || "")}</div></div>
+    `;
+  }
+  if ($("ac-ef-weights")) {
+    $("ac-ef-weights").innerHTML = `
+      <thead><tr><th>สินทรัพย์</th><th class="num">สัดส่วน%</th></tr></thead>
+      <tbody>${(ef.max_sharpe?.weights || []).map((w) => `<tr><td><strong>${_escHtml(w.ticker)}</strong></td><td class="num text-emerald"><strong>${fmtNum(w.pct, 1, "%")}</strong></td></tr>`).join("")}</tbody>`;
+  }
+  const ch = getOrCreateChart("chart-ac-ef");
+  if (!ch) return;
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+      formatter: (p) => `${p.data?.name ? `<strong>${p.data.name}</strong><br/>` : ""}Vol: <b>${p.value[0]}%</b> | Return: <b>${p.value[1]}%</b>${p.value[2] !== undefined ? `<br/>Sharpe: <b>${p.value[2]}</b>` : ""}`,
+    },
+    legend: { data: ["Random Portfolios", "Efficient Frontier", "CAL", "Assets", "Max Sharpe ★"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+    grid: { left: 46, right: 16, top: 30, bottom: 34 },
+    xAxis: { type: "value", name: "Volatility (%)", nameLocation: "middle", nameGap: 22, axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    yAxis: { type: "value", name: "Return (%)", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    series: [
+      { name: "Random Portfolios", type: "scatter", symbolSize: 6, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: ef.cloud || [] },
+      { name: "Efficient Frontier", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#10b981", width: 2.5 }, data: ef.frontier || [] },
+      { name: "CAL", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8, type: "dashed" }, data: ef.cal || [] },
+      {
+        name: "Assets", type: "scatter", symbolSize: 9, itemStyle: { color: "#a855f7" },
+        label: { show: true, position: "top", formatter: (p) => p.data.name, color: "#d8b4fe", fontSize: 9.5 },
+        data: (ef.assets || []).map((a) => ({ name: a.ticker, value: [a.vol_pct, a.ret_pct] })),
+      },
+      {
+        name: "Max Sharpe ★", type: "scatter", symbol: "diamond", symbolSize: 16, itemStyle: { color: "#facc15" },
+        data: [{ name: "Max Sharpe ★", value: [ef.max_sharpe.vol_pct, ef.max_sharpe.ret_pct, ef.max_sharpe.sharpe] }],
+      },
+    ],
+  }, true);
+  requestAnimationFrame(() => ch.resize());
+}
+
+function renderAcademyMarkov(mk) {
+  if (!mk || !mk.available) return;
+  const st = mk.states || [];
+  if ($("ac-markov-forecast")) {
+    const nxt = (mk.next_month_probs_pct || []).map((v, i) => `<strong>${st[i]}</strong>: ${fmtNum(v, 1, "%")}`).join(" &nbsp;|&nbsp; ");
+    $("ac-markov-forecast").innerHTML = `📍 สภาวะปัจจุบัน: <strong class="text-cyan">${_escHtml(mk.current_state)}</strong> (${mk.n_months} เดือนข้อมูล) → โอกาสสภาวะเดือนถัดไป: ${nxt}`;
+  }
+  if ($("ac-markov-table")) {
+    const bg = (pct) => `rgba(168,85,247,${Math.min(0.85, Math.max(0.06, pct / 100)).toFixed(2)})`;
+    $("ac-markov-table").innerHTML = `
+      <thead><tr><th>จาก ↓ / ไป →</th>${st.map((s) => `<th style="text-align:center;">${s}</th>`).join("")}</tr></thead>
+      <tbody>
+        ${(mk.matrix_pct || []).map((row, ri) => `
+          <tr>
+            <td style="text-align:left;"><strong>${st[ri]}</strong></td>
+            ${row.map((v) => `<td style="background:${bg(v)};color:#f8fafc;font-family:var(--font-mono);font-weight:${v >= 40 ? 700 : 400};">${fmtNum(v, 1, "%")}</td>`).join("")}
+          </tr>`).join("")}
+      </tbody>`;
+  }
+  if ($("ac-markov-eq")) {
+    $("ac-markov-eq").innerHTML = `
+      <thead><tr><th>สภาวะ</th><th class="num">อยู่เฉลี่ย (เดือน)</th><th class="num">สมดุลระยะยาว π*</th></tr></thead>
+      <tbody>
+        ${st.map((s, i) => `
+          <tr>
+            <td><strong>${s}</strong></td>
+            <td class="num text-cyan">${fmtNum(mk.expected_duration_months?.[i], 1)} ด.</td>
+            <td class="num text-emerald"><strong>${fmtNum(mk.stationary_pct?.[i], 1, "%")}</strong></td>
+          </tr>`).join("")}
+      </tbody>`;
+  }
+}
+
+function renderAcademyGarch(g) {
+  if (!g || !g.available) return;
+  if ($("ac-garch-note")) {
+    $("ac-garch-note").textContent = `SPY GARCH(1,1): α=${g.alpha}, β=${g.beta} (Persistence=${g.persistence}, Half-Life=${g.half_life_days} วัน) | ล่าสุด GARCH=${g.latest_garch_vol_pct}% vs RV20=${g.latest_rv20_pct}%`;
+  }
+  if ($("ac-garch-table")) {
+    $("ac-garch-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">Vol หลังลง -1σ</th><th class="num">Vol หลังขึ้น +1σ</th><th class="num">Asym</th><th class="num">ρ₁ (AC1)</th><th class="num">VR(5)</th><th>Regime</th></tr></thead>
+      <tbody>
+        ${(g.assets || []).map((a) => `
+          <tr>
+            <td><strong>${_escHtml(a.symbol)}</strong></td>
+            <td class="num text-rose">${fmtNum(a.vol_after_down_pct, 1, "%")}</td>
+            <td class="num text-cyan">${fmtNum(a.vol_after_up_pct, 1, "%")}</td>
+            <td class="num text-amber"><strong>${fmtSigned(a.leverage_asym_pct, 1, "%")}</strong></td>
+            <td class="num">${fmtSigned(a.ac1, 3)}</td>
+            <td class="num">${fmtNum(a.vr5, 3)}</td>
+            <td><span class="badge badge-branch" style="font-size:9.5px;">${_escHtml(a.vr_regime)}</span></td>
+          </tr>`).join("")}
+      </tbody>`;
+  }
+  const ch = getOrCreateChart("chart-ac-garch");
+  const cv = g.chart || {};
+  if (ch && (cv.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["GARCH(1,1) Vol", "20d Realized Vol"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "GARCH(1,1) Vol", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2.2 }, data: cv.garch_vol },
+        { name: "20d Realized Vol", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: cv.rv20_vol },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderAcademyPca(pca) {
+  if (!pca || !pca.available) return;
+  if ($("ac-pca-kpis")) {
+    $("ac-pca-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">PC1 (ปัจจัยเสี่ยงหลัก)</div><div class="kpi-value text-rose" style="font-size:16px;">${fmtNum(pca.explained_var_pct?.[0], 1, "%")}</div><div class="kpi-sub">ความแปรปรวนรวมจากปัจจัยเดียว</div></div>
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">Absorption Ratio (Top 2)</div><div class="kpi-value text-amber" style="font-size:16px;">${fmtNum(pca.absorption_ratio_top2_pct, 1, "%")}</div><div class="kpi-sub">PC1 + PC2 ครอบคลุม 10 ETF</div></div>
+      <div class="kpi-card" style="padding:7px 10px;"><div class="kpi-label">Effective Number of Bets</div><div class="kpi-value text-cyan" style="font-size:16px;">${fmtNum(pca.effective_num_bets_enb, 2)} / ${pca.n_assets}</div><div class="kpi-sub">จำนวนขาเสี่ยงอิสระจริงในพอร์ต</div></div>
+    `;
+  }
+  if ($("ac-pca-table")) {
+    $("ac-pca-table").innerHTML = `
+      <thead><tr><th>ETF</th><th class="num">PC1 (Risk-On)</th><th class="num">PC2 (Rates/Safe)</th></tr></thead>
+      <tbody>${(pca.loadings || []).map((l) => `<tr><td><strong>${_escHtml(l.ticker)}</strong></td><td class="num text-cyan">${fmtSigned(l.pc1, 3)}</td><td class="num text-amber">${fmtSigned(l.pc2, 3)}</td></tr>`).join("")}</tbody>`;
+  }
+  const ch = getOrCreateChart("chart-ac-pca");
+  if (ch && (pca.pc_labels || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Explained %", "Cumulative %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 36, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: pca.pc_labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      yAxis: { type: "value", max: 100, axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Explained %", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: pca.explained_var_pct },
+        { name: "Cumulative %", type: "line", lineStyle: { color: "#10b981", width: 2.2 }, data: pca.cumulative_var_pct },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderAcademyVrp(v) {
+  if (!v) return;
+  if ($("ac-vrp-kpis") && v.available) {
+    $("ac-vrp-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">VIX (Implied)</div><div class="kpi-value text-amber" style="font-size:15px;">${fmtNum(v.latest_vix, 2)}</div><div class="kpi-sub">ความกลัวคาดหวัง</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">SPY RV 20d</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(v.latest_rv20, 2, "%")}</div><div class="kpi-sub">ความผันผวนจริง</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">VRP (IV − RV)</div><div class="kpi-value ${Number(v.latest_vrp) >= 0 ? "text-emerald" : "text-rose"}" style="font-size:15px;">${fmtSigned(v.latest_vrp, 2, "%")}</div><div class="kpi-sub">เฉลี่ย ${fmtSigned(v.mean_vrp, 2, "%")} (${fmtNum(v.pct_positive_vrp, 0, "%")}+)</div></div>
+    `;
+  }
+  if ($("ac-vrp-note") && v.regime_th) $("ac-vrp-note").textContent = v.regime_th;
+  const ch = getOrCreateChart("chart-ac-vrp");
+  const cv = v.chart || {};
+  if (ch && (cv.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["VIX (Implied)", "SPY RV20 (Realized)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 40, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "VIX (Implied)", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 2.0 }, data: cv.vix },
+        { name: "SPY RV20 (Realized)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: cv.rv20 },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+  if (v.default_bs) renderAcademyBlackScholes(v.default_bs);
+}
+
+function renderAcademyBlackScholes(bs) {
+  if (!bs) return;
+  if ($("ac-bs-greeks")) {
+    $("ac-bs-greeks").innerHTML = `
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">${bs.option_type.toUpperCase()} Price</div><div class="kpi-value text-emerald" style="font-size:14px;">$${fmtNum(bs.selected_price, 2)}</div></div>
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">Delta (Δ)</div><div class="kpi-value text-cyan" style="font-size:14px;">${fmtSigned(bs.delta, 3)}</div></div>
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">Gamma (Γ)</div><div class="kpi-value" style="font-size:14px;">${fmtNum(bs.gamma, 4)}</div></div>
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">Theta/day (Θ)</div><div class="kpi-value text-rose" style="font-size:14px;">${fmtSigned(bs.theta_day, 3)}</div></div>
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">Vega/1% (ν)</div><div class="kpi-value text-amber" style="font-size:14px;">${fmtNum(bs.vega_1pct, 3)}</div></div>
+      <div class="kpi-card" style="padding:5px 7px;"><div class="kpi-label">Parity C−P</div><div class="kpi-value" style="font-size:13px;">${fmtSigned(bs.parity_lhs, 2)}</div></div>
+    `;
+  }
+  if ($("ac-bs-note")) $("ac-bs-note").textContent = bs.summary_th || "";
+  const ch = getOrCreateChart("chart-ac-bs");
+  const cv = bs.curve || {};
+  if (ch && (cv.spots || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["P&L Today (BS)", "P&L Expiry"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 14, top: 26, bottom: 22 },
+      xAxis: { type: "category", data: cv.spots, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "P&L Today (BS)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#38bdf8", width: 2.2 }, data: cv.pnl_now },
+        { name: "P&L Expiry", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8, type: "dashed" }, data: cv.pnl_exp },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderAcademyDca(dca) {
+  if (!dca || !dca.available) return;
+  if ($("ac-dca-table")) {
+    $("ac-dca-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">Win Rate (LS)</th><th class="num">Median LS / DCA</th><th class="num">P5 LS / DCA</th><th class="num">ลด Crash P5</th></tr></thead>
+      <tbody>
+        ${(dca.rows || []).map((r) => `
+          <tr>
+            <td><strong>${_escHtml(r.symbol)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${r.windows} หน้าต่าง 12 ด.</div></td>
+            <td class="num text-emerald"><strong>${fmtNum(r.ls_win_rate_pct, 1, "%")}</strong></td>
+            <td class="num">${fmtSigned(r.ls_median_pct, 1, "%")} / ${fmtSigned(r.dca_median_pct, 1, "%")}</td>
+            <td class="num text-rose">${fmtSigned(r.ls_p5_pct, 1, "%")} / <span class="text-amber">${fmtSigned(r.dca_p5_pct, 1, "%")}</span></td>
+            <td class="num text-cyan"><strong>+${fmtNum(r.p5_crash_reduction_pct, 1, "%")}</strong></td>
+          </tr>`).join("")}
+      </tbody>`;
+  }
+  const ch = getOrCreateChart("chart-ac-dca");
+  const sd = dca.spy_dist || {};
+  if (ch && (sd.labels || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Lump Sum (ก้อนเดียว)", "12M DCA (ทยอย)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 14, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: sd.labels, axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Lump Sum (ก้อนเดียว)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: sd.ls },
+        { name: "12M DCA (ทยอย)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: sd.dca },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+async function runBlackScholesLive() {
+  try {
+    const res = await apiFetch("/api/quant-academy/calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "black_scholes",
+        option_type: $("ac-bs-type")?.value || "call",
+        spot: Number($("ac-bs-spot")?.value || 100),
+        strike: Number($("ac-bs-strike")?.value || 100),
+        days_to_exp: Number($("ac-bs-days")?.value || 45),
+        vol_pct: Number($("ac-bs-vol")?.value || 20),
+        rate_pct: 4.5,
+      }),
+    });
+    renderAcademyBlackScholes(res);
+  } catch (err) {
+    showToast(`คำนวณ Black-Scholes ไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+$("btn-ac-bs-calc")?.addEventListener("click", runBlackScholesLive);
+$("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
