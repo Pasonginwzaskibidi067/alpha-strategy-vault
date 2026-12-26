@@ -32,6 +32,7 @@ import quantpedia_lab
 import quant_academy
 import rule_dsl_builder
 import sync_manager
+import textbook_quant_lab
 import velocity_surge
 import webhook_alerts
 from config import (
@@ -365,6 +366,9 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Building Quant Academy & Visual Infographics snapshot...")
     ac_snap = quant_academy.build_quant_academy_report(all_prices, saved_all, rob_map)
     _write_json(SNAP_DIR / "quant_academy.json", ac_snap)
+    print("[Snapshot] Building Textbook & Global Quant Models Lab (System 8) snapshot...")
+    tb_snap = textbook_quant_lab.build_textbook_lab_report(all_prices, saved_all)
+    _write_json(SNAP_DIR / "textbook_lab.json", tb_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

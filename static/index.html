@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">7 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">8 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
@@ -3014,6 +3014,7 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-dsl-panel">🧠 5. Rule-to-Backtest DSL</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">🇹🇭 6. Thai Tax / UCITS / FX</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-qf-panel">🎓 7. QuantFinanceToGo Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-tb-panel">📚 8. Textbook Quant Models</button>
           </div>
         </div>
 
@@ -3365,6 +3366,88 @@
             </div>
           </div>
         </div>
+
+        <!-- SYSTEM 8: Textbook & Global Quant Models Lab -->
+        <div class="panel-card cockpit-card" id="cockpit-tb-panel" style="margin-top:18px;border-color:rgba(14,165,233,0.42);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge" style="background:rgba(14,165,233,0.2);color:#7dd3fc;border:1px solid rgba(14,165,233,0.4);">SYSTEM 8 • TEXTBOOK QUANT MODELS</span>
+                <span class="badge badge-pass" id="ck-tb-rmt-badge">กำลังโหลด...</span>
+              </div>
+              <h3>📚 Textbook &amp; Global Quant Models Lab — 4 โมเดลระดับสถาบัน + 3 กลยุทธ์คลาสสิก</h3>
+              <p class="panel-sub">ถอดโมเดลจากตำราดัง (<em>Black-Litterman 1990</em>, <em>López de Prado AFML &amp; ML4AM</em>, <em>Ernest Chan</em>, <em>Grinold &amp; Kahn</em>, <em>Perold 1986</em>) พร้อม <strong>3 กลยุทธ์ใหม่ผ่านครบ 5/5 เกณฑ์</strong> (<code>Residual Momentum</code> A, <code>AFML Meta-Label</code> A, <code>CPPI Cushion</code> B+)</p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="openStrategyModal('tb_residual_mom','perf')">Residual Mom (A) →</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('tb_afml_metalabel','perf')">AFML Meta-Label (A) →</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('tb_cppi_cushion','perf')">CPPI Cushion (B+) →</button>
+            </div>
+          </div>
+
+          <!-- Sub-Grid A: Black-Litterman + Marchenko-Pastur RMT -->
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:16px;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">⚖️ Black-Litterman Bayesian Portfolio Optimizer (1990)</h4>
+              <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(125px,1fr));margin-bottom:8px;">
+                <label class="field-box"><span>QQQ ชนะ SPY: <strong id="lbl-tb-bl-qqq">+2.0%</strong></span><input type="range" id="tb-bl-qqq-spy" min="-8" max="12" step="0.5" value="2" /></label>
+                <label class="field-box"><span>มุมมอง GLD: <strong id="lbl-tb-bl-gld">8.0%</strong></span><input type="range" id="tb-bl-gld" min="-5" max="20" step="0.5" value="8" /></label>
+                <label class="field-box"><span>มุมมอง BTC: <strong id="lbl-tb-bl-btc">18.0%</strong></span><input type="range" id="tb-bl-btc" min="-15" max="45" step="1" value="18" /></label>
+                <label class="field-box"><span>ความมั่นใจ: <strong id="lbl-tb-bl-conf">50%</strong></span><input type="range" id="tb-bl-conf" min="10" max="90" step="5" value="50" /></label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-tb-bl-calc" style="width:100%;">คำนวณ BL Posterior</button>
+                </div>
+              </div>
+              <div id="ck-tb-bl-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
+              <div id="chart-cockpit-bl" style="width:100%;height:245px;"></div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🔬 Marchenko-Pastur RMT Covariance Denoising (López de Prado)</h4>
+              <div id="ck-tb-rmt-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;"></div>
+              <div id="ck-tb-rmt-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
+              <div id="chart-cockpit-mp" style="width:100%;height:245px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Grid B: OU Half-Life 10-Pair Scanner + Grinold-Kahn & Live CPPI Simulator -->
+          <div class="split-2" style="gap:16px;align-items:start;border-top:1px solid var(--border);padding-top:14px;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🔁 Ornstein-Uhlenbeck (OU) Half-Life 10-Pair Scanner (Ernest Chan)</h4>
+              <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">ทดสอบความนิ่งและระยะเวลาดึงกลับของคู่สเปรดจริง (2018–2026) เพื่อจับคู่ Mean-Reversion จริงและลบล้างคู่ที่หลุดกรอบ (เช่น KO/PEP)</div>
+              <div class="table-wrap" style="max-height:390px;overflow:auto;">
+                <table class="data-table compact" id="ck-tb-ou-table"></table>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.22);">
+                <h4 style="margin:0 0 8px;font-size:13px;">🧮 Grinold &amp; Kahn Fundamental Law (IR = IC × √BR × TC)</h4>
+                <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));margin-bottom:8px;">
+                  <label class="field-box"><span>IC (ฝีมือ): <strong id="lbl-tb-fl-ic">0.05</strong></span><input type="range" id="tb-fl-ic" min="0.01" max="0.15" step="0.01" value="0.05" /></label>
+                  <label class="field-box"><span>Breadth (ครั้ง/ปี): <strong id="lbl-tb-fl-br">100</strong></span><input type="range" id="tb-fl-br" min="4" max="500" step="4" value="100" /></label>
+                  <label class="field-box"><span>TC (ประสิทธิภาพ): <strong id="lbl-tb-fl-tc">0.80</strong></span><input type="range" id="tb-fl-tc" min="0.2" max="1.0" step="0.05" value="0.8" /></label>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-tb-fl-calc" style="width:100%;">คำนวณ IR</button>
+                  </div>
+                </div>
+                <div id="ck-tb-fl-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
+                <div id="ck-tb-fl-note" style="font-size:11px;color:#cbd5e1;"></div>
+              </div>
+              <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(16,185,129,0.25);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <h4 style="margin:0;font-size:13px;">🛡️ Interactive CPPI Cushion Simulator (Perold 1986)</h4>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <select id="tb-cppi-asset" class="select-input" style="font-size:11px;padding:3px 6px;"><option value="QQQ">QQQ</option><option value="SPY">SPY</option></select>
+                    <label style="font-size:10.5px;color:var(--text-muted);">Floor <strong id="lbl-tb-cppi-floor">85%</strong> <input type="range" id="tb-cppi-floor" min="75" max="92" step="1" value="85" style="width:68px;vertical-align:middle;" /></label>
+                    <label style="font-size:10.5px;color:var(--text-muted);">m=<strong id="lbl-tb-cppi-mult">4.0x</strong> <input type="range" id="tb-cppi-mult" min="2" max="6" step="0.5" value="4" style="width:62px;vertical-align:middle;" /></label>
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-tb-cppi-calc">จำลอง</button>
+                  </div>
+                </div>
+                <div id="ck-tb-cppi-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
+                <div id="chart-cockpit-cppi" style="width:100%;height:210px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- =============================================================== -->
@@ -3376,7 +3459,7 @@
             <div>
               <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#7dd3fc;margin-bottom:4px;">INSTITUTIONAL KNOWLEDGE &amp; INFOGRAPHICS • QUANTPEDIA-GRADE</div>
               <h2 style="margin:0;">🎓 Quant Academy — คู่มือ 30 ค่าวัดผล &amp; Visual Infographics จากข้อมูลจริง 2012–2026</h2>
-              <p class="panel-sub" style="margin-top:4px;">อธิบายแนวคิด Quant ที่ซับซ้อนด้วยภาพ กราฟ และเครื่องคิดเลขสด — เชื่อมกับข้อมูลจริงของคลัง 66 กลยุทธ์ (Quantpedia + @quantfinancetogo Parts 1–93)</p>
+              <p class="panel-sub" style="margin-top:4px;">อธิบายแนวคิด Quant ที่ซับซ้อนด้วยภาพ กราฟ และเครื่องคิดเลขสด — เชื่อมกับข้อมูลจริงของคลัง 69 กลยุทธ์ (Quantpedia + @quantfinancetogo Parts 1–93 + ตำรา Quant สากล)</p>
             </div>
             <span class="badge" style="background:rgba(56,189,248,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);">30 Metrics • 12 Infographics</span>
           </div>

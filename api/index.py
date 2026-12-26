@@ -88,6 +88,7 @@ _SNAPSHOT_ROUTES = {
     "/api/cockpit/thai-reality": "thai_reality.json",
     "/api/dsl-builder/presets": "dsl_presets.json",
     "/api/cockpit/qf-lab": "qf_lab.json",
+    "/api/cockpit/textbook-lab": "textbook_lab.json",
     "/api/quantpedia/screener": "quantpedia_screener.json",
     "/api/quant-academy": "quant_academy.json",
     "/api/quant-vi/report": "quant_vi.json",
@@ -2046,6 +2047,50 @@ class handler(BaseHTTPRequestHandler):
                 rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
                 strategy_label=str(prof.get("label_th") or sid),
             )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/textbook-calc":
+            tb = _load_snap("textbook_lab.json") or {}
+            mode = str(body.get("mode") or "black_litterman").strip().lower()
+            if mode == "fundamental_law":
+                out = cockpit_pure.compute_fundamental_law_pure(
+                    ic=float(body.get("ic") if body.get("ic") is not None else 0.05),
+                    breadth=int(body.get("breadth") or 100),
+                    tc=float(body.get("tc") if body.get("tc") is not None else 0.80),
+                    active_vol_pct=float(body.get("active_vol_pct") if body.get("active_vol_pct") is not None else 12.0),
+                )
+            elif mode == "cppi":
+                cl = tb.get("cppi_lab") or {}
+                rets_map = cl.get("weekly_rets") or {}
+                asset = str(body.get("asset") or cl.get("default_asset") or "QQQ").upper()
+                if asset not in rets_map:
+                    asset = str(cl.get("default_asset") or "QQQ")
+                out = cockpit_pure.simulate_cppi_pure(
+                    dates=cl.get("weekly_dates") or [],
+                    risky_rets=rets_map.get(asset) or [],
+                    rf_rets=rets_map.get("SHY") or [],
+                    floor_pct=float(body.get("floor_pct") if body.get("floor_pct") is not None else 85.0),
+                    multiplier=float(body.get("multiplier") if body.get("multiplier") is not None else 4.0),
+                    asset_label=asset,
+                )
+            else:
+                bl = tb.get("black_litterman") or {}
+                views = {
+                    "qqq_vs_spy_pct": float(body.get("qqq_vs_spy_pct") if body.get("qqq_vs_spy_pct") is not None else 2.0),
+                    "gld_view_pct": float(body.get("gld_view_pct") if body.get("gld_view_pct") is not None else 8.0),
+                    "btc_view_pct": float(body.get("btc_view_pct") if body.get("btc_view_pct") is not None else 18.0),
+                }
+                out = cockpit_pure.solve_black_litterman_pure(
+                    assets=bl.get("assets") or [],
+                    cov_ann=bl.get("cov_ann") or [],
+                    w_mkt=bl.get("w_mkt") or [],
+                    rf_pct=float(bl.get("rf_pct") if bl.get("rf_pct") is not None else 3.5),
+                    delta=float(bl.get("delta") if bl.get("delta") is not None else 2.5),
+                    tau=float(bl.get("tau") if bl.get("tau") is not None else 0.05),
+                    views=views,
+                    confidence_pct=float(body.get("confidence_pct") if body.get("confidence_pct") is not None else 50.0),
+                )
             self._send_json(out)
             return
 

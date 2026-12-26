@@ -1252,3 +1252,337 @@ def compute_black_scholes_pure(
             "delta_curve": delta_curve,
         },
     }
+
+
+# ------------------------------------------------------------------------------
+# Textbook Quant Lab Pure-Stdlib Solvers (System 8 — Zero Heavy Dependencies)
+# ------------------------------------------------------------------------------
+def _mat_transpose(a: list[list[float]]) -> list[list[float]]:
+    if not a:
+        return []
+    r, c = len(a), len(a[0])
+    return [[a[i][j] for i in range(r)] for j in range(c)]
+
+
+def _mat_mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+    r, k, c = len(a), len(a[0]), len(b[0])
+    out = [[0.0] * c for _ in range(r)]
+    for i in range(r):
+        for t in range(k):
+            aik = a[i][t]
+            if aik == 0.0:
+                continue
+            for j in range(c):
+                out[i][j] += aik * b[t][j]
+    return out
+
+
+def _mat_vec(a: list[list[float]], v: list[float]) -> list[float]:
+    return [sum(a[i][j] * v[j] for j in range(len(v))) for i in range(len(a))]
+
+
+def _mat_inv_gauss(mat: list[list[float]]) -> list[list[float]]:
+    """Exact Gauss-Jordan matrix inversion with partial pivoting (pure stdlib)."""
+    n = len(mat)
+    aug = [
+        [float(mat[i][j]) + (1e-9 if i == j else 0.0) for j in range(n)]
+        + [1.0 if i == j else 0.0 for j in range(n)]
+        for i in range(n)
+    ]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(aug[r][col]))
+        if abs(aug[piv][col]) < 1e-14:
+            aug[col][col] += 1e-7
+        else:
+            aug[col], aug[piv] = aug[piv], aug[col]
+        dv = aug[col][col]
+        row_c = aug[col]
+        for j in range(2 * n):
+            row_c[j] /= dv
+        for r in range(n):
+            if r == col:
+                continue
+            f = aug[r][col]
+            if f == 0.0:
+                continue
+            rr = aug[r]
+            for j in range(2 * n):
+                rr[j] -= f * row_c[j]
+    return [aug[i][n:] for i in range(n)]
+
+
+def solve_black_litterman_pure(
+    assets: list[str],
+    cov_ann: list[list[float]],
+    w_mkt: list[float],
+    rf_pct: float = 3.5,
+    delta: float = 2.5,
+    tau: float = 0.05,
+    views: Optional[dict[str, float]] = None,
+    confidence_pct: float = 50.0,
+) -> dict[str, Any]:
+    """Black-Litterman Bayesian Equilibrium + User Views Solver (100% pure stdlib)."""
+    n = len(assets)
+    if n == 0 or len(cov_ann) != n or len(w_mkt) != n:
+        return {"error": "invalid_inputs", "assets": []}
+
+    rf = float(rf_pct) / 100.0
+    d_risk = max(0.5, float(delta))
+    t_scale = max(0.005, float(tau))
+    conf = max(5.0, min(95.0, float(confidence_pct)))
+    vw = views or {}
+
+    # Market equilibrium excess returns: Pi = delta * Sigma * w_mkt
+    pi = _mat_vec([[d_risk * float(cov_ann[i][j]) for j in range(n)] for i in range(n)], w_mkt)
+    idx_map = {a.upper(): i for i, a in enumerate(assets)}
+
+    # Build up to 3 intuitive textbook views
+    p_rows: list[list[float]] = []
+    q_vals: list[float] = []
+    view_labels: list[str] = []
+
+    if "QQQ" in idx_map and "SPY" in idx_map and vw.get("qqq_vs_spy_pct") is not None:
+        row = [0.0] * n
+        row[idx_map["QQQ"]] = 1.0
+        row[idx_map["SPY"]] = -1.0
+        val = float(vw["qqq_vs_spy_pct"])
+        p_rows.append(row)
+        q_vals.append(val / 100.0)
+        view_labels.append(f"QQQ ชนะ SPY {val:+.1f}%/ปี")
+
+    if "GLD" in idx_map and vw.get("gld_view_pct") is not None:
+        row = [0.0] * n
+        row[idx_map["GLD"]] = 1.0
+        val = float(vw["gld_view_pct"])
+        p_rows.append(row)
+        q_vals.append((val / 100.0) - rf)
+        view_labels.append(f"GLD {val:+.1f}%/ปี")
+
+    if "BTCUSD" in idx_map and vw.get("btc_view_pct") is not None:
+        row = [0.0] * n
+        row[idx_map["BTCUSD"]] = 1.0
+        val = float(vw["btc_view_pct"])
+        p_rows.append(row)
+        q_vals.append((val / 100.0) - rf)
+        view_labels.append(f"BTC {val:+.1f}%/ปี")
+
+    tau_sigma = [[t_scale * float(cov_ann[i][j]) for j in range(n)] for i in range(n)]
+    if p_rows:
+        p_t = _mat_transpose(p_rows)
+        pts = _mat_mul(_mat_mul(p_rows, tau_sigma), p_t)
+        k = len(p_rows)
+        om_scale = (100.0 - conf) / conf
+        omega_inv = [[0.0] * k for _ in range(k)]
+        for i in range(k):
+            v_ii = max(abs(pts[i][i]) * om_scale, 1e-8)
+            omega_inv[i][i] = 1.0 / v_ii
+        ts_inv = _mat_inv_gauss(tau_sigma)
+        pt_oinv = _mat_mul(p_t, omega_inv)
+        pt_oinv_p = _mat_mul(pt_oinv, p_rows)
+        m_mat = [[ts_inv[i][j] + pt_oinv_p[i][j] for j in range(n)] for i in range(n)]
+        rhs_1 = _mat_vec(ts_inv, pi)
+        rhs_2 = _mat_vec(pt_oinv, q_vals)
+        mu_bl = _mat_vec(_mat_inv_gauss(m_mat), [rhs_1[i] + rhs_2[i] for i in range(n)])
+    else:
+        mu_bl = list(pi)
+
+    # Optimal unconstrained weights -> project to long-only 100% cash
+    d_sigma = [[d_risk * float(cov_ann[i][j]) for j in range(n)] for i in range(n)]
+    w_raw = _mat_vec(_mat_inv_gauss(d_sigma), mu_bl)
+    w_pos = [max(0.0, x) for x in w_raw]
+    s_pos = sum(w_pos)
+    w_post = [x / s_pos for x in w_pos] if s_pos > 1e-8 else list(w_mkt)
+
+    def _port_stats(wt: list[float], mu_exc: list[float]) -> tuple[float, float, float]:
+        exc = sum(wt[i] * mu_exc[i] for i in range(n))
+        sw = _mat_vec(cov_ann, wt)
+        vol = math.sqrt(max(sum(wt[i] * sw[i] for i in range(n)), 1e-12))
+        return (exc + rf) * 100.0, vol * 100.0, (exc / vol if vol > 1e-9 else 0.0)
+
+    pr_ret, pr_vol, pr_sr = _port_stats(w_mkt, pi)
+    po_ret, po_vol, po_sr = _port_stats(w_post, mu_bl)
+
+    rows = []
+    for i, a in enumerate(assets):
+        pw = w_mkt[i] * 100.0
+        bw = w_post[i] * 100.0
+        rows.append(
+            {
+                "asset": a,
+                "prior_w_pct": round(pw, 1),
+                "post_w_pct": round(bw, 1),
+                "tilt_pct": round(bw - pw, 1),
+                "prior_ret_pct": round((pi[i] + rf) * 100.0, 2),
+                "post_ret_pct": round((mu_bl[i] + rf) * 100.0, 2),
+            }
+        )
+
+    summary_th = (
+        f"Prior Market Equilibrium: คาดหวัง {pr_ret:.1f}%/ปี (Vol {pr_vol:.1f}%, SR {pr_sr:.2f}) "
+        f"→ BL Posterior (มั่นใจ {conf:.0f}%): {po_ret:.1f}%/ปี (Vol {po_vol:.1f}%, SR {po_sr:.2f}) "
+        + ("| มุมมอง: " + ", ".join(view_labels) if view_labels else "")
+    )
+    return {
+        "assets": assets,
+        "confidence_pct": round(conf, 1),
+        "rf_pct": round(rf * 100.0, 2),
+        "prior_ret_pct": round(pr_ret, 2),
+        "prior_vol_pct": round(pr_vol, 2),
+        "prior_sharpe": round(pr_sr, 2),
+        "post_ret_pct": round(po_ret, 2),
+        "post_vol_pct": round(po_vol, 2),
+        "post_sharpe": round(po_sr, 2),
+        "rows": rows,
+        "summary_th": summary_th,
+    }
+
+
+def compute_fundamental_law_pure(
+    ic: float = 0.05,
+    breadth: int = 100,
+    tc: float = 0.80,
+    active_vol_pct: float = 12.0,
+) -> dict[str, Any]:
+    """Grinold & Kahn Fundamental Law of Active Management: IR = IC * sqrt(BR) * TC."""
+    ic_v = max(-0.20, min(0.30, float(ic)))
+    br_v = max(1, min(2000, int(breadth)))
+    tc_v = max(0.10, min(1.00, float(tc)))
+    av_v = max(2.0, min(40.0, float(active_vol_pct)))
+
+    ir = ic_v * math.sqrt(float(br_v)) * tc_v
+    active_ret = ir * av_v
+    hit_rate = (0.5 + 0.5 * ic_v) * 100.0
+
+    if ir >= 0.75:
+        rating = "ELITE (Top Decile)"
+    elif ir >= 0.50:
+        rating = "INSTITUTIONAL"
+    elif ir >= 0.25:
+        rating = "TRADABLE"
+    else:
+        rating = "WEAK EDGE"
+
+    breadths = [4, 12, 24, 52, 100, 150, 250, 400, 500]
+    ir_curve = [round(ic_v * math.sqrt(float(b)) * tc_v, 3) for b in breadths]
+    ret_curve = [round(x * av_v, 2) for x in ir_curve]
+
+    summary_th = (
+        f"IC={ic_v:.2f} (Hit ~{hit_rate:.1f}%), Breadth={br_v} เดิมพันอิสระ/ปี, TC={tc_v:.2f} "
+        f"→ Information Ratio = {ir:.2f} ({rating}) | Active Return คาดหวัง {active_ret:+.1f}%/ปี @ Vol {av_v:.0f}%"
+    )
+    return {
+        "ic": round(ic_v, 3),
+        "breadth": br_v,
+        "tc": round(tc_v, 2),
+        "active_vol_pct": round(av_v, 1),
+        "ir": round(ir, 3),
+        "active_return_pct": round(active_ret, 2),
+        "hit_rate_pct": round(hit_rate, 1),
+        "rating": rating,
+        "breadths": breadths,
+        "ir_curve": ir_curve,
+        "ret_curve": ret_curve,
+        "summary_th": summary_th,
+    }
+
+
+def simulate_cppi_pure(
+    dates: list[str],
+    risky_rets: list[float],
+    rf_rets: list[float],
+    floor_pct: float = 85.0,
+    multiplier: float = 4.0,
+    asset_label: str = "QQQ",
+) -> dict[str, Any]:
+    """Weekly trailing-HWM CPPI Dynamic Cushion Insurance vs 100% Buy & Hold (pure stdlib)."""
+    n = min(len(dates), len(risky_rets), len(rf_rets))
+    if n < 10:
+        return {"error": "insufficient_series", "dates": []}
+
+    fl_ratio = max(0.60, min(0.95, float(floor_pct) / 100.0))
+    m_val = max(1.0, min(8.0, float(multiplier)))
+
+    cppi_v = 100.0
+    hwm = 100.0
+    bh_v = 100.0
+    cppi_nav: list[float] = []
+    bh_nav: list[float] = []
+    floor_nav: list[float] = []
+    risky_ws: list[float] = []
+    cppi_wr: list[float] = []
+    bh_wr: list[float] = []
+    rf_used: list[float] = []
+    cash_lock_wks = 0
+
+    for i in range(n):
+        fl = fl_ratio * hwm
+        cushion = max(0.0, (cppi_v - fl) / max(cppi_v, 1e-8))
+        w_r = min(1.0, max(0.0, m_val * cushion))
+        if w_r < 0.05:
+            cash_lock_wks += 1
+        rr = float(risky_rets[i])
+        rf = float(rf_rets[i])
+        pr = w_r * rr + (1.0 - w_r) * rf
+        cppi_v *= 1.0 + pr
+        bh_v *= 1.0 + rr
+        if cppi_v > hwm:
+            hwm = cppi_v
+        cppi_nav.append(round(cppi_v, 2))
+        bh_nav.append(round(bh_v, 2))
+        floor_nav.append(round(fl_ratio * hwm, 2))
+        risky_ws.append(round(w_r * 100.0, 1))
+        cppi_wr.append(pr)
+        bh_wr.append(rr)
+        rf_used.append(rf)
+
+    def _stats(nav_s: list[float], rets_s: list[float]) -> dict[str, float]:
+        yrs = max(n / 52.0, 0.25)
+        cagr = ((nav_s[-1] / 100.0) ** (1.0 / yrs) - 1.0) * 100.0
+        exc = [rets_s[j] - rf_used[j] for j in range(n)]
+        mean_e = sum(exc) / n
+        std_r = math.sqrt(sum((rets_s[j] - sum(rets_s) / n) ** 2 for j in range(n)) / max(n - 1, 1))
+        sr = (mean_e / std_r) * math.sqrt(52.0) if std_r > 1e-9 else 0.0
+        pk = 100.0
+        mdd = 0.0
+        for v in nav_s:
+            if v > pk:
+                pk = v
+            dd = (v / pk - 1.0) * 100.0
+            if dd < mdd:
+                mdd = dd
+        return {
+            "cagr_pct": round(cagr, 2),
+            "vol_pct": round(std_r * math.sqrt(52.0) * 100.0, 2),
+            "sharpe": round(sr, 2),
+            "max_dd_pct": round(mdd, 2),
+        }
+
+    st_cppi = _stats(cppi_nav, cppi_wr)
+    st_bh = _stats(bh_nav, bh_wr)
+    avg_w = round(sum(risky_ws) / n, 1)
+
+    step = max(1, n // 150)
+    idx_keep = list(range(0, n, step))
+    if idx_keep[-1] != n - 1:
+        idx_keep.append(n - 1)
+
+    summary_th = (
+        f"CPPI {asset_label} (Floor {floor_pct:.0f}%, m={m_val:.1f}x): MaxDD {st_cppi['max_dd_pct']:.1f}% vs "
+        f"Buy&Hold {st_bh['max_dd_pct']:.1f}% | CAGR {st_cppi['cagr_pct']:.1f}% vs {st_bh['cagr_pct']:.1f}% "
+        f"| ถือสินทรัพย์เสี่ยงเฉลี่ย {avg_w:.0f}% (ติด Cash-Lock {cash_lock_wks} สัปดาห์)"
+    )
+    return {
+        "asset": asset_label,
+        "floor_pct": round(float(floor_pct), 1),
+        "multiplier": round(m_val, 1),
+        "cppi_stats": st_cppi,
+        "bh_stats": st_bh,
+        "avg_risky_pct": avg_w,
+        "cash_lock_weeks": int(cash_lock_wks),
+        "dates": [dates[i] for i in idx_keep],
+        "cppi_nav": [cppi_nav[i] for i in idx_keep],
+        "bh_nav": [bh_nav[i] for i in idx_keep],
+        "floor_nav": [floor_nav[i] for i in idx_keep],
+        "risky_w_pct": [risky_ws[i] for i in idx_keep],
+        "summary_th": summary_th,
+    }

@@ -48,7 +48,7 @@ jobs:
           restore-keys: |
             alphavault-data-v1-
 
-      - name: Sync 10 data feeds, USD/THB & harvest 10 strategy sources (full 66-strategy backtest)
+      - name: Sync 10 data feeds, USD/THB & harvest 10 strategy sources (full 69-strategy backtest)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -72,7 +72,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No snapshot changes detected."
           else
-            git commit -m "chore(sync): auto-update market snapshots & 66 backtests ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git commit -m "chore(sync): auto-update market snapshots & 69 backtests ($(date -u '+%Y-%m-%d %H:%M UTC'))"
             git pull --rebase origin main
             git push origin main
           fi

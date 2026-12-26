@@ -12533,6 +12533,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitDslPresets(),
     loadCockpitThaiReality(),
     loadCockpitQFLab(),
+    loadCockpitTextbookLab(),
   ]);
   resizeVisibleCharts();
 }
@@ -13271,6 +13272,219 @@ $("qf-ito-strategy")?.addEventListener("change", async () => {
     renderItoCurve(res);
   } catch (err) {
     showToast(`คำนวณ Itô Curve ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- System 8: Textbook & Global Quant Models Lab ---
+async function loadCockpitTextbookLab() {
+  try {
+    const rep = await apiFetch("/api/cockpit/textbook-lab");
+    STATE.cockpitTextbookLab = rep;
+    renderCockpitTextbookLab(rep);
+  } catch (_) {}
+}
+
+function renderCockpitTextbookLab(rep) {
+  if (!rep) return;
+  // 1. Marchenko-Pastur RMT Denoising
+  const mp = rep.marchenko_pastur || {};
+  if ($("ck-tb-rmt-badge") && mp.n_assets) {
+    $("ck-tb-rmt-badge").textContent = `RMT Signal: ${mp.n_signal}/${mp.n_assets} (Gain ${mp.stability_gain_x}×)`;
+  }
+  if ($("ck-tb-rmt-kpis") && mp.n_assets) {
+    $("ck-tb-rmt-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 8px;"><div class="kpi-label">Signal / Noise</div><div class="kpi-value text-emerald" style="font-size:15px;">${mp.n_signal} / ${mp.n_noise}</div><div class="kpi-sub">λ₊ = ${mp.lam_plus}</div></div>
+      <div class="kpi-card" style="padding:7px 8px;"><div class="kpi-label">Raw Cond #</div><div class="kpi-value text-rose" style="font-size:15px;">${Number(mp.raw_condition_num || 0).toLocaleString()}</div><div class="kpi-sub">${mp.n_assets} ETFs</div></div>
+      <div class="kpi-card" style="padding:7px 8px;"><div class="kpi-label">Denoised Cond #</div><div class="kpi-value text-cyan" style="font-size:15px;">${Number(mp.denoised_condition_num || 0).toLocaleString()}</div><div class="kpi-sub">RMT Cleaned</div></div>
+      <div class="kpi-card" style="padding:7px 8px;"><div class="kpi-label">Stability Gain</div><div class="kpi-value text-amber" style="font-size:15px;">${mp.stability_gain_x}×</div><div class="kpi-sub">${Number(mp.t_bars || 0).toLocaleString()} วัน</div></div>
+    `;
+  }
+  if ($("ck-tb-rmt-note")) $("ck-tb-rmt-note").textContent = mp.note_th || "";
+  const mpc = mp.mp_curve || {};
+  const chMp = getOrCreateChart("chart-cockpit-mp");
+  if (chMp && (mpc.x_bins || []).length) {
+    const rawEvalView = (mp.raw_eigs || []).slice(0, 12);
+    const denEvalView = (mp.denoised_eigs || []).slice(0, 12);
+    chMp.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Empirical Eigenvalues", "MP Noise PDF"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 40, right: 42, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: (mpc.x_bins || []).map((x) => Number(x).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9.5, interval: 3 } },
+      yAxis: [
+        { type: "value", name: "Count", nameTextStyle: { color: "#94a3b8", fontSize: 9 }, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "MP PDF", nameTextStyle: { color: "#f97316", fontSize: 9 }, axisLabel: { color: "#f97316", fontSize: 9.5 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "Empirical Eigenvalues", type: "bar", data: mpc.empirical_counts, itemStyle: { color: "#38bdf8", borderRadius: [3, 3, 0, 0] } },
+        { name: "MP Noise PDF", type: "line", yAxisIndex: 1, smooth: true, showSymbol: false, lineStyle: { color: "#f97316", width: 2.2 }, areaStyle: { color: "rgba(249,115,22,0.14)" }, data: mpc.mp_pdf },
+      ],
+      graphic: rawEvalView.length ? [{ type: "text", right: 48, top: 34, style: { text: `Top 4 Signal λ: ${(mp.top_signal_eigs || []).slice(0, 4).join(", ")}\nλ₊ Cutoff: ${mp.lam_plus}`, fill: "#cbd5e1", font: "10px monospace", backgroundColor: "rgba(15,23,42,0.75)", padding: [4, 6], borderRadius: 4 } }] : [],
+    }, true);
+    requestAnimationFrame(() => chMp.resize());
+  }
+
+  // 2. Black-Litterman default result
+  if (rep.black_litterman && rep.black_litterman.default_result) {
+    renderBlackLitterman(rep.black_litterman.default_result);
+  }
+
+  // 3. OU Half-Life 10-Pair Scanner
+  if ($("ck-tb-ou-table")) {
+    const vBadge = (v) => v === "MEAN_REV" ? '<span class="ext-status-promoted">MEAN_REV</span>' : (v === "SLOW" ? '<span class="ext-status-watch">SLOW</span>' : '<span class="badge" style="background:rgba(244,63,94,0.16);color:#fda4af;">NO_MR</span>');
+    $("ck-tb-ou-table").innerHTML = `
+      <thead><tr><th>คู่สินทรัพย์</th><th>กลุ่ม</th><th class="num">β</th><th class="num">Half-Life</th><th class="num">t-stat</th><th class="num">Z(126d)</th><th>สถานะ</th></tr></thead>
+      <tbody>
+        ${(rep.ou_halflife_scanner || []).map((r) => `
+          <tr title="${_escHtml(r.note_th)}">
+            <td><strong>${_escHtml(r.pair)}</strong></td>
+            <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.category)}</td>
+            <td class="num">${fmtNum(r.hedge_beta, 2)}</td>
+            <td class="num"><strong>${r.half_life_d >= 999 ? "∞" : fmtNum(r.half_life_d, 1) + "d"}</strong></td>
+            <td class="num">${fmtNum(r.t_stat, 2)}</td>
+            <td class="num ${Math.abs(r.z_score_126d) >= 1.5 ? "text-amber" : ""}">${fmtSigned(r.z_score_126d, 2)}</td>
+            <td>${vBadge(r.verdict)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+  }
+
+  // 4. Grinold & Kahn Fundamental Law default
+  if (rep.fundamental_law_default) renderFundamentalLaw(rep.fundamental_law_default);
+
+  // 5. CPPI Simulator default
+  if (rep.cppi_lab && rep.cppi_lab.default_sim) renderCppiSim(rep.cppi_lab.default_sim);
+}
+
+function renderBlackLitterman(res) {
+  if (!res || !res.rows) return;
+  if ($("ck-tb-bl-note")) $("ck-tb-bl-note").textContent = res.summary_th || "";
+  const ch = getOrCreateChart("chart-cockpit-bl");
+  if (ch && res.rows.length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Market Prior %", "BL Posterior %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 14, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: res.rows.map((r) => r.asset), axisLabel: { color: "#e2e8f0", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Market Prior %", type: "bar", data: res.rows.map((r) => r.prior_w_pct), itemStyle: { color: "#475569", borderRadius: [3, 3, 0, 0] } },
+        { name: "BL Posterior %", type: "bar", data: res.rows.map((r) => r.post_w_pct), itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] } },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderFundamentalLaw(res) {
+  if (!res || !$("ck-tb-fl-kpis")) return;
+  $("ck-tb-fl-kpis").innerHTML = `
+    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">IR</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(res.ir, 2)}</div></div>
+    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Active Ret</div><div class="kpi-value text-emerald" style="font-size:15px;">${fmtSigned(res.active_return_pct, 1, "%")}</div></div>
+    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Hit Rate</div><div class="kpi-value text-amber" style="font-size:15px;">${fmtNum(res.hit_rate_pct, 1, "%")}</div></div>
+    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">ระดับ</div><div class="kpi-value" style="font-size:11.5px;color:#e2e8f0;line-height:1.25;">${_escHtml(res.rating || "-")}</div></div>
+  `;
+  if ($("ck-tb-fl-note")) $("ck-tb-fl-note").textContent = res.summary_th || "";
+}
+
+function renderCppiSim(res) {
+  if (!res || !res.dates) return;
+  const cs = res.cppi_stats || {};
+  const bs = res.bh_stats || {};
+  if ($("ck-tb-cppi-kpis")) {
+    $("ck-tb-cppi-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">CPPI CAGR</div><div class="kpi-value text-emerald" style="font-size:14px;">${fmtNum(cs.cagr_pct, 1, "%")}</div><div class="kpi-sub">B&H ${fmtNum(bs.cagr_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">CPPI MaxDD</div><div class="kpi-value text-cyan" style="font-size:14px;">${fmtNum(cs.max_dd_pct, 1, "%")}</div><div class="kpi-sub">B&H ${fmtNum(bs.max_dd_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Sharpe</div><div class="kpi-value text-amber" style="font-size:14px;">${fmtNum(cs.sharpe, 2)}</div><div class="kpi-sub">B&H ${fmtNum(bs.sharpe, 2)}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Avg Risky%</div><div class="kpi-value" style="font-size:14px;color:#e2e8f0;">${fmtNum(res.avg_risky_pct, 0, "%")}</div><div class="kpi-sub">Lock ${res.cash_lock_weeks || 0} wk</div></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-cockpit-cppi");
+  if (ch && res.dates.length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: [`CPPI (${res.asset})`, `Buy & Hold`, "Floor"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 12, top: 26, bottom: 22 },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: `CPPI (${res.asset})`, type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: res.cppi_nav },
+        { name: "Buy & Hold", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.5, type: "dashed" }, data: res.bh_nav },
+        { name: "Floor", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.2 }, data: res.floor_nav },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+[
+  ["tb-bl-qqq-spy", "lbl-tb-bl-qqq", (v) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`],
+  ["tb-bl-gld", "lbl-tb-bl-gld", (v) => `${Number(v).toFixed(1)}%`],
+  ["tb-bl-btc", "lbl-tb-bl-btc", (v) => `${Number(v).toFixed(1)}%`],
+  ["tb-bl-conf", "lbl-tb-bl-conf", (v) => `${Number(v).toFixed(0)}%`],
+  ["tb-fl-ic", "lbl-tb-fl-ic", (v) => Number(v).toFixed(2)],
+  ["tb-fl-br", "lbl-tb-fl-br", (v) => `${Number(v).toFixed(0)}`],
+  ["tb-fl-tc", "lbl-tb-fl-tc", (v) => Number(v).toFixed(2)],
+  ["tb-cppi-floor", "lbl-tb-cppi-floor", (v) => `${Number(v).toFixed(0)}%`],
+  ["tb-cppi-mult", "lbl-tb-cppi-mult", (v) => `${Number(v).toFixed(1)}x`],
+].forEach(([inId, lblId, fmtFn]) => {
+  $(inId)?.addEventListener("input", () => {
+    if ($(lblId)) $(lblId).textContent = fmtFn($(inId).value);
+  });
+});
+
+$("btn-tb-bl-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/textbook-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "black_litterman",
+        qqq_vs_spy_pct: Number($("tb-bl-qqq-spy")?.value ?? 2),
+        gld_view_pct: Number($("tb-bl-gld")?.value ?? 8),
+        btc_view_pct: Number($("tb-bl-btc")?.value ?? 18),
+        confidence_pct: Number($("tb-bl-conf")?.value ?? 50),
+      }),
+    });
+    renderBlackLitterman(res);
+  } catch (err) {
+    showToast(`คำนวณ Black-Litterman ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-tb-fl-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/textbook-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "fundamental_law",
+        ic: Number($("tb-fl-ic")?.value ?? 0.05),
+        breadth: Number($("tb-fl-br")?.value ?? 100),
+        tc: Number($("tb-fl-tc")?.value ?? 0.8),
+      }),
+    });
+    renderFundamentalLaw(res);
+  } catch (err) {
+    showToast(`คำนวณ Fundamental Law ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-tb-cppi-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/textbook-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "cppi",
+        asset: $("tb-cppi-asset")?.value || "QQQ",
+        floor_pct: Number($("tb-cppi-floor")?.value ?? 85),
+        multiplier: Number($("tb-cppi-mult")?.value ?? 4.0),
+      }),
+    });
+    renderCppiSim(res);
+  } catch (err) {
+    showToast(`จำลอง CPPI ไม่สำเร็จ: ${err.message}`);
   }
 });
 

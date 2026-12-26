@@ -72,6 +72,7 @@ import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
 import sync_manager
+import textbook_quant_lab
 import velocity_surge
 import webhook_alerts
 
@@ -102,6 +103,7 @@ _DSL_PRESETS_CACHE: dict[str, Any] = {}
 _QF_LAB_CACHE: dict[str, Any] = {}
 _QP_SCREENER_CACHE: dict[str, Any] = {}
 _QUANT_ACADEMY_CACHE: dict[str, Any] = {}
+_TEXTBOOK_LAB_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -129,6 +131,7 @@ def _invalidate_report_caches() -> None:
     _QF_LAB_CACHE.clear()
     _QP_SCREENER_CACHE.clear()
     _QUANT_ACADEMY_CACHE.clear()
+    _TEXTBOOK_LAB_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1581,6 +1584,76 @@ class QFItoCurveHandler(BaseAPIHandler):
                 vol_pct=float(body.get("vol_pct") if body.get("vol_pct") is not None else prof.get("vol_pct", 17.0)),
                 rf_pct=float(body.get("rf_pct") if body.get("rf_pct") is not None else 3.5),
                 strategy_label=str(prof.get("label_th") or sid),
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+def _ensure_textbook_lab_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _TEXTBOOK_LAB_CACHE:
+        return _TEXTBOOK_LAB_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("textbook_lab.json")
+        if snap:
+            _TEXTBOOK_LAB_CACHE["default"] = snap
+            return snap
+    rep = textbook_quant_lab.build_textbook_lab_report(get_prices(), db.get_all_backtest_results())
+    _TEXTBOOK_LAB_CACHE["default"] = rep
+    return rep
+
+
+class TextbookLabReportHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: _ensure_textbook_lab_sync(force=force))
+        self.write_json(rep)
+
+
+class TextbookLabCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            tb = _ensure_textbook_lab_sync(force=False)
+            mode = str(body.get("mode") or "black_litterman").strip().lower()
+            if mode == "fundamental_law":
+                return cockpit_pure.compute_fundamental_law_pure(
+                    ic=float(body.get("ic") if body.get("ic") is not None else 0.05),
+                    breadth=int(body.get("breadth") or 100),
+                    tc=float(body.get("tc") if body.get("tc") is not None else 0.80),
+                    active_vol_pct=float(body.get("active_vol_pct") if body.get("active_vol_pct") is not None else 12.0),
+                )
+            if mode == "cppi":
+                cl = tb.get("cppi_lab") or {}
+                rets_map = cl.get("weekly_rets") or {}
+                asset = str(body.get("asset") or cl.get("default_asset") or "QQQ").upper()
+                if asset not in rets_map:
+                    asset = str(cl.get("default_asset") or "QQQ")
+                return cockpit_pure.simulate_cppi_pure(
+                    dates=cl.get("weekly_dates") or [],
+                    risky_rets=rets_map.get(asset) or [],
+                    rf_rets=rets_map.get("SHY") or [],
+                    floor_pct=float(body.get("floor_pct") if body.get("floor_pct") is not None else 85.0),
+                    multiplier=float(body.get("multiplier") if body.get("multiplier") is not None else 4.0),
+                    asset_label=asset,
+                )
+            bl = tb.get("black_litterman") or {}
+            views = {
+                "qqq_vs_spy_pct": float(body.get("qqq_vs_spy_pct") if body.get("qqq_vs_spy_pct") is not None else 2.0),
+                "gld_view_pct": float(body.get("gld_view_pct") if body.get("gld_view_pct") is not None else 8.0),
+                "btc_view_pct": float(body.get("btc_view_pct") if body.get("btc_view_pct") is not None else 18.0),
+            }
+            return cockpit_pure.solve_black_litterman_pure(
+                assets=bl.get("assets") or [],
+                cov_ann=bl.get("cov_ann") or [],
+                w_mkt=bl.get("w_mkt") or [],
+                rf_pct=float(bl.get("rf_pct") if bl.get("rf_pct") is not None else 3.5),
+                delta=float(bl.get("delta") if bl.get("delta") is not None else 2.5),
+                tau=float(bl.get("tau") if bl.get("tau") is not None else 0.05),
+                views=views,
+                confidence_pct=float(body.get("confidence_pct") if body.get("confidence_pct") is not None else 50.0),
             )
 
         self.write_json(await loop.run_in_executor(EXECUTOR, _work))
@@ -3397,6 +3470,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/qf-lab", QFLabReportHandler),
             (r"/api/cockpit/beta-hedge", QFBetaHedgeHandler),
             (r"/api/cockpit/ito-curve", QFItoCurveHandler),
+            (r"/api/cockpit/textbook-lab", TextbookLabReportHandler),
+            (r"/api/cockpit/textbook-calc", TextbookLabCalcHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),
             (r"/api/quantpedia/shannon-sim", QuantpediaShannonSimHandler),
             (r"/api/quant-academy", QuantAcademyHandler),
