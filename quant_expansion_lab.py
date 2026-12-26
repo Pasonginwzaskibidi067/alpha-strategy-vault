@@ -73,6 +73,20 @@ def _extract_holdings_dict(bt: dict[str, Any]) -> dict[str, float]:
     return {k: round((v / tot) * 100.0, 2) for k, v in sorted(out.items(), key=lambda kv: -kv[1])[:12]}
 
 
+BLENDER_BENCHMARKS: list[dict[str, str]] = [
+    {"id": "SPY", "label": "S&P 500 (SPY)", "category": "US Equity"},
+    {"id": "QQQ", "label": "Nasdaq-100 (QQQ)", "category": "US Tech"},
+    {"id": "BAL_60_40", "label": "60/40 Balanced (SPY/IEF)", "category": "Balanced"},
+    {"id": "GLD", "label": "Gold Spot (GLD)", "category": "Commodity"},
+    {"id": "DIA", "label": "Dow Jones 30 (DIA)", "category": "US Blue Chip"},
+    {"id": "IWM", "label": "Russell 2000 (IWM)", "category": "US Small Cap"},
+    {"id": "EFA", "label": "Developed Intl (EFA)", "category": "Global DM"},
+    {"id": "EEM", "label": "Emerging Mkts (EEM)", "category": "Global EM"},
+    {"id": "TLT", "label": "US 20Y+ Bonds (TLT)", "category": "Fixed Income"},
+    {"id": "BTCUSD", "label": "Bitcoin (BTC • 2015+)", "category": "Crypto"},
+]
+
+
 def _series_monthly_rets(prices: pd.DataFrame, ticker: str, month_keys: list[str]) -> list[float]:
     if ticker not in prices.columns or not month_keys:
         return [0.0] * len(month_keys)
@@ -80,6 +94,27 @@ def _series_monthly_rets(prices: pd.DataFrame, ticker: str, month_keys: list[str
     m_px = s.resample("ME").last().pct_change().dropna()
     m_map = {dt.strftime("%Y-%m"): float(v) for dt, v in m_px.items()}
     return [round(m_map.get(k, 0.0), 5) for k in month_keys]
+
+
+def _series_monthly_rets_nullable(
+    prices: pd.DataFrame,
+    ticker: str,
+    month_keys: list[str],
+) -> list[Optional[float]]:
+    """Return monthly returns with None before inception (never fake 0.0 pre-history)."""
+    if ticker not in prices.columns or not month_keys:
+        return [None] * len(month_keys)
+    s = pd.to_numeric(prices[ticker], errors="coerce").dropna()
+    if len(s) < 25:
+        return [None] * len(month_keys)
+    m_px = s.resample("ME").last().pct_change().dropna()
+    if m_px.empty:
+        return [None] * len(month_keys)
+    m_map = {dt.strftime("%Y-%m"): float(v) for dt, v in m_px.items() if math.isfinite(float(v))}
+    if not m_map:
+        return [None] * len(month_keys)
+    first_key = min(m_map.keys())
+    return [None if k < first_key else round(m_map.get(k, 0.0), 5) for k in month_keys]
 
 
 def build_strategy_blender_snapshot(
@@ -139,6 +174,23 @@ def build_strategy_blender_snapshot(
     strategies_list.sort(key=lambda x: (-x["sharpe"], -x["cagr_pct"]))
     spy_rets = _series_monthly_rets(prices, "SPY", month_keys)
     shy_rets = _series_monthly_rets(prices, "SHY", month_keys)
+    ief_rets = _series_monthly_rets_nullable(prices, "IEF", month_keys)
+
+    benchmark_meta: list[dict[str, str]] = []
+    benchmark_monthly_rets: dict[str, list[Optional[float]]] = {}
+    for bmeta in BLENDER_BENCHMARKS:
+        bid = bmeta["id"]
+        if bid == "BAL_60_40":
+            spy_n = _series_monthly_rets_nullable(prices, "SPY", month_keys)
+            ser = [
+                round(0.60 * float(a) + 0.40 * float(b), 5) if (a is not None and b is not None) else None
+                for a, b in zip(spy_n, ief_rets)
+            ]
+        else:
+            ser = _series_monthly_rets_nullable(prices, bid, month_keys)
+        if any(v is not None for v in ser):
+            benchmark_meta.append(dict(bmeta))
+            benchmark_monthly_rets[bid] = ser
 
     # Define 4 curated actionable presets (only include IDs present in strat_monthly_rets)
     def _clean_preset(raw_items: list[tuple[str, float]], pid: str, label: str, desc: str) -> dict[str, Any]:
@@ -191,6 +243,8 @@ def build_strategy_blender_snapshot(
         shy_rets=shy_rets,
         latest_holdings=latest_holdings,
         strat_meta=strat_meta,
+        benchmark_monthly_rets=benchmark_monthly_rets,
+        benchmark_meta=benchmark_meta,
     )
     default_fire = cockpit_pure.simulate_fire_sequence_pure(
         monthly_dates=month_keys,
@@ -213,6 +267,8 @@ def build_strategy_blender_snapshot(
             "monthly_dates": month_keys,
             "spy_rets": spy_rets,
             "shy_rets": shy_rets,
+            "benchmark_meta": benchmark_meta,
+            "benchmark_monthly_rets": benchmark_monthly_rets,
             "strategies": strategies_list,
             "strat_monthly_rets": strat_monthly_rets,
             "latest_holdings": latest_holdings,

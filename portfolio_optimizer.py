@@ -21,6 +21,262 @@ from metrics import (
 import risk_overlays
 from strategies import STRATEGIES, _month_end_mask, run_custom_template
 
+PORTFOLIO_BENCHMARK_TICKERS: tuple[str, ...] = (
+    "SPY",
+    "QQQ",
+    "DIA",
+    "IWM",
+    "EFA",
+    "EEM",
+    "GLD",
+    "TLT",
+    "IEF",
+    "BTCUSD",
+)
+
+PORTFOLIO_BENCHMARK_META: tuple[dict[str, str], ...] = (
+    {"id": "SPY", "label": "S&P 500 (SPY)", "category": "US Equity"},
+    {"id": "QQQ", "label": "Nasdaq-100 (QQQ)", "category": "US Tech"},
+    {"id": "BAL_60_40", "label": "60/40 Balanced (SPY/IEF)", "category": "Balanced"},
+    {"id": "GLD", "label": "Gold Spot (GLD)", "category": "Commodity"},
+    {"id": "DIA", "label": "Dow Jones 30 (DIA)", "category": "US Blue Chip"},
+    {"id": "IWM", "label": "Russell 2000 (IWM)", "category": "US Small Cap"},
+    {"id": "EFA", "label": "Developed Intl (EFA)", "category": "Global DM"},
+    {"id": "EEM", "label": "Emerging Mkts (EEM)", "category": "Global EM"},
+    {"id": "TLT", "label": "US 20Y+ Bonds (TLT)", "category": "Fixed Income"},
+    {"id": "BTCUSD", "label": "Bitcoin (BTC • 2015+)", "category": "Crypto"},
+)
+
+
+def _compute_daily_extra_quant(
+    port_ret: pd.Series,
+    bench_ret: pd.Series,
+    rf_ret: pd.Series,
+) -> dict[str, Any]:
+    """Compute extended institutional risk-adjusted, tail, capture & stress metrics."""
+    r = pd.to_numeric(port_ret, errors="coerce").dropna()
+    n = len(r)
+    if n < 20:
+        return {}
+    rf = pd.to_numeric(rf_ret, errors="coerce").reindex(r.index).fillna(0.0)
+    b = pd.to_numeric(bench_ret, errors="coerce").reindex(r.index).fillna(0.0)
+
+    exc = r - rf
+    gain_ex = float(exc.clip(lower=0.0).sum())
+    loss_ex = float((-exc).clip(lower=0.0).sum())
+    omega = min(99.9, gain_ex / loss_ex) if loss_ex > 1e-12 else (99.9 if gain_ex > 0.0 else 0.0)
+
+    eq = (1.0 + r).cumprod()
+    pk = eq.cummax()
+    dd_pct = (eq / pk - 1.0) * 100.0
+    ulcer = float(np.sqrt(np.mean(np.square(dd_pct.values))))
+    pain = float(np.mean(np.abs(dd_pct.values)))
+
+    yrs = max(n / float(TRADING_DAYS), 0.1)
+    cagr_pct = (float(eq.iloc[-1]) ** (1.0 / yrs) - 1.0) * 100.0
+    rf_eq = float((1.0 + rf).prod())
+    rf_ann_pct = (rf_eq ** (1.0 / yrs) - 1.0) * 100.0
+    upi = (cagr_pct - rf_ann_pct) / ulcer if ulcer > 0.05 else 0.0
+    pain_ratio = (cagr_pct - rf_ann_pct) / pain if pain > 0.05 else 0.0
+
+    # Underwater duration in trading days
+    uw_cur = 0
+    uw_max = 0
+    for is_uw in (dd_pct.values < -0.01):
+        if is_uw:
+            uw_cur += 1
+            if uw_cur > uw_max:
+                uw_max = uw_cur
+        else:
+            uw_cur = 0
+
+    arr = r.values.astype(float)
+    q05 = float(np.percentile(arr, 5))
+    q95 = float(np.percentile(arr, 95))
+    cvar95 = float(np.mean(arr[arr <= q05])) if np.any(arr <= q05) else q05
+    tail_ratio = min(99.9, abs(q95) / abs(q05)) if abs(q05) > 1e-6 else 0.0
+
+    # Active & CAPM metrics
+    active = r - b
+    te_pct = float(active.std(ddof=1) * math.sqrt(TRADING_DAYS) * 100.0)
+    info_ratio = (float(active.mean() * TRADING_DAYS * 100.0) / te_pct) if te_pct > 0.05 else 0.0
+    b_ex = b - rf
+    b_var = float(b_ex.var(ddof=1))
+    beta = float(exc.cov(b_ex) / b_var) if b_var > 1e-12 else 0.0
+    treynor = round((cagr_pct - rf_ann_pct) / beta, 2) if beta > 0.05 else None
+
+    # Monthly upside/downside capture & positive years
+    rm = r.resample("ME").apply(lambda x: float((1.0 + x).prod() - 1.0))
+    bm = b.resample("ME").apply(lambda x: float((1.0 + x).prod() - 1.0)).reindex(rm.index).fillna(0.0)
+    up_mask = bm > 0.0
+    dn_mask = bm < 0.0
+    up_cap = float(rm[up_mask].sum() / bm[up_mask].sum() * 100.0) if (up_mask.any() and abs(float(bm[up_mask].sum())) > 1e-9) else 0.0
+    dn_cap = float(rm[dn_mask].sum() / bm[dn_mask].sum() * 100.0) if (dn_mask.any() and abs(float(bm[dn_mask].sum())) > 1e-9) else 0.0
+
+    yr_g = r.groupby(r.index.year)
+    yr_rets = [float((1.0 + grp).prod() - 1.0) * 100.0 for _, grp in yr_g if len(grp) >= 180]
+    pos_yrs_pct = (sum(1 for v in yr_rets if v > 0.0) / len(yr_rets) * 100.0) if yr_rets else 0.0
+
+    def _window_ret(start_s: str, end_s: str) -> Optional[float]:
+        sub = r.loc[(r.index >= pd.Timestamp(start_s)) & (r.index <= pd.Timestamp(end_s))]
+        if len(sub) == 0:
+            return None
+        return round(float((1.0 + sub).prod() - 1.0) * 100.0, 2)
+
+    return sanitize_json(
+        {
+            "omega": round(omega, 2),
+            "ulcer_index": round(ulcer, 2),
+            "upi": round(upi, 2),
+            "pain_index": round(pain, 2),
+            "pain_ratio": round(pain_ratio, 2),
+            "var95_daily_pct": round(q05 * 100.0, 2),
+            "cvar95_daily_pct": round(cvar95 * 100.0, 2),
+            "tail_ratio": round(tail_ratio, 2),
+            "max_dd_days": int(uw_max),
+            "upside_capture_pct": round(up_cap, 1),
+            "downside_capture_pct": round(dn_cap, 1),
+            "info_ratio": round(info_ratio, 2),
+            "tracking_error_pct": round(te_pct, 2),
+            "treynor": treynor,
+            "pos_years_pct": round(pos_yrs_pct, 1),
+            "ret_covid_pct": _window_ret("2020-02-01", "2020-03-31"),
+            "ret_2022_pct": _window_ret("2022-01-01", "2022-12-31"),
+            "ret_2026_ytd_pct": _window_ret("2026-01-01", "2026-12-31"),
+        }
+    )
+
+
+def _daily_series_to_bench_row(
+    bid: str,
+    label: str,
+    category: str,
+    ret_s: pd.Series,
+    port_ret: pd.Series,
+    rf_eval: pd.Series,
+    bench_eval: pd.Series,
+    oos_ts: pd.Timestamp,
+    is_portfolio: bool = False,
+) -> Optional[dict[str, Any]]:
+    r = pd.to_numeric(ret_s, errors="coerce").dropna()
+    if len(r) < 60:
+        return None
+    rf = rf_eval.reindex(r.index).fillna(0.0)
+    b = bench_eval.reindex(r.index).fillna(0.0)
+    full_m = compute_period_metrics(r, b, rf_ret=rf)
+    ex = _compute_daily_extra_quant(r, b, rf)
+
+    r_oos = r.loc[r.index >= oos_ts]
+    if len(r_oos) >= 40:
+        oos_m = compute_period_metrics(r_oos, b.reindex(r_oos.index).fillna(0.0), rf_ret=rf.reindex(r_oos.index).fillna(0.0))
+    else:
+        oos_m = full_m
+
+    aligned_p = port_ret.reindex(r.index).dropna()
+    aligned_r = r.reindex(aligned_p.index).dropna()
+    common = aligned_p.index.intersection(aligned_r.index)
+    corr_p = 1.0 if is_portfolio else (float(aligned_p.loc[common].corr(aligned_r.loc[common])) if len(common) >= 30 else 0.0)
+    if not math.isfinite(corr_p):
+        corr_p = 0.0
+
+    # Monthly CVaR 95%
+    rm = r.resample("ME").apply(lambda x: float((1.0 + x).prod() - 1.0))
+    if len(rm) >= 6:
+        q05_m = float(np.percentile(rm.values, 5))
+        cvar95_m = float(np.mean(rm.values[rm.values <= q05_m])) * 100.0
+    else:
+        cvar95_m = 0.0
+
+    cov_lbl = f"{r.index[0].strftime('%Y')}–{r.index[-1].strftime('%Y')}"
+    return sanitize_json(
+        {
+            "id": bid,
+            "label": label,
+            "category": category,
+            "coverage": cov_lbl,
+            "is_portfolio": is_portfolio,
+            "cagr_pct": round(float(full_m.get("cagr_pct") or 0.0), 2),
+            "vol_pct": round(float(full_m.get("ann_vol_pct") or 0.0), 2),
+            "sharpe": round(float(full_m.get("sharpe") or 0.0), 2),
+            "sortino": round(float(full_m.get("sortino") or 0.0), 2),
+            "calmar": round(float(full_m.get("calmar") or 0.0), 2),
+            "omega": ex.get("omega", 0.0),
+            "max_dd_pct": round(float(full_m.get("max_drawdown_pct") or 0.0), 2),
+            "cvar95_monthly_pct": round(cvar95_m, 2),
+            "oos_cagr_pct": round(float(oos_m.get("cagr_pct") or 0.0), 2),
+            "oos_sharpe": round(float(oos_m.get("sharpe") or 0.0), 2),
+            "oos_max_dd_pct": round(float(oos_m.get("max_drawdown_pct") or 0.0), 2),
+            "corr_to_port": round(corr_p, 2),
+            "ret_covid_pct": ex.get("ret_covid_pct"),
+            "ret_2022_pct": ex.get("ret_2022_pct"),
+            "ret_2026_ytd_pct": ex.get("ret_2026_ytd_pct"),
+        }
+    )
+
+
+def _build_hrp_multi_index_comparison(
+    port_ret: pd.Series,
+    equal_ret: pd.Series,
+    prices: pd.DataFrame,
+    rf_eval: pd.Series,
+    bench_eval: pd.Series,
+    eval_ts: pd.Timestamp,
+    oos_ts: pd.Timestamp,
+    eq_dates: list[str],
+    method_label: str,
+) -> tuple[list[dict[str, Any]], dict[str, list[Optional[float]]]]:
+    rows: list[dict[str, Any]] = []
+    p_row = _daily_series_to_bench_row(
+        "PORT", f"Combined Portfolio ({method_label.upper()})", "Portfolio",
+        port_ret, port_ret, rf_eval, bench_eval, oos_ts, is_portfolio=True,
+    )
+    if p_row:
+        rows.append(p_row)
+    e_row = _daily_series_to_bench_row(
+        "EQ_WT", "Equal Weight (1/N)", "Baseline",
+        equal_ret, port_ret, rf_eval, bench_eval, oos_ts, is_portfolio=False,
+    )
+    if e_row:
+        rows.append(e_row)
+
+    target_idx = pd.to_datetime(eq_dates) if eq_dates else pd.DatetimeIndex([])
+    equities: dict[str, list[Optional[float]]] = {}
+    curve_ids = ("QQQ", "BAL_60_40", "GLD", "EFA", "EEM", "TLT", "DIA", "IWM")
+
+    for meta in PORTFOLIO_BENCHMARK_META:
+        bid = meta["id"]
+        if bid == "BAL_60_40":
+            if "SPY" not in prices.columns or "IEF" not in prices.columns:
+                continue
+            r_spy = pd.to_numeric(prices["SPY"], errors="coerce").pct_change(fill_method=None)
+            r_ief = pd.to_numeric(prices["IEF"], errors="coerce").pct_change(fill_method=None)
+            r_ser = (0.60 * r_spy + 0.40 * r_ief).dropna().loc[eval_ts:]
+        else:
+            if bid not in prices.columns:
+                continue
+            px_s = pd.to_numeric(prices[bid], errors="coerce").dropna()
+            if len(px_s) < 60:
+                continue
+            r_ser = px_s.pct_change(fill_method=None).dropna().loc[eval_ts:]
+
+        brow = _daily_series_to_bench_row(
+            bid, meta["label"], meta["category"],
+            r_ser, port_ret, rf_eval, bench_eval, oos_ts, is_portfolio=False,
+        )
+        if brow:
+            rows.append(brow)
+
+        if bid in curve_ids and len(target_idx) > 0 and len(r_ser) >= 60:
+            eq_full = (1.0 + r_ser).cumprod() * 100.0
+            first_dt = eq_full.index[0]
+            reidx = eq_full.reindex(target_idx, method="ffill")
+            equities[bid] = [
+                None if (dt < first_dt or pd.isna(val)) else round(float(val), 2)
+                for dt, val in zip(target_idx, reidx.values)
+            ]
+
+    return rows, equities
+
 
 def _clean_corr_and_cov(returns_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Compute sanitized correlation and annualized covariance matrices."""
@@ -488,6 +744,18 @@ def build_multi_strategy_portfolio(
     factor_attribution = compute_factor_attribution(port_net_ret)
     monthly_matrix = compute_monthly_matrix(port_net_ret)
     equity_payload = _downsample_portfolio_equity(port_net_ret, equal_ret, bench_eval, max_points=380)
+    extra_quant = _compute_daily_extra_quant(port_net_ret, bench_eval, rf_eval)
+    benchmark_comparison, benchmark_equities = _build_hrp_multi_index_comparison(
+        port_ret=port_net_ret,
+        equal_ret=equal_ret,
+        prices=prices,
+        rf_eval=rf_eval,
+        bench_eval=bench_eval,
+        eval_ts=eval_ts,
+        oos_ts=oos_ts,
+        eq_dates=equity_payload.get("dates") or [],
+        method_label=method_norm,
+    )
 
     # 5. Quasi-diagonalized correlation matrix & final non-negative weights (summing to 1.0)
     hrp_display = compute_hrp_weights(rets_eval)
@@ -550,6 +818,9 @@ def build_multi_strategy_portfolio(
             "portfolio_metrics_oos": portfolio_metrics_oos,
             "equal_weight_metrics": equal_weight_metrics,
             "spy_metrics": spy_metrics,
+            "extra_quant": extra_quant,
+            "benchmark_comparison": benchmark_comparison,
+            "benchmark_equities": benchmark_equities,
             "factor_attribution": factor_attribution,
             "equity": equity_payload,
             "monthly_matrix": monthly_matrix,

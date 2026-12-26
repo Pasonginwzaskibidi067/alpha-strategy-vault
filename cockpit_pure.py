@@ -1769,6 +1769,246 @@ def compute_portfolio_attribution_pure(
     }
 
 
+def _pct_quantile(sorted_vals: list[float], q: float) -> float:
+    k = len(sorted_vals)
+    if k == 0:
+        return 0.0
+    pos = max(0.0, min(1.0, q)) * (k - 1)
+    lo = int(math.floor(pos))
+    hi = min(k - 1, lo + 1)
+    frac = pos - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+
+
+def _pearson_corr_pure(a: list[float], b: list[float]) -> float:
+    k = min(len(a), len(b))
+    if k < 6:
+        return 0.0
+    ma = sum(a[:k]) / k
+    mb = sum(b[:k]) / k
+    num = sum((a[i] - ma) * (b[i] - mb) for i in range(k))
+    da = math.sqrt(sum((a[i] - ma) ** 2 for i in range(k)))
+    db = math.sqrt(sum((b[i] - mb) ** 2 for i in range(k)))
+    return num / (da * db) if (da * db) > 1e-12 else 0.0
+
+
+def _compute_monthly_quant_stats(
+    rs: list[float],
+    rf_list: list[float],
+    spy_list: list[float],
+    dates: list[str],
+) -> dict[str, Any]:
+    """Comprehensive pure-stdlib institutional monthly metrics."""
+    k = len(rs)
+    if k < 2:
+        return {
+            "months": k,
+            "cagr_pct": 0.0,
+            "total_return_pct": 0.0,
+            "vol_pct": 0.0,
+            "downside_vol_pct": 0.0,
+            "sharpe": 0.0,
+            "sortino": 0.0,
+            "max_dd_pct": 0.0,
+            "max_dd_months": 0,
+            "calmar": 0.0,
+            "omega": 0.0,
+            "ulcer_index": 0.0,
+            "upi": 0.0,
+            "pain_index": 0.0,
+            "pain_ratio": 0.0,
+            "var95_pct": 0.0,
+            "cvar95_pct": 0.0,
+            "tail_ratio": 0.0,
+            "skewness": 0.0,
+            "excess_kurtosis": 0.0,
+            "win_month_pct": 0.0,
+            "profit_factor": 0.0,
+            "best_month_pct": 0.0,
+            "worst_month_pct": 0.0,
+            "best_year_pct": 0.0,
+            "worst_year_pct": 0.0,
+            "pos_years_pct": 0.0,
+            "corr_spy": 0.0,
+            "beta_spy": 0.0,
+            "alpha_ann_pct": 0.0,
+            "tracking_error_pct": 0.0,
+            "info_ratio": 0.0,
+            "treynor": None,
+            "upside_capture_pct": 0.0,
+            "downside_capture_pct": 0.0,
+            "win_vs_spy_pct": 0.0,
+            "ret_covid_pct": None,
+            "ret_2022_pct": None,
+            "ret_2025_pct": None,
+            "ret_2026_ytd_pct": None,
+        }
+
+    nav = 100.0
+    pk = 100.0
+    mdd = 0.0
+    dd_vals: list[float] = []
+    cur_uw = 0
+    max_uw = 0
+    rf_nav = 100.0
+    for i, r in enumerate(rs):
+        nav *= (1.0 + r)
+        rf_nav *= (1.0 + rf_list[i])
+        if nav >= pk:
+            pk = nav
+            cur_uw = 0
+        else:
+            cur_uw += 1
+            if cur_uw > max_uw:
+                max_uw = cur_uw
+        dd = (nav / pk - 1.0) * 100.0
+        dd_vals.append(dd)
+        if dd < mdd:
+            mdd = dd
+
+    yrs = max(k / 12.0, 1.0 / 12.0)
+    total_ret_pct = (nav / 100.0 - 1.0) * 100.0
+    cagr = ((nav / 100.0) ** (1.0 / yrs) - 1.0) * 100.0
+    rf_ann = ((rf_nav / 100.0) ** (1.0 / yrs) - 1.0) * 100.0
+
+    mu = sum(rs) / k
+    sd = math.sqrt(sum((x - mu) ** 2 for x in rs) / max(k - 1, 1))
+    vol = sd * math.sqrt(12.0) * 100.0
+
+    exc = [rs[i] - rf_list[i] for i in range(k)]
+    mu_e = sum(exc) / k
+    sd_e = math.sqrt(sum((x - mu_e) ** 2 for x in exc) / max(k - 1, 1))
+    sr = (mu_e / sd_e) * math.sqrt(12.0) if sd_e > 1e-9 else 0.0
+
+    down = [min(0.0, x) for x in exc]
+    dd_sd = math.sqrt(sum(x * x for x in down) / k)
+    down_vol = dd_sd * math.sqrt(12.0) * 100.0
+    sortino = (mu_e / dd_sd) * math.sqrt(12.0) if dd_sd > 1e-9 else 0.0
+    calmar = cagr / abs(mdd) if abs(mdd) > 0.1 else 0.0
+
+    gain_ex = sum(max(0.0, x) for x in exc)
+    loss_ex = sum(max(0.0, -x) for x in exc)
+    omega = min(99.9, gain_ex / loss_ex) if loss_ex > 1e-9 else (99.9 if gain_ex > 0.0 else 0.0)
+
+    ulcer = math.sqrt(sum(d * d for d in dd_vals) / k)
+    upi = (cagr - rf_ann) / ulcer if ulcer > 0.05 else 0.0
+    pain_idx = sum(abs(d) for d in dd_vals) / k
+    pain_ratio = (cagr - rf_ann) / pain_idx if pain_idx > 0.05 else 0.0
+
+    srs = sorted(rs)
+    p05 = _pct_quantile(srs, 0.05)
+    p95 = _pct_quantile(srs, 0.95)
+    tail_n = max(1, int(math.ceil(0.05 * k)))
+    cvar95 = (sum(srs[:tail_n]) / tail_n) * 100.0
+    var95 = p05 * 100.0
+    tail_ratio = min(99.9, abs(p95) / abs(p05)) if abs(p05) > 1e-6 else 0.0
+
+    if k >= 6 and sd > 1e-9:
+        skew = sum(((x - mu) / sd) ** 3 for x in rs) / k
+        kurt = sum(((x - mu) / sd) ** 4 for x in rs) / k - 3.0
+    else:
+        skew, kurt = 0.0, 0.0
+
+    pos_sum = sum(x for x in rs if x > 0.0)
+    neg_sum = sum(-x for x in rs if x < 0.0)
+    pf = min(99.9, pos_sum / neg_sum) if neg_sum > 1e-9 else (99.9 if pos_sum > 0.0 else 0.0)
+    win_m = sum(1 for x in rs if x > 0.0) / k * 100.0
+
+    # Calendar year aggregation
+    by_yr: dict[str, list[float]] = {}
+    for d, r in zip(dates, rs):
+        by_yr.setdefault(str(d)[:4], []).append(r)
+    yr_rets: list[float] = []
+    yr_all: list[float] = []
+    for yr_k in sorted(by_yr.keys()):
+        acc = 1.0
+        for r in by_yr[yr_k]:
+            acc *= (1.0 + r)
+        rv = (acc - 1.0) * 100.0
+        yr_all.append(rv)
+        if len(by_yr[yr_k]) >= 10:
+            yr_rets.append(rv)
+    yr_use = yr_rets if len(yr_rets) >= 2 else yr_all
+    best_yr = max(yr_use) if yr_use else 0.0
+    worst_yr = min(yr_use) if yr_use else 0.0
+    pos_yrs = (sum(1 for v in yr_use if v > 0.0) / len(yr_use) * 100.0) if yr_use else 0.0
+
+    # Relative metrics vs SPY
+    spy_exc = [spy_list[i] - rf_list[i] for i in range(k)]
+    corr_spy = _pearson_corr_pure(rs, spy_list)
+    mu_se = sum(spy_exc) / k
+    var_se = sum((x - mu_se) ** 2 for x in spy_exc) / max(k - 1, 1)
+    cov_es = sum((exc[i] - mu_e) * (spy_exc[i] - mu_se) for i in range(k)) / max(k - 1, 1)
+    beta_spy = (cov_es / var_se) if var_se > 1e-10 else 0.0
+    alpha_ann = (mu_e - beta_spy * mu_se) * 12.0 * 100.0
+    active = [rs[i] - spy_list[i] for i in range(k)]
+    mu_act = sum(active) / k
+    te_sd = math.sqrt(sum((x - mu_act) ** 2 for x in active) / max(k - 1, 1))
+    te_pct = te_sd * math.sqrt(12.0) * 100.0
+    info_ratio = ((mu_act * 12.0 * 100.0) / te_pct) if te_pct > 0.05 else 0.0
+    treynor = round((cagr - rf_ann) / beta_spy, 2) if beta_spy > 0.05 else None
+
+    up_s = [spy_list[i] for i in range(k) if spy_list[i] > 0.0]
+    up_p = [rs[i] for i in range(k) if spy_list[i] > 0.0]
+    dn_s = [spy_list[i] for i in range(k) if spy_list[i] < 0.0]
+    dn_p = [rs[i] for i in range(k) if spy_list[i] < 0.0]
+    up_cap = (sum(up_p) / sum(up_s) * 100.0) if (up_s and abs(sum(up_s)) > 1e-9) else 0.0
+    dn_cap = (sum(dn_p) / sum(dn_s) * 100.0) if (dn_s and abs(sum(dn_s)) > 1e-9) else 0.0
+    win_vs_spy = sum(1 for i in range(k) if rs[i] > spy_list[i]) / k * 100.0
+
+    def _win_ret(prefix_list: tuple[str, ...]) -> Optional[float]:
+        acc = 1.0
+        cnt = 0
+        for d, r in zip(dates, rs):
+            if any(str(d).startswith(pf) for pf in prefix_list):
+                acc *= (1.0 + r)
+                cnt += 1
+        return round((acc - 1.0) * 100.0, 2) if cnt else None
+
+    return {
+        "months": k,
+        "cagr_pct": round(cagr, 2),
+        "total_return_pct": round(total_ret_pct, 1),
+        "vol_pct": round(vol, 2),
+        "downside_vol_pct": round(down_vol, 2),
+        "sharpe": round(sr, 2),
+        "sortino": round(sortino, 2),
+        "max_dd_pct": round(mdd, 2),
+        "max_dd_months": max_uw,
+        "calmar": round(calmar, 2),
+        "omega": round(omega, 2),
+        "ulcer_index": round(ulcer, 2),
+        "upi": round(upi, 2),
+        "pain_index": round(pain_idx, 2),
+        "pain_ratio": round(pain_ratio, 2),
+        "var95_pct": round(var95, 2),
+        "cvar95_pct": round(cvar95, 2),
+        "tail_ratio": round(tail_ratio, 2),
+        "skewness": round(skew, 2),
+        "excess_kurtosis": round(kurt, 2),
+        "win_month_pct": round(win_m, 1),
+        "profit_factor": round(pf, 2),
+        "best_month_pct": round(srs[-1] * 100.0, 2),
+        "worst_month_pct": round(srs[0] * 100.0, 2),
+        "best_year_pct": round(best_yr, 2),
+        "worst_year_pct": round(worst_yr, 2),
+        "pos_years_pct": round(pos_yrs, 1),
+        "corr_spy": round(corr_spy, 2),
+        "beta_spy": round(beta_spy, 2),
+        "alpha_ann_pct": round(alpha_ann, 2),
+        "tracking_error_pct": round(te_pct, 2),
+        "info_ratio": round(info_ratio, 2),
+        "treynor": treynor,
+        "upside_capture_pct": round(up_cap, 1),
+        "downside_capture_pct": round(dn_cap, 1),
+        "win_vs_spy_pct": round(win_vs_spy, 1),
+        "ret_covid_pct": _win_ret(("2020-02", "2020-03")),
+        "ret_2022_pct": _win_ret(("2022-",)),
+        "ret_2025_pct": _win_ret(("2025-",)),
+        "ret_2026_ytd_pct": _win_ret(("2026-",)),
+    }
+
+
 def simulate_strategy_blender_pure(
     strategy_ids: list[str],
     weights_pct: list[float],
@@ -1779,8 +2019,10 @@ def simulate_strategy_blender_pure(
     latest_holdings: dict[str, dict[str, float]],
     strat_meta: dict[str, dict[str, Any]],
     rebal_fee_bps: float = 10.0,
+    benchmark_monthly_rets: Optional[dict[str, list[Optional[float]]]] = None,
+    benchmark_meta: Optional[list[dict[str, str]]] = None,
 ) -> dict[str, Any]:
-    """Blend 2-5 strategies with deduplicated ticker holdings & crisis stats (pure stdlib)."""
+    """Blend 2-5 strategies with full quant scorecard, 10-index comparison & deduplicated tickers."""
     pairs = []
     for sid, wt in zip(strategy_ids or [], weights_pct or []):
         s = str(sid or "").strip()
@@ -1788,10 +2030,8 @@ def simulate_strategy_blender_pure(
         if s and w > 0.0 and s in strat_monthly_rets:
             pairs.append((s, w))
     pairs = pairs[:5]
-    if len(pairs) < 2:
-        # Fallback cleanly to single or error note
-        if not pairs:
-            return {"error": "select_at_least_2_strategies"}
+    if len(pairs) < 2 and not pairs:
+        return {"error": "select_at_least_2_strategies"}
     w_tot = sum(w for _, w in pairs) or 1.0
     norm_pairs = [(s, w / w_tot) for s, w in pairs]
     n = len(monthly_dates or [])
@@ -1799,6 +2039,8 @@ def simulate_strategy_blender_pure(
         return {"error": "insufficient_monthly_data"}
 
     fee_drag_m = max(0.0, float(rebal_fee_bps or 0.0)) / 10000.0 * 0.06  # ~6% avg monthly drift rebal
+    rf_all = [float(shy_rets[i]) if i < len(shy_rets) else 0.002 for i in range(n)]
+    spy_all = [float(spy_rets[i]) if i < len(spy_rets) else 0.0 for i in range(n)]
     blend_r: list[float] = []
     b_nav = 100.0
     s_nav = 100.0
@@ -1810,7 +2052,7 @@ def simulate_strategy_blender_pure(
     for i in range(n):
         r_m = sum(w * float(strat_monthly_rets[s][i]) for s, w in norm_pairs if i < len(strat_monthly_rets[s]))
         r_m -= fee_drag_m
-        r_spy = float(spy_rets[i]) if i < len(spy_rets) else 0.0
+        r_spy = spy_all[i]
         blend_r.append(r_m)
         b_nav *= (1.0 + r_m)
         s_nav *= (1.0 + r_spy)
@@ -1820,70 +2062,160 @@ def simulate_strategy_blender_pure(
         s_nav_s.append(round(s_nav, 2))
         b_dd_s.append(round((b_nav / b_pk - 1.0) * 100.0, 2))
 
-    def _mstats(rs: list[float], navs: list[float]) -> dict[str, float]:
-        k = len(rs)
-        yrs = max(k / 12.0, 0.25)
-        cagr = ((navs[-1] / 100.0) ** (1.0 / yrs) - 1.0) * 100.0
-        mu = sum(rs) / k
-        sd = math.sqrt(sum((x - mu) ** 2 for x in rs) / max(k - 1, 1))
-        vol = sd * math.sqrt(12.0) * 100.0
-        rf_list = [float(shy_rets[i]) if i < len(shy_rets) else 0.002 for i in range(k)]
-        exc = [rs[i] - rf_list[i] for i in range(k)]
-        mu_e = sum(exc) / k
-        sd_e = math.sqrt(sum((x - mu_e) ** 2 for x in exc) / max(k - 1, 1))
-        sr = (mu_e / sd_e) * math.sqrt(12.0) if sd_e > 1e-9 else 0.0
-        down = [min(0.0, x) for x in exc]
-        dd_sd = math.sqrt(sum(x * x for x in down) / k)
-        sortino = (mu_e / dd_sd) * math.sqrt(12.0) if dd_sd > 1e-9 else 0.0
-        pk = 100.0
-        mdd = 0.0
-        for v in navs:
-            if v > pk:
-                pk = v
-            dd = (v / pk - 1.0) * 100.0
-            if dd < mdd:
-                mdd = dd
-        calmar = cagr / abs(mdd) if abs(mdd) > 0.1 else 0.0
-        return {
-            "cagr_pct": round(cagr, 2),
-            "vol_pct": round(vol, 2),
-            "sharpe": round(sr, 2),
-            "sortino": round(sortino, 2),
-            "max_dd_pct": round(mdd, 2),
-            "calmar": round(calmar, 2),
+    st_b = _compute_monthly_quant_stats(blend_r, rf_all, spy_all, monthly_dates)
+    st_s = _compute_monthly_quant_stats(spy_all, rf_all, spy_all, monthly_dates)
+
+    oos_idx = [i for i, d in enumerate(monthly_dates) if str(d) >= "2020-01"]
+    st_b_oos = _compute_monthly_quant_stats(
+        [blend_r[i] for i in oos_idx],
+        [rf_all[i] for i in oos_idx],
+        [spy_all[i] for i in oos_idx],
+        [monthly_dates[i] for i in oos_idx],
+    ) if len(oos_idx) >= 6 else st_b
+
+    r_2022 = float(st_b["ret_2022_pct"] if st_b["ret_2022_pct"] is not None else 0.0)
+    r_covid = float(st_b["ret_covid_pct"] if st_b["ret_covid_pct"] is not None else 0.0)
+
+    # Multi-index benchmark comparison (honest partial-start slicing, e.g. BTCUSD 2014-10+)
+    bench_rets_map = dict(benchmark_monthly_rets or {})
+    bench_meta_list = list(benchmark_meta or [])
+    if not bench_rets_map:
+        bench_rets_map = {"SPY": spy_all}
+        bench_meta_list = [{"id": "SPY", "label": "S&P 500 (SPY)", "category": "US Equity"}]
+
+    full_cov = f"{str(monthly_dates[0])[:4]}–{str(monthly_dates[-1])[:4]}"
+    benchmark_comparison: list[dict[str, Any]] = [
+        {
+            "id": "BLEND",
+            "label": f"Blended Portfolio ({len(norm_pairs)} ตัว)",
+            "category": "Portfolio",
+            "coverage": full_cov,
+            "is_portfolio": True,
+            "cagr_pct": st_b["cagr_pct"],
+            "total_return_pct": st_b["total_return_pct"],
+            "vol_pct": st_b["vol_pct"],
+            "sharpe": st_b["sharpe"],
+            "sortino": st_b["sortino"],
+            "calmar": st_b["calmar"],
+            "omega": st_b["omega"],
+            "upi": st_b["upi"],
+            "max_dd_pct": st_b["max_dd_pct"],
+            "max_dd_months": st_b["max_dd_months"],
+            "cvar95_pct": st_b["cvar95_pct"],
+            "win_month_pct": st_b["win_month_pct"],
+            "oos_cagr_pct": st_b_oos["cagr_pct"],
+            "oos_sharpe": st_b_oos["sharpe"],
+            "oos_max_dd_pct": st_b_oos["max_dd_pct"],
+            "corr_to_blend": 1.0,
+            "ret_covid_pct": st_b["ret_covid_pct"],
+            "ret_2022_pct": st_b["ret_2022_pct"],
+            "ret_2026_ytd_pct": st_b["ret_2026_ytd_pct"],
         }
+    ]
+    benchmark_navs: dict[str, list[Optional[float]]] = {}
+    benchmark_dds: dict[str, list[Optional[float]]] = {}
+    annual_series_map: dict[str, dict[str, float]] = {"blend": {}}
+    for d, r in zip(monthly_dates, blend_r):
+        yr = str(d)[:4]
+        annual_series_map["blend"][yr] = annual_series_map["blend"].get(yr, 1.0) * (1.0 + r)
 
-    st_b = _mstats(blend_r, b_nav_s)
-    st_s = _mstats([float(spy_rets[i]) if i < len(spy_rets) else 0.0 for i in range(n)], s_nav_s)
+    for bmeta in bench_meta_list:
+        bid = str(bmeta.get("id") or "").strip()
+        raw_ser = bench_rets_map.get(bid)
+        if not bid or not isinstance(raw_ser, list) or not raw_ser:
+            continue
+        padded = [raw_ser[i] if i < len(raw_ser) else None for i in range(n)]
+        first_valid = next((i for i, v in enumerate(padded) if v is not None), None)
+        if first_valid is None or n - first_valid < 6:
+            continue
+        nav_arr: list[Optional[float]] = [None] * first_valid
+        dd_arr: list[Optional[float]] = [None] * first_valid
+        v_rs: list[float] = []
+        v_rf: list[float] = []
+        v_spy: list[float] = []
+        v_dates: list[str] = []
+        v_blend: list[float] = []
+        cur_nav = 100.0
+        cur_pk = 100.0
+        for i in range(first_valid, n):
+            rv = float(padded[i]) if padded[i] is not None else 0.0
+            cur_nav *= (1.0 + rv)
+            if cur_nav > cur_pk:
+                cur_pk = cur_nav
+            nav_arr.append(round(cur_nav, 2))
+            dd_arr.append(round((cur_nav / cur_pk - 1.0) * 100.0, 2))
+            v_rs.append(rv)
+            v_rf.append(rf_all[i])
+            v_spy.append(spy_all[i])
+            v_dates.append(monthly_dates[i])
+            v_blend.append(blend_r[i])
 
-    def _window_ret(prefix_list: tuple[str, ...]) -> float:
-        acc = 1.0
-        cnt = 0
-        for d, r in zip(monthly_dates, blend_r):
-            if any(str(d).startswith(pf) for pf in prefix_list):
-                acc *= (1.0 + r)
-                cnt += 1
-        return round((acc - 1.0) * 100.0, 2) if cnt else 0.0
+        bs = _compute_monthly_quant_stats(v_rs, v_rf, v_spy, v_dates)
+        v_oos = [j for j, d in enumerate(v_dates) if str(d) >= "2020-01"]
+        bs_oos = _compute_monthly_quant_stats(
+            [v_rs[j] for j in v_oos],
+            [v_rf[j] for j in v_oos],
+            [v_spy[j] for j in v_oos],
+            [v_dates[j] for j in v_oos],
+        ) if len(v_oos) >= 6 else bs
+        corr_bl = round(_pearson_corr_pure(v_blend, v_rs), 2)
+        cov_lbl = f"{str(v_dates[0])[:4]}–{str(v_dates[-1])[:4]}"
+        benchmark_comparison.append(
+            {
+                "id": bid,
+                "label": str(bmeta.get("label") or bid),
+                "category": str(bmeta.get("category") or "Index"),
+                "coverage": cov_lbl,
+                "is_portfolio": False,
+                "cagr_pct": bs["cagr_pct"],
+                "total_return_pct": bs["total_return_pct"],
+                "vol_pct": bs["vol_pct"],
+                "sharpe": bs["sharpe"],
+                "sortino": bs["sortino"],
+                "calmar": bs["calmar"],
+                "omega": bs["omega"],
+                "upi": bs["upi"],
+                "max_dd_pct": bs["max_dd_pct"],
+                "max_dd_months": bs["max_dd_months"],
+                "cvar95_pct": bs["cvar95_pct"],
+                "win_month_pct": bs["win_month_pct"],
+                "oos_cagr_pct": bs_oos["cagr_pct"],
+                "oos_sharpe": bs_oos["sharpe"],
+                "oos_max_dd_pct": bs_oos["max_dd_pct"],
+                "corr_to_blend": corr_bl,
+                "ret_covid_pct": bs["ret_covid_pct"],
+                "ret_2022_pct": bs["ret_2022_pct"],
+                "ret_2026_ytd_pct": bs["ret_2026_ytd_pct"],
+            }
+        )
+        benchmark_navs[bid] = nav_arr
+        benchmark_dds[bid] = dd_arr
+        if bid in ("SPY", "QQQ", "BAL_60_40", "GLD", "EEM"):
+            ym: dict[str, float] = {}
+            for d, rv in zip(v_dates, v_rs):
+                yr = str(d)[:4]
+                ym[yr] = ym.get(yr, 1.0) * (1.0 + rv)
+            annual_series_map[bid] = ym
 
-    r_2022 = _window_ret(("2022-",))
-    r_covid = _window_ret(("2020-02", "2020-03"))
+    all_years = sorted({str(d)[:4] for d in monthly_dates})
+    annual_comparison: list[dict[str, Any]] = []
+    for yr in all_years:
+        row: dict[str, Any] = {
+            "year": yr,
+            "blend": round((annual_series_map["blend"].get(yr, 1.0) - 1.0) * 100.0, 2),
+        }
+        for bid in ("SPY", "QQQ", "BAL_60_40", "GLD", "EEM"):
+            if bid in annual_series_map and yr in annual_series_map[bid]:
+                row[bid] = round((annual_series_map[bid][yr] - 1.0) * 100.0, 2)
+            else:
+                row[bid] = None
+        annual_comparison.append(row)
 
     # Pairwise correlations & diversification benefit
-    def _corr(a: list[float], b: list[float]) -> float:
-        k = min(len(a), len(b))
-        if k < 6:
-            return 0.0
-        ma = sum(a[:k]) / k
-        mb = sum(b[:k]) / k
-        num = sum((a[i] - ma) * (b[i] - mb) for i in range(k))
-        da = math.sqrt(sum((a[i] - ma) ** 2 for i in range(k)))
-        db = math.sqrt(sum((b[i] - mb) ** 2 for i in range(k)))
-        return num / (da * db) if (da * db) > 1e-12 else 0.0
-
     pair_corrs = []
     for i in range(len(norm_pairs)):
         for j in range(i + 1, len(norm_pairs)):
-            pair_corrs.append(_corr(strat_monthly_rets[norm_pairs[i][0]], strat_monthly_rets[norm_pairs[j][0]]))
+            pair_corrs.append(_pearson_corr_pure(strat_monthly_rets[norm_pairs[i][0]], strat_monthly_rets[norm_pairs[j][0]]))
     avg_corr = (sum(pair_corrs) / len(pair_corrs)) if pair_corrs else 1.0
 
     indiv_vols = []
@@ -1940,6 +2272,7 @@ def simulate_strategy_blender_pure(
     return {
         "selected": selected_summary,
         "blended_stats": st_b,
+        "blended_oos_stats": st_b_oos,
         "spy_stats": st_s,
         "ret_2022_pct": r_2022,
         "ret_covid_pct": r_covid,
@@ -1952,10 +2285,15 @@ def simulate_strategy_blender_pure(
         "blended_nav": b_nav_s,
         "spy_nav": s_nav_s,
         "blended_dd_pct": b_dd_s,
+        "benchmark_comparison": benchmark_comparison,
+        "benchmark_navs": benchmark_navs,
+        "benchmark_dds": benchmark_dds,
+        "annual_comparison": annual_comparison,
         "summary_th": (
             f"พอร์ตผสม {len(norm_pairs)} กลยุทธ์: CAGR {st_b['cagr_pct']:.2f}% (SPY {st_s['cagr_pct']:.2f}%) | "
-            f"Sharpe {st_b['sharpe']:.2f} | MaxDD {st_b['max_dd_pct']:.1f}% | ปี 2022 {r_2022:+.1f}% | "
-            f"Avg Corr {avg_corr:.2f} ลดความผันผวนได้ {max(0.0, div_benefit_pct):.1f}% จากการกระจายกลยุทธ์"
+            f"Sharpe {st_b['sharpe']:.2f} (OOS {st_b_oos['sharpe']:.2f}) | Sortino {st_b['sortino']:.2f} | "
+            f"Calmar {st_b['calmar']:.2f} | MaxDD {st_b['max_dd_pct']:.1f}% | ปี 2022 {r_2022:+.1f}% | "
+            f"Avg Corr {avg_corr:.2f} ลดความผันผวนได้ {max(0.0, div_benefit_pct):.1f}%"
         ),
     }
 
@@ -2336,4 +2674,800 @@ def simulate_survivorship_stress_pure(
             f"CAGR {base_cagr*100:.1f}% → {p50_cagr:.1f}% ({drag_pct:+.1f}%/ปี) | "
             f"SR {base_sr:.2f} → {p50_sr:.2f} | Worst MDD (P95) {p95_worst_mdd:.1f}% → {verdict}"
         ),
+    }
+
+
+# ==============================================================================
+# Alpha Regeneration: Walk-Forward Re-Optimization Cadence Lab (Pure Stdlib)
+# Compares Static vs 1M / 3M / 1Y / 3Y / 5Y parameter re-optimization & swaps
+# ==============================================================================
+_CADENCE_SPECS: tuple[tuple[str, int, str], ...] = (
+    ("static", 0, "Static (ไม่เปลี่ยน)"),
+    ("1M", 1, "ทุก 1 เดือน (1M)"),
+    ("3M", 3, "ทุกไตรมาส (3M)"),
+    ("1Y", 12, "ทุก 1 ปี (1Y)"),
+    ("3Y", 36, "ทุก 3 ปี (3Y)"),
+    ("5Y", 60, "ทุก 5 ปี (5Y)"),
+)
+
+
+def _format_param_diff(old_p: dict[str, Any], new_p: dict[str, Any]) -> str:
+    diffs: list[str] = []
+    keys = list(dict.fromkeys(list((old_p or {}).keys()) + list((new_p or {}).keys())))
+    for k in keys:
+        ov = (old_p or {}).get(k)
+        nv = (new_p or {}).get(k)
+        if ov != nv:
+            diffs.append(f"{k} {ov}→{nv}")
+    if not diffs:
+        return "คงค่าเดิม"
+    return ", ".join(diffs[:4]) + ("…" if len(diffs) > 4 else "")
+
+
+def _score_window_objective(stats: dict[str, Any], objective: str) -> float:
+    sr = float(stats.get("sharpe") or 0.0)
+    mdd = abs(float(stats.get("max_dd_pct") or 0.0))
+    cal = float(stats.get("calmar") or 0.0)
+    obj = str(objective or "sharpe_dd").strip().lower()
+    if obj == "sharpe":
+        return sr
+    if obj == "calmar":
+        return cal
+    return sr - 0.025 * max(0.0, mdd - 20.0)
+
+
+def _build_nav_and_dd(rs: list[float]) -> tuple[list[float], list[float]]:
+    nav = 100.0
+    pk = 100.0
+    navs: list[float] = []
+    dds: list[float] = []
+    for r in rs:
+        nav *= max(1.0 + r, 1e-6)
+        if nav > pk:
+            pk = nav
+        navs.append(round(nav, 2))
+        dds.append(round((nav / pk - 1.0) * 100.0, 2))
+    return navs, dds
+
+
+def _compounded_pct(rs: list[float]) -> float:
+    acc = 1.0
+    for r in rs:
+        acc *= max(1.0 + r, 1e-6)
+    return round((acc - 1.0) * 100.0, 2)
+
+
+def simulate_param_cadence_pure(
+    strategy_id: str,
+    strategy_name: str,
+    tier: str,
+    monthly_dates: list[str],
+    cand_params: list[dict[str, Any]],
+    cand_monthly_rets: list[list[float]],
+    spy_rets: list[float],
+    shy_rets: list[float],
+    eval_start: str = "2012-01",
+    oos_start: str = "2020-01",
+    train_months: int = 36,
+    objective: str = "sharpe_dd",
+    hysteresis: float = 0.05,
+    switch_cost_bps: float = 15.0,
+) -> dict[str, Any]:
+    """Strictly causal walk-forward parameter re-optimization cadence comparison."""
+    n = len(monthly_dates or [])
+    k_cands = len(cand_monthly_rets or [])
+    if n < 24 or k_cands < 1:
+        return {"error": "insufficient_cadence_data", "strategy_id": strategy_id}
+
+    eval_idx = next((i for i, d in enumerate(monthly_dates) if str(d) >= str(eval_start)), 0)
+    if eval_idx < 12 and n >= 36:
+        eval_idx = 12
+    eval_dates = [str(d) for d in monthly_dates[eval_idx:]]
+    n_eval = len(eval_dates)
+    if n_eval < 12:
+        return {"error": "insufficient_eval_window", "strategy_id": strategy_id}
+
+    rf_full = [float(shy_rets[i]) if i < len(shy_rets) else 0.002 for i in range(n)]
+    spy_full = [float(spy_rets[i]) if i < len(spy_rets) else 0.0 for i in range(n)]
+    rf_eval = rf_full[eval_idx:]
+    spy_eval = spy_full[eval_idx:]
+    oos_idx_eval = [i for i, d in enumerate(eval_dates) if d >= str(oos_start)]
+    eval_yrs = max(n_eval / 12.0, 0.25)
+
+    sw_cost = max(0.0, float(switch_cost_bps or 0.0)) / 10000.0
+    hyst = max(0.0, float(hysteresis if hysteresis is not None else 0.05))
+    t_win = int(train_months if train_months is not None else 36)
+
+    # Candidate 0 is ALWAYS the static default parameter set
+    static_rs_full = [float(cand_monthly_rets[0][i]) if i < len(cand_monthly_rets[0]) else 0.0 for i in range(n)]
+    static_rs_eval = static_rs_full[eval_idx:]
+    static_stats = _compute_monthly_quant_stats(static_rs_eval, rf_eval, spy_eval, eval_dates)
+    static_oos = _compute_monthly_quant_stats(
+        [static_rs_eval[i] for i in oos_idx_eval],
+        [rf_eval[i] for i in oos_idx_eval],
+        [spy_eval[i] for i in oos_idx_eval],
+        [eval_dates[i] for i in oos_idx_eval],
+    ) if len(oos_idx_eval) >= 6 else static_stats
+
+    comparison_rows: list[dict[str, Any]] = []
+    navs_map: dict[str, list[float]] = {}
+    dds_map: dict[str, list[float]] = {}
+    windows_by_cadence: dict[str, list[dict[str, Any]]] = {}
+
+    for cid, step_m, label in _CADENCE_SPECS:
+        if step_m == 0:
+            navs_s, dds_s = _build_nav_and_dd(static_rs_eval)
+            navs_map[cid] = navs_s
+            dds_map[cid] = dds_s
+            comparison_rows.append(
+                {
+                    "id": cid,
+                    "label": label,
+                    "step_months": 0,
+                    "cagr_pct": static_stats["cagr_pct"],
+                    "delta_cagr_pct": 0.0,
+                    "vol_pct": static_stats["vol_pct"],
+                    "sharpe": static_stats["sharpe"],
+                    "delta_sharpe": 0.0,
+                    "oos_cagr_pct": static_oos["cagr_pct"],
+                    "oos_sharpe": static_oos["sharpe"],
+                    "delta_oos_sharpe": 0.0,
+                    "sortino": static_stats["sortino"],
+                    "calmar": static_stats["calmar"],
+                    "max_dd_pct": static_stats["max_dd_pct"],
+                    "delta_mdd_pct": 0.0,
+                    "oos_max_dd_pct": static_oos["max_dd_pct"],
+                    "n_reopts": 0,
+                    "n_switches": 0,
+                    "switch_rate_pct": 0.0,
+                    "post_change_beat_static_pct": None,
+                    "all_windows_beat_static_pct": None,
+                    "avg_post_change_ret_pct": None,
+                    "avg_post_change_alpha_pct": None,
+                    "avg_train_sr_picked": None,
+                    "avg_fwd_sr_realized": None,
+                    "overfit_decay_sr": None,
+                    "est_extra_fee_drag_pct": 0.0,
+                }
+            )
+            continue
+
+        cur_k = 0
+        cad_rs_eval: list[float] = []
+        all_wins: list[dict[str, Any]] = []
+        n_reopts = 0
+        n_switches = 0
+        sw_beat_cnt = 0
+        all_beat_cnt = 0
+        sw_fwd_rets: list[float] = []
+        sw_alphas: list[float] = []
+        train_srs: list[float] = []
+        fwd_srs: list[float] = []
+
+        for t in range(eval_idx, n, step_m):
+            t_end = min(n, t + step_m)
+            t_start = 0 if t_win <= 0 else max(0, t - t_win)
+            tr_dates = [str(d) for d in monthly_dates[t_start:t]]
+            tr_rf = rf_full[t_start:t]
+            tr_spy = spy_full[t_start:t]
+
+            scores: list[float] = []
+            tr_sr_list: list[float] = []
+            for k in range(k_cands):
+                kr = [float(cand_monthly_rets[k][i]) if i < len(cand_monthly_rets[k]) else 0.0 for i in range(t_start, t)]
+                ks = _compute_monthly_quant_stats(kr, tr_rf, tr_spy, tr_dates)
+                scores.append(_score_window_objective(ks, objective))
+                tr_sr_list.append(float(ks["sharpe"]))
+
+            best_k = max(range(k_cands), key=lambda idx: scores[idx])
+            ref_k = cur_k
+            switched = False
+            if best_k != ref_k and scores[best_k] >= scores[ref_k] + hyst:
+                chosen_k = best_k
+                switched = True
+                n_switches += 1
+            else:
+                chosen_k = ref_k
+
+            n_reopts += 1
+            prev_k = cur_k
+            cur_k = chosen_k
+
+            # Apply strictly forward out-of-sample returns for [t, t_end)
+            fwd_rs: list[float] = []
+            fwd_st_rs: list[float] = []
+            for i in range(t, t_end):
+                rv = float(cand_monthly_rets[chosen_k][i]) if i < len(cand_monthly_rets[chosen_k]) else 0.0
+                if i == t and switched:
+                    rv -= sw_cost
+                fwd_rs.append(rv)
+                fwd_st_rs.append(static_rs_full[i])
+                cad_rs_eval.append(rv)
+
+            fwd_ret_pct = _compounded_pct(fwd_rs)
+            fwd_st_pct = _compounded_pct(fwd_st_rs)
+            fwd_delta_pct = round(fwd_ret_pct - fwd_st_pct, 2)
+            beat = fwd_delta_pct > 0.005
+            if beat:
+                all_beat_cnt += 1
+            if switched:
+                sw_fwd_rets.append(fwd_ret_pct)
+                sw_alphas.append(fwd_delta_pct)
+                if beat:
+                    sw_beat_cnt += 1
+
+            train_srs.append(tr_sr_list[chosen_k])
+            fwd_sr_val: Optional[float] = None
+            if len(fwd_rs) >= 3:
+                f_st = _compute_monthly_quant_stats(
+                    fwd_rs, rf_full[t:t_end], spy_full[t:t_end], [str(d) for d in monthly_dates[t:t_end]]
+                )
+                fwd_sr_val = round(float(f_st["sharpe"]), 2)
+
+            all_wins.append(
+                {
+                    "reopt_date": str(monthly_dates[t]),
+                    "fwd_end_date": str(monthly_dates[t_end - 1]),
+                    "months": t_end - t,
+                    "switched": switched,
+                    "from_idx": prev_k,
+                    "to_idx": chosen_k,
+                    "param_diff": _format_param_diff(cand_params[prev_k], cand_params[chosen_k]) if switched else "คงค่าเดิม",
+                    "train_sr_new": round(tr_sr_list[chosen_k], 2),
+                    "train_sr_static": round(tr_sr_list[0], 2),
+                    "fwd_ret_pct": fwd_ret_pct,
+                    "fwd_static_ret_pct": fwd_st_pct,
+                    "fwd_delta_pct": fwd_delta_pct,
+                    "fwd_sr": fwd_sr_val,
+                    "beat_static": beat,
+                }
+            )
+
+        st_c = _compute_monthly_quant_stats(cad_rs_eval, rf_eval, spy_eval, eval_dates)
+        oos_c = _compute_monthly_quant_stats(
+            [cad_rs_eval[i] for i in oos_idx_eval],
+            [rf_eval[i] for i in oos_idx_eval],
+            [spy_eval[i] for i in oos_idx_eval],
+            [eval_dates[i] for i in oos_idx_eval],
+        ) if len(oos_idx_eval) >= 6 else st_c
+
+        navs_c, dds_c = _build_nav_and_dd(cad_rs_eval)
+        navs_map[cid] = navs_c
+        dds_map[cid] = dds_c
+        # Keep lean payload: cap 1M ledger display to last 60 windows (stats above used ALL windows!)
+        windows_by_cadence[cid] = all_wins[-60:] if cid == "1M" else all_wins
+
+        avg_tr_sr = round(sum(train_srs) / len(train_srs), 2) if train_srs else None
+        avg_fw_sr = round(float(st_c["sharpe"]), 2)
+        ov_decay = round(avg_tr_sr - avg_fw_sr, 2) if avg_tr_sr is not None else None
+
+        comparison_rows.append(
+            {
+                "id": cid,
+                "label": label,
+                "step_months": step_m,
+                "cagr_pct": st_c["cagr_pct"],
+                "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
+                "vol_pct": st_c["vol_pct"],
+                "sharpe": st_c["sharpe"],
+                "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
+                "oos_cagr_pct": oos_c["cagr_pct"],
+                "oos_sharpe": oos_c["sharpe"],
+                "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
+                "sortino": st_c["sortino"],
+                "calmar": st_c["calmar"],
+                "max_dd_pct": st_c["max_dd_pct"],
+                "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
+                "oos_max_dd_pct": oos_c["max_dd_pct"],
+                "n_reopts": n_reopts,
+                "n_switches": n_switches,
+                "switch_rate_pct": round((n_switches / n_reopts) * 100.0, 1) if n_reopts else 0.0,
+                "post_change_beat_static_pct": round((sw_beat_cnt / n_switches) * 100.0, 1) if n_switches else None,
+                "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
+                "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
+                "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
+                "avg_train_sr_picked": avg_tr_sr,
+                "avg_fwd_sr_realized": avg_fw_sr,
+                "overfit_decay_sr": ov_decay,
+                "est_extra_fee_drag_pct": round((n_switches * (switch_cost_bps / 100.0)) / eval_yrs, 2),
+            }
+        )
+
+    spy_navs, _ = _build_nav_and_dd(spy_eval)
+    best_row = max(comparison_rows, key=lambda r: (r["sharpe"], r["cagr_pct"]))
+    best_oos_row = max(comparison_rows, key=lambda r: (r["oos_sharpe"], r["oos_cagr_pct"]))
+    best_cid = best_row["id"]
+    best_oos_cid = best_oos_row["id"]
+
+    if best_cid == "static":
+        verdict = (
+            f"ผลจริงของ {strategy_name}: คงค่าเดิม (Static) ชนะทุกความถี่การจูนใหม่ "
+            f"(Full SR {best_row['sharpe']:.2f}, OOS SR {static_oos['sharpe']:.2f}) — "
+            f"การเปลี่ยนพารามิเตอร์บ่อยเสี่ยง Overfit/Whipsaw โดย {best_oos_row['label']} ดีสุดช่วง OOS ({best_oos_row['oos_sharpe']:.2f})"
+        )
+    else:
+        verdict = (
+            f"ผลจริงของ {strategy_name}: ความถี่ชนะเลิศคือ {best_row['label']} "
+            f"(SR {best_row['sharpe']:.2f}, ΔSR {best_row['delta_sharpe']:+.2f}, CAGR {best_row['cagr_pct']:.1f}% | "
+            f"เปลี่ยนจริง {best_row['n_switches']} ครั้ง, ชนะ Static หลังเปลี่ยน {best_row['post_change_beat_static_pct'] or 0:.0f}%)"
+        )
+
+    return {
+        "mode": "param",
+        "strategy_id": strategy_id,
+        "strategy_name": strategy_name,
+        "tier": tier,
+        "settings": {
+            "train_months": t_win,
+            "objective": objective,
+            "hysteresis": hyst,
+            "switch_cost_bps": switch_cost_bps,
+            "eval_start": eval_dates[0],
+            "eval_end": eval_dates[-1],
+            "n_candidates": k_cands,
+        },
+        "candidates": [
+            {"idx": idx, "label": ("Default" if idx == 0 else f"C{idx}"), "params": p}
+            for idx, p in enumerate(cand_params)
+        ],
+        "best_cadence_id": best_cid,
+        "best_oos_cadence_id": best_oos_cid,
+        "verdict_th": verdict,
+        "comparison_rows": comparison_rows,
+        "curves": {
+            "dates": eval_dates,
+            "navs": navs_map,
+            "dds": dds_map,
+            "spy_nav": spy_navs,
+        },
+        "windows_by_cadence": windows_by_cadence,
+    }
+
+
+def aggregate_cadence_studies_pure(studies: list[dict[str, Any]]) -> dict[str, Any]:
+    """Cross-strategy aggregate proof comparing Static vs 1M/3M/1Y/3Y/5Y across N strategies."""
+    valid = [s for s in (studies or []) if s and not s.get("error") and s.get("comparison_rows")]
+    m = len(valid)
+    if m == 0:
+        return {"error": "no_valid_studies"}
+
+    cad_ids = [c[0] for c in _CADENCE_SPECS]
+    cad_meta = {c[0]: (c[1], c[2]) for c in _CADENCE_SPECS}
+    comparison_rows: list[dict[str, Any]] = []
+    win_counts = {cid: 0 for cid in cad_ids}
+    oos_win_counts = {cid: 0 for cid in cad_ids}
+    beat_sr_counts = {cid: 0 for cid in cad_ids}
+    beat_oos_counts = {cid: 0 for cid in cad_ids}
+
+    for st in valid:
+        b_id = st.get("best_cadence_id")
+        bo_id = st.get("best_oos_cadence_id")
+        if b_id in win_counts:
+            win_counts[b_id] += 1
+        if bo_id in oos_win_counts:
+            oos_win_counts[bo_id] += 1
+        for row in st["comparison_rows"]:
+            rcid = row["id"]
+            if rcid != "static":
+                if float(row.get("delta_sharpe") or 0.0) > 0.005:
+                    beat_sr_counts[rcid] += 1
+                if float(row.get("delta_oos_sharpe") or 0.0) > 0.005:
+                    beat_oos_counts[rcid] += 1
+
+    def _avg_field(cid: str, key: str) -> Optional[float]:
+        vals = []
+        for st in valid:
+            r = next((x for x in st["comparison_rows"] if x["id"] == cid), None)
+            if r is not None and r.get(key) is not None:
+                vals.append(float(r[key]))
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    for cid in cad_ids:
+        step_m, label = cad_meta[cid]
+        comparison_rows.append(
+            {
+                "id": cid,
+                "label": label,
+                "step_months": step_m,
+                "cagr_pct": _avg_field(cid, "cagr_pct"),
+                "delta_cagr_pct": _avg_field(cid, "delta_cagr_pct"),
+                "vol_pct": _avg_field(cid, "vol_pct"),
+                "sharpe": _avg_field(cid, "sharpe"),
+                "delta_sharpe": _avg_field(cid, "delta_sharpe"),
+                "oos_cagr_pct": _avg_field(cid, "oos_cagr_pct"),
+                "oos_sharpe": _avg_field(cid, "oos_sharpe"),
+                "delta_oos_sharpe": _avg_field(cid, "delta_oos_sharpe"),
+                "sortino": _avg_field(cid, "sortino"),
+                "calmar": _avg_field(cid, "calmar"),
+                "max_dd_pct": _avg_field(cid, "max_dd_pct"),
+                "delta_mdd_pct": _avg_field(cid, "delta_mdd_pct"),
+                "oos_max_dd_pct": _avg_field(cid, "oos_max_dd_pct"),
+                "n_reopts": _avg_field(cid, "n_reopts"),
+                "n_switches": _avg_field(cid, "n_switches"),
+                "switch_rate_pct": _avg_field(cid, "switch_rate_pct"),
+                "post_change_beat_static_pct": _avg_field(cid, "post_change_beat_static_pct"),
+                "all_windows_beat_static_pct": _avg_field(cid, "all_windows_beat_static_pct"),
+                "avg_post_change_ret_pct": _avg_field(cid, "avg_post_change_ret_pct"),
+                "avg_post_change_alpha_pct": _avg_field(cid, "avg_post_change_alpha_pct"),
+                "avg_train_sr_picked": _avg_field(cid, "avg_train_sr_picked"),
+                "avg_fwd_sr_realized": _avg_field(cid, "avg_fwd_sr_realized"),
+                "overfit_decay_sr": _avg_field(cid, "overfit_decay_sr"),
+                "est_extra_fee_drag_pct": _avg_field(cid, "est_extra_fee_drag_pct"),
+                "win_count": win_counts[cid],
+                "oos_win_count": oos_win_counts[cid],
+                "beat_static_strat_count": beat_sr_counts[cid],
+                "beat_static_oos_count": beat_oos_counts[cid],
+            }
+        )
+
+    # Equal-weight average NAV & DD curves across the N strategies
+    min_len = min(len((s.get("curves") or {}).get("dates") or []) for s in valid)
+    dates = list(valid[0]["curves"]["dates"][-min_len:]) if min_len > 0 else []
+    navs_map: dict[str, list[float]] = {}
+    dds_map: dict[str, list[float]] = {}
+    for cid in cad_ids:
+        avg_nav: list[float] = []
+        pk = 100.0
+        avg_dd: list[float] = []
+        for idx in range(min_len):
+            vals = [float(s["curves"]["navs"][cid][-min_len + idx]) for s in valid if cid in (s.get("curves") or {}).get("navs", {})]
+            v = sum(vals) / len(vals) if vals else 100.0
+            if v > pk:
+                pk = v
+            avg_nav.append(round(v, 2))
+            avg_dd.append(round((v / pk - 1.0) * 100.0, 2))
+        navs_map[cid] = avg_nav
+        dds_map[cid] = avg_dd
+    spy_nav = list(valid[0]["curves"]["spy_nav"][-min_len:]) if min_len > 0 else []
+
+    per_strategy = []
+    for st in valid:
+        row_map = {r["id"]: r for r in st["comparison_rows"]}
+        best_r = row_map.get(st["best_cadence_id"], row_map["static"])
+        per_strategy.append(
+            {
+                "strategy_id": st["strategy_id"],
+                "strategy_name": st["strategy_name"],
+                "tier": st.get("tier", "-"),
+                "static_sr": row_map["static"]["sharpe"],
+                "static_oos_sr": row_map["static"]["oos_sharpe"],
+                "best_cadence_id": st["best_cadence_id"],
+                "best_cadence_label": best_r["label"],
+                "best_sr": best_r["sharpe"],
+                "delta_sr": round(best_r["sharpe"] - row_map["static"]["sharpe"], 2),
+                "sr_1m": row_map["1M"]["sharpe"],
+                "sr_3m": row_map["3M"]["sharpe"],
+                "sr_1y": row_map["1Y"]["sharpe"],
+                "sr_3y": row_map["3Y"]["sharpe"],
+                "sr_5y": row_map["5Y"]["sharpe"],
+                "oos_best_id": st["best_oos_cadence_id"],
+            }
+        )
+
+    # Aggregate windows for 1Y/3Y/5Y summary view (pick first study as sample? Better: empty + show per_strategy table!)
+    best_row = max(comparison_rows, key=lambda r: (float(r["sharpe"] or 0.0), float(r["cagr_pct"] or 0.0)))
+    best_oos_row = max(comparison_rows, key=lambda r: (float(r["oos_sharpe"] or 0.0), float(r["oos_cagr_pct"] or 0.0)))
+    st_row = comparison_rows[0]
+    r_1m = next((r for r in comparison_rows if r["id"] == "1M"), st_row)
+    verdict = (
+        f"สรุปเฉลี่ยข้าม {m} กลยุทธ์: อันดับ 1 Full Sharpe คือ {best_row['label']} (SR {best_row['sharpe']:.2f}, ΔSR {best_row['delta_sharpe']:+.2f}, CAGR {best_row['cagr_pct']:.1f}%) "
+        f"| อันดับ 1 OOS 2020+ คือ {best_oos_row['label']} (OOS SR {best_oos_row['oos_sharpe']:.2f}, ΔOOS {best_oos_row['delta_oos_sharpe']:+.2f}) "
+        f"| การจูนถี่ทุกเดือน (1M) เปลี่ยนเฉลี่ย {r_1m['n_switches'] or 0:.0f} ครั้ง (ค่าสลับ ~{r_1m['est_extra_fee_drag_pct'] or 0:.2f}%/ปี, Overfit Decay {r_1m['overfit_decay_sr'] or 0:+.2f} SR)"
+    )
+
+    return {
+        "mode": "aggregate",
+        "strategy_id": "ALL",
+        "strategy_name": f"Cross-Strategy Aggregate ({m} กลยุทธ์)",
+        "tier": "ALL",
+        "n_strategies": m,
+        "settings": valid[0].get("settings") or {},
+        "best_cadence_id": best_row["id"],
+        "best_oos_cadence_id": best_oos_row["id"],
+        "verdict_th": verdict,
+        "comparison_rows": comparison_rows,
+        "per_strategy": per_strategy,
+        "curves": {
+            "dates": dates,
+            "navs": navs_map,
+            "dds": dds_map,
+            "spy_nav": spy_nav,
+        },
+        "windows_by_cadence": {},
+    }
+
+
+def simulate_strategy_swap_cadence_pure(
+    monthly_dates: list[str],
+    strat_monthly_rets: dict[str, list[float]],
+    spy_rets: list[float],
+    shy_rets: list[float],
+    strat_meta: dict[str, dict[str, Any]],
+    top_k: int = 4,
+    eval_start: str = "2015-01",
+    oos_start: str = "2020-01",
+    train_months: int = 36,
+    objective: str = "sharpe_dd",
+    hysteresis: float = 0.05,
+    switch_cost_bps: float = 15.0,
+) -> dict[str, Any]:
+    """Compare Static vs 1M/3M/1Y/3Y/5Y cadences for swapping top-K strategies causally."""
+    pool_ids = sorted(k for k, v in (strat_monthly_rets or {}).items() if isinstance(v, list) and len(v) >= 24)
+    n = len(monthly_dates or [])
+    k_pick = max(2, min(8, int(top_k or 4), len(pool_ids)))
+    if n < 36 or len(pool_ids) < k_pick:
+        return {"error": "insufficient_strategy_pool"}
+
+    eval_idx = next((i for i, d in enumerate(monthly_dates) if str(d) >= str(eval_start)), 0)
+    if eval_idx < 24:
+        eval_idx = min(36, n - 24)
+    eval_dates = [str(d) for d in monthly_dates[eval_idx:]]
+    n_eval = len(eval_dates)
+    rf_full = [float(shy_rets[i]) if i < len(shy_rets) else 0.002 for i in range(n)]
+    spy_full = [float(spy_rets[i]) if i < len(spy_rets) else 0.0 for i in range(n)]
+    rf_eval = rf_full[eval_idx:]
+    spy_eval = spy_full[eval_idx:]
+    oos_idx_eval = [i for i, d in enumerate(eval_dates) if d >= str(oos_start)]
+    eval_yrs = max(n_eval / 12.0, 0.25)
+
+    sw_cost = max(0.0, float(switch_cost_bps or 0.0)) / 10000.0
+    hyst = max(0.0, float(hysteresis if hysteresis is not None else 0.05))
+    t_win = int(train_months if train_months is not None else 36)
+
+    def _short(sid: str) -> str:
+        return str((strat_meta.get(sid) or {}).get("short_name") or sid)[:16]
+
+    def _score_all(t_start: int, t_end: int) -> tuple[dict[str, float], dict[str, float]]:
+        tr_dates = [str(d) for d in monthly_dates[t_start:t_end]]
+        tr_rf = rf_full[t_start:t_end]
+        tr_spy = spy_full[t_start:t_end]
+        sc: dict[str, float] = {}
+        srs: dict[str, float] = {}
+        for sid in pool_ids:
+            rs = [float(strat_monthly_rets[sid][i]) if i < len(strat_monthly_rets[sid]) else 0.0 for i in range(t_start, t_end)]
+            ks = _compute_monthly_quant_stats(rs, tr_rf, tr_spy, tr_dates)
+            sc[sid] = _score_window_objective(ks, objective)
+            srs[sid] = float(ks["sharpe"])
+        return sc, srs
+
+    # Causal initial Top-K locked for Static baseline
+    init_start = 0 if t_win <= 0 else max(0, eval_idx - t_win)
+    init_scores, _ = _score_all(init_start, eval_idx)
+    static_held = sorted(pool_ids, key=lambda s: init_scores[s], reverse=True)[:k_pick]
+    static_rs_full = [
+        sum(float(strat_monthly_rets[s][i]) if i < len(strat_monthly_rets[s]) else 0.0 for s in static_held) / k_pick
+        for i in range(n)
+    ]
+    static_rs_eval = static_rs_full[eval_idx:]
+    static_stats = _compute_monthly_quant_stats(static_rs_eval, rf_eval, spy_eval, eval_dates)
+    static_oos = _compute_monthly_quant_stats(
+        [static_rs_eval[i] for i in oos_idx_eval],
+        [rf_eval[i] for i in oos_idx_eval],
+        [spy_eval[i] for i in oos_idx_eval],
+        [eval_dates[i] for i in oos_idx_eval],
+    ) if len(oos_idx_eval) >= 6 else static_stats
+
+    comparison_rows: list[dict[str, Any]] = []
+    navs_map: dict[str, list[float]] = {}
+    dds_map: dict[str, list[float]] = {}
+    windows_by_cadence: dict[str, list[dict[str, Any]]] = {}
+
+    for cid, step_m, label in _CADENCE_SPECS:
+        if step_m == 0:
+            navs_s, dds_s = _build_nav_and_dd(static_rs_eval)
+            navs_map[cid] = navs_s
+            dds_map[cid] = dds_s
+            comparison_rows.append(
+                {
+                    "id": cid,
+                    "label": f"Static Top-{k_pick} ({', '.join(_short(s) for s in static_held[:2])}…)",
+                    "step_months": 0,
+                    "cagr_pct": static_stats["cagr_pct"],
+                    "delta_cagr_pct": 0.0,
+                    "vol_pct": static_stats["vol_pct"],
+                    "sharpe": static_stats["sharpe"],
+                    "delta_sharpe": 0.0,
+                    "oos_cagr_pct": static_oos["cagr_pct"],
+                    "oos_sharpe": static_oos["sharpe"],
+                    "delta_oos_sharpe": 0.0,
+                    "sortino": static_stats["sortino"],
+                    "calmar": static_stats["calmar"],
+                    "max_dd_pct": static_stats["max_dd_pct"],
+                    "delta_mdd_pct": 0.0,
+                    "oos_max_dd_pct": static_oos["max_dd_pct"],
+                    "n_reopts": 0,
+                    "n_switches": 0,
+                    "switch_rate_pct": 0.0,
+                    "post_change_beat_static_pct": None,
+                    "all_windows_beat_static_pct": None,
+                    "avg_post_change_ret_pct": None,
+                    "avg_post_change_alpha_pct": None,
+                    "avg_train_sr_picked": None,
+                    "avg_fwd_sr_realized": None,
+                    "overfit_decay_sr": None,
+                    "est_extra_fee_drag_pct": 0.0,
+                }
+            )
+            continue
+
+        cur_held = list(static_held)
+        cad_rs_eval: list[float] = []
+        all_wins: list[dict[str, Any]] = []
+        n_reopts = 0
+        n_slot_switches = 0
+        n_win_switched = 0
+        sw_beat_cnt = 0
+        all_beat_cnt = 0
+        sw_fwd_rets: list[float] = []
+        sw_alphas: list[float] = []
+        train_srs: list[float] = []
+        fwd_srs: list[float] = []
+
+        for t in range(eval_idx, n, step_m):
+            t_end = min(n, t + step_m)
+            t_start = 0 if t_win <= 0 else max(0, t - t_win)
+            sc, srs = _score_all(t_start, t)
+            ranked = sorted(pool_ids, key=lambda s: sc[s], reverse=True)
+            cand_pool = [s for s in ranked if s not in cur_held]
+
+            # Per-slot hysteresis swap
+            new_held = list(cur_held)
+            diffs: list[str] = []
+            sw_slots = 0
+            # Try replacing weakest held slot with strongest non-held candidate
+            held_sorted = sorted(range(k_pick), key=lambda j: sc[new_held[j]])
+            ci = 0
+            for j in held_sorted:
+                if ci >= len(cand_pool):
+                    break
+                challenger = cand_pool[ci]
+                incumbent = new_held[j]
+                if sc[challenger] >= sc[incumbent] + hyst:
+                    new_held[j] = challenger
+                    diffs.append(f"{_short(incumbent)}→{_short(challenger)}")
+                    sw_slots += 1
+                    ci += 1
+                else:
+                    break
+
+            switched = sw_slots > 0
+            n_reopts += 1
+            n_slot_switches += sw_slots
+            if switched:
+                n_win_switched += 1
+            cur_held = new_held
+
+            slot_cost = (sw_slots / k_pick) * sw_cost
+            fwd_rs: list[float] = []
+            fwd_st_rs: list[float] = []
+            for i in range(t, t_end):
+                rv = sum(float(strat_monthly_rets[s][i]) if i < len(strat_monthly_rets[s]) else 0.0 for s in cur_held) / k_pick
+                if i == t and switched:
+                    rv -= slot_cost
+                fwd_rs.append(rv)
+                fwd_st_rs.append(static_rs_full[i])
+                cad_rs_eval.append(rv)
+
+            fwd_ret_pct = _compounded_pct(fwd_rs)
+            fwd_st_pct = _compounded_pct(fwd_st_rs)
+            fwd_delta_pct = round(fwd_ret_pct - fwd_st_pct, 2)
+            beat = fwd_delta_pct > 0.005
+            if beat:
+                all_beat_cnt += 1
+            if switched:
+                sw_fwd_rets.append(fwd_ret_pct)
+                sw_alphas.append(fwd_delta_pct)
+                if beat:
+                    sw_beat_cnt += 1
+
+            avg_tr_pick = sum(srs[s] for s in cur_held) / k_pick
+            avg_tr_stat = sum(srs[s] for s in static_held) / k_pick
+            train_srs.append(avg_tr_pick)
+            fwd_sr_val: Optional[float] = None
+            if len(fwd_rs) >= 3:
+                fst = _compute_monthly_quant_stats(
+                    fwd_rs, rf_full[t:t_end], spy_full[t:t_end], [str(d) for d in monthly_dates[t:t_end]]
+                )
+                fwd_sr_val = round(float(fst["sharpe"]), 2)
+
+            all_wins.append(
+                {
+                    "reopt_date": str(monthly_dates[t]),
+                    "fwd_end_date": str(monthly_dates[t_end - 1]),
+                    "months": t_end - t,
+                    "switched": switched,
+                    "param_diff": ", ".join(diffs[:2]) + ("…" if len(diffs) > 2 else "") if switched else "คงชุดเดิม",
+                    "train_sr_new": round(avg_tr_pick, 2),
+                    "train_sr_static": round(avg_tr_stat, 2),
+                    "fwd_ret_pct": fwd_ret_pct,
+                    "fwd_static_ret_pct": fwd_st_pct,
+                    "fwd_delta_pct": fwd_delta_pct,
+                    "fwd_sr": fwd_sr_val,
+                    "beat_static": beat,
+                }
+            )
+
+        st_c = _compute_monthly_quant_stats(cad_rs_eval, rf_eval, spy_eval, eval_dates)
+        oos_c = _compute_monthly_quant_stats(
+            [cad_rs_eval[i] for i in oos_idx_eval],
+            [rf_eval[i] for i in oos_idx_eval],
+            [spy_eval[i] for i in oos_idx_eval],
+            [eval_dates[i] for i in oos_idx_eval],
+        ) if len(oos_idx_eval) >= 6 else st_c
+        navs_c, dds_c = _build_nav_and_dd(cad_rs_eval)
+        navs_map[cid] = navs_c
+        dds_map[cid] = dds_c
+        windows_by_cadence[cid] = all_wins[-60:] if cid == "1M" else all_wins
+
+        avg_tr_sr = round(sum(train_srs) / len(train_srs), 2) if train_srs else None
+        avg_fw_sr = round(float(st_c["sharpe"]), 2)
+        ov_decay = round(avg_tr_sr - avg_fw_sr, 2) if avg_tr_sr is not None else None
+
+        comparison_rows.append(
+            {
+                "id": cid,
+                "label": label,
+                "step_months": step_m,
+                "cagr_pct": st_c["cagr_pct"],
+                "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
+                "vol_pct": st_c["vol_pct"],
+                "sharpe": st_c["sharpe"],
+                "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
+                "oos_cagr_pct": oos_c["cagr_pct"],
+                "oos_sharpe": oos_c["sharpe"],
+                "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
+                "sortino": st_c["sortino"],
+                "calmar": st_c["calmar"],
+                "max_dd_pct": st_c["max_dd_pct"],
+                "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
+                "oos_max_dd_pct": oos_c["max_dd_pct"],
+                "n_reopts": n_reopts,
+                "n_switches": n_slot_switches,
+                "switch_rate_pct": round((n_win_switched / n_reopts) * 100.0, 1) if n_reopts else 0.0,
+                "post_change_beat_static_pct": round((sw_beat_cnt / n_win_switched) * 100.0, 1) if n_win_switched else None,
+                "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
+                "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
+                "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
+                "avg_train_sr_picked": avg_tr_sr,
+                "avg_fwd_sr_realized": avg_fw_sr,
+                "overfit_decay_sr": ov_decay,
+                "est_extra_fee_drag_pct": round(((n_slot_switches / k_pick) * (switch_cost_bps / 100.0)) / eval_yrs, 2),
+            }
+        )
+
+    spy_navs, _ = _build_nav_and_dd(spy_eval)
+    best_row = max(comparison_rows, key=lambda r: (r["sharpe"], r["cagr_pct"]))
+    best_oos_row = max(comparison_rows, key=lambda r: (r["oos_sharpe"], r["oos_cagr_pct"]))
+    verdict = (
+        f"โหมดสลับตัวกลยุทธ์ Top-{k_pick} จาก {len(pool_ids)} ตัว ({eval_dates[0]}–{eval_dates[-1]}): "
+        f"ดีสุดคือ {best_row['label']} (SR {best_row['sharpe']:.2f}, ΔSR {best_row['delta_sharpe']:+.2f}, CAGR {best_row['cagr_pct']:.1f}%) "
+        f"| ดีสุดช่วง OOS 2020+ คือ {best_oos_row['label']} (OOS SR {best_oos_row['oos_sharpe']:.2f})"
+    )
+
+    return {
+        "mode": "strategy_swap",
+        "strategy_id": "SWAP_POOL",
+        "strategy_name": f"Top-{k_pick} Strategy Swap Rotation ({len(pool_ids)} ตัว)",
+        "tier": "ALL",
+        "settings": {
+            "top_k": k_pick,
+            "train_months": t_win,
+            "objective": objective,
+            "hysteresis": hyst,
+            "switch_cost_bps": switch_cost_bps,
+            "eval_start": eval_dates[0],
+            "eval_end": eval_dates[-1],
+            "n_candidates": len(pool_ids),
+        },
+        "best_cadence_id": best_row["id"],
+        "best_oos_cadence_id": best_oos_row["id"],
+        "verdict_th": verdict,
+        "comparison_rows": comparison_rows,
+        "curves": {
+            "dates": eval_dates,
+            "navs": navs_map,
+            "dds": dds_map,
+            "spy_nav": spy_navs,
+        },
+        "windows_by_cadence": windows_by_cadence,
     }

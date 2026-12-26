@@ -18,6 +18,14 @@ const STATE = {
   robustnessLeaderboard: null,
   lastPortfolio: null,
   factorySelectedIds: null,
+  lastBlenderRes: null,
+  blenderBenchActive: new Set(["SPY", "QQQ", "BAL_60_40", "GLD"]),
+  blenderChartMode: "nav",
+  cadenceSnap: null,
+  cadenceActiveRes: null,
+  cadenceMode: "param",
+  cadenceChartMode: "nav",
+  cadenceInspectFreq: "1Y",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -329,6 +337,8 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (STATE.mt5BotsReport) renderMT5BotsDashboard();
       if (STATE.governance) renderGovernanceDashboard();
       if (STATE.alphaRegen) renderAlphaRegenDashboard();
+      if (STATE.cadenceActiveRes) renderCadencePanel(STATE.cadenceActiveRes);
+      else loadAlphaRegenCadence();
       if (STATE.blenderSnap) renderBlenderPanel(STATE.blenderSnap);
       else loadBlenderSnapshot();
       _loadFactoryReportsQueued();
@@ -3182,15 +3192,40 @@ function renderPortfolioBuildResult(res) {
     </div>
   `).join("");
 
+  // Extended Full Quant Scorecard for HRP Portfolio
+  const exq = res.extra_quant || {};
+  if ($("factory-extra-quant")) {
+    const exCells = [
+      ["Omega Ratio", fmtNum(exq.omega, 2), "Gain / Loss vs Rf", (exq.omega ?? 0) >= 1.2 ? "text-emerald" : ""],
+      ["Ulcer / UPI", `${fmtNum(exq.ulcer_index, 1, "%")} / ${fmtNum(exq.upi, 2)}`, "Martin Ratio", (exq.upi ?? 0) >= 1.0 ? "text-emerald" : "text-cyan"],
+      ["Pain / Tail", `${fmtNum(exq.pain_ratio, 2)} / ${fmtNum(exq.tail_ratio, 2)}`, `UW max ${exq.max_dd_days ?? "-"}d`, ""],
+      ["VaR / CVaR 95%", `${fmtNum(exq.var95_daily_pct, 2, "%")} / ${fmtNum(exq.cvar95_daily_pct, 2, "%")}`, "Daily Tail Risk", "text-rose"],
+      ["Info Ratio / TE", `${fmtSigned(exq.info_ratio, 2)} / ${fmtNum(exq.tracking_error_pct, 1, "%")}`, exq.treynor != null ? `Treynor ${fmtNum(exq.treynor, 1)}` : "Low Beta", "text-cyan"],
+      ["Up / Down Cap", `${fmtNum(exq.upside_capture_pct, 0, "%")} / ${fmtNum(exq.downside_capture_pct, 0, "%")}`, `+Years ${fmtNum(exq.pos_years_pct, 0, "%")}`, "text-emerald"],
+      ["COVID / 2022", `${exq.ret_covid_pct != null ? fmtSigned(exq.ret_covid_pct, 1, "%") : "-"} / ${exq.ret_2022_pct != null ? fmtSigned(exq.ret_2022_pct, 1, "%") : "-"}`, "Stress Windows", "text-amber"],
+      ["2026 YTD", exq.ret_2026_ytd_pct != null ? fmtSigned(exq.ret_2026_ytd_pct, 1, "%") : "-", "Latest Year", (exq.ret_2026_ytd_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"],
+    ];
+    $("factory-extra-quant").innerHTML = exCells.map(([lbl, val, sub, cls]) => `
+      <div class="sim-metric-box">
+        <div class="mini-metric-label">${lbl}</div>
+        <div class="mini-metric-val ${cls}" style="font-size:12.5px;">${val}</div>
+        <div style="font-size:10px;color:var(--text-dim);">${sub}</div>
+      </div>
+    `).join("");
+  }
+
   $("factory-bench-compare").textContent =
     `${String(res.method || "HRP").toUpperCase()} Sh ${fmtNum(full.sharpe, 2)} vs Equal-Wt Sh ${fmtNum(eqM.sharpe, 2)} vs SPY Sh ${fmtNum(spyM.sharpe, 2)}`;
+
+  // Multi-Index Benchmark Matrix Table
+  renderFactoryBenchTable(res.benchmark_comparison || []);
 
   requestAnimationFrame(() => {
     renderFactoryCorrelationChart(res.corr_matrix || [], res.corr_labels || res.strategy_ids || []);
     if (typeof renderFactoryTailCorrPanel === "function") {
       renderFactoryTailCorrPanel(res.tail_correlation || null);
     }
-    renderFactoryEquityChart(res.equity || {}, String(res.method || "HRP").toUpperCase());
+    renderFactoryEquityChart(res.equity || {}, String(res.method || "HRP").toUpperCase(), res.benchmark_equities || {});
     if (typeof renderFactoryOverlayResult === "function" && res.risk_overlay) {
       STATE.lastOverlay = res.risk_overlay;
       renderFactoryOverlayResult(res.risk_overlay);
@@ -3255,25 +3290,110 @@ function renderFactoryCorrelationChart(matrix, labels) {
   }, true);
 }
 
-function renderFactoryEquityChart(eq, methodLabel) {
+function renderFactoryBenchTable(rows) {
+  const tbl = $("factory-bench-table");
+  if (!tbl) return;
+  if ($("factory-bench-count")) $("factory-bench-count").textContent = `${rows.length} Series`;
+  if (!rows.length) {
+    tbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:14px;">ยังไม่มีข้อมูลเทียบดัชนี (กดสร้างพอร์ตผสมใหม่)</td></tr></tbody>`;
+    return;
+  }
+  const sCell = (v, suffix = "%") => (v == null || Number.isNaN(Number(v)))
+    ? `<span style="color:var(--text-dim);">-</span>`
+    : `<span class="${Number(v) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(v, 1, suffix)}</span>`;
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>พอร์ต / ดัชนี</th>
+        <th>ช่วง</th>
+        <th class="num">CAGR</th>
+        <th class="num">OOS CAGR</th>
+        <th class="num">Vol</th>
+        <th class="num">Sharpe</th>
+        <th class="num">OOS Sh</th>
+        <th class="num">Sortino</th>
+        <th class="num">Calmar</th>
+        <th class="num">Omega</th>
+        <th class="num">MaxDD</th>
+        <th class="num">CVaR95(M)</th>
+        <th class="num">Corr</th>
+        <th class="num">COVID</th>
+        <th class="num">2022</th>
+        <th class="num">2026 YTD</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => `
+        <tr style="${r.is_portfolio ? "background:rgba(16,185,129,0.12);" : ""}">
+          <td><strong>${_escHtml(r.label)}</strong> <span class="badge badge-branch" style="font-size:9.5px;padding:1px 5px;">${_escHtml(r.category)}</span></td>
+          <td style="font-size:10.5px;color:var(--text-dim);white-space:nowrap;">${_escHtml(r.coverage || "-")}</td>
+          <td class="num ${Number(r.cagr_pct) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtNum(r.cagr_pct, 2, "%")}</strong></td>
+          <td class="num">${fmtNum(r.oos_cagr_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.vol_pct, 1, "%")}</td>
+          <td class="num ${Number(r.sharpe) >= 1.0 ? "text-emerald" : ""}"><strong>${fmtNum(r.sharpe, 2)}</strong></td>
+          <td class="num ${Number(r.oos_sharpe) >= 1.0 ? "text-cyan" : ""}">${fmtNum(r.oos_sharpe, 2)}</td>
+          <td class="num">${fmtNum(r.sortino, 2)}</td>
+          <td class="num">${fmtNum(r.calmar, 2)}</td>
+          <td class="num">${fmtNum(r.omega, 2)}</td>
+          <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
+          <td class="num text-rose">${fmtNum(r.cvar95_monthly_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.corr_to_port, 2)}</td>
+          <td class="num">${sCell(r.ret_covid_pct)}</td>
+          <td class="num">${sCell(r.ret_2022_pct)}</td>
+          <td class="num">${sCell(r.ret_2026_ytd_pct)}</td>
+        </tr>
+      `).join("")}
+    </tbody>
+  `;
+}
+
+function renderFactoryEquityChart(eq, methodLabel, benchEquities = {}) {
   const ch = getOrCreateChart("chart-factory-equity");
   if (!ch || !eq.dates) return;
+  const pName = `${methodLabel} Portfolio`;
+  const idxSpecs = [
+    ["QQQ", "QQQ (Nasdaq)", "#a855f7", false],
+    ["BAL_60_40", "60/40 (SPY/IEF)", "#f59e0b", true],
+    ["GLD", "GLD (Gold)", "#eab308", true],
+    ["EFA", "EFA (Intl DM)", "#06b6d4", false],
+    ["EEM", "EEM (EM)", "#f97316", false],
+    ["TLT", "TLT (20Y+ Bond)", "#60a5fa", false],
+    ["DIA", "DIA (Dow 30)", "#ec4899", false],
+    ["IWM", "IWM (Russell)", "#fb7185", false],
+  ];
+  const legendData = [pName, "Equal Weight (1/N)", "SPY Benchmark"];
+  const selected = { [pName]: true, "Equal Weight (1/N)": true, "SPY Benchmark": true };
+  const series = [
+    { name: pName, type: "line", showSymbol: false, lineStyle: { width: 2.6, color: "#10b981" }, data: eq.portfolio_equity },
+    { name: "Equal Weight (1/N)", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#38bdf8" }, data: eq.equal_equity },
+    { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#94a3b8", type: "dashed" }, data: eq.benchmark_equity },
+  ];
+  idxSpecs.forEach(([bid, lbl, clr, defOn]) => {
+    const arr = benchEquities?.[bid];
+    if (Array.isArray(arr) && arr.length === eq.dates.length) {
+      legendData.push(lbl);
+      selected[lbl] = defOn;
+      series.push({
+        name: lbl,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 1.4, color: clr, opacity: 0.85 },
+        data: arr,
+      });
+    }
+  });
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
-    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: [`${methodLabel} Portfolio`, "Equal Weight (1/N)", "SPY Benchmark"] },
-    grid: { left: 54, right: 18, top: 30, bottom: 26 },
+    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+    legend: { top: 0, right: 6, type: "scroll", textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: legendData, selected },
+    grid: { left: 54, right: 18, top: 34, bottom: 26 },
     xAxis: { type: "category", data: eq.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
     yAxis: {
       type: "value",
       axisLabel: { color: "#94a3b8", fontSize: 10 },
       splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
     },
-    series: [
-      { name: `${methodLabel} Portfolio`, type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#10b981" }, data: eq.portfolio_equity },
-      { name: "Equal Weight (1/N)", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#38bdf8" }, data: eq.equal_equity },
-      { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.4, color: "#94a3b8", type: "dashed" }, data: eq.benchmark_equity },
-    ],
+    series,
   }, true);
 }
 
@@ -4630,6 +4750,7 @@ $("btn-modal-jump-clenow")?.addEventListener("click", async () => {
 async function _loadFactoryReportsQueued() {
   if (!STATE.governance) loadGovernanceSummary();
   if (!STATE.alphaRegen) loadAlphaRegenOverview();
+  if (!STATE.cadenceSnap) loadAlphaRegenCadence();
   if (STATE._factoryQueueRunning) return;
 
   const jobs = [];
@@ -11461,6 +11582,412 @@ $("btn-regen-apply-params")?.addEventListener("click", applyRegenParams);
 $("btn-regen-revert-params")?.addEventListener("click", revertRegenParams);
 
 // ===========================================================================
+// Alpha Regeneration: Walk-Forward Re-Optimization Cadence Lab
+// ===========================================================================
+const CADENCE_LINE_STYLE = {
+  static: { label: "Static (ไม่เปลี่ยน)", color: "#94a3b8", width: 2.0, dashed: true },
+  "1M":   { label: "1M (รายเดือน)", color: "#f43f5e", width: 1.5, dashed: false },
+  "3M":   { label: "3M (รายไตรมาส)", color: "#f59e0b", width: 1.6, dashed: false },
+  "1Y":   { label: "1Y (รายปี)", color: "#10b981", width: 2.3, dashed: false },
+  "3Y":   { label: "3Y (ทุก 3 ปี)", color: "#38bdf8", width: 2.1, dashed: false },
+  "5Y":   { label: "5Y (ทุก 5 ปี)", color: "#a855f7", width: 1.9, dashed: false },
+};
+
+async function loadAlphaRegenCadence(force = false) {
+  try {
+    const snap = await apiFetch(force ? "/api/alpha-regen/cadence-study?refresh=1" : "/api/alpha-regen/cadence-study");
+    STATE.cadenceSnap = snap;
+    _populateCadenceStrategySelect(snap);
+    if (snap.default_aggregate) {
+      renderCadencePanel(snap.default_aggregate);
+    }
+  } catch (err) {
+    if ($("cadence-verdict-banner")) {
+      $("cadence-verdict-banner").textContent = `โหลดข้อมูลห้องทดลองความถี่ไม่สำเร็จ: ${err.message}`;
+    }
+  }
+}
+
+function _populateCadenceStrategySelect(snap) {
+  const sel = $("cadence-strategy-select");
+  if (!sel || !snap) return;
+  const instantIds = new Set(snap.available_instant_ids || snap.benchmark_ids || []);
+  const allStrats = STATE.overview?.strategies || [];
+  const prev = sel.value || "ALL";
+  const opts = [`<option value="ALL">📊 ภาพรวมเฉลี่ย ${instantIds.size || 8} กลยุทธ์ (Cross-Strategy Proof)</option>`];
+  const instItems = [];
+  const otherItems = [];
+  (allStrats.length ? allStrats : Array.from(instantIds).map((id) => ({ id, name_en: id }))).forEach((s) => {
+    if (instantIds.has(s.id)) instItems.push(s);
+    else otherItems.push(s);
+  });
+  if (instItems.length) {
+    opts.push(`<optgroup label="⚡ โหลดทันที (Instant on Local & Cloud)">` +
+      instItems.map((s) => `<option value="${_escHtml(s.id)}">⚡ ${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
+      `</optgroup>`);
+  }
+  if (otherItems.length) {
+    opts.push(`<optgroup label="🧪 คำนวณสดบน Local (69 กลยุทธ์)">` +
+      otherItems.map((s) => `<option value="${_escHtml(s.id)}">🧪 ${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
+      `</optgroup>`);
+  }
+  sel.innerHTML = opts.join("");
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function renderCadencePanel(res) {
+  if (!res || res.error) return;
+  STATE.cadenceActiveRes = res;
+  const rows = res.comparison_rows || [];
+  const rowMap = Object.fromEntries(rows.map((r) => [r.id, r]));
+  const bestR = rowMap[res.best_cadence_id] || rows[0] || {};
+  const bestOosR = rowMap[res.best_oos_cadence_id] || rows[0] || {};
+  const stR = rowMap.static || rows[0] || {};
+  const r1m = rowMap["1M"] || {};
+
+  if ($("cadence-best-badge")) {
+    $("cadence-best-badge").textContent = `ชนะ: ${bestR.label || "-"} (SR ${fmtNum(bestR.sharpe, 2)})`;
+  }
+  if ($("cadence-verdict-banner")) {
+    $("cadence-verdict-banner").innerHTML = `<strong>${_escHtml(res.strategy_name || "")}</strong> • ${_escHtml(res.verdict_th || "")}`;
+  }
+  if ($("cadence-kpi-grid")) {
+    const isAgg = res.mode === "aggregate";
+    $("cadence-kpi-grid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">ความถี่ชนะเลิศ (Full Sharpe)</div>
+        <div class="kpi-value text-emerald" style="font-size:16px;">${_escHtml(bestR.label || "-")}</div>
+        <div class="kpi-sub">SR ${fmtNum(bestR.sharpe, 2)} (${fmtSigned(bestR.delta_sharpe, 2)} vs Static) • OOS Best: ${_escHtml(bestOosR.id || "-")} (${fmtNum(bestOosR.oos_sharpe, 2)})</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">ชนะ Static หลังเปลี่ยน (${_escHtml(bestR.id === "static" ? "1Y" : bestR.id)})</div>
+        <div class="kpi-value text-cyan" style="font-size:17px;">${fmtNum((bestR.id === "static" ? rowMap["1Y"]?.post_change_beat_static_pct : bestR.post_change_beat_static_pct), 1, "%")}</div>
+        <div class="kpi-sub">${isAgg ? `ชนะ Static เฉลี่ย ${bestR.id === "static" ? (rowMap["1Y"]?.beat_static_strat_count ?? 0) : (bestR.beat_static_strat_count ?? 0)}/${res.n_strategies || 8} กลยุทธ์` : `α เฉลี่ยหลังเปลี่ยน ${fmtSigned((bestR.id === "static" ? rowMap["1Y"]?.avg_post_change_alpha_pct : bestR.avg_post_change_alpha_pct), 2, "%")}`}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Overfit Decay (1M: Train → Fwd SR)</div>
+        <div class="kpi-value text-amber" style="font-size:17px;">${fmtSigned(r1m.overfit_decay_sr, 2)} SR</div>
+        <div class="kpi-sub">1M Train ${fmtNum(r1m.avg_train_sr_picked, 2)} → Fwd จริง ${fmtNum(r1m.avg_fwd_sr_realized, 2)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">จำนวนครั้งเปลี่ยน &amp; ค่าสลับ (1M)</div>
+        <div class="kpi-value text-rose" style="font-size:17px;">${fmtNum(r1m.n_switches, 0)} ครั้ง</div>
+        <div class="kpi-sub">Fee Drag ~${fmtNum(r1m.est_extra_fee_drag_pct, 2, "%/ปี")} (1Y: ${fmtNum(rowMap["1Y"]?.n_switches, 0)} ครั้ง)</div>
+      </div>
+    `;
+  }
+
+  // 6-Cadence Comparison Table
+  const isAgg = res.mode === "aggregate";
+  if ($("cadence-compare-table")) {
+    $("cadence-compare-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ความถี่</th>
+          <th class="num">CAGR</th>
+          <th class="num">ΔCAGR</th>
+          <th class="num">Sharpe</th>
+          <th class="num">ΔSR</th>
+          <th class="num">OOS Sh</th>
+          <th class="num">Calmar</th>
+          <th class="num">MaxDD</th>
+          <th class="num">เปลี่ยนจริง</th>
+          <th class="num">% ชนะหลังเปลี่ยน</th>
+          <th class="num">α/รอบ</th>
+          <th class="num">Overfit ΔSR</th>
+          <th class="num">Fee Drag/ปี</th>
+          ${isAgg ? `<th class="num">#1 Win</th><th class="num">ชนะ Static</th>` : ""}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((r) => {
+          const isBest = r.id === res.best_cadence_id;
+          const isStat = r.id === "static";
+          return `
+            <tr style="${isBest ? "background:rgba(16,185,129,0.12);" : (isStat ? "background:rgba(148,163,184,0.06);" : "")}">
+              <td><strong>${_escHtml(r.label)}</strong> ${isBest ? `<span class="badge badge-pass" style="font-size:9px;padding:1px 5px;">BEST</span>` : ""}</td>
+              <td class="num">${fmtNum(r.cagr_pct, 2, "%")}</td>
+              <td class="num ${(r.delta_cagr_pct ?? 0) > 0 ? "text-emerald" : ((r.delta_cagr_pct ?? 0) < 0 ? "text-rose" : "")}">${isStat ? "-" : fmtSigned(r.delta_cagr_pct, 2, "%")}</td>
+              <td class="num"><strong>${fmtNum(r.sharpe, 2)}</strong></td>
+              <td class="num ${(r.delta_sharpe ?? 0) > 0 ? "text-emerald" : ((r.delta_sharpe ?? 0) < 0 ? "text-rose" : "")}">${isStat ? "-" : fmtSigned(r.delta_sharpe, 2)}</td>
+              <td class="num ${r.id === res.best_oos_cadence_id ? "text-cyan" : ""}"><strong>${fmtNum(r.oos_sharpe, 2)}</strong></td>
+              <td class="num">${fmtNum(r.calmar, 2)}</td>
+              <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
+              <td class="num">${isStat ? "0" : `${fmtNum(r.n_switches, 0)} / ${fmtNum(r.n_reopts, 0)}`}</td>
+              <td class="num">${r.post_change_beat_static_pct != null ? fmtNum(r.post_change_beat_static_pct, 1, "%") : "-"}</td>
+              <td class="num ${(r.avg_post_change_alpha_pct ?? 0) > 0 ? "text-emerald" : ((r.avg_post_change_alpha_pct ?? 0) < 0 ? "text-rose" : "")}">${r.avg_post_change_alpha_pct != null ? fmtSigned(r.avg_post_change_alpha_pct, 2, "%") : "-"}</td>
+              <td class="num ${(r.overfit_decay_sr ?? 0) > 0.35 ? "text-rose" : "text-amber"}">${r.overfit_decay_sr != null ? fmtSigned(r.overfit_decay_sr, 2) : "-"}</td>
+              <td class="num">${fmtNum(r.est_extra_fee_drag_pct, 2, "%")}</td>
+              ${isAgg ? `<td class="num"><strong>${r.win_count ?? 0}/${res.n_strategies ?? 8}</strong></td><td class="num">${isStat ? "-" : `${r.beat_static_strat_count ?? 0}/${res.n_strategies ?? 8}`}</td>` : ""}
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+  }
+
+  // Per-strategy breakdown (Aggregate mode) vs Post-Change Forward Ledger (Single / Swap mode)
+  const psWrap = $("cadence-perstrat-wrap");
+  const pcBox = $("cadence-postchange-box");
+  if (isAgg && (res.per_strategy || []).length) {
+    psWrap?.classList.remove("hidden");
+    pcBox?.classList.add("hidden");
+    if ($("cadence-perstrat-table")) {
+      $("cadence-perstrat-table").innerHTML = `
+        <thead>
+          <tr><th>กลยุทธ์</th><th>Tier</th><th class="num">Static SR</th><th class="num">1M</th><th class="num">3M</th><th class="num">1Y</th><th class="num">3Y</th><th class="num">5Y</th><th>ชนะ (Full)</th><th class="num">ΔSR</th><th>ชนะ (OOS)</th></tr>
+        </thead>
+        <tbody>
+          ${res.per_strategy.map((ps) => `
+            <tr class="cad-ps-row" data-csid="${_escHtml(ps.strategy_id)}" style="cursor:pointer;">
+              <td><strong>${_escHtml(String(ps.strategy_name || ps.strategy_id).slice(0, 34))}</strong></td>
+              <td>${govPillHtml(ps.tier)}</td>
+              <td class="num">${fmtNum(ps.static_sr, 2)}</td>
+              <td class="num">${fmtNum(ps.sr_1m, 2)}</td>
+              <td class="num">${fmtNum(ps.sr_3m, 2)}</td>
+              <td class="num">${fmtNum(ps.sr_1y, 2)}</td>
+              <td class="num">${fmtNum(ps.sr_3y, 2)}</td>
+              <td class="num">${fmtNum(ps.sr_5y, 2)}</td>
+              <td><span class="badge badge-pass" style="font-size:10px;">${_escHtml(ps.best_cadence_id)}</span></td>
+              <td class="num ${ps.delta_sr > 0 ? "text-emerald" : ""}">${fmtSigned(ps.delta_sr, 2)}</td>
+              <td><span class="badge badge-ai" style="font-size:10px;">${_escHtml(ps.oos_best_id)}</span></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      `;
+      $("cadence-perstrat-table").querySelectorAll(".cad-ps-row").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          const csid = tr.dataset.csid;
+          if ($("cadence-strategy-select")) $("cadence-strategy-select").value = csid;
+          const cachedSt = STATE.cadenceSnap?.default_studies?.[csid];
+          if (cachedSt && Number($("cadence-train-select")?.value) === 36 && ($("cadence-obj-select")?.value === "sharpe_dd") && Number($("cadence-hyst-select")?.value) === 0.05 && Number($("cadence-cost-input")?.value) === 15) {
+            renderCadencePanel(cachedSt);
+          } else {
+            runCadenceStudy();
+          }
+        });
+      });
+    }
+  } else {
+    psWrap?.classList.add("hidden");
+    pcBox?.classList.remove("hidden");
+    renderCadencePostChangeLedger(res, STATE.cadenceInspectFreq);
+  }
+
+  renderCadenceEquityChart(res);
+  renderCadenceBarsChart(res);
+  resizeVisibleCharts();
+}
+
+function renderCadenceEquityChart(res) {
+  const ch = getOrCreateChart("chart-cadence-equity");
+  const cv = res?.curves || {};
+  if (!ch || !(cv.dates || []).length) return;
+  const isDD = STATE.cadenceChartMode === "dd";
+  const src = isDD ? (cv.dds || {}) : (cv.navs || {});
+  const ids = ["static", "1M", "3M", "1Y", "3Y", "5Y"];
+  const legendData = [];
+  const series = [];
+  ids.forEach((cid) => {
+    const arr = src[cid];
+    if (!Array.isArray(arr) || !arr.length) return;
+    const st = CADENCE_LINE_STYLE[cid] || { label: cid, color: "#94a3b8", width: 1.5, dashed: false };
+    legendData.push(st.label);
+    series.push({
+      name: st.label,
+      type: "line",
+      showSymbol: false,
+      lineStyle: { color: st.color, width: cid === res.best_cadence_id ? 2.8 : st.width, type: st.dashed ? "dashed" : "solid" },
+      data: arr,
+    });
+  });
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      valueFormatter: (v) => (isDD ? `${Number(v).toFixed(2)}%` : Number(v).toFixed(1)),
+    },
+    legend: { data: legendData, type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 48, right: 12, top: 30, bottom: 24 },
+    xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series,
+  }, true);
+}
+
+function renderCadenceBarsChart(res) {
+  const ch = getOrCreateChart("chart-cadence-bars");
+  const rows = res?.comparison_rows || [];
+  if (!ch || !rows.length) return;
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+    legend: { data: ["Full Sharpe", "OOS Sharpe (2020+)", "% ชนะ Static"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 42, right: 44, top: 30, bottom: 24 },
+    xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+    yAxis: [
+      { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      { type: "value", min: 0, max: 100, axisLabel: { color: "#38bdf8", fontSize: 9.5, formatter: "{value}%" }, splitLine: { show: false } },
+    ],
+    series: [
+      { name: "Full Sharpe", type: "bar", barMaxWidth: 20, itemStyle: { color: "#10b981" }, data: rows.map((r) => r.sharpe) },
+      { name: "OOS Sharpe (2020+)", type: "bar", barMaxWidth: 20, itemStyle: { color: "#a855f7" }, data: rows.map((r) => r.oos_sharpe) },
+      { name: "% ชนะ Static", type: "line", yAxisIndex: 1, smooth: false, symbolSize: 7, lineStyle: { color: "#38bdf8", width: 2 }, itemStyle: { color: "#38bdf8" }, data: rows.map((r) => (r.post_change_beat_static_pct != null ? r.post_change_beat_static_pct : null)) },
+    ],
+  }, true);
+}
+
+function renderCadencePostChangeLedger(res, freq) {
+  const useFreq = (freq && res?.windows_by_cadence?.[freq]) ? freq : "1Y";
+  STATE.cadenceInspectFreq = useFreq;
+  document.querySelectorAll("#cadence-inspect-chips button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cfreq === useFreq);
+  });
+  const wins = res?.windows_by_cadence?.[useFreq] || [];
+  const ch = getOrCreateChart("chart-cadence-postbar");
+  if (ch) {
+    if (!wins.length) {
+      ch.setOption({ backgroundColor: "transparent", title: { text: "ไม่มีข้อมูลหน้าต่างย่อย", left: "center", top: "middle", textStyle: { color: "#64748b", fontSize: 12 } } }, true);
+    } else {
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#e2e8f0", fontSize: 11 },
+          formatter: (ps) => {
+            const p = ps[0];
+            const w = wins[p.dataIndex];
+            if (!w) return "";
+            return `<strong>${_escHtml(w.reopt_date)} → ${_escHtml(w.fwd_end_date)}</strong> (${w.switched ? "เปลี่ยนค่า" : "คงเดิม"})<br/>` +
+              `หลังเปลี่ยน: ${fmtSigned(w.fwd_ret_pct, 2, "%")} vs Static: ${fmtSigned(w.fwd_static_ret_pct, 2, "%")}<br/>` +
+              `ส่วนต่าง Δ: <b>${fmtSigned(w.fwd_delta_pct, 2, "%")}</b><br/>${_escHtml(w.param_diff || "")}`;
+          },
+        },
+        grid: { left: 48, right: 12, top: 20, bottom: 26 },
+        xAxis: { type: "category", data: wins.map((w) => w.reopt_date), axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [{
+          name: "Forward Δ vs Static (%)",
+          type: "bar",
+          barMaxWidth: 24,
+          data: wins.map((w) => ({
+            value: w.fwd_delta_pct,
+            itemStyle: {
+              color: w.switched ? (w.fwd_delta_pct >= 0 ? "#10b981" : "#f43f5e") : "rgba(148,163,184,0.45)",
+              borderRadius: w.fwd_delta_pct >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+            },
+          })),
+        }],
+      }, true);
+    }
+  }
+  const tbl = $("cadence-windows-table");
+  if (tbl) {
+    tbl.innerHTML = wins.length ? `
+      <thead><tr><th>วันที่เปลี่ยน</th><th>ช่วงถือต่อ</th><th>การเปลี่ยนค่า / สลับตัว</th><th class="num">Train SR</th><th class="num">หลังเปลี่ยน</th><th class="num">Static</th><th class="num">ส่วนต่าง Δ</th><th>ผลลัพธ์</th></tr></thead>
+      <tbody>
+        ${[...wins].reverse().map((w) => `
+          <tr style="${w.switched ? "" : "opacity:0.72;"}">
+            <td class="num" style="white-space:nowrap;">${_escHtml(w.reopt_date)}</td>
+            <td class="num" style="white-space:nowrap;font-size:10.5px;color:var(--text-dim);">${_escHtml(w.fwd_end_date)} (${w.months}M)</td>
+            <td style="font-size:11px;">${w.switched ? `<span class="badge badge-ai" style="font-size:9px;margin-right:4px;">SWAP</span>` : ""}${_escHtml(w.param_diff || "-")}</td>
+            <td class="num">${fmtNum(w.train_sr_new, 2)}</td>
+            <td class="num ${(w.fwd_ret_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(w.fwd_ret_pct, 2, "%")}</td>
+            <td class="num">${fmtSigned(w.fwd_static_ret_pct, 2, "%")}</td>
+            <td class="num ${(w.fwd_delta_pct ?? 0) > 0 ? "text-emerald" : ((w.fwd_delta_pct ?? 0) < 0 ? "text-rose" : "")}"><strong>${fmtSigned(w.fwd_delta_pct, 2, "%")}</strong></td>
+            <td>${w.switched ? (w.beat_static ? `<span class="badge badge-pass" style="font-size:9.5px;">WIN</span>` : `<span class="badge badge-fail" style="font-size:9.5px;">LOSE</span>`) : `<span style="font-size:10.5px;color:var(--text-dim);">HOLD</span>`}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:12px;">ไม่มีหน้าต่างการเปลี่ยนค่าในโหมดนี้</td></tr></tbody>`;
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+async function runCadenceStudy() {
+  const btn = $("btn-cadence-run");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังคำนวณ..."; }
+  STATE._interactiveBusy = true;
+  try {
+    const res = await apiFetch("/api/alpha-regen/cadence-study", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: STATE.cadenceMode,
+        strategy_id: $("cadence-strategy-select")?.value || "ALL",
+        train_months: Number($("cadence-train-select")?.value ?? 36),
+        objective: $("cadence-obj-select")?.value || "sharpe_dd",
+        hysteresis: Number($("cadence-hyst-select")?.value ?? 0.05),
+        switch_cost_bps: Number($("cadence-cost-input")?.value ?? 15),
+        top_k: Number($("cadence-topk-select")?.value ?? 4),
+      }),
+    });
+    if (res.cloud_fallback) {
+      showToast(res.message_th || "โหมด Cloud รองรับ 8 กลยุทธ์หลัก + สลับตัวกลยุทธ์");
+      return;
+    }
+    if (res.error) {
+      showToast(`ไม่สามารถคำนวณได้: ${res.error}`);
+      return;
+    }
+    renderCadencePanel(res);
+  } catch (err) {
+    showToast(`รันเทียบความถี่ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    STATE._interactiveBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = "🧪 รันเทียบความถี่"; }
+  }
+}
+
+$("btn-cadence-run")?.addEventListener("click", runCadenceStudy);
+$("cadence-mode-btns")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-cmode]");
+  if (!btn) return;
+  STATE.cadenceMode = btn.dataset.cmode;
+  document.querySelectorAll("#cadence-mode-btns button").forEach((b) => b.classList.toggle("active", b === btn));
+  const isSwap = STATE.cadenceMode === "strategy_swap";
+  $("cadence-strat-wrap")?.classList.toggle("hidden", isSwap);
+  $("cadence-topk-wrap")?.classList.toggle("hidden", !isSwap);
+  if (isSwap && STATE.cadenceSnap?.default_strategy_swap && Number($("cadence-train-select")?.value) === 36) {
+    renderCadencePanel(STATE.cadenceSnap.default_strategy_swap);
+  } else if (!isSwap && STATE.cadenceSnap?.default_aggregate && ($("cadence-strategy-select")?.value || "ALL") === "ALL") {
+    renderCadencePanel(STATE.cadenceSnap.default_aggregate);
+  } else {
+    runCadenceStudy();
+  }
+});
+$("cadence-chart-mode-btns")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-ccmode]");
+  if (!btn) return;
+  STATE.cadenceChartMode = btn.dataset.ccmode;
+  document.querySelectorAll("#cadence-chart-mode-btns button").forEach((b) => b.classList.toggle("active", b === btn));
+  renderCadenceEquityChart(STATE.cadenceActiveRes);
+});
+$("cadence-inspect-chips")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-cfreq]");
+  if (!btn) return;
+  renderCadencePostChangeLedger(STATE.cadenceActiveRes, btn.dataset.cfreq);
+});
+$("cadence-strategy-select")?.addEventListener("change", () => {
+  if (STATE.cadenceMode !== "param") return;
+  const sid = $("cadence-strategy-select")?.value || "ALL";
+  const isDef = Number($("cadence-train-select")?.value) === 36 && $("cadence-obj-select")?.value === "sharpe_dd" && Number($("cadence-hyst-select")?.value) === 0.05 && Number($("cadence-cost-input")?.value) === 15;
+  if (isDef && sid === "ALL" && STATE.cadenceSnap?.default_aggregate) {
+    renderCadencePanel(STATE.cadenceSnap.default_aggregate);
+  } else if (isDef && STATE.cadenceSnap?.default_studies?.[sid]) {
+    renderCadencePanel(STATE.cadenceSnap.default_studies[sid]);
+  }
+});
+
+// ===========================================================================
 // 1. DSR Sensitivity Ladder & Rolling Walk-Forward Matrix (Modal Tab 5)
 // ===========================================================================
 function renderDsrSensitivityAndWfm(dsr, wfm) {
@@ -13655,19 +14182,164 @@ function renderBlenderPanel(rep) {
   if (rep.default_fire) renderBlenderFire(rep.default_fire);
 }
 
+const BLENDER_BENCH_STYLE = {
+  SPY: { short: "SPY", name: "S&P 500 (SPY)", color: "#94a3b8", dashed: true },
+  QQQ: { short: "QQQ", name: "Nasdaq-100 (QQQ)", color: "#a855f7", dashed: false },
+  BAL_60_40: { short: "60/40", name: "60/40 Balanced", color: "#f59e0b", dashed: false },
+  GLD: { short: "GLD", name: "Gold (GLD)", color: "#eab308", dashed: false },
+  DIA: { short: "DIA", name: "Dow 30 (DIA)", color: "#ec4899", dashed: false },
+  IWM: { short: "IWM", name: "Russell 2000 (IWM)", color: "#fb7185", dashed: false },
+  EFA: { short: "EFA", name: "Dev Intl (EFA)", color: "#06b6d4", dashed: false },
+  EEM: { short: "EEM", name: "Emerging (EEM)", color: "#f97316", dashed: false },
+  TLT: { short: "TLT", name: "20Y+ Bonds (TLT)", color: "#60a5fa", dashed: false },
+  BTCUSD: { short: "BTC", name: "Bitcoin (BTC)", color: "#38bdf8", dashed: true },
+};
+
+function renderBlenderEquityOrDDChart(res) {
+  const ch = getOrCreateChart("chart-blender-equity");
+  if (!ch || !res || !(res.dates || []).length) return;
+  const isDD = STATE.blenderChartMode === "dd";
+  const srcMap = isDD ? (res.benchmark_dds || {}) : (res.benchmark_navs || {});
+  const legendData = ["Blended Portfolio"];
+  const series = [
+    {
+      name: "Blended Portfolio",
+      type: "line",
+      showSymbol: false,
+      lineStyle: { color: "#10b981", width: 2.5 },
+      areaStyle: isDD ? { color: "rgba(16,185,129,0.12)" } : undefined,
+      data: isDD ? (res.blended_dd_pct || []) : (res.blended_nav || []),
+    },
+  ];
+  STATE.blenderBenchActive.forEach((bid) => {
+    const arr = srcMap[bid] || (bid === "SPY" && !isDD ? res.spy_nav : null);
+    if (!Array.isArray(arr) || !arr.length) return;
+    const st = BLENDER_BENCH_STYLE[bid] || { name: bid, color: "#94a3b8", dashed: false };
+    legendData.push(st.name);
+    series.push({
+      name: st.name,
+      type: "line",
+      showSymbol: false,
+      connectNulls: false,
+      lineStyle: { color: st.color, width: 1.5, type: st.dashed ? "dashed" : "solid", opacity: 0.9 },
+      data: arr,
+    });
+  });
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      valueFormatter: (v) => (v == null ? "-" : (isDD ? `${Number(v).toFixed(2)}%` : Number(v).toFixed(1))),
+    },
+    legend: { data: legendData, type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 48, right: 12, top: 30, bottom: 24 },
+    xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
+      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+    },
+    series,
+  }, true);
+  requestAnimationFrame(() => ch.resize());
+}
+
+function renderBlenderBenchChips(res) {
+  const wrap = $("blender-bench-chips");
+  if (!wrap) return;
+  const rows = (res?.benchmark_comparison || []).filter((r) => !r.is_portfolio);
+  wrap.innerHTML = rows.map((r) => {
+    const st = BLENDER_BENCH_STYLE[r.id] || { short: r.id, color: "#94a3b8" };
+    const active = STATE.blenderBenchActive.has(r.id);
+    return `<button type="button" class="topic-chip bl-bchip ${active ? "active" : ""}" data-bid="${_escHtml(r.id)}" style="font-size:10.5px;padding:2px 8px;${active ? `border-color:${st.color};` : ""}">
+      <span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:${st.color};margin-right:4px;"></span>${_escHtml(st.short)}
+    </button>`;
+  }).join("");
+  wrap.querySelectorAll(".bl-bchip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const bid = btn.dataset.bid;
+      if (STATE.blenderBenchActive.has(bid)) STATE.blenderBenchActive.delete(bid);
+      else STATE.blenderBenchActive.add(bid);
+      renderBlenderBenchChips(STATE.lastBlenderRes);
+      renderBlenderEquityOrDDChart(STATE.lastBlenderRes);
+    });
+  });
+}
+
+function renderBlenderAnnualChart(annualRows) {
+  const ch = getOrCreateChart("chart-blender-annual");
+  if (!ch || !(annualRows || []).length) return;
+  const yrs = annualRows.map((r) => r.year);
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      backgroundColor: "#0f172a",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      valueFormatter: (v) => (v == null ? "-" : `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`),
+    },
+    legend: { data: ["Blended", "SPY", "60/40", "GLD"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 46, right: 12, top: 28, bottom: 24 },
+    xAxis: { type: "category", data: yrs, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+    yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    series: [
+      { name: "Blended", type: "bar", barMaxWidth: 18, itemStyle: { color: "#10b981" }, data: annualRows.map((r) => r.blend) },
+      { name: "SPY", type: "bar", barMaxWidth: 14, itemStyle: { color: "#94a3b8" }, data: annualRows.map((r) => r.SPY) },
+      { name: "60/40", type: "bar", barMaxWidth: 14, itemStyle: { color: "#f59e0b" }, data: annualRows.map((r) => r.BAL_60_40) },
+      { name: "GLD", type: "bar", barMaxWidth: 14, itemStyle: { color: "#eab308" }, data: annualRows.map((r) => r.GLD) },
+    ],
+  }, true);
+  requestAnimationFrame(() => ch.resize());
+}
+
 function renderBlenderResult(res) {
   if (!res || res.error) return;
+  STATE.lastBlenderRes = res;
   const b = res.blended_stats || {};
+  const bo = res.blended_oos_stats || {};
   const sp = res.spy_stats || {};
   if ($("blender-corr-badge")) $("blender-corr-badge").textContent = `Avg Corr: ${fmtNum(res.avg_pairwise_corr, 2)}`;
   if ($("blender-summary-note")) $("blender-summary-note").textContent = res.summary_th || "";
+  if ($("blender-oos-badge")) $("blender-oos-badge").textContent = `OOS 2020+: CAGR ${fmtNum(bo.cagr_pct, 1, "%")} • Sharpe ${fmtNum(bo.sharpe, 2)}`;
   if ($("blender-kpi-grid")) {
     $("blender-kpi-grid").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">Blended CAGR / SPY</div><div class="kpi-value text-emerald" style="font-size:17px;">${fmtNum(b.cagr_pct, 2, "%")} <span style="font-size:12px;color:var(--text-dim);">/ ${fmtNum(sp.cagr_pct, 1, "%")}</span></div><div class="kpi-sub">Vol ${fmtNum(b.vol_pct, 1, "%")} • Sortino ${fmtNum(b.sortino, 2)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Sharpe / Calmar</div><div class="kpi-value text-cyan" style="font-size:17px;">${fmtNum(b.sharpe, 2)} / ${fmtNum(b.calmar, 2)}</div><div class="kpi-sub">SPY Sharpe ${fmtNum(sp.sharpe, 2)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">MaxDD / ปี 2022</div><div class="kpi-value text-amber" style="font-size:17px;">${fmtNum(b.max_dd_pct, 1, "%")} / ${fmtSigned(res.ret_2022_pct, 1, "%")}</div><div class="kpi-sub">COVID: ${fmtSigned(res.ret_covid_pct, 1, "%")}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Diversification Benefit</div><div class="kpi-value text-emerald" style="font-size:17px;">-${fmtNum(res.div_benefit_pct, 1, "%")} Vol</div><div class="kpi-sub">Avg Corr ${fmtNum(res.avg_pairwise_corr, 2)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Blended CAGR / SPY</div><div class="kpi-value text-emerald" style="font-size:17px;">${fmtNum(b.cagr_pct, 2, "%")} <span style="font-size:12px;color:var(--text-dim);">/ ${fmtNum(sp.cagr_pct, 1, "%")}</span></div><div class="kpi-sub">Total ${fmtNum(b.total_return_pct, 0, "%")} • Vol ${fmtNum(b.vol_pct, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Sharpe / Sortino / Calmar</div><div class="kpi-value text-cyan" style="font-size:16.5px;">${fmtNum(b.sharpe, 2)} / ${fmtNum(b.sortino, 2)} / ${fmtNum(b.calmar, 2)}</div><div class="kpi-sub">OOS Sh ${fmtNum(bo.sharpe, 2)} • SPY Sh ${fmtNum(sp.sharpe, 2)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">MaxDD / ปี 2022</div><div class="kpi-value text-amber" style="font-size:17px;">${fmtNum(b.max_dd_pct, 1, "%")} / ${fmtSigned(res.ret_2022_pct, 1, "%")}</div><div class="kpi-sub">COVID: ${fmtSigned(res.ret_covid_pct, 1, "%")} • 2026: ${b.ret_2026_ytd_pct != null ? fmtSigned(b.ret_2026_ytd_pct, 1, "%") : "-"}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Diversification Benefit</div><div class="kpi-value text-emerald" style="font-size:17px;">-${fmtNum(res.div_benefit_pct, 1, "%")} Vol</div><div class="kpi-sub">Avg Corr ${fmtNum(res.avg_pairwise_corr, 2)} • W.Avg Vol ${fmtNum(res.weighted_avg_vol_pct, 1, "%")}</div></div>
     `;
+  }
+  if ($("blender-quant-grid")) {
+    const qCells = [
+      ["OOS Sharpe / CAGR", `${fmtNum(bo.sharpe, 2)} / ${fmtNum(bo.cagr_pct, 1, "%")}`, `OOS DD ${fmtNum(bo.max_dd_pct, 1, "%")}`, "text-cyan"],
+      ["Sortino / Omega", `${fmtNum(b.sortino, 2)} / ${fmtNum(b.omega, 2)}`, `DownVol ${fmtNum(b.downside_vol_pct, 1, "%")}`, "text-emerald"],
+      ["Ulcer Index / UPI", `${fmtNum(b.ulcer_index, 1, "%")} / ${fmtNum(b.upi, 2)}`, "Martin Ratio", (b.upi ?? 0) >= 1.0 ? "text-emerald" : ""],
+      ["Pain Ratio / Tail", `${fmtNum(b.pain_ratio, 2)} / ${fmtNum(b.tail_ratio, 2)}`, `Pain ${fmtNum(b.pain_index, 1, "%")}`, ""],
+      ["VaR 95% / CVaR 95%", `${fmtNum(b.var95_pct, 1, "%")} / ${fmtNum(b.cvar95_pct, 1, "%")}`, "Monthly Tail Risk", "text-rose"],
+      ["Max Underwater", `${b.max_dd_months ?? 0} เดือน`, `Worst Mo ${fmtNum(b.worst_month_pct, 1, "%")}`, "text-amber"],
+      ["Skew / Ex-Kurtosis", `${fmtSigned(b.skewness, 2)} / ${fmtNum(b.excess_kurtosis, 2)}`, `Best Mo ${fmtSigned(b.best_month_pct, 1, "%")}`, ""],
+      ["CAPM Alpha / Beta", `${fmtSigned(b.alpha_ann_pct, 2, "%")} / ${fmtNum(b.beta_spy, 2)}`, `Corr SPY ${fmtNum(b.corr_spy, 2)}`, (b.alpha_ann_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"],
+      ["Info Ratio / TE", `${fmtSigned(b.info_ratio, 2)} / ${fmtNum(b.tracking_error_pct, 1, "%")}`, b.treynor != null ? `Treynor ${fmtNum(b.treynor, 1)}` : "Low Beta", "text-cyan"],
+      ["Up / Down Capture", `${fmtNum(b.upside_capture_pct, 0, "%")} / ${fmtNum(b.downside_capture_pct, 0, "%")}`, "vs SPY Monthly", "text-emerald"],
+      ["Win Mo / Beat SPY", `${fmtNum(b.win_month_pct, 1, "%")} / ${fmtNum(b.win_vs_spy_pct, 1, "%")}`, `${b.months ?? 0} Months`, ""],
+      ["Profit Factor / +Yr", `${fmtNum(b.profit_factor, 2)} / ${fmtNum(b.pos_years_pct, 0, "%")}`, "Annual Hit Rate", "text-emerald"],
+      ["Best / Worst Year", `${fmtSigned(b.best_year_pct, 1, "%")} / ${fmtSigned(b.worst_year_pct, 1, "%")}`, "Full Calendar Yrs", ""],
+      ["COVID Feb–Mar 20", b.ret_covid_pct != null ? fmtSigned(b.ret_covid_pct, 1, "%") : "-", "Crash Stress", (b.ret_covid_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"],
+      ["Bear 2022 / 2025", `${b.ret_2022_pct != null ? fmtSigned(b.ret_2022_pct, 1, "%") : "-"} / ${b.ret_2025_pct != null ? fmtSigned(b.ret_2025_pct, 1, "%") : "-"}`, "Rate-Hike & Post", "text-amber"],
+      ["2026 YTD", b.ret_2026_ytd_pct != null ? fmtSigned(b.ret_2026_ytd_pct, 1, "%") : "-", `Total ${fmtNum(b.total_return_pct, 0, "%")}`, (b.ret_2026_ytd_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"],
+    ];
+    $("blender-quant-grid").innerHTML = qCells.map(([lbl, val, sub, cls]) => `
+      <div class="sim-metric-box" style="padding:7px 9px;">
+        <div class="mini-metric-label" style="font-size:10px;">${lbl}</div>
+        <div class="mini-metric-val ${cls}" style="font-size:12.5px;">${val}</div>
+        <div style="font-size:9.8px;color:var(--text-dim);">${sub}</div>
+      </div>
+    `).join("");
   }
   const tks = res.unified_tickers || [];
   if ($("blender-tickers-chip")) $("blender-tickers-chip").textContent = `${tks.length} Tickers`;
@@ -13677,22 +14349,76 @@ function renderBlenderResult(res) {
       <tbody>${tks.map((r) => `<tr><td><strong>${_escHtml(r.ticker)}</strong></td><td class="num text-cyan"><strong>${fmtNum(r.weight_pct, 1, "%")}</strong></td><td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.contributors)}</td></tr>`).join("")}</tbody>
     `;
   }
-  const ch = getOrCreateChart("chart-blender-equity");
-  if (ch && (res.dates || []).length) {
-    ch.setOption({
-      backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Blended Portfolio", "SPY"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
-      grid: { left: 46, right: 12, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [
-        { name: "Blended Portfolio", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: res.blended_nav },
-        { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.5, type: "dashed" }, data: res.spy_nav },
-      ],
-    }, true);
-    requestAnimationFrame(() => ch.resize());
+
+  // Interactive benchmark chips + chart mode toggle + chart
+  renderBlenderBenchChips(res);
+  document.querySelectorAll("#blender-chart-mode-btns button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.bmode === STATE.blenderChartMode);
+    btn.onclick = () => {
+      STATE.blenderChartMode = btn.dataset.bmode;
+      document.querySelectorAll("#blender-chart-mode-btns button").forEach((x) => x.classList.toggle("active", x.dataset.bmode === STATE.blenderChartMode));
+      renderBlenderEquityOrDDChart(STATE.lastBlenderRes);
+    };
+  });
+  renderBlenderEquityOrDDChart(res);
+
+  // Full 10-index benchmark comparison table
+  const bRows = res.benchmark_comparison || [];
+  if ($("blender-bench-chip")) $("blender-bench-chip").textContent = `${bRows.length} Rows (Blended + ${Math.max(0, bRows.length - 1)} Indices)`;
+  if ($("blender-bench-table") && bRows.length) {
+    const sCell = (v) => (v == null || Number.isNaN(Number(v)))
+      ? `<span style="color:var(--text-dim);">-</span>`
+      : `<span class="${Number(v) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(v, 1, "%")}</span>`;
+    $("blender-bench-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>พอร์ต / ดัชนี</th>
+          <th>ช่วง</th>
+          <th class="num">CAGR</th>
+          <th class="num">OOS CAGR</th>
+          <th class="num">Vol</th>
+          <th class="num">Sharpe</th>
+          <th class="num">OOS Sh</th>
+          <th class="num">Sortino</th>
+          <th class="num">Calmar</th>
+          <th class="num">Omega</th>
+          <th class="num">UPI</th>
+          <th class="num">MaxDD</th>
+          <th class="num">CVaR95</th>
+          <th class="num">Corr</th>
+          <th class="num">COVID</th>
+          <th class="num">2022</th>
+          <th class="num">2026 YTD</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${bRows.map((r) => `
+          <tr style="${r.is_portfolio ? "background:rgba(16,185,129,0.12);" : ""}">
+            <td><strong>${_escHtml(r.label)}</strong> <span class="badge badge-branch" style="font-size:9.5px;padding:1px 5px;">${_escHtml(r.category)}</span></td>
+            <td style="font-size:10.5px;color:var(--text-dim);white-space:nowrap;">${_escHtml(r.coverage || "-")}</td>
+            <td class="num ${Number(r.cagr_pct) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtNum(r.cagr_pct, 2, "%")}</strong></td>
+            <td class="num">${fmtNum(r.oos_cagr_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(r.vol_pct, 1, "%")}</td>
+            <td class="num ${Number(r.sharpe) >= 1.0 ? "text-emerald" : ""}"><strong>${fmtNum(r.sharpe, 2)}</strong></td>
+            <td class="num ${Number(r.oos_sharpe) >= 1.0 ? "text-cyan" : ""}">${fmtNum(r.oos_sharpe, 2)}</td>
+            <td class="num">${fmtNum(r.sortino, 2)}</td>
+            <td class="num">${fmtNum(r.calmar, 2)}</td>
+            <td class="num">${fmtNum(r.omega, 2)}</td>
+            <td class="num">${fmtNum(r.upi, 2)}</td>
+            <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
+            <td class="num text-rose">${fmtNum(r.cvar95_pct, 1, "%")}</td>
+            <td class="num">${fmtNum(r.corr_to_blend, 2)}</td>
+            <td class="num">${sCell(r.ret_covid_pct)}</td>
+            <td class="num">${sCell(r.ret_2022_pct)}</td>
+            <td class="num">${sCell(r.ret_2026_ytd_pct)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
   }
+
+  // Annual Return Grouped Bar Chart
+  renderBlenderAnnualChart(res.annual_comparison || []);
 }
 
 function renderBlenderFire(res) {

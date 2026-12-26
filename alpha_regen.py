@@ -25,6 +25,7 @@ import pandas as pd
 
 import alpha_decay
 import backtester
+import cockpit_pure
 from config import (
     BENCHMARK_TICKER,
     BRANCH_MAP,
@@ -44,6 +45,18 @@ from strategies import CUSTOM_TEMPLATES, STRATEGIES, run_custom_template
 _TIER_RANK = {"GREEN": 3, "YELLOW": 2, "RED": 1}
 _EXNESS_SET = set(EXNESS_ALL_UNIVERSE)
 ALPHA_REGEN_CACHE_PATH = DATA_DIR / "alpha_regen_cache.json"
+ALPHA_REGEN_CADENCE_CACHE_PATH = DATA_DIR / "alpha_regen_cadence_cache.json"
+CADENCE_BENCHMARK_STRATEGIES: tuple[str, ...] = (
+    "sector_momentum",
+    "vol_target_trend",
+    "ai_hybrid_canary_mom",
+    "tsmom",
+    "adaptive_aa",
+    "credit_trend_canary",
+    "qf_ito_vol_drag_optimal",
+    "qp_shannon_rebal_premium",
+)
+_CADENCE_GRID_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def load_cached_overview() -> Optional[dict[str, Any]]:
@@ -1208,3 +1221,298 @@ def build_alpha_regen_overview(
     )
     save_cached_overview(result)
     return result
+
+
+# ==============================================================================
+# Walk-Forward Re-Optimization Cadence Lab (Static vs 1M / 3M / 1Y / 3Y / 5Y)
+# ==============================================================================
+def load_cached_cadence_overview() -> Optional[dict[str, Any]]:
+    if not ALPHA_REGEN_CADENCE_CACHE_PATH.exists():
+        return None
+    try:
+        data = json.loads(ALPHA_REGEN_CADENCE_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("grids") and data.get("default_aggregate"):
+            return data
+    except Exception:
+        return None
+    return None
+
+
+def _save_cached_cadence_overview(payload: dict[str, Any]) -> None:
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = ALPHA_REGEN_CADENCE_CACHE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sanitize_json(payload), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(ALPHA_REGEN_CADENCE_CACHE_PATH)
+    except Exception:
+        pass
+
+
+def extract_strategy_candidate_monthly_grid(
+    strategy_id: str,
+    prices: pd.DataFrame,
+    saved_bt: Optional[dict[str, Any]] = None,
+    max_candidates: int = 7,
+    cost_bps: float = DEFAULT_COST_BPS,
+    month_keys: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Compute strictly causal T+1 daily -> monthly returns for default + K parameter candidates."""
+    meta = backtester.get_strategy_metadata(strategy_id)
+    if not meta:
+        raise ValueError(f"Strategy '{strategy_id}' not found")
+    bt = saved_bt or {}
+    base_params = dict(meta.get("default_params") or bt.get("params") or {})
+    schema = meta.get("param_schema") or []
+    cands = [base_params] + _generate_regen_candidates(base_params, schema, max_candidates=max_candidates, seed=2026)
+
+    req = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+    avail = [c for c in req if c in prices.columns]
+    px = prices[avail] if avail else prices
+    eval_ts = px.index[0]
+    tier = str(((bt.get("metrics") or {}).get("alpha_decay") or {}).get("tier") or "YELLOW").upper()
+
+    series_maps: list[dict[str, float]] = []
+    all_keys: set[str] = set()
+    kept_params: list[dict[str, Any]] = []
+    for cfg in cands:
+        try:
+            if strategy_id in STRATEGIES:
+                target_w = STRATEGIES[strategy_id]["fn"](px, cfg)
+            else:
+                c_spec = db.get_custom_strategy(strategy_id)
+                if not c_spec:
+                    continue
+                target_w = run_custom_template(c_spec["template_id"], px, c_spec["tickers"], cfg)
+            net_ret, _ = robustness_lab._causal_net_returns(target_w, px, cost_bps=cost_bps, eval_ts=eval_ts, lag=1)
+            if len(net_ret) < 60:
+                continue
+            m_ret = net_ret.resample("ME").apply(lambda x: float((1.0 + x).prod() - 1.0))
+            mp = {dt.strftime("%Y-%m"): float(v) for dt, v in m_ret.items() if math.isfinite(float(v))}
+            if mp:
+                series_maps.append(mp)
+                kept_params.append(cfg)
+                all_keys.update(mp.keys())
+        except Exception:
+            continue
+
+    if not series_maps:
+        raise ValueError(f"No valid candidate series built for '{strategy_id}'")
+
+    use_keys = month_keys if month_keys else sorted(k for k in all_keys if k >= "2008-01")
+    cand_monthly_rets = [[round(mp.get(k, 0.0), 5) for k in use_keys] for mp in series_maps]
+    return {
+        "strategy_id": strategy_id,
+        "name_en": str(meta.get("name_en") or strategy_id),
+        "tier": tier,
+        "monthly_dates": use_keys,
+        "cand_params": kept_params,
+        "cand_monthly_rets": cand_monthly_rets,
+    }
+
+
+def _worker_cadence_grid(args: tuple[str, float, int, list[str]]) -> tuple[str, Optional[dict[str, Any]]]:
+    sid, cost_bps, max_cands, mkeys = args
+    saved = _WORKER_SAVED_BT if _WORKER_SAVED_BT is not None else db.get_all_backtest_results()
+    meta = backtester.get_strategy_metadata(sid)
+    if not meta:
+        return sid, None
+    req = list(dict.fromkeys(list(meta["universe"]) + [BENCHMARK_TICKER, RISK_FREE_TICKER]))
+    if _WORKER_PRICES is not None and all(t in _WORKER_PRICES.columns for t in req):
+        px = _WORKER_PRICES[req]
+    else:
+        px = get_prices(req)
+    try:
+        grid = extract_strategy_candidate_monthly_grid(
+            sid,
+            px,
+            saved_bt=saved.get(sid),
+            max_candidates=max_cands,
+            cost_bps=cost_bps,
+            month_keys=mkeys,
+        )
+        return sid, grid
+    except Exception as exc:
+        print(f"[CadenceLab] Worker failed for {sid}: {exc}", flush=True)
+        return sid, None
+
+
+def run_reopt_cadence_study(
+    strategy_id: str,
+    prices: Optional[pd.DataFrame] = None,
+    saved_backtests: Optional[dict[str, dict[str, Any]]] = None,
+    train_months: int = 36,
+    objective: str = "sharpe_dd",
+    hysteresis: float = 0.05,
+    switch_cost_bps: float = 15.0,
+    max_candidates: int = 7,
+    cost_bps: float = DEFAULT_COST_BPS,
+) -> dict[str, Any]:
+    """Run (and grid-cache) walk-forward cadence study for any strategy in the vault."""
+    saved = saved_backtests if saved_backtests is not None else db.get_all_backtest_results()
+    px = prices if prices is not None else get_prices()
+    if strategy_id not in _CADENCE_GRID_CACHE:
+        _CADENCE_GRID_CACHE[strategy_id] = extract_strategy_candidate_monthly_grid(
+            strategy_id, px, saved_bt=saved.get(strategy_id), max_candidates=max_candidates, cost_bps=cost_bps
+        )
+    grid = _CADENCE_GRID_CACHE[strategy_id]
+    mkeys = grid["monthly_dates"]
+    spy_m = pd.to_numeric(px[BENCHMARK_TICKER], errors="coerce").dropna().resample("ME").last().pct_change().dropna()
+    shy_m = pd.to_numeric(px[RISK_FREE_TICKER], errors="coerce").dropna().resample("ME").last().pct_change().dropna()
+    spy_map = {dt.strftime("%Y-%m"): float(v) for dt, v in spy_m.items() if math.isfinite(float(v))}
+    shy_map = {dt.strftime("%Y-%m"): float(v) for dt, v in shy_m.items() if math.isfinite(float(v))}
+    spy_rets = [round(spy_map.get(k, 0.0), 5) for k in mkeys]
+    shy_rets = [round(shy_map.get(k, 0.002), 5) for k in mkeys]
+    return sanitize_json(
+        cockpit_pure.simulate_param_cadence_pure(
+            strategy_id=grid["strategy_id"],
+            strategy_name=grid["name_en"],
+            tier=grid["tier"],
+            monthly_dates=mkeys,
+            cand_params=grid["cand_params"],
+            cand_monthly_rets=grid["cand_monthly_rets"],
+            spy_rets=spy_rets,
+            shy_rets=shy_rets,
+            eval_start="2012-01",
+            oos_start=DEFAULT_OOS_START[:7],
+            train_months=train_months,
+            objective=objective,
+            hysteresis=hysteresis,
+            switch_cost_bps=switch_cost_bps,
+        )
+    )
+
+
+def build_cadence_study_snapshot(
+    prices: Optional[pd.DataFrame] = None,
+    saved_backtests: Optional[dict[str, dict[str, Any]]] = None,
+    max_candidates: int = 7,
+    cost_bps: float = DEFAULT_COST_BPS,
+    max_workers: int = 4,
+) -> dict[str, Any]:
+    """Build compact alpha_regen_cadence.json covering 8 diverse strategies + strategy-swap mode."""
+    t0 = time.time()
+    saved = saved_backtests if saved_backtests is not None else db.get_all_backtest_results()
+    px = prices if prices is not None else get_prices()
+
+    spy_m = pd.to_numeric(px[BENCHMARK_TICKER], errors="coerce").dropna().resample("ME").last().pct_change().dropna()
+    shy_m = pd.to_numeric(px[RISK_FREE_TICKER], errors="coerce").dropna().resample("ME").last().pct_change().dropna()
+    month_keys = sorted(k for k in (dt.strftime("%Y-%m") for dt in spy_m.index) if k >= "2008-01")
+    spy_map = {dt.strftime("%Y-%m"): float(v) for dt, v in spy_m.items() if math.isfinite(float(v))}
+    shy_map = {dt.strftime("%Y-%m"): float(v) for dt, v in shy_m.items() if math.isfinite(float(v))}
+    spy_rets = [round(spy_map.get(k, 0.0), 5) for k in month_keys]
+    shy_rets = [round(shy_map.get(k, 0.002), 5) for k in month_keys]
+
+    bench_ids = [sid for sid in CADENCE_BENCHMARK_STRATEGIES if sid in STRATEGIES]
+    raw_grids: dict[str, dict[str, Any]] = {}
+
+    if len(bench_ids) > 1:
+        tasks = [(sid, float(cost_bps), int(max_candidates), month_keys) for sid in bench_ids]
+        workers = min(int(max_workers), max(1, os.cpu_count() or 2), len(tasks))
+        try:
+            mp_ctx = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_init_regen_worker) as pool:
+                fut_map = {pool.submit(_worker_cadence_grid, t): t[0] for t in tasks}
+                for fut in as_completed(fut_map):
+                    sid_k, grid = fut.result()
+                    if grid:
+                        raw_grids[sid_k] = grid
+                        print(f"[CadenceLab] [{len(raw_grids)}/{len(tasks)}] {sid_k} grid built ({time.time() - t0:.1f}s)", flush=True)
+        except Exception:
+            raw_grids.clear()
+
+    if len(raw_grids) < len(bench_ids):
+        for sid in bench_ids:
+            if sid in raw_grids:
+                continue
+            try:
+                raw_grids[sid] = extract_strategy_candidate_monthly_grid(
+                    sid, px, saved_bt=saved.get(sid), max_candidates=max_candidates, cost_bps=cost_bps, month_keys=month_keys
+                )
+            except Exception as exc:
+                print(f"[CadenceLab] Sequential fallback failed for {sid}: {exc}", flush=True)
+
+    ordered_ids = [sid for sid in bench_ids if sid in raw_grids]
+    compact_grids: dict[str, dict[str, Any]] = {}
+    default_studies: dict[str, dict[str, Any]] = {}
+    studies_list: list[dict[str, Any]] = []
+    for sid in ordered_ids:
+        g = raw_grids[sid]
+        compact_grids[sid] = {
+            "name_en": g["name_en"],
+            "tier": g["tier"],
+            "cand_params": g["cand_params"],
+            "cand_monthly_rets": g["cand_monthly_rets"],
+        }
+        _CADENCE_GRID_CACHE[sid] = g
+        study = cockpit_pure.simulate_param_cadence_pure(
+            strategy_id=sid,
+            strategy_name=g["name_en"],
+            tier=g["tier"],
+            monthly_dates=month_keys,
+            cand_params=g["cand_params"],
+            cand_monthly_rets=g["cand_monthly_rets"],
+            spy_rets=spy_rets,
+            shy_rets=shy_rets,
+            eval_start="2012-01",
+            oos_start=DEFAULT_OOS_START[:7],
+            train_months=36,
+            objective="sharpe_dd",
+            hysteresis=0.05,
+            switch_cost_bps=15.0,
+        )
+        default_studies[sid] = study
+        studies_list.append(study)
+
+    default_agg = cockpit_pure.aggregate_cadence_studies_pure(studies_list)
+
+    # Mode 2: Strategy-Swap Rotation Cadence across passed strategies with full 2012+ history
+    swap_rets: dict[str, list[float]] = {}
+    swap_meta: dict[str, dict[str, Any]] = {}
+    for sid, bt in saved.items():
+        if not bt.get("passed") or sid not in STRATEGIES:
+            continue
+        mm = ((bt.get("metrics") or {}).get("monthly_matrix")) or []
+        rmap: dict[str, float] = {}
+        for row in mm:
+            yr = row.get("year")
+            ms = row.get("months") or []
+            if yr is None or not isinstance(ms, list):
+                continue
+            for idx, val in enumerate(ms[:12], start=1):
+                if val is not None and not (isinstance(val, float) and math.isnan(val)):
+                    rmap[f"{int(yr):04d}-{idx:02d}"] = float(val) / 100.0
+        if len(rmap) >= 60:
+            swap_rets[sid] = [round(rmap.get(k, 0.0), 5) for k in month_keys]
+            swap_meta[sid] = {"short_name": str(STRATEGIES[sid].get("name_en") or sid).split("(")[0].strip()[:26]}
+
+    default_swap = cockpit_pure.simulate_strategy_swap_cadence_pure(
+        monthly_dates=month_keys,
+        strat_monthly_rets=swap_rets,
+        spy_rets=spy_rets,
+        shy_rets=shy_rets,
+        strat_meta=swap_meta,
+        top_k=4,
+        eval_start="2015-01",
+        oos_start=DEFAULT_OOS_START[:7],
+        train_months=36,
+        objective="sharpe_dd",
+        hysteresis=0.05,
+        switch_cost_bps=15.0,
+    )
+
+    payload = sanitize_json(
+        {
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "duration_sec": round(time.time() - t0, 2),
+            "monthly_dates": month_keys,
+            "spy_rets": spy_rets,
+            "shy_rets": shy_rets,
+            "benchmark_ids": ordered_ids,
+            "grids": compact_grids,
+            "default_aggregate": default_agg,
+            "default_studies": default_studies,
+            "default_strategy_swap": default_swap,
+        }
+    )
+    _save_cached_cadence_overview(payload)
+    return payload

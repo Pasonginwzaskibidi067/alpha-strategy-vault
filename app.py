@@ -92,6 +92,7 @@ _EXNESS_PLANNER_CACHE: dict[str, Any] = {}
 _MT5_BOTS_CACHE: dict[str, Any] = {}
 _MARKET_PULSE_CACHE: dict[str, Any] = {}
 _ALPHA_REGEN_CACHE: dict[str, Any] = {}
+_ALPHA_CADENCE_CACHE: dict[str, Any] = {}
 _PORT_OVERLAY_CACHE: dict[str, Any] = {}
 _VELOCITY_SURGE_CACHE: dict[str, Any] = {}
 _EXTERNAL_GAUNTLET_CACHE: dict[str, Any] = {}
@@ -124,6 +125,7 @@ def _invalidate_report_caches() -> None:
     _MT5_BOTS_CACHE.clear()
     _MARKET_PULSE_CACHE.clear()
     _ALPHA_REGEN_CACHE.clear()
+    _ALPHA_CADENCE_CACHE.clear()
     _PORT_OVERLAY_CACHE.clear()
     _VELOCITY_SURGE_CACHE.clear()
     _EXTERNAL_GAUNTLET_CACHE.clear()
@@ -973,6 +975,7 @@ class PortfolioBuildHandler(BaseAPIHandler):
 
         def _work() -> dict[str, Any]:
             tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+            tickers_set.update(portfolio_optimizer.PORTFOLIO_BENCHMARK_TICKERS)
             for sid in strategy_ids:
                 for t in STRATEGIES[sid]["universe"]:
                     tickers_set.add(t)
@@ -1757,6 +1760,8 @@ class BlenderSimulateHandler(BaseAPIHandler):
                 latest_holdings=bl.get("latest_holdings") or {},
                 strat_meta=meta_map,
                 rebal_fee_bps=float(body.get("rebal_fee_bps") if body.get("rebal_fee_bps") is not None else 10.0),
+                benchmark_monthly_rets=bl.get("benchmark_monthly_rets"),
+                benchmark_meta=bl.get("benchmark_meta"),
             )
             if mode == "fire":
                 fire = cockpit_pure.simulate_fire_sequence_pure(
@@ -3221,6 +3226,133 @@ class MarketPulseNewsHandler(BaseAPIHandler):
         self.write_json(res)
 
 
+def _ensure_cadence_snapshot(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _ALPHA_CADENCE_CACHE:
+        return _ALPHA_CADENCE_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("alpha_regen_cadence.json")
+        if snap and snap.get("grids"):
+            _ALPHA_CADENCE_CACHE["default"] = snap
+            return snap
+        disk = alpha_regen.load_cached_cadence_overview()
+        if disk is not None:
+            _ALPHA_CADENCE_CACHE["default"] = disk
+            return disk
+    rep = alpha_regen.build_cadence_study_snapshot(get_prices(), db.get_all_backtest_results())
+    _ALPHA_CADENCE_CACHE["default"] = rep
+    return rep
+
+
+class AlphaRegenCadenceHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        snap = await loop.run_in_executor(EXECUTOR, lambda: _ensure_cadence_snapshot(force=force))
+        self.write_json(
+            {
+                "generated_at": snap.get("generated_at"),
+                "benchmark_ids": snap.get("benchmark_ids") or [],
+                "available_instant_ids": list((snap.get("grids") or {}).keys()),
+                "default_aggregate": snap.get("default_aggregate"),
+                "default_studies": snap.get("default_studies"),
+                "default_strategy_swap": snap.get("default_strategy_swap"),
+            }
+        )
+
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        mode = str(body.get("mode") or "param").strip().lower()
+        sid = str(body.get("strategy_id") or "ALL").strip()
+        train_months = int(body.get("train_months") if body.get("train_months") is not None else 36)
+        objective = str(body.get("objective") or "sharpe_dd").strip()
+        hysteresis = float(body.get("hysteresis") if body.get("hysteresis") is not None else 0.05)
+        switch_cost_bps = float(body.get("switch_cost_bps") if body.get("switch_cost_bps") is not None else 15.0)
+        top_k = int(body.get("top_k") or 4)
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_cadence_snapshot(force=False)
+            mkeys = snap.get("monthly_dates") or []
+            spy_rets = snap.get("spy_rets") or []
+            shy_rets = snap.get("shy_rets") or []
+            grids = snap.get("grids") or {}
+
+            if mode == "strategy_swap":
+                bl = _ensure_blender_sync(force=False)
+                meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+                return cockpit_pure.simulate_strategy_swap_cadence_pure(
+                    monthly_dates=bl.get("monthly_dates") or [],
+                    strat_monthly_rets=bl.get("strat_monthly_rets") or {},
+                    spy_rets=bl.get("spy_rets") or [],
+                    shy_rets=bl.get("shy_rets") or [],
+                    strat_meta=meta_map,
+                    top_k=top_k,
+                    eval_start="2015-01",
+                    oos_start=DEFAULT_OOS_START[:7],
+                    train_months=train_months,
+                    objective=objective,
+                    hysteresis=hysteresis,
+                    switch_cost_bps=switch_cost_bps,
+                )
+
+            if sid == "ALL":
+                studies = [
+                    cockpit_pure.simulate_param_cadence_pure(
+                        strategy_id=gsid,
+                        strategy_name=g["name_en"],
+                        tier=g["tier"],
+                        monthly_dates=mkeys,
+                        cand_params=g["cand_params"],
+                        cand_monthly_rets=g["cand_monthly_rets"],
+                        spy_rets=spy_rets,
+                        shy_rets=shy_rets,
+                        eval_start="2012-01",
+                        oos_start=DEFAULT_OOS_START[:7],
+                        train_months=train_months,
+                        objective=objective,
+                        hysteresis=hysteresis,
+                        switch_cost_bps=switch_cost_bps,
+                    )
+                    for gsid, g in grids.items()
+                ]
+                return cockpit_pure.aggregate_cadence_studies_pure(studies)
+
+            if sid in grids:
+                g = grids[sid]
+                return cockpit_pure.simulate_param_cadence_pure(
+                    strategy_id=sid,
+                    strategy_name=g["name_en"],
+                    tier=g["tier"],
+                    monthly_dates=mkeys,
+                    cand_params=g["cand_params"],
+                    cand_monthly_rets=g["cand_monthly_rets"],
+                    spy_rets=spy_rets,
+                    shy_rets=shy_rets,
+                    eval_start="2012-01",
+                    oos_start=DEFAULT_OOS_START[:7],
+                    train_months=train_months,
+                    objective=objective,
+                    hysteresis=hysteresis,
+                    switch_cost_bps=switch_cost_bps,
+                )
+
+            return alpha_regen.run_reopt_cadence_study(
+                strategy_id=sid,
+                prices=get_prices(),
+                saved_backtests=db.get_all_backtest_results(),
+                train_months=train_months,
+                objective=objective,
+                hysteresis=hysteresis,
+                switch_cost_bps=switch_cost_bps,
+            )
+
+        try:
+            res = await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work)
+            self.write_json(res)
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class AlphaRegenOverviewHandler(BaseAPIHandler):
     async def get(self) -> None:
         force = self.get_argument("refresh", "0") == "1"
@@ -3480,6 +3612,7 @@ class PortfolioOverlaySimulateHandler(BaseAPIHandler):
                 port, rf_base = _PORT_OV_CACHE[pkey]
             else:
                 tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+                tickers_set.update(portfolio_optimizer.PORTFOLIO_BENCHMARK_TICKERS)
                 for sid in clean_ids:
                     if sid in STRATEGIES:
                         tickers_set.update(STRATEGIES[sid]["universe"])
@@ -3731,6 +3864,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/market-pulse", MarketPulseHandler),
             (r"/api/market-pulse/news", MarketPulseNewsHandler),
             (r"/api/alpha-regen/overview", AlphaRegenOverviewHandler),
+            (r"/api/alpha-regen/cadence-study", AlphaRegenCadenceHandler),
             (r"/api/alpha-regen/diagnose/([^/]+)", AlphaRegenDiagnoseHandler),
             (r"/api/alpha-regen/apply", AlphaRegenApplyHandler),
             (r"/api/my-portfolio/cloud-sync/status", MyPortfolioCloudSyncStatusHandler),

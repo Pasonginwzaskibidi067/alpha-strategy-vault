@@ -2283,6 +2283,9 @@
 
                 <h4 style="margin-top: 18px;">🎯 Kelly &amp; 4-Factor Diagnostics</h4>
                 <div id="factory-kelly-diag" class="sim-delta-grid factory-mini-grid"></div>
+
+                <h4 style="margin-top: 16px;">📊 Full Quant Scorecard (Tail, Capture &amp; Stress)</h4>
+                <div id="factory-extra-quant" class="sim-delta-grid factory-mini-grid"></div>
               </div>
 
               <div class="subcard">
@@ -2302,10 +2305,20 @@
 
             <div class="subcard" style="margin-top: 14px;">
               <div class="panel-header-mini">
-                <h4>📈 กราฟผลตอบแทนพอร์ตผสม (Combined Portfolio vs Equal Weight vs SPY, Base = 100)</h4>
+                <h4>📈 กราฟผลตอบแทนพอร์ตผสม vs ดัชนีตลาดโลก (คลิก Legend เพื่อเปิด/ปิดเส้น, Base = 100)</h4>
                 <span class="gate-summary-chip" id="factory-bench-compare">-</span>
               </div>
-              <div id="chart-factory-equity" class="echarts-box" style="height: 300px;"></div>
+              <div id="chart-factory-equity" class="echarts-box" style="height: 320px;"></div>
+            </div>
+
+            <div class="subcard" style="margin-top: 14px;">
+              <div class="panel-header-mini">
+                <h4>🌍 เปรียบเทียบพอร์ตผสม HRP กับดัชนีตลาดโลก (Multi-Index Benchmark Matrix)</h4>
+                <span class="gate-summary-chip" id="factory-bench-count">-</span>
+              </div>
+              <div class="table-wrap" style="overflow-x:auto;">
+                <table class="data-table compact" id="factory-bench-table"></table>
+              </div>
             </div>
 
             <!-- Equity-Curve Circuit Breaker & Profit-Skimming Simulator -->
@@ -2520,6 +2533,125 @@
             </div>
           </div>
 
+          <!-- Walk-Forward Re-Optimization Cadence Lab (Static vs 1M / 3M / 1Y / 3Y / 5Y) -->
+          <div class="subcard" id="regen-cadence-panel" style="margin-top: 14px; border-color: rgba(56,189,248,0.38);">
+            <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div>
+                <div class="badge-group" style="margin-bottom:4px;">
+                  <span class="badge badge-ai">⏱️ WALK-FORWARD CADENCE LAB</span>
+                  <span class="badge badge-pass" id="cadence-best-badge">กำลังโหลด...</span>
+                </div>
+                <h4>⏱️ ห้องทดลองความถี่การเปลี่ยนค่า (Static vs 1M / 3M / 1Y / 3Y / 5Y)</h4>
+                <p class="panel-sub" style="font-size:11.5px;">ทดสอบแบบ <strong>Strictly Causal Walk-Forward</strong> (ใช้ข้อมูลอดีต <code>≤ t</code> เลือกค่าที่ดีที่สุด แล้วถือไปข้างหน้า <code>(t, t+Δ]</code> พร้อมหักค่าเปลี่ยนพอร์ตจริง) เทียบว่าการเปลี่ยนค่าทุก <strong>1 เดือน / ไตรมาส / 1 ปี / 3 ปี / 5 ปี</strong> หลังเปลี่ยนแล้วผลลัพธ์ดีขึ้นหรือแย่ลงเมื่อเทียบกับไม่เปลี่ยนเลย (Static)</p>
+              </div>
+              <div class="inline-actions" id="cadence-mode-btns" style="gap:5px;flex-wrap:wrap;">
+                <button type="button" class="topic-chip active" data-cmode="param">🎛️ เปลี่ยนค่าพารามิเตอร์</button>
+                <button type="button" class="topic-chip" data-cmode="strategy_swap">🔁 สลับตัวกลยุทธ์ทั้งคลัง</button>
+              </div>
+            </div>
+
+            <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;">
+              <label class="field-box" id="cadence-strat-wrap" style="grid-column:span 2;min-width:210px;">
+                <span>กลยุทธ์ที่ทดสอบ</span>
+                <select id="cadence-strategy-select" class="select-input"></select>
+              </label>
+              <label class="field-box hidden" id="cadence-topk-wrap">
+                <span>จำนวน Top-K ที่ถือ</span>
+                <select id="cadence-topk-select" class="select-input">
+                  <option value="3">Top 3 กลยุทธ์</option>
+                  <option value="4" selected>Top 4 กลยุทธ์</option>
+                  <option value="5">Top 5 กลยุทธ์</option>
+                  <option value="6">Top 6 กลยุทธ์</option>
+                </select>
+              </label>
+              <label class="field-box">
+                <span>กรอบฝึกอดีต (Train Window)</span>
+                <select id="cadence-train-select" class="select-input">
+                  <option value="24">2 ปี (24 เดือน)</option>
+                  <option value="36" selected>3 ปี (36 เดือน — แนะนำ)</option>
+                  <option value="60">5 ปี (60 เดือน)</option>
+                  <option value="0">Expanding (ทั้งหมดก่อนหน้า)</option>
+                </select>
+              </label>
+              <label class="field-box">
+                <span>เกณฑ์เลือกค่า (Objective)</span>
+                <select id="cadence-obj-select" class="select-input">
+                  <option value="sharpe_dd" selected>Sharpe + DD Guard</option>
+                  <option value="sharpe">Pure Sharpe Ratio</option>
+                  <option value="calmar">Calmar Ratio</option>
+                </select>
+              </label>
+              <label class="field-box">
+                <span>Hysteresis (กันสลับพร่ำเพรื่อ)</span>
+                <select id="cadence-hyst-select" class="select-input">
+                  <option value="0">0.00 (สลับทันที)</option>
+                  <option value="0.05" selected>0.05 (แนะนำ)</option>
+                  <option value="0.15">0.15 (ระมัดระวังสูง)</option>
+                </select>
+              </label>
+              <label class="field-box">
+                <span>ค่าสลับ (bps/ครั้ง)</span>
+                <input type="number" id="cadence-cost-input" value="15" min="0" max="100" step="5" />
+              </label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-cadence-run" style="width:100%;">🧪 รันเทียบความถี่</button>
+              </div>
+            </div>
+
+            <div class="regen-rec-banner" id="cadence-verdict-banner" style="margin-bottom:10px;">กำลังโหลดผลเปรียบเทียบความถี่การเปลี่ยนค่า...</div>
+            <div class="kpi-grid" id="cadence-kpi-grid" style="margin-bottom:12px;"></div>
+
+            <div class="table-wrap" style="overflow-x:auto;margin-bottom:14px;">
+              <table class="data-table compact" id="cadence-compare-table"></table>
+            </div>
+
+            <div class="two-col-grid" style="margin-bottom:14px;gap:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                  <h4>📈 ผลตอบแทนสะสมเทียบทั้ง 6 ความถี่ (Base = 100)</h4>
+                  <div class="inline-actions" id="cadence-chart-mode-btns" style="gap:4px;">
+                    <button type="button" class="topic-chip active" data-ccmode="nav">📈 Equity</button>
+                    <button type="button" class="topic-chip" data-ccmode="dd">📉 Drawdown %</button>
+                  </div>
+                </div>
+                <div id="chart-cadence-equity" class="echarts-box" style="height:260px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📊 Sharpe / OOS Sharpe / % ชนะ Static หลังเปลี่ยน</h4>
+                </div>
+                <div id="chart-cadence-bars" class="echarts-box" style="height:260px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" id="cadence-perstrat-wrap" style="margin-bottom:12px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>🧩 สรุปรายกลยุทธ์: ความถี่ไหนชนะในแต่ละกลยุทธ์ (8 ตัวแทนข้ามกลุ่ม)</h4>
+                <span class="gate-summary-chip" id="cadence-perstrat-chip">คลิกแถวเพื่อดูผลหลังเปลี่ยนรายครั้ง</span>
+              </div>
+              <div class="table-wrap" style="overflow-x:auto;">
+                <table class="data-table compact" id="cadence-perstrat-table"></table>
+              </div>
+            </div>
+
+            <div class="subcard hidden" id="cadence-postchange-box">
+              <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+                <h4>🔍 ผลลัพธ์จริงหลังเปลี่ยนค่าทีละรอบ (Post-Change Forward Attribution)</h4>
+                <div class="inline-actions" id="cadence-inspect-chips" style="gap:4px;flex-wrap:wrap;">
+                  <button type="button" class="topic-chip" data-cfreq="1M">1M</button>
+                  <button type="button" class="topic-chip" data-cfreq="3M">3M</button>
+                  <button type="button" class="topic-chip active" data-cfreq="1Y">1Y</button>
+                  <button type="button" class="topic-chip" data-cfreq="3Y">3Y</button>
+                  <button type="button" class="topic-chip" data-cfreq="5Y">5Y</button>
+                </div>
+              </div>
+              <div id="chart-cadence-postbar" class="echarts-box" style="height:190px;margin-bottom:10px;"></div>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="cadence-windows-table"></table>
+              </div>
+            </div>
+          </div>
+
           <div class="subcard" style="margin-top: 14px;">
             <div class="panel-header-mini">
               <h4>📒 ประวัติการกู้คืนและแทนที่กลยุทธ์ (Regeneration Audit Log)</h4>
@@ -2551,19 +2683,51 @@
             <span id="blender-summary-note" style="font-size:12px;color:#cbd5e1;"></span>
           </div>
 
-          <div class="kpi-grid" id="blender-kpi-grid" style="margin-bottom:14px;"></div>
+          <div class="kpi-grid" id="blender-kpi-grid" style="margin-bottom:12px;"></div>
 
-          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:18px;">
+          <div class="subcard" style="margin-bottom:16px;">
+            <div class="panel-header-mini" style="margin-bottom:8px;">
+              <h4>📊 Full Institutional Quant Scorecard (Full Period &amp; OOS 2020+)</h4>
+              <span class="gate-summary-chip" id="blender-oos-badge">OOS 2020+</span>
+            </div>
+            <div id="blender-quant-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;"></div>
+          </div>
+
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:16px;">
             <div class="subcard">
-              <div class="panel-header-mini"><h4>📈 Equity Curve พอร์ตผสม vs SPY (2012–2026)</h4></div>
-              <div id="chart-blender-equity" style="width:100%;height:260px;"></div>
+              <div class="panel-header-mini" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                <h4>📈 พอร์ตผสม vs ดัชนีโลก (2012–2026)</h4>
+                <div class="inline-actions" id="blender-chart-mode-btns" style="gap:4px;">
+                  <button type="button" class="topic-chip active" data-bmode="nav">📈 Equity</button>
+                  <button type="button" class="topic-chip" data-bmode="dd">📉 Drawdown %</button>
+                </div>
+              </div>
+              <div id="blender-bench-chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;"></div>
+              <div id="chart-blender-equity" style="width:100%;height:280px;"></div>
             </div>
             <div class="subcard">
               <div class="panel-header-mini"><h4>🧺 ตะกร้าสินทรัพย์รวมหลังยุบซ้ำ (Deduplicated Tickers)</h4><span class="gate-summary-chip" id="blender-tickers-chip">-</span></div>
-              <div class="table-wrap" style="max-height:260px;overflow:auto;">
+              <div class="table-wrap" style="max-height:312px;overflow:auto;">
                 <table class="data-table compact" id="blender-tickers-table"></table>
               </div>
             </div>
+          </div>
+
+          <div class="subcard" style="margin-bottom:16px;">
+            <div class="panel-header-mini" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+              <h4>🌍 ตารางเทียบพอร์ตผสมกับ 10 ดัชนีตลาดโลก (Risk-Adjusted, Tail &amp; Stress Comparison)</h4>
+              <span class="gate-summary-chip" id="blender-bench-chip">-</span>
+            </div>
+            <div class="table-wrap" style="overflow-x:auto;">
+              <table class="data-table compact" id="blender-bench-table"></table>
+            </div>
+          </div>
+
+          <div class="subcard" style="margin-bottom:18px;">
+            <div class="panel-header-mini" style="margin-bottom:6px;">
+              <h4>📅 ผลตอบแทนรายปีเทียบดัชนี (Calendar-Year Returns: Blended vs SPY vs 60/40 vs GLD)</h4>
+            </div>
+            <div id="chart-blender-annual" style="width:100%;height:240px;"></div>
           </div>
 
           <div class="subcard" style="border-color:rgba(249,115,22,0.32);">

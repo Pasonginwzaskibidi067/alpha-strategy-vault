@@ -103,6 +103,7 @@ _SNAPSHOT_ROUTES = {
     "/api/portfolio-prices": "latest_prices.json",
     "/api/market-pulse": "market_pulse.json",
     "/api/alpha-regen/overview": "alpha_regen.json",
+    "/api/alpha-regen/cadence-study": "alpha_regen_cadence.json",
     "/api/sources": "sources.json",
     "/api/criteria": "criteria.json",
     "/api/papers/saved": "papers_saved.json",
@@ -2112,6 +2113,8 @@ class handler(BaseHTTPRequestHandler):
                 latest_holdings=bl.get("latest_holdings") or {},
                 strat_meta=meta_map,
                 rebal_fee_bps=float(body.get("rebal_fee_bps") if body.get("rebal_fee_bps") is not None else 10.0),
+                benchmark_monthly_rets=bl.get("benchmark_monthly_rets"),
+                benchmark_meta=bl.get("benchmark_meta"),
             )
             if mode == "fire":
                 out = cockpit_pure.simulate_fire_sequence_pure(
@@ -2342,6 +2345,89 @@ class handler(BaseHTTPRequestHandler):
         if path == "/api/sources/schedule":
             st = dict(_load_snap("auto_sync_status.json") or {})
             self._send_json({"sync_settings": body, "auto_sync_status": st, "cloud_note": "Managed daily by GitHub Actions"})
+            return
+
+        if path == "/api/alpha-regen/cadence-study":
+            snap = _load_snap("alpha_regen_cadence.json") or {}
+            mode = str(body.get("mode") or "param").strip().lower()
+            sid = str(body.get("strategy_id") or "ALL").strip()
+            train_months = int(body.get("train_months") if body.get("train_months") is not None else 36)
+            objective = str(body.get("objective") or "sharpe_dd").strip()
+            hysteresis = float(body.get("hysteresis") if body.get("hysteresis") is not None else 0.05)
+            switch_cost_bps = float(body.get("switch_cost_bps") if body.get("switch_cost_bps") is not None else 15.0)
+            top_k = int(body.get("top_k") or 4)
+            if mode == "strategy_swap":
+                bl = _load_snap("strategy_blender.json") or {}
+                meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+                out = cockpit_pure.simulate_strategy_swap_cadence_pure(
+                    monthly_dates=bl.get("monthly_dates") or [],
+                    strat_monthly_rets=bl.get("strat_monthly_rets") or {},
+                    spy_rets=bl.get("spy_rets") or [],
+                    shy_rets=bl.get("shy_rets") or [],
+                    strat_meta=meta_map,
+                    top_k=top_k,
+                    eval_start="2015-01",
+                    oos_start="2020-01",
+                    train_months=train_months,
+                    objective=objective,
+                    hysteresis=hysteresis,
+                    switch_cost_bps=switch_cost_bps,
+                )
+                self._send_json(out)
+                return
+            mkeys = snap.get("monthly_dates") or []
+            spy_rets = snap.get("spy_rets") or []
+            shy_rets = snap.get("shy_rets") or []
+            grids = snap.get("grids") or {}
+            if sid == "ALL" and grids:
+                studies = [
+                    cockpit_pure.simulate_param_cadence_pure(
+                        strategy_id=gsid,
+                        strategy_name=g["name_en"],
+                        tier=g["tier"],
+                        monthly_dates=mkeys,
+                        cand_params=g["cand_params"],
+                        cand_monthly_rets=g["cand_monthly_rets"],
+                        spy_rets=spy_rets,
+                        shy_rets=shy_rets,
+                        eval_start="2012-01",
+                        oos_start="2020-01",
+                        train_months=train_months,
+                        objective=objective,
+                        hysteresis=hysteresis,
+                        switch_cost_bps=switch_cost_bps,
+                    )
+                    for gsid, g in grids.items()
+                ]
+                self._send_json(cockpit_pure.aggregate_cadence_studies_pure(studies))
+                return
+            if sid in grids:
+                g = grids[sid]
+                self._send_json(
+                    cockpit_pure.simulate_param_cadence_pure(
+                        strategy_id=sid,
+                        strategy_name=g["name_en"],
+                        tier=g["tier"],
+                        monthly_dates=mkeys,
+                        cand_params=g["cand_params"],
+                        cand_monthly_rets=g["cand_monthly_rets"],
+                        spy_rets=spy_rets,
+                        shy_rets=shy_rets,
+                        eval_start="2012-01",
+                        oos_start="2020-01",
+                        train_months=train_months,
+                        objective=objective,
+                        hysteresis=hysteresis,
+                        switch_cost_bps=switch_cost_bps,
+                    )
+                )
+                return
+            self._send_json(
+                {
+                    "cloud_fallback": True,
+                    "message_th": "โหมด Cloud รองรับจำลองสด 8 กลยุทธ์หลัก + ภาพรวม + สลับตัวกลยุทธ์ทันที • สำหรับกลยุทธ์เฉพาะตัวอื่นๆ รัน python app.py บน Local ได้ครบทั้ง 69 ตัว",
+                }
+            )
             return
 
         if path.startswith("/api/alpha-regen/diagnose/"):

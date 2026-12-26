@@ -269,6 +269,7 @@ def build_all_snapshots() -> dict[str, Any]:
     if len(passed_ids) < 2:
         passed_ids = list(STRATEGIES.keys())[:4]
     tickers_set = {BENCHMARK_TICKER, RISK_FREE_TICKER}
+    tickers_set.update(portfolio_optimizer.PORTFOLIO_BENCHMARK_TICKERS)
     for sid in passed_ids:
         for t in STRATEGIES[sid]["universe"]:
             tickers_set.add(t)
@@ -337,6 +338,13 @@ def build_all_snapshots() -> dict[str, Any]:
         batch_max_candidates=4,
     )
     _write_json(SNAP_DIR / "alpha_regen.json", regen_snap)
+
+    print("[Snapshot] Building Alpha Regeneration Walk-Forward Cadence Lab snapshot (1M/3M/1Y/3Y/5Y)...")
+    cad_snap = alpha_regen.build_cadence_study_snapshot(
+        prices=all_prices,
+        saved_backtests=saved_all,
+    )
+    _write_json(SNAP_DIR / "alpha_regen_cadence.json", cad_snap)
 
     print("[Snapshot] Building 6-System Live Trading Cockpit snapshots...")
     held_vel = {str(h.get("ticker") or "").upper() for h in ((vel_rep.get("pure_1x_diagnostics") or {}).get("current_holdings") or [])}
