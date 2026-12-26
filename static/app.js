@@ -38,6 +38,8 @@ const STATE = {
   aiDesk3dPitch: 0.48,
   aiDesk3dSpin: false,
   aiDesk3dRaf: null,
+  cockpitMedsoopa: null,
+  msSubTab: "har",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -13297,6 +13299,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitIntradayFunding(),
     loadCockpitSurvivorshipDigest(),
     loadCockpitAiDesk(),
+    loadCockpitMedsoopa(),
   ]);
   resizeVisibleCharts();
 }
@@ -15925,6 +15928,345 @@ document.addEventListener("click", (e) => {
     }
   }
 });
+
+// ===========================================================================
+// System 13: MedSoopa Quant Research Lab (TikTok @med.soopa)
+// ===========================================================================
+async function loadCockpitMedsoopa() {
+  try {
+    const rep = await apiFetch("/api/cockpit/medsoopa-lab");
+    STATE.cockpitMedsoopa = rep;
+    renderCockpitMedsoopa(rep);
+  } catch (err) {
+    if ($("ms-status-badge")) $("ms-status-badge").textContent = "ERROR";
+  }
+}
+
+function _syncMedsoopaSubTabs() {
+  const tab = STATE.msSubTab || "har";
+  document.querySelectorAll("#ms-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mstab === tab);
+  });
+  $("ms-pane-har")?.classList.toggle("hidden", tab !== "har");
+  $("ms-pane-tails")?.classList.toggle("hidden", tab !== "tails");
+  $("ms-pane-tests")?.classList.toggle("hidden", tab !== "tests");
+  $("ms-pane-calc")?.classList.toggle("hidden", tab !== "calc");
+}
+
+function renderCockpitMedsoopa(rep) {
+  if (!rep || !rep.headline_kpis) return;
+  const hk = rep.headline_kpis;
+  if ($("ms-status-badge")) {
+    $("ms-status-badge").textContent = `${hk.n_assets || 0} สินทรัพย์ • ${hk.n_pairs || 0} คู่ • ณ ${rep.as_of_date || "-"}`;
+  }
+  if ($("ms-kpis")) {
+    const hkCls = hk.spy_contagion === "CONTAGION_ALERT" ? "text-rose" : (hk.spy_contagion === "ELEVATED" ? "text-amber" : "text-emerald");
+    $("ms-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">SPY HAR-RV OOS R²</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtSigned(hk.spy_har_r2, 3)} <span style="font-size:11px;color:#94a3b8;">vs RW ${fmtSigned(hk.spy_rw_r2, 3)}</span></div><div class="kpi-sub">พยากรณ์ Vol 5d ล่วงหน้าแม่นกว่า Naive</div></div>
+      <div class="kpi-card"><div class="kpi-label">SPY Hawkes Crash Intensity</div><div class="kpi-value ${hkCls}" style="font-size:16px;">${fmtNum(hk.spy_hawkes_exc_x, 2, "×")} <span style="font-size:11px;">(n=${fmtNum(hk.spy_hawkes_br, 2)})</span></div><div class="kpi-sub">${_escHtml(hk.spy_contagion || "-")} • Branching Ratio α/β</div></div>
+      <div class="kpi-card"><div class="kpi-label">SPY Hill Tail Index (α)</div><div class="kpi-value text-rose" style="font-size:16px;">α = ${fmtNum(hk.spy_hill_alpha, 2)}</div><div class="kpi-sub">เกิด ≥3σ: ${hk.spy_3s_count ?? 0} วัน • ≥4σ: ${hk.spy_4s_count ?? 0} วัน</div></div>
+      <div class="kpi-card"><div class="kpi-label">SPY/QQQ t-Copula Tail λ<sub>L</sub></div><div class="kpi-value text-amber" style="font-size:16px;">${fmtNum(hk.spy_qqq_tail_dep_pct, 1, "%")}</div><div class="kpi-sub">Gaussian สมมติ 0.0% (พลาดตอนพัง)</div></div>
+    `;
+  }
+  renderMsHarAndProof(rep);
+  renderMsTailsAndCopula(rep);
+  renderMsStatTests(rep);
+  if (rep.default_bayesian) renderMsBayesian(rep.default_bayesian);
+  if (rep.default_fee_drag) renderMsFeeDrag(rep.default_fee_drag);
+  _syncMedsoopaSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderMsHarAndProof(rep) {
+  const rows = rep.har_hawkes || [];
+  if ($("ms-har-table")) {
+    $("ms-har-table").innerHTML = rows.length ? `
+      <thead><tr><th>Asset</th><th class="num">HAR OOS R²</th><th class="num">RW R²</th><th class="num">HAR Fcst 5d</th><th class="num">RV5 / RV22</th><th>Vol Cascade</th><th class="num">Hawkes α/β</th><th class="num">Half-Life</th><th class="num">λ(t)/μ</th><th>Contagion</th><th class="num">ZEROLINE D</th><th>Regime</th></tr></thead>
+      <tbody>${rows.map((r) => {
+        const cCls = r.contagion_status === "CONTAGION_ALERT" ? "text-rose" : (r.contagion_status === "ELEVATED" ? "text-amber" : "text-emerald");
+        const casCls = r.cascade === "BREAKOUT" ? "text-rose" : (r.cascade === "COOLING" ? "text-emerald" : "text-cyan");
+        return `
+          <tr>
+            <td><strong>${_escHtml(r.symbol)}</strong></td>
+            <td class="num text-emerald"><strong>${fmtSigned(r.har_oos_r2, 3)}</strong></td>
+            <td class="num" style="color:#94a3b8;">${fmtSigned(r.rw_oos_r2, 3)}</td>
+            <td class="num text-cyan"><strong>${fmtNum(r.har_fc_5d_pct, 1, "%")}</strong></td>
+            <td class="num">${fmtNum(r.rv5_now_pct, 1, "%")} / ${fmtNum(r.rv22_now_pct, 1, "%")}</td>
+            <td class="${casCls}">${_escHtml(r.cascade)}</td>
+            <td class="num">${fmtNum(r.hawkes_br, 2)}</td>
+            <td class="num">${fmtNum(r.hawkes_hl_days, 1)}d</td>
+            <td class="num ${cCls}"><strong>${fmtNum(r.hawkes_exc_x, 2, "×")}</strong></td>
+            <td><span class="badge ${r.contagion_status === "CONTAGION_ALERT" ? "badge-fail" : (r.contagion_status === "ELEVATED" ? "badge-rescue" : "badge-pass")}" style="font-size:9px;">${_escHtml(r.contagion_status)}</span></td>
+            <td class="num">${fmtNum(r.zeroline_d, 2)}</td>
+            <td style="font-size:10.5px;">${_escHtml(r.zeroline_regime)}</td>
+          </tr>`;
+      }).join("")}</tbody>
+    ` : "";
+  }
+
+  const hc = rep.spy_har_chart || {};
+  const chHar = getOrCreateChart("chart-ms-har");
+  if (chHar && (hc.dates || []).length) {
+    chHar.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["RV5 จริง (%)", "HAR-RV Forecast (%)", "Hawkes λ/μ"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 40, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#fb7185", fontSize: 9, formatter: (v) => `${v}×` }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "RV5 จริง (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: hc.rv5_actual },
+        { name: "HAR-RV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: hc.har_pred },
+        { name: "Hawkes λ/μ", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(244,63,94,0.35)" }, data: hc.hawkes_exc },
+      ],
+    }, true);
+  }
+
+  const cp = rep.causal_proof || {};
+  if ($("ms-proof-chip") && cp.live_spy_eq_weight_pct !== undefined) {
+    $("ms-proof-chip").textContent = `Live Eq Wt ${cp.live_spy_eq_weight_pct}% • Damp ${cp.live_spy_hawkes_damp}×`;
+  }
+  const chPf = getOrCreateChart("chart-ms-proof");
+  if (chPf && (cp.dates || []).length) {
+    chPf.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["HAR-RV+Hawkes (1.0x)", "Naive VT12% (SPY)", "SPY B&H"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: cp.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "HAR-RV+Hawkes (1.0x)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: cp.har_hawkes_nav },
+        { name: "Naive VT12% (SPY)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7, type: "dashed" }, data: cp.naive_nav },
+        { name: "SPY B&H", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.4 }, data: cp.spy_nav },
+      ],
+    }, true);
+  }
+  if ($("ms-proof-table") && (cp.rows || []).length) {
+    $("ms-proof-table").innerHTML = `
+      <thead><tr><th>กลยุทธ์ (${_escHtml(cp.window || "")}, Strict T+1, 10 bps)</th><th class="num">Full CAGR</th><th class="num">Full Vol</th><th class="num">Full SR</th><th class="num">Full MDD</th><th class="num">OOS 2020+ SR</th><th class="num">OOS MDD</th><th class="num">ปี 2020</th><th class="num">ปี 2022</th></tr></thead>
+      <tbody>${cp.rows.map((r) => `
+        <tr style="${r.key === "HAR_HAWKES" ? "background:rgba(16,185,129,0.08);" : ""}">
+          <td><strong>${_escHtml(r.label)}</strong></td>
+          <td class="num">${fmtNum(r.full.cagr_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.full.vol_pct, 1, "%")}</td>
+          <td class="num ${r.key === "HAR_HAWKES" ? "text-emerald" : ""}"><strong>${fmtNum(r.full.sharpe, 2)}</strong></td>
+          <td class="num text-rose">${fmtNum(r.full.max_dd_pct, 1, "%")}</td>
+          <td class="num ${r.key === "HAR_HAWKES" ? "text-cyan" : ""}"><strong>${fmtNum(r.oos.sharpe, 2)}</strong></td>
+          <td class="num text-rose">${fmtNum(r.oos.max_dd_pct, 1, "%")}</td>
+          <td class="num">${fmtSigned(r.ret_2020_pct, 1, "%")}</td>
+          <td class="num">${fmtSigned(r.ret_2022_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+}
+
+function renderMsTailsAndCopula(rep) {
+  const hr = rep.hill_tails || [];
+  if ($("ms-hill-table")) {
+    $("ms-hill-table").innerHTML = hr.length ? `
+      <thead><tr><th>Asset</th><th class="num">Hill α</th><th>Tail Class</th><th class="num">≥3σ</th><th class="num">≥4σ</th><th class="num">≥5σ</th><th class="num">≥6σ</th><th class="num">Worst Day</th></tr></thead>
+      <tbody>${hr.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.symbol)}</strong></td>
+          <td class="num ${r.hill_alpha < 3.0 ? "text-rose" : (r.hill_alpha < 4.0 ? "text-amber" : "text-emerald")}"><strong>${fmtNum(r.hill_alpha, 2)}</strong></td>
+          <td style="font-size:10px;">${_escHtml(r.tail_class)}</td>
+          <td class="num">${r.cnt_3s}</td>
+          <td class="num text-amber">${r.cnt_4s}</td>
+          <td class="num text-rose">${r.cnt_5s}</td>
+          <td class="num text-rose"><strong>${r.cnt_6s}</strong></td>
+          <td class="num text-rose">${fmtNum(r.worst_day_pct, 1, "%")} (${r.worst_sigma}σ)</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : "";
+  }
+  const sc = rep.spy_sigma_chart || {};
+  if ($("ms-sigma-chip") && sc.years) $("ms-sigma-chip").textContent = `${sc.years} ปีข้อมูลจริง`;
+  const chSig = getOrCreateChart("chart-ms-sigma");
+  if (chSig && (sc.labels || []).length) {
+    chSig.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["เกิดจริง (SPY)", "ทำนายโดย Gaussian"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: sc.labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "เกิดจริง (SPY)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: sc.observed_actual },
+        { name: "ทำนายโดย Gaussian", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: sc.gaussian_expected },
+      ],
+    }, true);
+  }
+
+  const tc = rep.t_copula || [];
+  if ($("ms-copula-table")) {
+    $("ms-copula-table").innerHTML = tc.length ? `
+      <thead><tr><th>Pair</th><th class="num">ρ</th><th class="num">df (ν)</th><th class="num">t-Copula λ<sub>L</sub></th><th class="num">Empirical 5%</th><th>สรุปความเสี่ยงวิกฤต</th></tr></thead>
+      <tbody>${tc.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.pair)}</strong></td>
+          <td class="num">${fmtSigned(r.rho, 2)}</td>
+          <td class="num">${fmtNum(r.df_nu, 1)}</td>
+          <td class="num ${r.t_lam_l_pct >= 30 ? "text-rose" : (r.t_lam_l_pct >= 12 ? "text-amber" : "text-emerald")}"><strong>${fmtNum(r.t_lam_l_pct, 1, "%")}</strong></td>
+          <td class="num text-cyan">${fmtNum(r.emp_tail5_pct, 1, "%")}</td>
+          <td style="font-size:10.5px;">${_escHtml(r.verdict_th)}</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : "";
+  }
+  const chCop = getOrCreateChart("chart-ms-copula");
+  if (chCop && tc.length) {
+    chCop.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["t-Copula λL (%)", "Empirical Bottom 5% (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 42, right: 16, top: 28, bottom: 32 },
+      xAxis: { type: "category", data: tc.map((r) => r.pair), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 18 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "t-Copula λL (%)", type: "bar", itemStyle: { color: "#f59e0b", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.t_lam_l_pct) },
+        { name: "Empirical Bottom 5% (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.emp_tail5_pct) },
+      ],
+    }, true);
+  }
+}
+
+function renderMsStatTests(rep) {
+  const rows = rep.stat_tests || [];
+  if ($("ms-stat-table")) {
+    $("ms-stat-table").innerHTML = rows.length ? `
+      <thead><tr><th>Asset</th><th class="num">ADF Level t</th><th>Level</th><th class="num">ADF Return t</th><th>Return</th><th class="num">Ljung-Box Q (p)</th><th class="num">Jarque-Bera (p)</th><th class="num">ARCH-LM (p)</th><th>ข้อสรุปการใช้โมเดล</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.symbol)}</strong></td>
+          <td class="num">${fmtNum(r.adf_lvl_t, 2)}</td>
+          <td><span class="badge ${r.adf_lvl_nonstat ? "badge-rescue" : "badge-pass"}" style="font-size:9px;">${r.adf_lvl_nonstat ? "NON-STAT" : "STAT"}</span></td>
+          <td class="num text-emerald">${fmtNum(r.adf_ret_t, 1)}</td>
+          <td><span class="badge ${r.adf_ret_stat ? "badge-pass" : "badge-fail"}" style="font-size:9px;">${r.adf_ret_stat ? "STAT ✓" : "FAIL"}</span></td>
+          <td class="num ${r.lb_sig ? "text-cyan" : ""}">${fmtNum(r.lb_q, 1)} (${_escHtml(r.lb_p_txt)})</td>
+          <td class="num text-rose">${Number(r.jb_stat).toLocaleString()} (${_escHtml(r.jb_p_txt)})</td>
+          <td class="num text-amber">${fmtNum(r.arch_lm, 1)} (${_escHtml(r.arch_p_txt)})</td>
+          <td style="font-size:10.5px;">${_escHtml(r.verdict_th)}</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : "";
+  }
+}
+
+function renderMsBayesian(res) {
+  if (!res || res.error) return;
+  if ($("ms-bayes-badge")) $("ms-bayes-badge").textContent = res.verdict || "-";
+  const pCls = res.post_adj_pct >= 60 ? "text-emerald" : (res.post_adj_pct >= 30 ? "text-amber" : "text-rose");
+  if ($("ms-bayes-kpis")) {
+    $("ms-bayes-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Posterior รอบเดียว</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(res.single_post_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Adjusted (N=${res.n_trials})</div><div class="kpi-value ${pCls}" style="font-size:15px;">${fmtNum(res.post_adj_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">โอกาสหลอก (FDR)</div><div class="kpi-value text-rose" style="font-size:15px;">${fmtNum(res.fdr_pct, 1, "%")}</div></div>
+    `;
+  }
+  if ($("ms-bayes-note")) $("ms-bayes-note").textContent = res.summary_th || "";
+  const ch = getOrCreateChart("chart-ms-bayes");
+  if (ch && (res.trial_counts || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["โอกาสเก่งจริง (%)", "โอกาสหลอก FDR (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 14, top: 26, bottom: 24 },
+      xAxis: { type: "category", data: res.trial_counts.map((x) => `${x} รอบ`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "โอกาสเก่งจริง (%)", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2.2 }, itemStyle: { color: "#10b981" }, data: res.post_curve_pct },
+        { name: "โอกาสหลอก FDR (%)", type: "line", smooth: true, lineStyle: { color: "#f43f5e", width: 2.0, type: "dashed" }, itemStyle: { color: "#f43f5e" }, data: res.fdr_curve_pct },
+      ],
+    }, true);
+  }
+}
+
+function renderMsFeeDrag(res) {
+  if (!res || res.error) return;
+  if ($("ms-fee-badge")) $("ms-fee-badge").textContent = `${res.asset_label} • 0/0 vs ${res.mgmt_fee_pct}/${res.perf_fee_pct}`;
+  if ($("ms-fee-kpis")) {
+    $("ms-fee-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">ทำเอง (0/0)</div><div class="kpi-value text-emerald" style="font-size:15px;">$${Number(res.final_gross_usd).toLocaleString()}</div><div class="kpi-sub">${res.gross_mult}× (${fmtNum(res.gross_cagr_pct, 1, "%")}/yr)</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">หลังหัก HWM Fee</div><div class="kpi-value text-amber" style="font-size:15px;">$${Number(res.final_net_usd).toLocaleString()}</div><div class="kpi-sub">${res.net_mult}× (${fmtNum(res.net_cagr_pct, 1, "%")}/yr)</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">ค่าธรรมเนียมรวม</div><div class="kpi-value text-rose" style="font-size:15px;">$${Number(res.total_fees_usd).toLocaleString()}</div><div class="kpi-sub">กินกำไรไป ${fmtNum(res.manager_profit_share_pct, 1, "%")}</div></div>
+    `;
+  }
+  if ($("ms-fee-note")) $("ms-fee-note").textContent = res.summary_th || "";
+  const ch = getOrCreateChart("chart-ms-fee");
+  if (ch && (res.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["ทำเอง (0/0)", `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 52, right: 14, top: 26, bottom: 24 },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "ทำเอง (0/0)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: res.gross_nav },
+        { name: `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`, type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.0, type: "dashed" }, data: res.net_nav },
+      ],
+    }, true);
+  }
+}
+
+async function runMsBayesianLive() {
+  const btn = $("btn-ms-bayes-run");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  try {
+    const res = await apiFetch("/api/cockpit/medsoopa-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "bayesian",
+        prior_pct: Number($("ms-bayes-prior")?.value || 5),
+        power_pct: Number($("ms-bayes-power")?.value || 80),
+        alpha_pct: Number($("ms-bayes-alpha")?.value || 5),
+        n_trials: Number($("ms-bayes-trials")?.value || 50),
+      }),
+    });
+    renderMsBayesian(res);
+  } catch (err) {
+    showToast(`คำนวณ Bayesian ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "คำนวณ"; }
+  }
+}
+
+async function runMsFeeDragLive() {
+  const btn = $("btn-ms-fee-run");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  try {
+    const res = await apiFetch("/api/cockpit/medsoopa-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "fee_drag",
+        asset: $("ms-fee-asset")?.value || "SPY",
+        mgmt_fee_pct: Number($("ms-fee-mgmt")?.value ?? 2),
+        perf_fee_pct: Number($("ms-fee-perf")?.value ?? 20),
+        capital_usd: Number($("ms-fee-cap")?.value || 10000),
+      }),
+    });
+    renderMsFeeDrag(res);
+  } catch (err) {
+    showToast(`จำลองค่าธรรมเนียม HWM ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "จำลอง"; }
+  }
+}
+
+$("ms-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-mstab]");
+  if (!btn) return;
+  STATE.msSubTab = btn.dataset.mstab;
+  _syncMedsoopaSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+});
+$("btn-ms-bayes-run")?.addEventListener("click", runMsBayesianLive);
+$("btn-ms-fee-run")?.addEventListener("click", runMsFeeDragLive);
 
 // ===========================================================================
 // Quantpedia-Style Screener Controls & Empirical Anomaly Lab

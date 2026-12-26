@@ -94,6 +94,7 @@ _SNAPSHOT_ROUTES = {
     "/api/cockpit/intraday-funding": "intraday_funding.json",
     "/api/cockpit/survivorship-digest": "survivorship_digest.json",
     "/api/cockpit/ai-desk": "ai_trading_desk.json",
+    "/api/cockpit/medsoopa-lab": "medsoopa_lab.json",
     "/api/quantpedia/screener": "quantpedia_screener.json",
     "/api/quant-academy": "quant_academy.json",
     "/api/quant-vi/report": "quant_vi.json",
@@ -2210,6 +2211,39 @@ class handler(BaseHTTPRequestHandler):
                 t2_px=body.get("t2_px"),
                 n_paths=int(body.get("n_paths") or 1000),
             )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/medsoopa-calc":
+            mode = str(body.get("mode") or "bayesian").strip().lower()
+            if mode == "fee_drag":
+                ms = _load_snap("medsoopa_lab.json") or {}
+                fds = ms.get("fee_drag_series") or {}
+                asset = str(body.get("asset") or "SPY").upper()
+                if asset == "BTCUSD" and fds.get("btc_dates"):
+                    dates_arr = fds["btc_dates"]
+                    rets_arr = fds["btc_rets"]
+                else:
+                    dates_arr = fds.get("dates") or []
+                    m_map = fds.get("monthly_rets") or {}
+                    rets_arr = m_map.get(asset) or m_map.get("SPY") or []
+                    if asset not in m_map:
+                        asset = "SPY"
+                out = cockpit_pure.simulate_hwm_fee_drag_pure(
+                    dates=dates_arr,
+                    monthly_rets=rets_arr,
+                    asset_label=asset,
+                    mgmt_fee_pct=float(body.get("mgmt_fee_pct") if body.get("mgmt_fee_pct") is not None else 2.0),
+                    perf_fee_pct=float(body.get("perf_fee_pct") if body.get("perf_fee_pct") is not None else 20.0),
+                    capital_usd=float(body.get("capital_usd") or 10000.0),
+                )
+            else:
+                out = cockpit_pure.simulate_bayesian_overfit_pure(
+                    prior_pct=float(body.get("prior_pct") if body.get("prior_pct") is not None else 5.0),
+                    power_pct=float(body.get("power_pct") if body.get("power_pct") is not None else 80.0),
+                    alpha_pct=float(body.get("alpha_pct") if body.get("alpha_pct") is not None else 5.0),
+                    n_trials=int(body.get("n_trials") or 50),
+                )
             self._send_json(out)
             return
 

@@ -49,6 +49,7 @@ from metrics import classify_risk_profile, compute_period_metrics, downsample_se
 import all_weather
 import alpha_regen
 import ai_trading_desk
+import medsoopa_quant_lab
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -112,6 +113,7 @@ _FACTOR_LAB_CACHE: dict[str, Any] = {}
 _INTRADAY_CACHE: dict[str, Any] = {}
 _SURV_DIGEST_CACHE: dict[str, Any] = {}
 _AI_DESK_CACHE: dict[str, Any] = {}
+_MEDSOOPA_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -146,6 +148,7 @@ def _invalidate_report_caches() -> None:
     _INTRADAY_CACHE.clear()
     _SURV_DIGEST_CACHE.clear()
     _AI_DESK_CACHE.clear()
+    _MEDSOOPA_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1909,6 +1912,71 @@ class AiTradingDeskReplayHandler(BaseAPIHandler):
                 t1_px=body.get("t1_px"),
                 t2_px=body.get("t2_px"),
                 n_paths=int(body.get("n_paths") or 1000),
+            )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_medsoopa_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _MEDSOOPA_CACHE:
+        return _MEDSOOPA_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("medsoopa_lab.json")
+        if snap and snap.get("har_hawkes"):
+            _MEDSOOPA_CACHE["default"] = snap
+            return snap
+        disk = medsoopa_quant_lab.load_cached_medsoopa_lab()
+        if disk is not None:
+            _MEDSOOPA_CACHE["default"] = disk
+            return disk
+    rep = medsoopa_quant_lab.build_medsoopa_lab_snapshot(prices=get_prices())
+    _MEDSOOPA_CACHE["default"] = rep
+    return rep
+
+
+class MedSoopaLabHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_medsoopa_sync(force=force)))
+
+
+class MedSoopaCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            mode = str(body.get("mode") or "bayesian").strip().lower()
+            if mode == "fee_drag":
+                ms = _ensure_medsoopa_sync(force=False)
+                fds = ms.get("fee_drag_series") or {}
+                asset = str(body.get("asset") or "SPY").upper()
+                if asset == "BTCUSD" and fds.get("btc_dates"):
+                    dates_arr = fds["btc_dates"]
+                    rets_arr = fds["btc_rets"]
+                else:
+                    dates_arr = fds.get("dates") or []
+                    m_map = fds.get("monthly_rets") or {}
+                    rets_arr = m_map.get(asset) or m_map.get("SPY") or []
+                    if asset not in m_map:
+                        asset = "SPY"
+                return cockpit_pure.simulate_hwm_fee_drag_pure(
+                    dates=dates_arr,
+                    monthly_rets=rets_arr,
+                    asset_label=asset,
+                    mgmt_fee_pct=float(body.get("mgmt_fee_pct") if body.get("mgmt_fee_pct") is not None else 2.0),
+                    perf_fee_pct=float(body.get("perf_fee_pct") if body.get("perf_fee_pct") is not None else 20.0),
+                    capital_usd=float(body.get("capital_usd") or 10000.0),
+                )
+            return cockpit_pure.simulate_bayesian_overfit_pure(
+                prior_pct=float(body.get("prior_pct") if body.get("prior_pct") is not None else 5.0),
+                power_pct=float(body.get("power_pct") if body.get("power_pct") is not None else 80.0),
+                alpha_pct=float(body.get("alpha_pct") if body.get("alpha_pct") is not None else 5.0),
+                n_trials=int(body.get("n_trials") or 50),
             )
 
         try:
@@ -3937,6 +4005,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/ai-desk", AiTradingDeskHandler),
             (r"/api/cockpit/ai-desk/options", AiTradingDeskOptionsHandler),
             (r"/api/cockpit/ai-desk/replay", AiTradingDeskReplayHandler),
+            (r"/api/cockpit/medsoopa-lab", MedSoopaLabHandler),
+            (r"/api/cockpit/medsoopa-calc", MedSoopaCalcHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

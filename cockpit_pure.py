@@ -4714,3 +4714,191 @@ def fetch_deribit_options_surface_pure(
 
     return out
 
+
+# ==============================================================================
+# MedSoopa Quant Research Lab Calculators (Pure Python Stdlib)
+# ==============================================================================
+def simulate_bayesian_overfit_pure(
+    prior_pct: float = 5.0,
+    power_pct: float = 80.0,
+    alpha_pct: float = 5.0,
+    n_trials: int = 50,
+) -> dict[str, Any]:
+    """Bayesian Backtest Overfitting Filter & Multiple-Testing FDR (pure stdlib)."""
+    p_h = max(0.001, min(0.95, float(prior_pct) / 100.0))
+    pwr = max(0.05, min(0.999, float(power_pct) / 100.0))
+    alp = max(0.0005, min(0.50, float(alpha_pct) / 100.0))
+    m_trials = max(1, min(5000, int(n_trials or 1)))
+
+    # Single-trial Bayes posterior P(H | D)
+    single_denom = p_h * pwr + (1.0 - p_h) * alp
+    single_post_pct = round((p_h * pwr / max(single_denom, 1e-12)) * 100.0, 2)
+
+    def _adj_post(m: int) -> float:
+        fw_fp = 1.0 - ((1.0 - alp) ** m)
+        num = p_h * pwr
+        den = num + (1.0 - p_h) * fw_fp
+        return round((num / max(den, 1e-12)) * 100.0, 2)
+
+    fw_fp_pct = round((1.0 - ((1.0 - alp) ** m_trials)) * 100.0, 2)
+    exp_fp = round(m_trials * (1.0 - p_h) * alp, 2)
+    exp_tp = round(max(1.0, m_trials * p_h) * pwr, 2)
+    post_adj_pct = _adj_post(m_trials)
+    fdr_pct = round(100.0 - post_adj_pct, 2)
+
+    trial_counts = [1, 2, 5, 10, 20, 50, 100, 250, 500, 1000]
+    post_curve_pct = [_adj_post(m) for m in trial_counts]
+    fdr_curve_pct = [round(100.0 - v, 2) for v in post_curve_pct]
+
+    if post_adj_pct >= 60.0:
+        verdict = "GENUINE_SIGNAL"
+        v_th = "สัญญาณมีน้ำหนักจริงสูง (รอดการทดสอบซ้ำได้)"
+    elif post_adj_pct >= 30.0:
+        verdict = "CAUTION_MULTIPLE_TESTING"
+        v_th = "ความเสี่ยงปานกลาง — ต้องยืนยันด้วย OOS / Walk-Forward"
+    else:
+        verdict = "DATA_MINING_TRAP"
+        v_th = "กับดัก Data Mining! โอกาสสูงมากที่กลยุทธ์ชนะเพราะดวงจากการสุ่มรันเยอะ"
+
+    summary_th = (
+        f"รันทดลอง {m_trials} ครั้ง (Prior Edge {p_h*100:.1f}%, α={alp*100:.1f}%, Power={pwr*100:.0f}%): "
+        f"Posterior รอบเดียว {single_post_pct:.1f}% แต่เมื่อเลือกตัวชนะจาก {m_trials} รอบ โอกาสเก่งจริงลดเหลือ "
+        f"{post_adj_pct:.1f}% (โอกาสหลอก FDR {fdr_pct:.1f}% | FWER {fw_fp_pct:.1f}%) → {v_th}"
+    )
+
+    return {
+        "prior_pct": round(p_h * 100.0, 2),
+        "power_pct": round(pwr * 100.0, 2),
+        "alpha_pct": round(alp * 100.0, 2),
+        "n_trials": m_trials,
+        "single_post_pct": single_post_pct,
+        "post_adj_pct": post_adj_pct,
+        "fdr_pct": fdr_pct,
+        "fwer_pct": fw_fp_pct,
+        "exp_fp": exp_fp,
+        "exp_tp": exp_tp,
+        "trial_counts": trial_counts,
+        "post_curve_pct": post_curve_pct,
+        "fdr_curve_pct": fdr_curve_pct,
+        "verdict": verdict,
+        "summary_th": summary_th,
+    }
+
+
+def simulate_hwm_fee_drag_pure(
+    dates: list[str],
+    monthly_rets: list[float],
+    asset_label: str = "SPY",
+    mgmt_fee_pct: float = 2.0,
+    perf_fee_pct: float = 20.0,
+    capital_usd: float = 10000.0,
+) -> dict[str, Any]:
+    """Simulate Hedge Fund 2-and-20 High-Water Mark fee drag vs 0/0 self-run (pure stdlib)."""
+    n = min(len(dates or []), len(monthly_rets or []))
+    if n < 2:
+        return {"error": "insufficient_return_series"}
+
+    cap = max(100.0, float(capital_usd or 10000.0))
+    m_fee = max(0.0, min(10.0, float(mgmt_fee_pct if mgmt_fee_pct is not None else 2.0))) / 100.0
+    p_fee = max(0.0, min(50.0, float(perf_fee_pct if perf_fee_pct is not None else 20.0))) / 100.0
+    m_monthly = m_fee / 12.0
+
+    gross_nav = cap
+    net_nav = cap
+    hwm = cap
+    gross_pk = cap
+    net_pk = cap
+    gross_mdd = 0.0
+    net_mdd = 0.0
+    total_mgmt = 0.0
+    total_perf = 0.0
+
+    out_dates: list[str] = [str(dates[0])]
+    out_gross: list[float] = [round(cap, 2)]
+    out_net: list[float] = [round(cap, 2)]
+
+    for i in range(n):
+        r = float(monthly_rets[i] or 0.0)
+        d_str = str(dates[i])
+        yr = d_str[:4]
+        next_yr = str(dates[i + 1])[:4] if (i + 1 < n) else ""
+        is_yr_end = (yr != next_yr) or (i == n - 1)
+
+        gross_nav *= (1.0 + r)
+        if gross_nav > gross_pk:
+            gross_pk = gross_nav
+        g_dd = (gross_nav / gross_pk - 1.0) * 100.0
+        if g_dd < gross_mdd:
+            gross_mdd = g_dd
+
+        # Net: apply market return, deduct monthly management fee
+        net_nav *= (1.0 + r)
+        mf_amt = net_nav * m_monthly
+        net_nav = max(0.01, net_nav - mf_amt)
+        total_mgmt += mf_amt
+
+        # Year-end crystallization of performance fee above High-Water Mark
+        if is_yr_end and net_nav > hwm:
+            profit_above = net_nav - hwm
+            pf_amt = profit_above * p_fee
+            net_nav = max(0.01, net_nav - pf_amt)
+            total_perf += pf_amt
+            hwm = max(hwm, net_nav)
+
+        if net_nav > net_pk:
+            net_pk = net_nav
+        n_dd = (net_nav / net_pk - 1.0) * 100.0
+        if n_dd < net_mdd:
+            net_mdd = n_dd
+
+        out_dates.append(d_str)
+        out_gross.append(round(gross_nav, 2))
+        out_net.append(round(net_nav, 2))
+
+    # Downsample gracefully if > 160 points keeping endpoints
+    if len(out_dates) > 160:
+        idxs = sorted({round(k * (len(out_dates) - 1) / 159.0) for k in range(160)})
+        out_dates = [out_dates[k] for k in idxs]
+        out_gross = [out_gross[k] for k in idxs]
+        out_net = [out_net[k] for k in idxs]
+
+    yrs = max(n / 12.0, 0.25)
+    gross_mult = gross_nav / cap
+    net_mult = net_nav / cap
+    gross_cagr = (gross_mult ** (1.0 / yrs) - 1.0) * 100.0
+    net_cagr = (net_mult ** (1.0 / yrs) - 1.0) * 100.0
+    total_fees_usd = max(0.0, gross_nav - net_nav)
+    gross_profit = max(gross_nav - cap, 1e-6)
+    mgr_share_pct = min(100.0, max(0.0, (total_fees_usd / gross_profit) * 100.0)) if gross_nav > cap else 0.0
+
+    summary_th = (
+        f"{asset_label} ({dates[0][:4]}–{dates[n-1][:4]}, ทุน ${cap:,.0f}): "
+        f"ทำเอง 0/0 โตเป็น ${gross_nav:,.0f} ({gross_mult:.2f}×, CAGR {gross_cagr:.1f}%) "
+        f"vs กองทุน {m_fee*100:.1f}%/{p_fee*100:.0f}% HWM เหลือ ${net_nav:,.0f} ({net_mult:.2f}×, CAGR {net_cagr:.1f}%) — "
+        f"ค่าธรรมเนียมรวมโอกาสเสียไป ${total_fees_usd:,.0f} (กินกำไรไป {mgr_share_pct:.1f}%!)"
+    )
+
+    return {
+        "asset_label": str(asset_label),
+        "mgmt_fee_pct": round(m_fee * 100.0, 2),
+        "perf_fee_pct": round(p_fee * 100.0, 2),
+        "capital_usd": round(cap, 2),
+        "years": round(yrs, 1),
+        "final_gross_usd": round(gross_nav, 2),
+        "final_net_usd": round(net_nav, 2),
+        "gross_mult": round(gross_mult, 2),
+        "net_mult": round(net_mult, 2),
+        "gross_cagr_pct": round(gross_cagr, 2),
+        "net_cagr_pct": round(net_cagr, 2),
+        "total_fees_usd": round(total_fees_usd, 2),
+        "direct_mgmt_usd": round(total_mgmt, 2),
+        "direct_perf_usd": round(total_perf, 2),
+        "manager_profit_share_pct": round(mgr_share_pct, 1),
+        "gross_mdd_pct": round(gross_mdd, 2),
+        "net_mdd_pct": round(net_mdd, 2),
+        "dates": out_dates,
+        "gross_nav": out_gross,
+        "net_nav": out_net,
+        "summary_th": summary_th,
+    }
+

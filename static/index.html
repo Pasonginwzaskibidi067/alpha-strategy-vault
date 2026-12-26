@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">12 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">13 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
@@ -3333,6 +3333,7 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-intraday-panel">⚡ 10. Intraday 1H &amp; Crypto Funding</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">🛡️ 11. Survivorship Stress &amp; Digest</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-aidesk-panel">🤖 12. AI Trading Desk</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-medsoopa-panel">🧬 13. MedSoopa Quant Lab</button>
           </div>
         </div>
 
@@ -4066,6 +4067,160 @@
                 <div style="font-size:11px;color:var(--text-muted);margin-top:8px;text-align:center;">
                   ลากเมาส์เพื่อหมุนมุมมอง 3D ได้อิสระ • สีฟ้า/ม่วง = IV ต่ำ, สีเหลือง/ชมพู = IV สูง • เส้นขาวเรืองแสง = ATM (K/S = 1.00)
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 13: MedSoopa Quant Research Lab (TikTok @med.soopa) -->
+        <div class="panel-card cockpit-card" id="cockpit-medsoopa-panel" style="margin-top:18px;border-color:rgba(14,165,233,0.45);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:6px;">
+                <span class="badge" style="background:rgba(14,165,233,0.2);color:#7dd3fc;border:1px solid rgba(14,165,233,0.4);">SYSTEM 13 • @MED.SOOPA QUANT RESEARCH LAB</span>
+                <span class="badge badge-pass" id="ms-status-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🧬 MedSoopa Quant Research Lab — HAR-RV, Hawkes Crash Clustering, Hill α, Student-t Copula &amp; Bayesian Overfit</h3>
+              <p class="panel-sub">คัดเฉพาะ <strong>5 โมเดลสถาบันที่ AlphaVault ยังไม่มี</strong> จากองค์ความรู้ <a href="https://www.tiktok.com/@med.soopa" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">@med.soopa</a> (ข้ามควอนตัมคอมพิวติ้ง NISQ และโมเดลซ้ำใน Systems 7–12): <strong>(1) Log-HAR-RV + Hawkes Branching Ratio + ZEROLINE<sub>σ.1</sub></strong>, <strong>(2) Causal HAR+Hawkes Allocator Proof</strong>, <strong>(3) Hill α &amp; 3σ–6σ + Student-t Copula λ<sub>L</sub></strong>, <strong>(4) 4 Pre-Backtest Stat Tests</strong> และ <strong>(5) Bayesian Overfit &amp; 2-and-20 HWM Fee Sim</strong></p>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="ms-kpis" style="margin-bottom:12px;"></div>
+
+          <div class="inline-actions" id="ms-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <button type="button" class="topic-chip active" data-mstab="har">⚡ HAR-RV, Hawkes &amp; Causal Proof</button>
+            <button type="button" class="topic-chip" data-mstab="tails">🌪️ Hill α, Fat Tails &amp; t-Copula</button>
+            <button type="button" class="topic-chip" data-mstab="tests">🧪 4 Statistical Tests</button>
+            <button type="button" class="topic-chip" data-mstab="calc">🧮 Bayesian &amp; 2-and-20 Sim</button>
+          </div>
+
+          <!-- Sub-Tab 1: HAR-RV, Hawkes Crash Clustering & Causal Allocator Proof -->
+          <div id="ms-pane-har">
+            <div class="table-wrap" style="max-height:280px;overflow:auto;margin-bottom:14px;">
+              <table class="data-table compact" id="ms-har-table"></table>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📈 SPY: Actual 5d Vol vs Log-HAR-RV &amp; Hawkes Excitation (λ/μ)</h4>
+                  <span class="gate-summary-chip" id="ms-har-chip">180d</span>
+                </div>
+                <div id="chart-ms-har" class="echarts-box" style="height:260px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🛡️ Causal Proof: HAR-RV + Hawkes (1.0x) vs Naive VT12% vs SPY B&amp;H</h4>
+                  <span class="gate-summary-chip" id="ms-proof-chip">T+1 • 10 bps</span>
+                </div>
+                <div id="chart-ms-proof" class="echarts-box" style="height:260px;"></div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact" id="ms-proof-table"></table>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: Hill Tail Index, 3σ-6σ Reality Check & Student-t Copula -->
+          <div id="ms-pane-tails" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🏔️ Hill Tail Index (α) &amp; Empirical 3σ–6σ Breaches (8 สินทรัพย์)</h4>
+                  <span class="gate-summary-chip">α &lt; 4 = Infinite Kurtosis</span>
+                </div>
+                <div class="table-wrap" style="max-height:280px;overflow:auto;">
+                  <table class="data-table compact" id="ms-hill-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📊 SPY: จำนวนวันสุดโต่งจริง vs ทำนายโดยโค้งระฆังคว่ำ (Gaussian)</h4>
+                  <span class="gate-summary-chip" id="ms-sigma-chip">18.9 ปี</span>
+                </div>
+                <div id="chart-ms-sigma" class="echarts-box" style="height:280px;"></div>
+              </div>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🕸️ Student-t Copula Lower Tail Dependence (λ<sub>L</sub>) vs Gaussian (0%)</h4>
+                  <span class="gate-summary-chip">วิกฤตล้มพร้อมกัน</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="ms-copula-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📉 เทียบโอกาสล้มพร้อมกัน: t-Copula λ<sub>L</sub> vs Empirical Tail 5%</h4>
+                  <span class="gate-summary-chip">Gaussian = 0.0%</span>
+                </div>
+                <div id="chart-ms-copula" class="echarts-box" style="height:255px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: 4 Pre-Backtest Statistical Hypothesis Tests -->
+          <div id="ms-pane-tests" class="hidden">
+            <div class="regen-rec-banner" id="ms-stat-guide" style="margin-bottom:12px;">
+              <strong>🧪 กฎเช็ก 4 การทดสอบก่อนเชื่อ Backtest (@med.soopa Post #18):</strong>
+              ① <strong>ADF (Level vs Return)</strong> — ราคาไม่นิ่งแต่ผลตอบแทนต้องนิ่ง (p &lt; 0.05) มิฉะนั้นจะเกิด Spurious Regression •
+              ② <strong>Ljung-Box(10)</strong> — ตรวจจับ Autocorrelation (Momentum/Mean-Reversion) •
+              ③ <strong>Jarque-Bera</strong> — พิสูจน์ว่าไม่เป็น Normal (ต้องใช้ CVaR/ES ไม่ใช่แค่ Gaussian VaR) •
+              ④ <strong>Engle ARCH-LM(5)</strong> — พิสูจน์ Volatility Clustering (ต้องใช้ Vol-Scaling / HAR / GARCH)
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact" id="ms-stat-table"></table>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Live Pure-Python Calculators (Bayesian Overfit + 2-and-20 HWM Fee Drag) -->
+          <div id="ms-pane-calc" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:8px;">
+                  <h4>🎲 Bayesian Backtest Overfit Filter (Bayes’ Theorem)</h4>
+                  <span class="gate-summary-chip" id="ms-bayes-badge">-</span>
+                </div>
+                <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:10px;">
+                  <label class="field-box"><span>Prior Edge (%)</span><input type="number" id="ms-bayes-prior" value="5" min="0.5" max="90" step="0.5" /></label>
+                  <label class="field-box"><span>Power (%)</span><input type="number" id="ms-bayes-power" value="80" min="10" max="99" step="1" /></label>
+                  <label class="field-box"><span>α (p-val %)</span><input type="number" id="ms-bayes-alpha" value="5" min="0.1" max="20" step="0.5" /></label>
+                  <label class="field-box"><span>จำนวนรอบที่ลอง</span><input type="number" id="ms-bayes-trials" value="50" min="1" max="5000" step="10" /></label>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-ms-bayes-run" style="width:100%;">คำนวณ</button>
+                  </div>
+                </div>
+                <div class="kpi-grid" id="ms-bayes-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
+                <div id="ms-bayes-note" class="regen-rec-banner" style="font-size:11.5px;margin-bottom:8px;">-</div>
+                <div id="chart-ms-bayes" class="echarts-box" style="height:230px;"></div>
+              </div>
+
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:8px;">
+                  <h4>💸 Hedge Fund 2-and-20 High-Water Mark Fee Drag</h4>
+                  <span class="gate-summary-chip" id="ms-fee-badge">0/0 vs HWM</span>
+                </div>
+                <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:10px;">
+                  <label class="field-box"><span>สินทรัพย์ / กลยุทธ์</span>
+                    <select id="ms-fee-asset" class="select-input">
+                      <option value="SPY">SPY (US500)</option>
+                      <option value="QQQ">QQQ (Nasdaq)</option>
+                      <option value="HAR_HAWKES">HAR-RV + Hawkes (1.0x)</option>
+                      <option value="GLD">GLD (Gold)</option>
+                      <option value="BTCUSD">BTCUSD</option>
+                    </select>
+                  </label>
+                  <label class="field-box"><span>Mgmt Fee (%/yr)</span><input type="number" id="ms-fee-mgmt" value="2.0" min="0" max="10" step="0.25" /></label>
+                  <label class="field-box"><span>Perf Fee (%)</span><input type="number" id="ms-fee-perf" value="20" min="0" max="50" step="1" /></label>
+                  <label class="field-box"><span>เงินทุน ($)</span><input type="number" id="ms-fee-cap" value="10000" min="100" step="1000" /></label>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-ms-fee-run" style="width:100%;">จำลอง</button>
+                  </div>
+                </div>
+                <div class="kpi-grid" id="ms-fee-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
+                <div id="ms-fee-note" class="regen-rec-banner" style="font-size:11.5px;margin-bottom:8px;">-</div>
+                <div id="chart-ms-fee" class="echarts-box" style="height:230px;"></div>
               </div>
             </div>
           </div>
