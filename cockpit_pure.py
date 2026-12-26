@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 import math
+import random
 import re
 from typing import Any, Optional
 import urllib.parse
@@ -1585,4 +1586,754 @@ def simulate_cppi_pure(
         "floor_nav": [floor_nav[i] for i in idx_keep],
         "risky_w_pct": [risky_ws[i] for i in idx_keep],
         "summary_th": summary_th,
+    }
+
+
+# ------------------------------------------------------------------------------
+# 5-System Quant Expansion Pure-Stdlib Solvers (Zero Heavy Dependencies)
+# ------------------------------------------------------------------------------
+_JOURNAL_TAG_META: dict[str, str] = {
+    "follow_signal": "✅ Follow Signal",
+    "dca_plan": "📅 DCA Plan",
+    "fomo": "🔥 FOMO",
+    "panic_cut": "😱 Panic Cut",
+    "late_fill": "⏰ Late Fill",
+    "manual_override": "🎛️ Manual Override",
+}
+
+
+def compute_portfolio_attribution_pure(
+    trades: list[dict[str, Any]],
+    holdings: list[dict[str, Any]],
+    model_label: str,
+    model_monthly_dates: list[str],
+    model_monthly_rets: list[float],
+    latest_prices: Optional[dict[str, float]] = None,
+    fx_usdthb: float = 34.5,
+) -> dict[str, Any]:
+    """Real-vs-Model Performance Attribution, Slippage bps & Behavioral Trade Journal."""
+    fx = max(1.0, float(fx_usdthb or 34.5))
+    px_map = {str(k).upper(): float(v) for k, v in (latest_prices or {}).items() if float(v or 0) > 0}
+
+    # Aggregate real portfolio cost & net P&L from holdings/trades
+    tot_cost = 0.0
+    tot_unr = 0.0
+    tot_realized = 0.0
+    for h in (holdings or []):
+        tot_cost += max(0.0, float(h.get("cost_usd") or 0.0))
+        tot_unr += float(h.get("net_unrealized_usd") or 0.0)
+    if tot_cost <= 0.0 and trades:
+        for t in trades:
+            if str(t.get("action") or "").upper() in ("BUY", "SHORT"):
+                tot_cost += max(0.0, float(t.get("amount_usd") or 0.0))
+    for t in (trades or []):
+        rl = t.get("realized_pnl_usd")
+        if rl is not None:
+            tot_realized += float(rl)
+    tot_net_pnl = tot_unr + tot_realized
+    real_ret_pct = (tot_net_pnl / tot_cost * 100.0) if tot_cost > 1e-6 else 0.0
+
+    # Match model compounded return over the earliest trade month -> latest model month
+    earliest_ym = ""
+    if trades:
+        valid_ds = sorted(str(t.get("trade_date") or "")[:7] for t in trades if str(t.get("trade_date") or "")[:7])
+        if valid_ds:
+            earliest_ym = valid_ds[0]
+    model_cum = 1.0
+    matched_months = 0
+    for d_str, r_m in zip(model_monthly_dates or [], model_monthly_rets or []):
+        ym = str(d_str)[:7]
+        if earliest_ym and ym < earliest_ym:
+            continue
+        model_cum *= (1.0 + float(r_m))
+        matched_months += 1
+    if matched_months == 0 and model_monthly_rets:
+        tail = model_monthly_rets[-min(12, len(model_monthly_rets)):]
+        for r_m in tail:
+            model_cum *= (1.0 + float(r_m))
+            matched_months += 1
+    model_ret_pct = (model_cum - 1.0) * 100.0
+    behavioral_alpha_pct = real_ret_pct - model_ret_pct
+
+    # Behavioral Tag & Slippage Analysis
+    tag_buckets: dict[str, dict[str, Any]] = {
+        k: {"tag": k, "label": v, "count": 0, "wins": 0, "scored": 0, "pnl_usd": 0.0, "slip_bps_list": []}
+        for k, v in _JOURNAL_TAG_META.items()
+    }
+    slip_bps_all: list[float] = []
+    slip_cost_usd = 0.0
+    disc_good = 0
+    disc_bad = 0
+
+    for t in (trades or []):
+        act = str(t.get("action") or "BUY").upper()
+        if act == "SPLIT":
+            continue
+        tk = str(t.get("ticker") or "").upper()
+        raw_tag = str(t.get("journal_tag") or "follow_signal").strip().lower()
+        tag = raw_tag if raw_tag in tag_buckets else "follow_signal"
+        b = tag_buckets[tag]
+        b["count"] += 1
+        if tag in ("follow_signal", "dca_plan"):
+            disc_good += 1
+        elif tag in ("fomo", "panic_cut"):
+            disc_bad += 1
+
+        px = float(t.get("price") or 0.0)
+        qty = float(t.get("qty") or 0.0)
+        fee = float(t.get("fee_usd") or 0.0)
+        sig_px = float(t.get("signal_px") or 0.0)
+        if sig_px > 0.0 and px > 0.0:
+            raw_slip = ((px - sig_px) / sig_px) * 10000.0
+            if act in ("SELL", "SHORT"):
+                raw_slip = -raw_slip
+            b["slip_bps_list"].append(raw_slip)
+            slip_bps_all.append(raw_slip)
+            slip_cost_usd += (raw_slip / 10000.0) * max(0.0, px * qty)
+
+        # Attribute closed realized P&L, or open mark-to-market return proxy
+        rl = t.get("realized_pnl_usd")
+        if rl is not None:
+            p_val = float(rl)
+            b["pnl_usd"] += p_val
+            b["scored"] += 1
+            if p_val > 0.0:
+                b["wins"] += 1
+        elif act in ("BUY", "SHORT") and px > 0.0 and qty > 0.0 and tk in px_map:
+            cur_p = px_map[tk]
+            p_val = ((cur_p - px) * qty if act == "BUY" else (px - cur_p) * qty) - fee
+            b["pnl_usd"] += p_val
+            b["scored"] += 1
+            if p_val > 0.0:
+                b["wins"] += 1
+
+    total_scored_trades = sum(b["count"] for b in tag_buckets.values())
+    if total_scored_trades > 0:
+        disc_raw = (disc_good / total_scored_trades) * 100.0 - (disc_bad / total_scored_trades) * 20.0
+        discipline_score = max(0.0, min(100.0, disc_raw))
+    else:
+        discipline_score = 100.0
+
+    avg_slip_bps = (sum(slip_bps_all) / len(slip_bps_all)) if slip_bps_all else 0.0
+    tag_rows: list[dict[str, Any]] = []
+    for k, b in tag_buckets.items():
+        if b["count"] == 0:
+            continue
+        wr = (b["wins"] / b["scored"] * 100.0) if b["scored"] > 0 else 0.0
+        avg_sb = (sum(b["slip_bps_list"]) / len(b["slip_bps_list"])) if b["slip_bps_list"] else 0.0
+        tag_rows.append(
+            {
+                "tag": k,
+                "label": b["label"],
+                "count": b["count"],
+                "win_rate_pct": round(wr, 1),
+                "pnl_usd": round(b["pnl_usd"], 2),
+                "pnl_thb": round(b["pnl_usd"] * fx, 0),
+                "avg_slip_bps": round(avg_sb, 1),
+            }
+        )
+    tag_rows.sort(key=lambda r: -r["count"])
+
+    # Holding excursion summary (best / worst open positions)
+    sorted_h = sorted(holdings or [], key=lambda h: float(h.get("net_pct") or 0.0), reverse=True)
+    best_h = [{"ticker": str(h.get("ticker")), "net_pct": round(float(h.get("net_pct") or 0.0), 2), "pnl_usd": round(float(h.get("net_unrealized_usd") or 0.0), 2)} for h in sorted_h[:3]]
+    worst_h = [{"ticker": str(h.get("ticker")), "net_pct": round(float(h.get("net_pct") or 0.0), 2), "pnl_usd": round(float(h.get("net_unrealized_usd") or 0.0), 2)} for h in sorted_h[-3:]][::-1]
+
+    if total_scored_trades == 0:
+        diag_th = "ยังไม่มีรายการเทรดในพอร์ต — เพิ่มรายการจริงหรือกด '✨ โหลดตัวอย่าง' เพื่อวิเคราะห์ Real-vs-Model Attribution และจับอารมณ์เทรด"
+    elif behavioral_alpha_pct >= 0.5:
+        diag_th = f"✅ พอร์ตจริงทำผลงานชนะโมเดล {model_label} อยู่ {behavioral_alpha_pct:+.2f}% (ช่วง {matched_months} เดือน) | คะแนนวินัย {discipline_score:.0f}/100"
+    elif behavioral_alpha_pct <= -2.0 and disc_bad > 0:
+        diag_th = f"⚠️ พอร์ตจริงตามหลังโมเดล {model_label} อยู่ {behavioral_alpha_pct:+.2f}% โดยพบไม้ FOMO/Panic {disc_bad} รายการ — แนะนำยึดสัญญาณ Rebalance ต้นเดือน"
+    else:
+        diag_th = f"📊 พอร์ตจริงใกล้เคียงโมเดล {model_label} ({real_ret_pct:+.2f}% vs {model_ret_pct:+.2f}%, ส่วนต่าง {behavioral_alpha_pct:+.2f}%) | Slippage เฉลี่ย {avg_slip_bps:+.1f} bps"
+
+    return {
+        "model_label": model_label,
+        "matched_months": matched_months,
+        "earliest_month": earliest_ym or "-",
+        "total_trades": total_scored_trades,
+        "total_cost_usd": round(tot_cost, 2),
+        "total_net_pnl_usd": round(tot_net_pnl, 2),
+        "real_return_pct": round(real_ret_pct, 2),
+        "model_return_pct": round(model_ret_pct, 2),
+        "behavioral_alpha_pct": round(behavioral_alpha_pct, 2),
+        "discipline_score": round(discipline_score, 1),
+        "slippage_sample_count": len(slip_bps_all),
+        "avg_slippage_bps": round(avg_slip_bps, 1),
+        "est_slippage_cost_usd": round(slip_cost_usd, 2),
+        "tag_breakdown": tag_rows,
+        "best_holdings": best_h,
+        "worst_holdings": worst_h,
+        "diagnosis_th": diag_th,
+    }
+
+
+def simulate_strategy_blender_pure(
+    strategy_ids: list[str],
+    weights_pct: list[float],
+    monthly_dates: list[str],
+    strat_monthly_rets: dict[str, list[float]],
+    spy_rets: list[float],
+    shy_rets: list[float],
+    latest_holdings: dict[str, dict[str, float]],
+    strat_meta: dict[str, dict[str, Any]],
+    rebal_fee_bps: float = 10.0,
+) -> dict[str, Any]:
+    """Blend 2-5 strategies with deduplicated ticker holdings & crisis stats (pure stdlib)."""
+    pairs = []
+    for sid, wt in zip(strategy_ids or [], weights_pct or []):
+        s = str(sid or "").strip()
+        w = max(0.0, float(wt or 0.0))
+        if s and w > 0.0 and s in strat_monthly_rets:
+            pairs.append((s, w))
+    pairs = pairs[:5]
+    if len(pairs) < 2:
+        # Fallback cleanly to single or error note
+        if not pairs:
+            return {"error": "select_at_least_2_strategies"}
+    w_tot = sum(w for _, w in pairs) or 1.0
+    norm_pairs = [(s, w / w_tot) for s, w in pairs]
+    n = len(monthly_dates or [])
+    if n < 12:
+        return {"error": "insufficient_monthly_data"}
+
+    fee_drag_m = max(0.0, float(rebal_fee_bps or 0.0)) / 10000.0 * 0.06  # ~6% avg monthly drift rebal
+    blend_r: list[float] = []
+    b_nav = 100.0
+    s_nav = 100.0
+    b_pk = 100.0
+    b_nav_s: list[float] = []
+    s_nav_s: list[float] = []
+    b_dd_s: list[float] = []
+
+    for i in range(n):
+        r_m = sum(w * float(strat_monthly_rets[s][i]) for s, w in norm_pairs if i < len(strat_monthly_rets[s]))
+        r_m -= fee_drag_m
+        r_spy = float(spy_rets[i]) if i < len(spy_rets) else 0.0
+        blend_r.append(r_m)
+        b_nav *= (1.0 + r_m)
+        s_nav *= (1.0 + r_spy)
+        if b_nav > b_pk:
+            b_pk = b_nav
+        b_nav_s.append(round(b_nav, 2))
+        s_nav_s.append(round(s_nav, 2))
+        b_dd_s.append(round((b_nav / b_pk - 1.0) * 100.0, 2))
+
+    def _mstats(rs: list[float], navs: list[float]) -> dict[str, float]:
+        k = len(rs)
+        yrs = max(k / 12.0, 0.25)
+        cagr = ((navs[-1] / 100.0) ** (1.0 / yrs) - 1.0) * 100.0
+        mu = sum(rs) / k
+        sd = math.sqrt(sum((x - mu) ** 2 for x in rs) / max(k - 1, 1))
+        vol = sd * math.sqrt(12.0) * 100.0
+        rf_list = [float(shy_rets[i]) if i < len(shy_rets) else 0.002 for i in range(k)]
+        exc = [rs[i] - rf_list[i] for i in range(k)]
+        mu_e = sum(exc) / k
+        sd_e = math.sqrt(sum((x - mu_e) ** 2 for x in exc) / max(k - 1, 1))
+        sr = (mu_e / sd_e) * math.sqrt(12.0) if sd_e > 1e-9 else 0.0
+        down = [min(0.0, x) for x in exc]
+        dd_sd = math.sqrt(sum(x * x for x in down) / k)
+        sortino = (mu_e / dd_sd) * math.sqrt(12.0) if dd_sd > 1e-9 else 0.0
+        pk = 100.0
+        mdd = 0.0
+        for v in navs:
+            if v > pk:
+                pk = v
+            dd = (v / pk - 1.0) * 100.0
+            if dd < mdd:
+                mdd = dd
+        calmar = cagr / abs(mdd) if abs(mdd) > 0.1 else 0.0
+        return {
+            "cagr_pct": round(cagr, 2),
+            "vol_pct": round(vol, 2),
+            "sharpe": round(sr, 2),
+            "sortino": round(sortino, 2),
+            "max_dd_pct": round(mdd, 2),
+            "calmar": round(calmar, 2),
+        }
+
+    st_b = _mstats(blend_r, b_nav_s)
+    st_s = _mstats([float(spy_rets[i]) if i < len(spy_rets) else 0.0 for i in range(n)], s_nav_s)
+
+    def _window_ret(prefix_list: tuple[str, ...]) -> float:
+        acc = 1.0
+        cnt = 0
+        for d, r in zip(monthly_dates, blend_r):
+            if any(str(d).startswith(pf) for pf in prefix_list):
+                acc *= (1.0 + r)
+                cnt += 1
+        return round((acc - 1.0) * 100.0, 2) if cnt else 0.0
+
+    r_2022 = _window_ret(("2022-",))
+    r_covid = _window_ret(("2020-02", "2020-03"))
+
+    # Pairwise correlations & diversification benefit
+    def _corr(a: list[float], b: list[float]) -> float:
+        k = min(len(a), len(b))
+        if k < 6:
+            return 0.0
+        ma = sum(a[:k]) / k
+        mb = sum(b[:k]) / k
+        num = sum((a[i] - ma) * (b[i] - mb) for i in range(k))
+        da = math.sqrt(sum((a[i] - ma) ** 2 for i in range(k)))
+        db = math.sqrt(sum((b[i] - mb) ** 2 for i in range(k)))
+        return num / (da * db) if (da * db) > 1e-12 else 0.0
+
+    pair_corrs = []
+    for i in range(len(norm_pairs)):
+        for j in range(i + 1, len(norm_pairs)):
+            pair_corrs.append(_corr(strat_monthly_rets[norm_pairs[i][0]], strat_monthly_rets[norm_pairs[j][0]]))
+    avg_corr = (sum(pair_corrs) / len(pair_corrs)) if pair_corrs else 1.0
+
+    indiv_vols = []
+    for s, w in norm_pairs:
+        rs = strat_monthly_rets[s]
+        mu = sum(rs) / len(rs)
+        sd = math.sqrt(sum((x - mu) ** 2 for x in rs) / max(len(rs) - 1, 1)) * math.sqrt(12.0) * 100.0
+        indiv_vols.append((w, sd))
+    w_avg_vol = sum(w * v for w, v in indiv_vols)
+    div_benefit_pct = ((w_avg_vol - st_b["vol_pct"]) / w_avg_vol * 100.0) if w_avg_vol > 0.1 else 0.0
+
+    # Deduplicated unified ticker holdings
+    tk_tot: dict[str, float] = {}
+    tk_src: dict[str, list[str]] = {}
+    for s, w in norm_pairs:
+        hmap = latest_holdings.get(s) or {"SHY": 100.0}
+        hs = sum(max(0.0, float(v)) for v in hmap.values()) or 100.0
+        short_nm = str((strat_meta.get(s) or {}).get("short_name") or s)[:16]
+        for tk, wt_tk in hmap.items():
+            v = max(0.0, float(wt_tk))
+            if v <= 0.1:
+                continue
+            contrib = w * (v / hs) * 100.0
+            tk_u = str(tk).upper()
+            tk_tot[tk_u] = tk_tot.get(tk_u, 0.0) + contrib
+            tk_src.setdefault(tk_u, [])
+            if short_nm not in tk_src[tk_u]:
+                tk_src[tk_u].append(short_nm)
+
+    tot_tk = sum(tk_tot.values()) or 100.0
+    unified_tickers = sorted(
+        [
+            {
+                "ticker": tk,
+                "weight_pct": round((wt / tot_tk) * 100.0, 2),
+                "contributors": ", ".join(tk_src.get(tk, [])[:3]),
+            }
+            for tk, wt in tk_tot.items()
+            if (wt / tot_tk) * 100.0 >= 0.4
+        ],
+        key=lambda x: -x["weight_pct"],
+    )[:20]
+
+    selected_summary = [
+        {
+            "id": s,
+            "name": str((strat_meta.get(s) or {}).get("short_name") or s),
+            "grade": str((strat_meta.get(s) or {}).get("grade") or "-"),
+            "weight_pct": round(w * 100.0, 1),
+        }
+        for s, w in norm_pairs
+    ]
+
+    return {
+        "selected": selected_summary,
+        "blended_stats": st_b,
+        "spy_stats": st_s,
+        "ret_2022_pct": r_2022,
+        "ret_covid_pct": r_covid,
+        "avg_pairwise_corr": round(avg_corr, 3),
+        "weighted_avg_vol_pct": round(w_avg_vol, 2),
+        "div_benefit_pct": round(max(0.0, div_benefit_pct), 1),
+        "unified_tickers": unified_tickers,
+        "blended_monthly_rets": [round(x, 5) for x in blend_r],
+        "dates": monthly_dates,
+        "blended_nav": b_nav_s,
+        "spy_nav": s_nav_s,
+        "blended_dd_pct": b_dd_s,
+        "summary_th": (
+            f"พอร์ตผสม {len(norm_pairs)} กลยุทธ์: CAGR {st_b['cagr_pct']:.2f}% (SPY {st_s['cagr_pct']:.2f}%) | "
+            f"Sharpe {st_b['sharpe']:.2f} | MaxDD {st_b['max_dd_pct']:.1f}% | ปี 2022 {r_2022:+.1f}% | "
+            f"Avg Corr {avg_corr:.2f} ลดความผันผวนได้ {max(0.0, div_benefit_pct):.1f}% จากการกระจายกลยุทธ์"
+        ),
+    }
+
+
+def simulate_fire_sequence_pure(
+    monthly_dates: list[str],
+    blended_monthly_rets: list[float],
+    initial_thb: float = 500000.0,
+    monthly_dca_thb: float = 15000.0,
+    years_accum: int = 10,
+    years_retire: int = 20,
+    swr_pct: float = 4.0,
+    inflation_pct: float = 2.5,
+) -> dict[str, Any]:
+    """200-path 12M-block-bootstrap FIRE Accumulation + Sequence-of-Returns Retirement Simulator."""
+    rets = [float(x) for x in (blended_monthly_rets or [])]
+    n = len(rets)
+    if n < 24:
+        return {"error": "insufficient_monthly_returns"}
+
+    init_v = max(0.0, float(initial_thb or 0.0))
+    dca_v = max(0.0, float(monthly_dca_thb or 0.0))
+    y_acc = max(1, min(35, int(years_accum or 10)))
+    y_ret = max(5, min(40, int(years_retire or 20)))
+    swr = max(1.0, min(10.0, float(swr_pct or 4.0))) / 100.0
+    infl = max(0.0, min(10.0, float(inflation_pct or 2.5))) / 100.0
+    infl_m = (1.0 + infl) ** (1.0 / 12.0) - 1.0
+
+    rng = random.Random(42)
+    n_paths = 200
+    m_acc = y_acc * 12
+    m_ret = y_ret * 12
+    block = 12
+    max_start = max(1, n - block)
+
+    def _sample_seq(length: int) -> list[float]:
+        out: list[float] = []
+        while len(out) < length:
+            st = rng.randint(0, max_start - 1)
+            out.extend(rets[st : st + block])
+        return out[:length]
+
+    # Phase 1: Accumulation
+    acc_end_nom: list[float] = []
+    acc_yearly: list[list[float]] = [[] for _ in range(y_acc + 1)]
+    for _ in range(n_paths):
+        seq = _sample_seq(m_acc)
+        v = init_v
+        acc_yearly[0].append(v)
+        for m_i, r in enumerate(seq, start=1):
+            v = v * (1.0 + r) + dca_v
+            if m_i % 12 == 0:
+                acc_yearly[m_i // 12].append(v)
+        acc_end_nom.append(v)
+
+    acc_end_nom.sort()
+    p10_acc = acc_end_nom[int(0.10 * n_paths)]
+    p50_acc = acc_end_nom[int(0.50 * n_paths)]
+    p90_acc = acc_end_nom[int(0.90 * n_paths)]
+    infl_fac_acc = (1.0 + infl) ** y_acc
+    p50_acc_real = p50_acc / infl_fac_acc
+
+    # Phase 2: Retirement Sequence-of-Returns Risk starting from P50 nominal accumulated wealth
+    start_ret_w = max(p50_acc, init_v, 100000.0)
+    base_wd_m = (start_ret_w * swr) / 12.0
+    safe_monthly_real_thb = (p50_acc_real * swr) / 12.0
+
+    survived = 0
+    ret_yearly: list[list[float]] = [[] for _ in range(y_ret + 1)]
+    for _ in range(n_paths):
+        seq = _sample_seq(m_ret)
+        v = start_ret_w
+        wd = base_wd_m
+        alive = True
+        ret_yearly[0].append(v)
+        for m_i, r in enumerate(seq, start=1):
+            v = v * (1.0 + r) - wd
+            wd *= (1.0 + infl_m)
+            if v <= 0.0:
+                v = 0.0
+                alive = False
+            if m_i % 12 == 0:
+                ret_yearly[m_i // 12].append(v)
+        if alive:
+            survived += 1
+
+    survival_pct = (survived / n_paths) * 100.0
+
+    def _pct(arr: list[float], q: float) -> float:
+        s_arr = sorted(arr)
+        idx = min(len(s_arr) - 1, max(0, int(q * len(s_arr))))
+        return round(s_arr[idx], 0)
+
+    # Combine timeline (Accum + Retire)
+    labels = [f"Y{y}" for y in range(0, y_acc + y_ret + 1)]
+    p10_curve: list[float] = []
+    p50_curve: list[float] = []
+    p90_curve: list[float] = []
+    for y in range(0, y_acc + 1):
+        p10_curve.append(_pct(acc_yearly[y], 0.10))
+        p50_curve.append(_pct(acc_yearly[y], 0.50))
+        p90_curve.append(_pct(acc_yearly[y], 0.90))
+    for y in range(1, y_ret + 1):
+        p10_curve.append(_pct(ret_yearly[y], 0.10))
+        p50_curve.append(_pct(ret_yearly[y], 0.50))
+        p90_curve.append(_pct(ret_yearly[y], 0.90))
+
+    verdict = "FIRE READY" if survival_pct >= 90.0 else ("MODERATE" if survival_pct >= 75.0 else "HIGH SEQUENCE RISK")
+    summary_th = (
+        f"สะสม {y_acc} ปี (เริ่ม ฿{init_v:,.0f} + DCA ฿{dca_v:,.0f}/ด.): มัธยฐาน ฿{p50_acc/1e6:.2f}M "
+        f"(P10 โชคร้าย ฿{p10_acc/1e6:.2f}M | มูลค่าจริงวันนี้ ฿{p50_acc_real/1e6:.2f}M) → "
+        f"เกษียณ {y_ret} ปี (SWR {swr_pct:.1f}%): โอกาสรอด {survival_pct:.0f}% • ถอนใช้ได้ ~฿{safe_monthly_real_thb:,.0f}/เดือน ({verdict})"
+    )
+    return {
+        "initial_thb": round(init_v, 0),
+        "monthly_dca_thb": round(dca_v, 0),
+        "years_accum": y_acc,
+        "years_retire": y_ret,
+        "swr_pct": round(swr_pct, 1),
+        "inflation_pct": round(inflation_pct, 1),
+        "p10_accum_thb": round(p10_acc, 0),
+        "p50_accum_thb": round(p50_acc, 0),
+        "p90_accum_thb": round(p90_acc, 0),
+        "p50_accum_real_thb": round(p50_acc_real, 0),
+        "safe_monthly_real_thb": round(safe_monthly_real_thb, 0),
+        "survival_rate_pct": round(survival_pct, 1),
+        "verdict": verdict,
+        "timeline_labels": labels,
+        "p10_path": p10_curve,
+        "p50_path": p50_curve,
+        "p90_path": p90_curve,
+        "summary_th": summary_th,
+    }
+
+
+def combine_factors_pure(
+    weights_map: dict[str, float],
+    factor_catalog: list[dict[str, Any]],
+    ic_corr_matrix: list[list[float]],
+    stock_zscores: dict[str, list[float]],
+) -> dict[str, Any]:
+    """Combine cross-sectional factors via IC covariance & rank all 73 US stocks (pure stdlib)."""
+    ids = [str(f["id"]) for f in (factor_catalog or [])]
+    n = len(ids)
+    if n == 0:
+        return {"error": "no_factors"}
+
+    raw_w = [float((weights_map or {}).get(fid, 0.0) or 0.0) for fid in ids]
+    s_abs = sum(abs(x) for x in raw_w)
+    w = [x / s_abs for x in raw_w] if s_abs > 1e-9 else [1.0 / n] * n
+
+    ics = [float(f.get("mean_ic") or 0.0) for f in factor_catalog]
+    ic_stds = [max(0.01, float(f.get("ic_std") or 0.10)) for f in factor_catalog]
+
+    comp_ic = sum(w[i] * ics[i] for i in range(n))
+    comp_var = 0.0
+    for i in range(n):
+        for j in range(n):
+            cij = float(ic_corr_matrix[i][j]) if (i < len(ic_corr_matrix) and j < len(ic_corr_matrix[i])) else (1.0 if i == j else 0.0)
+            comp_var += w[i] * w[j] * ic_stds[i] * ic_stds[j] * cij
+    comp_std = math.sqrt(max(comp_var, 1e-9))
+    comp_ir = comp_ic / comp_std
+
+    # Effective number of independent bets (1 / sum w_i^2 adjusted by avg corr)
+    hhi = sum(x * x for x in w)
+    enb = 1.0 / hhi if hhi > 1e-9 else 1.0
+
+    # Score all stocks
+    scored = []
+    for tk, zvec in (stock_zscores or {}).items():
+        if not zvec or len(zvec) < n:
+            continue
+        sc = sum(w[i] * float(zvec[i]) for i in range(n))
+        scored.append((tk, sc))
+    scored.sort(key=lambda x: -x[1])
+    top10 = [{"rank": r_i + 1, "ticker": tk, "score": round(sc, 3)} for r_i, (tk, sc) in enumerate(scored[:10])]
+    bot5 = [{"rank": len(scored) - 4 + r_i, "ticker": tk, "score": round(sc, 3)} for r_i, (tk, sc) in enumerate(scored[-5:])]
+
+    return {
+        "weights_norm": {ids[i]: round(w[i], 3) for i in range(n)},
+        "composite_ic": round(comp_ic, 4),
+        "composite_ic_std": round(comp_std, 4),
+        "composite_ic_ir": round(comp_ir, 3),
+        "effective_factors": round(enb, 2),
+        "top10": top10,
+        "bottom5": bot5,
+        "summary_th": (
+            f"Multi-Factor Composite: Mean Rank-IC {comp_ic:+.4f} | IC-IR {comp_ir:+.2f} | "
+            f"Effective Factors {enb:.2f} | Top Pick: {top10[0]['ticker'] if top10 else '-'}"
+        ),
+    }
+
+
+def simulate_funding_carry_pure(
+    dates: list[str],
+    coin_daily_funding_pct: dict[str, list[float]],
+    selected_coins: list[str],
+    capital_usd: float = 10000.0,
+    leverage: float = 1.0,
+    fee_bps_rt: float = 12.0,
+    neg_stop_pct: float = -0.03,
+) -> dict[str, Any]:
+    """Delta-neutral Spot Long + Perp Short Funding Carry simulation (pure stdlib)."""
+    coins = [c for c in (selected_coins or []) if c in (coin_daily_funding_pct or {})]
+    if not coins:
+        coins = list((coin_daily_funding_pct or {}).keys())[:2]
+    n = len(dates or [])
+    if not coins or n < 5:
+        return {"error": "insufficient_funding_data", "dates": []}
+
+    cap = max(100.0, float(capital_usd or 10000.0))
+    lev = max(0.5, min(3.0, float(leverage or 1.0)))
+    rt_fee = max(0.0, float(fee_bps_rt or 12.0)) / 10000.0
+    neg_thr = float(neg_stop_pct if neg_stop_pct is not None else -0.03) / 100.0
+
+    # Per-coin capital allocation (cash-and-carry uses 50% spot + 50% perp margin at 1x)
+    exposure_mult = lev / (1.0 + lev) * 2.0 if lev >= 1.0 else lev
+    active = False
+    nav = cap
+    pk = cap
+    mdd = 0.0
+    daily_rs: list[float] = []
+    nav_s: list[float] = []
+    cum_fund_s: list[float] = []
+    cum_f = 0.0
+    pos_days = 0
+    fee_drag_tot = 0.0
+
+    for i in range(n):
+        prev_rate = sum(float(coin_daily_funding_pct[c][i - 1]) / 100.0 for c in coins if i > 0 and i - 1 < len(coin_daily_funding_pct[c])) / len(coins) if i > 0 else 0.0001
+        want_active = prev_rate >= neg_thr
+        cur_rate = sum(float(coin_daily_funding_pct[c][i]) / 100.0 for c in coins if i < len(coin_daily_funding_pct[c])) / len(coins)
+        cost = 0.0
+        if want_active != active:
+            cost = rt_fee * 0.5 * exposure_mult
+            active = want_active
+            fee_drag_tot += cost * 100.0
+        day_r = (cur_rate * exposure_mult if active else 0.0) - cost
+        if day_r > 0.0:
+            pos_days += 1
+        cum_f += (cur_rate * exposure_mult * 100.0 if active else 0.0)
+        nav *= (1.0 + day_r)
+        if nav > pk:
+            pk = nav
+        dd = (nav / pk - 1.0) * 100.0
+        if dd < mdd:
+            mdd = dd
+        daily_rs.append(day_r)
+        nav_s.append(round(nav, 2))
+        cum_fund_s.append(round(cum_f, 2))
+
+    yrs = max(n / 365.0, 0.1)
+    tot_ret_pct = (nav / cap - 1.0) * 100.0
+    apy_pct = ((nav / cap) ** (1.0 / yrs) - 1.0) * 100.0
+    mu = sum(daily_rs) / n
+    sd = math.sqrt(sum((x - mu) ** 2 for x in daily_rs) / max(n - 1, 1))
+    sr = (mu / sd) * math.sqrt(365.0) if sd > 1e-9 else 0.0
+    avg_daily_pos = max(0.00005, (apy_pct / 100.0) / 365.0)
+    breakeven_d = int(round((rt_fee * exposure_mult) / avg_daily_pos)) if avg_daily_pos > 0 else 999
+
+    step = max(1, n // 120)
+    idxs = list(range(0, n, step))
+    if idxs[-1] != n - 1:
+        idxs.append(n - 1)
+
+    return {
+        "coins": coins,
+        "capital_usd": round(cap, 0),
+        "leverage": round(lev, 1),
+        "net_apy_pct": round(apy_pct, 2),
+        "total_return_pct": round(tot_ret_pct, 2),
+        "final_nav_usd": round(nav, 2),
+        "sharpe": round(sr, 2),
+        "max_dd_pct": round(mdd, 2),
+        "pos_days_pct": round((pos_days / n) * 100.0, 1),
+        "fee_drag_pct": round(fee_drag_tot, 2),
+        "breakeven_days": min(999, breakeven_d),
+        "dates": [dates[i] for i in idxs],
+        "nav": [nav_s[i] for i in idxs],
+        "cum_funding_pct": [cum_fund_s[i] for i in idxs],
+        "summary_th": (
+            f"Funding Carry ({'/'.join(c.replace('USDT','') for c in coins)}, {lev:.1f}x): Net APY {apy_pct:+.2f}% "
+            f"(SR {sr:.2f}, MaxDD {mdd:.2f}%, Fee Drag {fee_drag_tot:.2f}%, คุ้มทุน ~{min(999, breakeven_d)} วัน)"
+        ),
+    }
+
+
+def simulate_survivorship_stress_pure(
+    strategy_stats: dict[str, Any],
+    annual_bankruptcy_pct: float = 2.0,
+    delist_loss_pct: float = -90.0,
+    haircut_bps: float = 100.0,
+    avg_holdings: int = 12,
+) -> dict[str, Any]:
+    """500-trial seeded delisting/bankruptcy & survivorship-bias haircut stress test (pure stdlib)."""
+    base_cagr = float(strategy_stats.get("cagr_pct") or 12.0) / 100.0
+    base_vol = max(0.04, float(strategy_stats.get("vol_pct") or 14.0) / 100.0)
+    base_sr = float(strategy_stats.get("sharpe") or 0.90)
+    base_mdd = float(strategy_stats.get("max_dd_pct") or -18.0)
+
+    n_hold = max(1, min(100, int(avg_holdings or 12)))
+    p_bank = max(0.0, min(0.25, float(annual_bankruptcy_pct or 2.0) / 100.0))
+    d_loss = -abs(max(10.0, min(100.0, float(delist_loss_pct or -90.0)))) / 100.0
+    hc = max(0.0, float(haircut_bps or 100.0)) / 10000.0
+
+    rng = random.Random(101)
+    years = 14
+    n_trials = 500
+    exp_rf = base_cagr - base_sr * base_vol
+
+    st_cagrs: list[float] = []
+    st_srs: list[float] = []
+    st_mdds: list[float] = []
+
+    for _ in range(n_trials):
+        nav = 100.0
+        pk = 100.0
+        mdd = 0.0
+        yr_rs: list[float] = []
+        for _y in range(years):
+            # Annual return draw matching base mean/vol, plus haircut + Bernoulli delisting hits across holdings
+            r_y = rng.gauss(base_cagr, base_vol) - hc
+            hits = sum(1 for _h in range(n_hold) if rng.random() < p_bank)
+            if hits > 0:
+                r_y += (hits / n_hold) * d_loss
+            r_y = max(-0.95, r_y)
+            nav *= (1.0 + r_y)
+            if nav > pk:
+                pk = nav
+            dd = (nav / pk - 1.0) * 100.0
+            if dd < mdd:
+                mdd = dd
+            yr_rs.append(r_y)
+        cagr_t = ((nav / 100.0) ** (1.0 / years) - 1.0) * 100.0
+        mu_t = sum(yr_rs) / years
+        sd_t = math.sqrt(sum((x - mu_t) ** 2 for x in yr_rs) / max(years - 1, 1))
+        sr_t = (mu_t - exp_rf) / sd_t if sd_t > 1e-6 else 0.0
+        st_cagrs.append(cagr_t)
+        st_srs.append(sr_t)
+        st_mdds.append(mdd)
+
+    st_cagrs.sort()
+    st_srs.sort()
+    st_mdds.sort()
+    p50_cagr = st_cagrs[n_trials // 2]
+    p5_cagr = st_cagrs[int(0.05 * n_trials)]
+    p50_sr = st_srs[n_trials // 2]
+    p50_mdd = st_mdds[n_trials // 2]
+    p95_worst_mdd = st_mdds[int(0.05 * n_trials)]
+    drag_pct = p50_cagr - base_cagr * 100.0
+
+    # Check if strategy stays above institutional minimums (CAGR >= 7%, SR >= 0.55, MDD >= -32%)
+    if p50_sr >= 0.65 and p50_cagr >= 7.5 and p50_mdd >= -30.0:
+        verdict = "SURVIVES"
+    elif p50_sr >= 0.45 and p50_cagr >= 5.0:
+        verdict = "WATCH"
+    else:
+        verdict = "FRAGILE"
+
+    return {
+        "strategy_id": str(strategy_stats.get("id") or "-"),
+        "base_cagr_pct": round(base_cagr * 100.0, 2),
+        "base_sharpe": round(base_sr, 2),
+        "base_mdd_pct": round(base_mdd, 2),
+        "annual_bankruptcy_pct": round(p_bank * 100.0, 2),
+        "delist_loss_pct": round(d_loss * 100.0, 1),
+        "haircut_bps": round(hc * 10000.0, 0),
+        "avg_holdings": n_hold,
+        "stressed_cagr_p50_pct": round(p50_cagr, 2),
+        "stressed_cagr_p5_pct": round(p5_cagr, 2),
+        "stressed_sharpe_p50": round(p50_sr, 2),
+        "stressed_mdd_p50_pct": round(p50_mdd, 2),
+        "stressed_mdd_p95_pct": round(p95_worst_mdd, 2),
+        "annual_drag_pct": round(drag_pct, 2),
+        "verdict": verdict,
+        "summary_th": (
+            f"จำลอง 500 เส้นทาง (ล้มละลาย {p_bank*100:.1f}%/ปี, ร่วง {d_loss*100:.0f}%, Haircut {hc*10000:.0f} bps): "
+            f"CAGR {base_cagr*100:.1f}% → {p50_cagr:.1f}% ({drag_pct:+.1f}%/ปี) | "
+            f"SR {base_sr:.2f} → {p50_sr:.2f} | Worst MDD (P95) {p95_worst_mdd:.1f}% → {verdict}"
+        ),
     }

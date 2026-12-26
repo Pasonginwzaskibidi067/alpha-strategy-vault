@@ -68,6 +68,7 @@ import quant_vi_compounder
 import quantfinance_togo_lab
 import quantpedia_lab
 import quant_academy
+import quant_expansion_lab
 import rule_dsl_builder
 from sec_fundamentals import get_known_splits_map
 from strategies import CUSTOM_TEMPLATES, STRATEGIES
@@ -104,6 +105,10 @@ _QF_LAB_CACHE: dict[str, Any] = {}
 _QP_SCREENER_CACHE: dict[str, Any] = {}
 _QUANT_ACADEMY_CACHE: dict[str, Any] = {}
 _TEXTBOOK_LAB_CACHE: dict[str, Any] = {}
+_BLENDER_CACHE: dict[str, Any] = {}
+_FACTOR_LAB_CACHE: dict[str, Any] = {}
+_INTRADAY_CACHE: dict[str, Any] = {}
+_SURV_DIGEST_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -132,6 +137,10 @@ def _invalidate_report_caches() -> None:
     _QP_SCREENER_CACHE.clear()
     _QUANT_ACADEMY_CACHE.clear()
     _TEXTBOOK_LAB_CACHE.clear()
+    _BLENDER_CACHE.clear()
+    _FACTOR_LAB_CACHE.clear()
+    _INTRADAY_CACHE.clear()
+    _SURV_DIGEST_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1655,6 +1664,224 @@ class TextbookLabCalcHandler(BaseAPIHandler):
                 views=views,
                 confidence_pct=float(body.get("confidence_pct") if body.get("confidence_pct") is not None else 50.0),
             )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+def _ensure_blender_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _BLENDER_CACHE:
+        return _BLENDER_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("strategy_blender.json")
+        if snap:
+            _BLENDER_CACHE["default"] = snap
+            return snap
+    rep = quant_expansion_lab.build_strategy_blender_snapshot(get_prices(), db.get_all_backtest_results())
+    _BLENDER_CACHE["default"] = rep
+    return rep
+
+
+def _ensure_factor_lab_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _FACTOR_LAB_CACHE:
+        return _FACTOR_LAB_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("factor_lab.json")
+        if snap:
+            _FACTOR_LAB_CACHE["default"] = snap
+            return snap
+    rep = quant_expansion_lab.build_factor_lab_snapshot(get_prices())
+    _FACTOR_LAB_CACHE["default"] = rep
+    return rep
+
+
+def _ensure_intraday_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _INTRADAY_CACHE:
+        return _INTRADAY_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("intraday_funding.json")
+        if snap:
+            _INTRADAY_CACHE["default"] = snap
+            return snap
+    rep = quant_expansion_lab.build_intraday_funding_snapshot(get_prices())
+    _INTRADAY_CACHE["default"] = rep
+    return rep
+
+
+def _ensure_surv_digest_sync(force: bool = False) -> dict[str, Any]:
+    if not force and "default" in _SURV_DIGEST_CACHE:
+        return _SURV_DIGEST_CACHE["default"]
+    if not force:
+        snap = _hydrate_from_snapshot("survivorship_digest.json")
+        if snap:
+            _SURV_DIGEST_CACHE["default"] = snap
+            return snap
+    rep = quant_expansion_lab.build_survivorship_and_digest_snapshot(
+        prices=get_prices(),
+        saved_backtests=db.get_all_backtest_results(),
+        overview=_build_overview_payload(),
+        market_pulse=_hydrate_from_snapshot("market_pulse.json") or {},
+        event_risk=_hydrate_from_snapshot("event_risk_guard.json") or {},
+        alpha_regen=_hydrate_from_snapshot("alpha_regen.json") or {},
+        intraday_funding=_ensure_intraday_sync(force=False),
+        sources=sync_manager.get_sources_overview(),
+    )
+    _SURV_DIGEST_CACHE["default"] = rep
+    return rep
+
+
+class BlenderSnapshotHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_blender_sync(force=force)))
+
+
+class BlenderSimulateHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            bl = _ensure_blender_sync(force=False)
+            meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+            mode = str(body.get("mode") or "blend").strip().lower()
+            sids = body.get("strategy_ids") or []
+            wts = body.get("weights_pct") or []
+            blend = cockpit_pure.simulate_strategy_blender_pure(
+                strategy_ids=sids,
+                weights_pct=wts,
+                monthly_dates=bl.get("monthly_dates") or [],
+                strat_monthly_rets=bl.get("strat_monthly_rets") or {},
+                spy_rets=bl.get("spy_rets") or [],
+                shy_rets=bl.get("shy_rets") or [],
+                latest_holdings=bl.get("latest_holdings") or {},
+                strat_meta=meta_map,
+                rebal_fee_bps=float(body.get("rebal_fee_bps") if body.get("rebal_fee_bps") is not None else 10.0),
+            )
+            if mode == "fire":
+                fire = cockpit_pure.simulate_fire_sequence_pure(
+                    monthly_dates=bl.get("monthly_dates") or [],
+                    blended_monthly_rets=blend.get("blended_monthly_rets") or [],
+                    initial_thb=float(body.get("initial_thb") if body.get("initial_thb") is not None else 500000.0),
+                    monthly_dca_thb=float(body.get("monthly_dca_thb") if body.get("monthly_dca_thb") is not None else 15000.0),
+                    years_accum=int(body.get("years_accum") or 10),
+                    years_retire=int(body.get("years_retire") or 20),
+                    swr_pct=float(body.get("swr_pct") if body.get("swr_pct") is not None else 4.0),
+                    inflation_pct=float(body.get("inflation_pct") if body.get("inflation_pct") is not None else 2.5),
+                )
+                return fire
+            return {k: v for k, v in blend.items() if k != "blended_monthly_rets"}
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class PortfolioAttributionHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            bl = _ensure_blender_sync(force=False)
+            strat_rets = bl.get("strat_monthly_rets") or {}
+            model_id = str(body.get("model_id") or "qf_ito_vol_drag_optimal").strip()
+            if model_id not in strat_rets and strat_rets:
+                model_id = next(iter(strat_rets.keys()))
+            meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+            label = str((meta_map.get(model_id) or {}).get("short_name") or model_id)
+            px_snap = _hydrate_from_snapshot("latest_prices.json") or {}
+            fx = float(body.get("fx_usdthb") or px_snap.get("fx_usdthb") or 34.5)
+            return cockpit_pure.compute_portfolio_attribution_pure(
+                trades=body.get("trades") or [],
+                holdings=body.get("holdings") or [],
+                model_label=label,
+                model_monthly_dates=bl.get("monthly_dates") or [],
+                model_monthly_rets=strat_rets.get(model_id) or [],
+                latest_prices=body.get("latest_prices") or px_snap.get("prices") or {},
+                fx_usdthb=fx,
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class FactorLabHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_factor_lab_sync(force=force)))
+
+
+class IntradayFundingHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_intraday_sync(force=force)))
+
+
+class SurvivorshipDigestHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_surv_digest_sync(force=force)))
+
+
+class ExpansionCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            mode = str(body.get("mode") or "factor_combine").strip().lower()
+            if mode == "funding_carry":
+                inf = (_ensure_intraday_sync(force=False).get("funding_lab")) or {}
+                return cockpit_pure.simulate_funding_carry_pure(
+                    dates=inf.get("dates") or [],
+                    coin_daily_funding_pct=inf.get("coin_daily_pct") or {},
+                    selected_coins=body.get("selected_coins") or list((inf.get("coin_daily_pct") or {}).keys()),
+                    capital_usd=float(body.get("capital_usd") or 10000.0),
+                    leverage=float(body.get("leverage") if body.get("leverage") is not None else 1.0),
+                    fee_bps_rt=float(body.get("fee_bps_rt") if body.get("fee_bps_rt") is not None else 12.0),
+                    neg_stop_pct=float(body.get("neg_stop_pct") if body.get("neg_stop_pct") is not None else -0.03),
+                )
+            if mode == "survivorship":
+                sd = (_ensure_surv_digest_sync(force=False).get("survivorship_audit")) or {}
+                rows = sd.get("rows") or []
+                sid = str(body.get("strategy_id") or (rows[0]["id"] if rows else ""))
+                r0 = next((r for r in rows if r["id"] == sid), rows[0] if rows else {"id": sid, "base_cagr_pct": 12.0, "base_vol_pct": 14.0, "base_sharpe": 0.9, "base_mdd_pct": -18.0, "avg_holdings": 12})
+                return cockpit_pure.simulate_survivorship_stress_pure(
+                    {
+                        "id": r0["id"],
+                        "cagr_pct": r0["base_cagr_pct"],
+                        "vol_pct": r0.get("base_vol_pct", 14.0),
+                        "sharpe": r0["base_sharpe"],
+                        "max_dd_pct": r0["base_mdd_pct"],
+                    },
+                    annual_bankruptcy_pct=float(body.get("annual_bankruptcy_pct") if body.get("annual_bankruptcy_pct") is not None else 2.0),
+                    delist_loss_pct=float(body.get("delist_loss_pct") if body.get("delist_loss_pct") is not None else -90.0),
+                    haircut_bps=float(body.get("haircut_bps") if body.get("haircut_bps") is not None else 100.0),
+                    avg_holdings=int(body.get("avg_holdings") or r0.get("avg_holdings") or 12),
+                )
+            fl = _ensure_factor_lab_sync(force=False)
+            return cockpit_pure.combine_factors_pure(
+                weights_map=body.get("weights_map") or fl.get("default_weights") or {},
+                factor_catalog=fl.get("factors") or [],
+                ic_corr_matrix=fl.get("ic_corr_matrix") or [],
+                stock_zscores=fl.get("stock_zscores") or {},
+            )
+
+        self.write_json(await loop.run_in_executor(EXECUTOR, _work))
+
+
+class WeeklyDigestSendHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            sd = _ensure_surv_digest_sync(force=False)
+            text = str(body.get("digest_text") or (sd.get("weekly_digest") or {}).get("digest_text") or "")
+            saved = db.get_alert_settings()
+            eff = {**saved, **{k: v for k, v in (body or {}).items() if k in ("telegram_bot_token", "telegram_chat_id", "discord_webhook_url") and v}}
+            return webhook_alerts.dispatch_weekly_digest(eff, text, record_history_fn=db.record_alert_event)
 
         self.write_json(await loop.run_in_executor(EXECUTOR, _work))
 
@@ -3472,6 +3699,14 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/ito-curve", QFItoCurveHandler),
             (r"/api/cockpit/textbook-lab", TextbookLabReportHandler),
             (r"/api/cockpit/textbook-calc", TextbookLabCalcHandler),
+            (r"/api/factory/blender", BlenderSnapshotHandler),
+            (r"/api/factory/blender/simulate", BlenderSimulateHandler),
+            (r"/api/my-portfolio/attribution", PortfolioAttributionHandler),
+            (r"/api/cockpit/factor-lab", FactorLabHandler),
+            (r"/api/cockpit/intraday-funding", IntradayFundingHandler),
+            (r"/api/cockpit/survivorship-digest", SurvivorshipDigestHandler),
+            (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
+            (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),
             (r"/api/quantpedia/shannon-sim", QuantpediaShannonSimHandler),
             (r"/api/quant-academy", QuantAcademyHandler),

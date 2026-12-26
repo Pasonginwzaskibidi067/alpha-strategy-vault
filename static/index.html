@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">8 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">11 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
@@ -899,6 +899,7 @@
           <button type="button" class="factory-jump-pill" data-jump="#omni-meta-panel">🏛️ Omni Meta</button>
           <button type="button" class="factory-jump-pill" data-jump="#hrp-builder-panel">🧩 HRP Factory</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#alpha-regen-panel">🧬 กู้คืน &amp; แทนที่ Alpha</button>
+          <button type="button" class="factory-jump-pill is-highlight" data-jump="#strategy-blender-panel">🎛️ ผสม 2–5 กลยุทธ์ &amp; FIRE</button>
         </div>
 
         <!-- Section 0: Flagship Omni All-Regime Meta-Strategy (5-in-1) -->
@@ -2529,6 +2530,63 @@
             </div>
           </div>
         </div>
+
+        <!-- Section: Custom 2-5 Strategy Blender & FIRE Sequence-of-Returns Simulator -->
+        <div class="panel-card" id="strategy-blender-panel" style="margin-top: 20px; border-color: rgba(16,185,129,0.4);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom: 6px;">
+                <span class="badge badge-pass">PORTFOLIO BLENDER • 2–5 STRATEGIES</span>
+                <span class="badge badge-ai" id="blender-corr-badge">Avg Corr: -</span>
+              </div>
+              <h3>🎛️ จัดชุดผสม 2–5 กลยุทธ์ที่ถือได้จริง &amp; จำลองเกษียณ FIRE (Sequence-of-Returns Risk)</h3>
+              <p class="panel-sub">เลือกผสม 2–5 กลยุทธ์จาก 34 ตัวที่ผ่านเกณฑ์ รวมหุ้น/ETF ซ้ำให้อัตโนมัติ (Unified Ticker Basket) พร้อมจำลอง DCA และถอนใช้หลังเกษียณ 200 เส้นทาง Block-Bootstrap</p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;" id="blender-preset-btns"></div>
+          </div>
+
+          <div id="blender-slot-rows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:12px;"></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-blender-run">🎛️ คำนวณพอร์ตผสม</button>
+            <span id="blender-summary-note" style="font-size:12px;color:#cbd5e1;"></span>
+          </div>
+
+          <div class="kpi-grid" id="blender-kpi-grid" style="margin-bottom:14px;"></div>
+
+          <div class="split-2" style="gap:16px;align-items:start;margin-bottom:18px;">
+            <div class="subcard">
+              <div class="panel-header-mini"><h4>📈 Equity Curve พอร์ตผสม vs SPY (2012–2026)</h4></div>
+              <div id="chart-blender-equity" style="width:100%;height:260px;"></div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini"><h4>🧺 ตะกร้าสินทรัพย์รวมหลังยุบซ้ำ (Deduplicated Tickers)</h4><span class="gate-summary-chip" id="blender-tickers-chip">-</span></div>
+              <div class="table-wrap" style="max-height:260px;overflow:auto;">
+                <table class="data-table compact" id="blender-tickers-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="subcard" style="border-color:rgba(249,115,22,0.32);">
+            <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <h4>🔥 FIRE &amp; Sequence-of-Returns Risk Simulator (200 Paths • 12M Block Bootstrap)</h4>
+              <span class="badge badge-pass" id="blender-fire-badge">-</span>
+            </div>
+            <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:10px;">
+              <label class="field-box"><span>เงินตั้งต้น (฿)</span><input type="number" id="fire-init-thb" value="500000" min="0" step="50000" /></label>
+              <label class="field-box"><span>DCA/เดือน (฿)</span><input type="number" id="fire-dca-thb" value="15000" min="0" step="1000" /></label>
+              <label class="field-box"><span>ช่วงสะสม (ปี)</span><input type="number" id="fire-y-accum" value="10" min="1" max="35" /></label>
+              <label class="field-box"><span>ช่วงเกษียณ (ปี)</span><input type="number" id="fire-y-retire" value="20" min="5" max="40" /></label>
+              <label class="field-box"><span>ถอน SWR (%/ปี)</span><input type="number" id="fire-swr" value="4.0" min="1.5" max="9.0" step="0.5" /></label>
+              <label class="field-box"><span>เงินเฟ้อ (%/ปี)</span><input type="number" id="fire-infl" value="2.5" min="0" max="8" step="0.5" /></label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-blender-fire-run" style="width:100%;">🔥 จำลอง FIRE</button>
+              </div>
+            </div>
+            <div class="kpi-grid" id="blender-fire-kpis" style="margin-bottom:8px;"></div>
+            <div id="blender-fire-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
+            <div id="chart-blender-fire" style="width:100%;height:250px;"></div>
+          </div>
+        </div>
       </section>
 
       <!-- =============================================================== -->
@@ -2553,6 +2611,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-import-json">📂 นำเข้า JSON</button>
               <input type="file" id="mp-import-file" accept=".json,application/json" class="hidden" />
               <button type="button" class="btn btn-ghost btn-sm" id="btn-mp-export-csv">📊 CSV</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-mp-factsheet">📄 1-Page Factsheet</button>
               <button type="button" class="btn btn-outline btn-sm hidden" id="btn-mp-undo" title="ย้อนกลับการแก้ไขหรือลบล่าสุด">↩️ ย้อนกลับ</button>
               <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-mp-clear-all">🗑️ ล้างพอร์ต</button>
             </div>
@@ -2671,6 +2730,21 @@
               <span>หมายเหตุ / กลยุทธ์อ้างอิง</span>
               <input type="text" id="mp-note" placeholder="เช่น ไม้แรก Apex ETF 1x / TP 1:2" />
             </label>
+            <label class="field-box">
+              <span>อารมณ์ / เหตุผลเทรด (Journal Tag)</span>
+              <select id="mp-journal-tag" class="select-input">
+                <option value="follow_signal">✅ Follow Signal</option>
+                <option value="dca_plan">📅 DCA Plan</option>
+                <option value="fomo">🔥 FOMO</option>
+                <option value="panic_cut">😱 Panic Cut</option>
+                <option value="late_fill">⏰ Late Fill</option>
+                <option value="manual_override">🎛️ Manual Override</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>ราคาสัญญาณอ้างอิง (Signal Ref $)</span>
+              <input type="number" id="mp-signal-px" step="any" min="0" placeholder="สำหรับวัด Slippage bps" />
+            </label>
             <div class="factory-build-btn-wrap" style="display:flex;gap:8px;align-items:end;">
               <button type="button" class="btn btn-primary" id="btn-mp-save-trade">+ บันทึกรายการเข้าพอร์ต</button>
               <button type="button" class="btn btn-ghost hidden" id="btn-mp-cancel-edit">ยกเลิก</button>
@@ -2724,6 +2798,37 @@
               <span class="gate-summary-chip" id="myport-pnl-chip">-</span>
             </div>
             <div id="chart-myport-pnl" class="echarts-box" style="height: 260px;"></div>
+          </div>
+        </div>
+
+        <!-- Real-vs-Model Performance Attribution & Behavioral Trade Journal -->
+        <div class="panel-card" id="myport-attribution-panel" style="margin-top: 18px; border-color: rgba(168,85,247,0.38);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-ai">ATTRIBUTION &amp; BEHAVIORAL JOURNAL</span>
+              </div>
+              <h3>🧭 เทียบพอร์ตจริงกับโมเดล (Behavioral Alpha) • Slippage จริง • สถิติอารมณ์เทรด</h3>
+              <p class="panel-sub">แยกแยะว่าผลตอบแทนที่ต่างจากระบบมาจาก <strong>Signal ของโมเดล</strong> หรือมาจาก <strong>พฤติกรรมเทรด (FOMO / Panic Cut / Late Fill)</strong></p>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
+              <select id="mp-attr-model" class="select-input" style="min-width:210px;"></select>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-mp-attr-run">🔍 คำนวณ Attribution</button>
+            </div>
+          </div>
+          <div class="kpi-grid" id="mp-attr-kpis" style="margin-bottom:12px;"></div>
+          <div id="mp-attr-note" style="font-size:12px;color:#cbd5e1;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,0.6);border:1px solid rgba(168,85,247,0.28);margin-bottom:12px;">กด "คำนวณ Attribution" หรือเพิ่มรายการเทรดเพื่อดูรายงานวิเคราะห์</div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div class="subcard">
+              <div class="panel-header-mini"><h4>🏷️ สถิติแยกตามเหตุผล/อารมณ์เทรด (Journal Tags)</h4></div>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="mp-journal-tag-table"></table>
+              </div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini"><h4>📊 กำไร/ขาดทุนสุทธิแยกตาม Journal Tag ($)</h4></div>
+              <div id="chart-mp-journal" style="width:100%;height:240px;"></div>
+            </div>
           </div>
         </div>
 
@@ -3015,6 +3120,9 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">🇹🇭 6. Thai Tax / UCITS / FX</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-qf-panel">🎓 7. QuantFinanceToGo Lab</button>
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-tb-panel">📚 8. Textbook Quant Models</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-factor-panel">🧬 9. Cross-Sectional Factor Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-intraday-panel">⚡ 10. Intraday 1H &amp; Crypto Funding</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">🛡️ 11. Survivorship Stress &amp; Digest</button>
           </div>
         </div>
 
@@ -3445,6 +3553,127 @@
                 <div id="ck-tb-cppi-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
                 <div id="chart-cockpit-cppi" style="width:100%;height:210px;"></div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 9: Alphalens-Style Cross-Sectional Factor Lab -->
+        <div class="panel-card cockpit-card" id="cockpit-factor-panel" style="margin-top:18px;border-color:rgba(16,185,129,0.4);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 9 • CROSS-SECTIONAL FACTOR LAB</span>
+                <span class="badge badge-ai" id="ck-flab-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🧬 Cross-Sectional Factor Lab (Alphalens-Style) — 73 หุ้นสหรัฐฯ + งบการเงิน SEC PIT</h3>
+              <p class="panel-sub">ทดสอบคุณภาพ Raw Factor ทั้ง 7 ตัวแบบ T+1 First-of-Month (Spearman Rank-IC, IC-IR, Horizon Decay 5d–126d, Q1–Q5 Spread) พร้อม Multi-Factor Combiner สด</p>
+            </div>
+          </div>
+          <div class="table-wrap" style="margin-bottom:14px;">
+            <table class="data-table compact" id="ck-flab-summary-table"></table>
+          </div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                <h4 style="margin:0;font-size:13px;">📊 Quintile Annualized Returns (Q1–Q5) &amp; Q5−Q1 Spread</h4>
+                <select id="flab-factor-select" class="select-input" style="max-width:210px;font-size:11px;"></select>
+              </div>
+              <div id="chart-cockpit-factor-q" style="width:100%;height:250px;"></div>
+            </div>
+            <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(16,185,129,0.25);">
+              <h4 style="margin:0 0 8px;font-size:13px;">🧪 Multi-Factor Combiner &amp; Live Top-10 Stock Picks</h4>
+              <div id="ck-flab-sliders" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-bottom:8px;"></div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-xs" id="btn-flab-combine">คำนวณ Composite Factor</button>
+                <span id="ck-flab-comb-note" style="font-size:11px;color:#cbd5e1;"></span>
+              </div>
+              <div class="kpi-grid" id="ck-flab-comb-kpis" style="grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;"></div>
+              <div class="table-wrap" style="max-height:190px;overflow:auto;">
+                <table class="data-table compact" id="ck-flab-top10-table"></table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 10: Intraday 1H Alpha & Binance Crypto Perpetual Funding-Rate Engine -->
+        <div class="panel-card cockpit-card" id="cockpit-intraday-panel" style="margin-top:18px;border-color:rgba(245,158,11,0.4);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge" style="background:rgba(245,158,11,0.2);color:#fcd34d;border:1px solid rgba(245,158,11,0.4);">SYSTEM 10 • INTRADAY 1H &amp; FUNDING CARRY</span>
+                <span class="badge badge-pass" id="ck-intra-badge">กำลังโหลด...</span>
+              </div>
+              <h3>⚡ Intraday 1H Alpha (ORB / Session VWAP) &amp; Binance Crypto Funding-Rate Carry</h3>
+              <p class="panel-sub">ขยายมิติเวลาออกจากกราฟ Day — เก็บดอกเบี้ย Delta-Neutral Funding Rate (BTC/ETH/SOL/BNB) และกลยุทธ์ 1H รายชั่วโมง (T+1 causal, 3 bps/side)</p>
+            </div>
+          </div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">🪙 Binance Perpetual Funding-Rate Carry Lab (8h Settlement)</h4>
+              <div class="table-wrap" style="margin-bottom:10px;">
+                <table class="data-table compact" id="ck-intra-funding-table"></table>
+              </div>
+              <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(115px,1fr));margin-bottom:8px;">
+                <label class="field-box"><span>ทุน (USD)</span><input type="number" id="intra-fund-cap" value="10000" min="500" step="1000" /></label>
+                <label class="field-box"><span>Leverage</span><input type="number" id="intra-fund-lev" value="1.0" min="0.5" max="3.0" step="0.5" /></label>
+                <label class="field-box"><span>Neg-Stop (%)</span><input type="number" id="intra-fund-stop" value="-0.03" min="-0.5" max="0.05" step="0.01" /></label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-intra-fund-calc" style="width:100%;">จำลอง Carry</button>
+                </div>
+              </div>
+              <div id="ck-intra-fund-note" style="font-size:11px;color:#cbd5e1;margin-bottom:6px;"></div>
+              <div id="chart-cockpit-funding" style="width:100%;height:220px;"></div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">⏱️ Intraday 1H Backtest (60 วันล่าสุด • T+1 • Corr vs SPY)</h4>
+              <div id="ck-intra-1h-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px;"></div>
+              <div class="table-wrap" style="max-height:380px;overflow:auto;">
+                <table class="data-table compact" id="ck-intra-1h-table"></table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 11: Survivorship/Bankruptcy Stress Auditor & Weekly Quant Digest -->
+        <div class="panel-card cockpit-card" id="cockpit-digest-panel" style="margin-top:18px;border-color:rgba(244,63,94,0.38);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge" style="background:rgba(244,63,94,0.2);color:#fda4af;border:1px solid rgba(244,63,94,0.4);">SYSTEM 11 • SURVIVORSHIP STRESS &amp; WEEKLY DIGEST</span>
+                <span class="badge badge-pass" id="ck-digest-rebal-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🛡️ Survivorship / Bankruptcy Stress Auditor &amp; Weekly Quant Digest Watchdog</h3>
+              <p class="panel-sub">ทดสอบความอึดของกลยุทธ์หุ้นรายตัวเมื่อโดนหุ้นล้มละลาย (−80% ถึง −100%) + Haircut พร้อมสรุปประจำสัปดาห์อัตโนมัติ (GitHub Actions ทุกวันอาทิตย์ 20:00 น.)</p>
+            </div>
+          </div>
+          <div class="split-2" style="gap:16px;align-items:start;">
+            <div>
+              <h4 style="margin:0 0 6px;font-size:13px;">💥 ทดสอบ Bankruptcy / Delisting Shock (500 Trials × 14Y)</h4>
+              <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));margin-bottom:8px;">
+                <label class="field-box"><span>กลยุทธ์</span><select id="surv-strategy" class="select-input"></select></label>
+                <label class="field-box"><span>ล้มละลาย %/ปี</span><input type="number" id="surv-bank-pct" value="2.0" min="0" max="15" step="0.5" /></label>
+                <label class="field-box"><span>ร่วง Delist %</span><input type="number" id="surv-loss-pct" value="-90" min="-100" max="-20" step="5" /></label>
+                <label class="field-box"><span>Haircut bps/ปี</span><input type="number" id="surv-haircut-bps" value="100" min="0" max="500" step="25" /></label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-surv-stress-calc" style="width:100%;">ทดสอบ Shock</button>
+                </div>
+              </div>
+              <div class="kpi-grid" id="ck-surv-kpis" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;"></div>
+              <div id="ck-surv-note" style="font-size:11px;color:#cbd5e1;margin-bottom:8px;"></div>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="ck-surv-table"></table>
+              </div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <h4 style="margin:0;font-size:13px;">📬 Automated Weekly Quant Digest Preview</h4>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-xs" id="btn-digest-copy">📋 คัดลอก Digest</button>
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-digest-send">📨 ส่งเข้า Telegram/Discord</button>
+                </div>
+              </div>
+              <div id="ck-digest-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
+              <pre id="ck-digest-preview" style="white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.55;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.22);border-radius:10px;padding:12px;max-height:310px;overflow:auto;color:#e2e8f0;margin:0;"></pre>
             </div>
           </div>
         </div>

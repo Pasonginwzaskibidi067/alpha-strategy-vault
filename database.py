@@ -255,6 +255,14 @@ def init_db() -> None:
                 conn.execute(
                     "ALTER TABLE my_portfolio_trades ADD COLUMN portfolio_id TEXT NOT NULL DEFAULT 'pf_main'"
                 )
+            if "journal_tag" not in cols:
+                conn.execute(
+                    "ALTER TABLE my_portfolio_trades ADD COLUMN journal_tag TEXT NOT NULL DEFAULT 'follow_signal'"
+                )
+            if "signal_px" not in cols:
+                conn.execute(
+                    "ALTER TABLE my_portfolio_trades ADD COLUMN signal_px REAL NOT NULL DEFAULT 0.0"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_my_portfolio_trades_pf ON my_portfolio_trades(portfolio_id)"
             )
@@ -1256,7 +1264,10 @@ def delete_my_portfolio(portfolio_id: str, reassign_to: str | None = None) -> di
 
 
 def _row_to_trade(row: sqlite3.Row) -> dict[str, Any]:
-    pf_val = row["portfolio_id"] if "portfolio_id" in row.keys() else "pf_main"
+    keys = row.keys()
+    pf_val = row["portfolio_id"] if "portfolio_id" in keys else "pf_main"
+    jt_val = row["journal_tag"] if "journal_tag" in keys else "follow_signal"
+    sp_val = row["signal_px"] if "signal_px" in keys else 0.0
     return {
         "trade_id": row["trade_id"],
         "portfolio_id": pf_val or "pf_main",
@@ -1272,6 +1283,8 @@ def _row_to_trade(row: sqlite3.Row) -> dict[str, Any]:
         "account_type": row["account_type"] or "standard",
         "leverage": float(row["leverage"] or 200.0),
         "note": row["note"] or "",
+        "journal_tag": str(jt_val or "follow_signal"),
+        "signal_px": float(sp_val or 0.0),
         "created_at": row["created_at"],
     }
 
@@ -1323,6 +1336,10 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
     account_type = str(trade.get("account_type") or "standard").strip().lower()
     leverage = max(float(trade.get("leverage") or 200.0), 1.0)
     note = str(trade.get("note") or "").strip()[:300]
+    journal_tag = str(trade.get("journal_tag") or "follow_signal").strip().lower()
+    if journal_tag not in ("follow_signal", "dca_plan", "fomo", "panic_cut", "late_fill", "manual_override"):
+        journal_tag = "follow_signal"
+    signal_px = max(float(trade.get("signal_px") or 0.0), 0.0)
     created_at = str(trade.get("created_at") or _utc_now())
 
     conn = get_connection()
@@ -1333,8 +1350,8 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
                 INSERT INTO my_portfolio_trades (
                     trade_id, portfolio_id, ticker, mode, action, trade_date,
                     price, qty, amount_usd, fee_usd, swap_usd,
-                    account_type, leverage, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    account_type, leverage, note, journal_tag, signal_px, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(trade_id) DO UPDATE SET
                     portfolio_id = excluded.portfolio_id,
                     ticker = excluded.ticker,
@@ -1348,12 +1365,14 @@ def upsert_my_portfolio_trade(trade: dict[str, Any]) -> dict[str, Any]:
                     swap_usd = excluded.swap_usd,
                     account_type = excluded.account_type,
                     leverage = excluded.leverage,
-                    note = excluded.note
+                    note = excluded.note,
+                    journal_tag = excluded.journal_tag,
+                    signal_px = excluded.signal_px
                 """,
                 (
                     tid, portfolio_id, ticker, mode, action, trade_date,
                     price, qty, amount_usd, fee_usd, swap_usd,
-                    account_type, leverage, note, created_at,
+                    account_type, leverage, note, journal_tag, signal_px, created_at,
                 ),
             )
         row = conn.execute("SELECT * FROM my_portfolio_trades WHERE trade_id = ?", (tid,)).fetchone()

@@ -89,6 +89,10 @@ _SNAPSHOT_ROUTES = {
     "/api/dsl-builder/presets": "dsl_presets.json",
     "/api/cockpit/qf-lab": "qf_lab.json",
     "/api/cockpit/textbook-lab": "textbook_lab.json",
+    "/api/factory/blender": "strategy_blender.json",
+    "/api/cockpit/factor-lab": "factor_lab.json",
+    "/api/cockpit/intraday-funding": "intraday_funding.json",
+    "/api/cockpit/survivorship-digest": "survivorship_digest.json",
     "/api/quantpedia/screener": "quantpedia_screener.json",
     "/api/quant-academy": "quant_academy.json",
     "/api/quant-vi/report": "quant_vi.json",
@@ -2092,6 +2096,107 @@ class handler(BaseHTTPRequestHandler):
                     confidence_pct=float(body.get("confidence_pct") if body.get("confidence_pct") is not None else 50.0),
                 )
             self._send_json(out)
+            return
+
+        if path == "/api/factory/blender/simulate":
+            bl = _load_snap("strategy_blender.json") or {}
+            meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+            mode = str(body.get("mode") or "blend").strip().lower()
+            blend = cockpit_pure.simulate_strategy_blender_pure(
+                strategy_ids=body.get("strategy_ids") or [],
+                weights_pct=body.get("weights_pct") or [],
+                monthly_dates=bl.get("monthly_dates") or [],
+                strat_monthly_rets=bl.get("strat_monthly_rets") or {},
+                spy_rets=bl.get("spy_rets") or [],
+                shy_rets=bl.get("shy_rets") or [],
+                latest_holdings=bl.get("latest_holdings") or {},
+                strat_meta=meta_map,
+                rebal_fee_bps=float(body.get("rebal_fee_bps") if body.get("rebal_fee_bps") is not None else 10.0),
+            )
+            if mode == "fire":
+                out = cockpit_pure.simulate_fire_sequence_pure(
+                    monthly_dates=bl.get("monthly_dates") or [],
+                    blended_monthly_rets=blend.get("blended_monthly_rets") or [],
+                    initial_thb=float(body.get("initial_thb") if body.get("initial_thb") is not None else 500000.0),
+                    monthly_dca_thb=float(body.get("monthly_dca_thb") if body.get("monthly_dca_thb") is not None else 15000.0),
+                    years_accum=int(body.get("years_accum") or 10),
+                    years_retire=int(body.get("years_retire") or 20),
+                    swr_pct=float(body.get("swr_pct") if body.get("swr_pct") is not None else 4.0),
+                    inflation_pct=float(body.get("inflation_pct") if body.get("inflation_pct") is not None else 2.5),
+                )
+            else:
+                out = {k: v for k, v in blend.items() if k != "blended_monthly_rets"}
+            self._send_json(out)
+            return
+
+        if path == "/api/my-portfolio/attribution":
+            bl = _load_snap("strategy_blender.json") or {}
+            strat_rets = bl.get("strat_monthly_rets") or {}
+            model_id = str(body.get("model_id") or "qf_ito_vol_drag_optimal").strip()
+            if model_id not in strat_rets and strat_rets:
+                model_id = next(iter(strat_rets.keys()))
+            meta_map = {s["id"]: s for s in (bl.get("strategies") or [])}
+            label = str((meta_map.get(model_id) or {}).get("short_name") or model_id)
+            px_snap = _load_snap("latest_prices.json") or {}
+            out = cockpit_pure.compute_portfolio_attribution_pure(
+                trades=body.get("trades") or [],
+                holdings=body.get("holdings") or [],
+                model_label=label,
+                model_monthly_dates=bl.get("monthly_dates") or [],
+                model_monthly_rets=strat_rets.get(model_id) or [],
+                latest_prices=body.get("latest_prices") or px_snap.get("prices") or {},
+                fx_usdthb=float(body.get("fx_usdthb") or px_snap.get("fx_usdthb") or 34.5),
+            )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/expansion-calc":
+            mode = str(body.get("mode") or "factor_combine").strip().lower()
+            if mode == "funding_carry":
+                inf = ((_load_snap("intraday_funding.json") or {}).get("funding_lab")) or {}
+                out = cockpit_pure.simulate_funding_carry_pure(
+                    dates=inf.get("dates") or [],
+                    coin_daily_funding_pct=inf.get("coin_daily_pct") or {},
+                    selected_coins=body.get("selected_coins") or list((inf.get("coin_daily_pct") or {}).keys()),
+                    capital_usd=float(body.get("capital_usd") or 10000.0),
+                    leverage=float(body.get("leverage") if body.get("leverage") is not None else 1.0),
+                    fee_bps_rt=float(body.get("fee_bps_rt") if body.get("fee_bps_rt") is not None else 12.0),
+                    neg_stop_pct=float(body.get("neg_stop_pct") if body.get("neg_stop_pct") is not None else -0.03),
+                )
+            elif mode == "survivorship":
+                sd = ((_load_snap("survivorship_digest.json") or {}).get("survivorship_audit")) or {}
+                rows = sd.get("rows") or []
+                sid = str(body.get("strategy_id") or (rows[0]["id"] if rows else ""))
+                r0 = next((r for r in rows if r["id"] == sid), rows[0] if rows else {"id": sid, "base_cagr_pct": 12.0, "base_vol_pct": 14.0, "base_sharpe": 0.9, "base_mdd_pct": -18.0, "avg_holdings": 12})
+                out = cockpit_pure.simulate_survivorship_stress_pure(
+                    {
+                        "id": r0["id"],
+                        "cagr_pct": r0["base_cagr_pct"],
+                        "vol_pct": r0.get("base_vol_pct", 14.0),
+                        "sharpe": r0["base_sharpe"],
+                        "max_dd_pct": r0["base_mdd_pct"],
+                    },
+                    annual_bankruptcy_pct=float(body.get("annual_bankruptcy_pct") if body.get("annual_bankruptcy_pct") is not None else 2.0),
+                    delist_loss_pct=float(body.get("delist_loss_pct") if body.get("delist_loss_pct") is not None else -90.0),
+                    haircut_bps=float(body.get("haircut_bps") if body.get("haircut_bps") is not None else 100.0),
+                    avg_holdings=int(body.get("avg_holdings") or r0.get("avg_holdings") or 12),
+                )
+            else:
+                fl = _load_snap("factor_lab.json") or {}
+                out = cockpit_pure.combine_factors_pure(
+                    weights_map=body.get("weights_map") or fl.get("default_weights") or {},
+                    factor_catalog=fl.get("factors") or [],
+                    ic_corr_matrix=fl.get("ic_corr_matrix") or [],
+                    stock_zscores=fl.get("stock_zscores") or {},
+                )
+            self._send_json(out)
+            return
+
+        if path == "/api/cockpit/weekly-digest/send":
+            sd = _load_snap("survivorship_digest.json") or {}
+            text = str(body.get("digest_text") or (sd.get("weekly_digest") or {}).get("digest_text") or "")
+            res = webhook_alerts.dispatch_weekly_digest(body, text)
+            self._send_json({**res, "cloud_stateless": True})
             return
 
         if path == "/api/quantpedia/shannon-sim":

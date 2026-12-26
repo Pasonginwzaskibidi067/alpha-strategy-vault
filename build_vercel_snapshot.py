@@ -30,6 +30,7 @@ import quant_vi_compounder
 import quantfinance_togo_lab
 import quantpedia_lab
 import quant_academy
+import quant_expansion_lab
 import rule_dsl_builder
 import sync_manager
 import textbook_quant_lab
@@ -288,7 +289,8 @@ def build_all_snapshots() -> dict[str, Any]:
     _write_json(SNAP_DIR / "external_gauntlet.json", ext_gauntlet)
 
     print("[Snapshot] Writing Data Hub sources, auto-sync status, and Open-Access papers...")
-    _write_json(SNAP_DIR / "sources.json", sync_manager.get_sources_overview())
+    sources_snap = sync_manager.get_sources_overview()
+    _write_json(SNAP_DIR / "sources.json", sources_snap)
     _write_json(SNAP_DIR / "auto_sync_status.json", sync_manager.get_auto_sync_status())
     _write_json(
         SNAP_DIR / "alert_preview.json",
@@ -369,6 +371,24 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Building Textbook & Global Quant Models Lab (System 8) snapshot...")
     tb_snap = textbook_quant_lab.build_textbook_lab_report(all_prices, saved_all)
     _write_json(SNAP_DIR / "textbook_lab.json", tb_snap)
+    print("[Snapshot] Building 5-System Quant Expansion snapshots (Blender/FIRE, Factor Lab, Intraday/Funding, Survivorship/Digest)...")
+    bl_snap = quant_expansion_lab.build_strategy_blender_snapshot(all_prices, saved_all, tracker_payload=tracker_rep)
+    _write_json(SNAP_DIR / "strategy_blender.json", bl_snap)
+    fl_snap = quant_expansion_lab.build_factor_lab_snapshot(all_prices)
+    _write_json(SNAP_DIR / "factor_lab.json", fl_snap)
+    inf_snap = quant_expansion_lab.build_intraday_funding_snapshot(all_prices)
+    _write_json(SNAP_DIR / "intraday_funding.json", inf_snap)
+    sd_snap = quant_expansion_lab.build_survivorship_and_digest_snapshot(
+        prices=all_prices,
+        saved_backtests=saved_all,
+        overview=overview,
+        market_pulse=pulse_snap,
+        event_risk=ev_snap,
+        alpha_regen=regen_snap,
+        intraday_funding=inf_snap,
+        sources=sources_snap,
+    )
+    _write_json(SNAP_DIR / "survivorship_digest.json", sd_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

@@ -329,11 +329,15 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       if (STATE.mt5BotsReport) renderMT5BotsDashboard();
       if (STATE.governance) renderGovernanceDashboard();
       if (STATE.alphaRegen) renderAlphaRegenDashboard();
+      if (STATE.blenderSnap) renderBlenderPanel(STATE.blenderSnap);
+      else loadBlenderSnapshot();
       _loadFactoryReportsQueued();
     }
     if (view === "portfolio") {
       if (!STATE.myPortfolioPrices) loadMyPortfolioPrices();
       else renderMyPortfolio();
+      if (!STATE.blenderSnap) loadBlenderSnapshot().then(() => _mpPopulateAttributionModels());
+      else _mpPopulateAttributionModels();
       if (STATE.myPortfolioSyncKey && Date.now() - Number(STATE.mpSyncLastPullMs || 0) > 12000) {
         _mpCloudPull({ mode: "auto", silent: true });
       }
@@ -8908,7 +8912,7 @@ function renderMyPortfolio() {
                 ${amtCell}
                 <td class="num text-amber mp-editable-cell" data-action="edit-trade" data-tid="${tidEsc}" title="คลิกเพื่อแก้ไขค่าคอม">$${Number(t.fee_usd || 0).toFixed(2)}</td>
                 <td class="num">${rlHtml}</td>
-                <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${_mpEscHtml(t.note || "-")}</td>
+                <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${t.journal_tag ? `<span class="badge" style="font-size:9.5px;padding:1px 5px;margin-right:4px;background:rgba(168,85,247,0.16);color:#d8b4fe;">${_mpEscHtml(String(t.journal_tag).replace(/_/g, " "))}</span>` : ""}${_mpEscHtml(t.note || "-")}</td>
                 <td style="white-space:nowrap;">
                   <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-trade" data-tid="${tidEsc}">✏️ แก้ไข</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-trade" data-tid="${tidEsc}">ลบ</button>
@@ -8999,6 +9003,8 @@ function _mpResetForm() {
   if ($("mp-fee")) $("mp-fee").value = "0";
   if ($("mp-swap")) $("mp-swap").value = "0";
   if ($("mp-note")) $("mp-note").value = "";
+  if ($("mp-journal-tag")) $("mp-journal-tag").value = "follow_signal";
+  if ($("mp-signal-px")) $("mp-signal-px").value = "";
   _mpUpdateFormPreview();
 }
 
@@ -9016,6 +9022,8 @@ async function saveMyPortfolioTrade() {
   const leverage = Math.max(1, Number($("mp-leverage")?.value || 200));
   const rawNote = ($("mp-note")?.value || "").trim();
   const note = rawNote || (isSplit ? `แตกพาร์ ${_mpFormatSplitRatio(qty)}` : "");
+  const journal_tag = ($("mp-journal-tag")?.value || "follow_signal").trim();
+  const signal_px = isSplit ? 0.0 : Math.max(0, Number($("mp-signal-px")?.value || 0));
   const fx = Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5);
 
   if (isSplit) {
@@ -9056,6 +9064,8 @@ async function saveMyPortfolioTrade() {
     account_type,
     leverage,
     note,
+    journal_tag,
+    signal_px,
     created_at: existing?.created_at || new Date().toISOString(),
   };
 
@@ -12534,6 +12544,9 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitThaiReality(),
     loadCockpitQFLab(),
     loadCockpitTextbookLab(),
+    loadCockpitFactorLab(),
+    loadCockpitIntradayFunding(),
+    loadCockpitSurvivorshipDigest(),
   ]);
   resizeVisibleCharts();
 }
@@ -13485,6 +13498,529 @@ $("btn-tb-cppi-calc")?.addEventListener("click", async () => {
     renderCppiSim(res);
   } catch (err) {
     showToast(`จำลอง CPPI ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// ===========================================================================
+// 5-SYSTEM QUANT EXPANSION:
+// A) My Portfolio Attribution, Journal & 1-Page Factsheet
+// B) Quant Factory 2-5 Strategy Blender & FIRE Sequence Simulator
+// C) System 9: Cross-Sectional Factor Lab (73 Stocks + PIT SEC EDGAR)
+// D) System 10: Intraday 1H Alpha & Binance Perpetual Funding Carry
+// E) System 11: Survivorship/Bankruptcy Stress & Weekly Quant Digest
+// ===========================================================================
+
+function _mpPopulateAttributionModels() {
+  const sel = $("mp-attr-model");
+  if (!sel) return;
+  const list = STATE.blenderSnap?.strategies || [];
+  if (!list.length) return;
+  const prev = sel.value || "qf_ito_vol_drag_optimal";
+  sel.innerHTML = list.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(s.short_name)} (${_escHtml(s.grade)}, SR ${s.sharpe})</option>`).join("");
+  if (list.some((s) => s.id === prev)) sel.value = prev;
+}
+
+async function runPortfolioAttribution() {
+  try {
+    const activeId = STATE.myActivePortfolioId;
+    const isAll = activeId === MP_ALL_ID;
+    const allTrades = STATE.myPortfolioTrades || [];
+    const viewTrades = isAll ? allTrades : allTrades.filter((t) => t.portfolio_id === activeId);
+    const analytics = computeMyPortfolioAnalytics(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+    const res = await apiFetch("/api/my-portfolio/attribution", {
+      method: "POST",
+      body: JSON.stringify({
+        model_id: $("mp-attr-model")?.value || "qf_ito_vol_drag_optimal",
+        trades: analytics.trades,
+        holdings: analytics.holdings,
+        latest_prices: STATE.myPortfolioPrices?.prices || {},
+        fx_usdthb: Number(STATE.myPortfolioPrices?.fx_usdthb || 34.5),
+      }),
+    });
+    renderPortfolioAttribution(res);
+  } catch (err) {
+    showToast(`คำนวณ Attribution ไม่สำเร็จ: ${err.message}`);
+  }
+}
+
+function renderPortfolioAttribution(res) {
+  if (!res) return;
+  if ($("mp-attr-kpis")) {
+    const alphaCls = res.behavioral_alpha_pct >= 0 ? "text-emerald" : "text-rose";
+    $("mp-attr-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Real vs Model (${res.matched_months}M)</div><div class="kpi-value text-cyan" style="font-size:17px;">${fmtSigned(res.real_return_pct, 2, "%")} vs ${fmtSigned(res.model_return_pct, 2, "%")}</div><div class="kpi-sub">อ้างอิง: ${_escHtml(res.model_label)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Behavioral Alpha</div><div class="kpi-value ${alphaCls}" style="font-size:18px;">${fmtSigned(res.behavioral_alpha_pct, 2, "%")}</div><div class="kpi-sub">ส่วนต่าง Real − Model</div></div>
+      <div class="kpi-card"><div class="kpi-label">Discipline Score</div><div class="kpi-value text-emerald" style="font-size:18px;">${fmtNum(res.discipline_score, 0)} / 100</div><div class="kpi-sub">จาก ${res.total_trades} รายการ</div></div>
+      <div class="kpi-card"><div class="kpi-label">Avg Slippage (vs Signal)</div><div class="kpi-value text-amber" style="font-size:18px;">${fmtSigned(res.avg_slippage_bps, 1, " bps")}</div><div class="kpi-sub">Sample: ${res.slippage_sample_count} ไม้ ($${fmtNum(res.est_slippage_cost_usd, 2)})</div></div>
+    `;
+  }
+  if ($("mp-attr-note")) $("mp-attr-note").textContent = res.diagnosis_th || "";
+  const rows = res.tag_breakdown || [];
+  if ($("mp-journal-tag-table")) {
+    $("mp-journal-tag-table").innerHTML = rows.length ? `
+      <thead><tr><th>Journal Tag</th><th class="num">ไม้</th><th class="num">Win%</th><th class="num">Slip(bps)</th><th class="num">Net P&amp;L ($)</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td>${_escHtml(r.label)}</td><td class="num">${r.count}</td><td class="num">${fmtNum(r.win_rate_pct, 1, "%")}</td><td class="num">${fmtSigned(r.avg_slip_bps, 1)}</td><td class="num ${r.pnl_usd >= 0 ? "text-emerald" : "text-rose"}"><strong>${r.pnl_usd >= 0 ? "+" : "-"}$${Math.abs(r.pnl_usd).toFixed(2)}</strong></td></tr>`).join("")}</tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:16px;">ยังไม่มีรายการเทรด</td></tr></tbody>`;
+  }
+  const ch = getOrCreateChart("chart-mp-journal");
+  if (ch) {
+    if (!rows.length) {
+      ch.setOption({ backgroundColor: "transparent", title: { text: "ยังไม่มีข้อมูล Journal Tag", left: "center", top: "middle", textStyle: { color: "#64748b", fontSize: 12 } } }, true);
+    } else {
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        grid: { left: 48, right: 12, top: 18, bottom: 28 },
+        xAxis: { type: "category", data: rows.map((r) => r.tag.replace(/_/g, " ")), axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [{ type: "bar", barMaxWidth: 36, data: rows.map((r) => ({ value: r.pnl_usd, itemStyle: { color: r.pnl_usd >= 0 ? "#10b981" : "#f43f5e", borderRadius: r.pnl_usd >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+      }, true);
+    }
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+$("btn-mp-attr-run")?.addEventListener("click", () => runPortfolioAttribution());
+$("btn-mp-factsheet")?.addEventListener("click", () => {
+  const activeId = STATE.myActivePortfolioId;
+  const isAll = activeId === MP_ALL_ID;
+  const allTrades = STATE.myPortfolioTrades || [];
+  const viewTrades = isAll ? allTrades : allTrades.filter((t) => t.portfolio_id === activeId);
+  const an = computeMyPortfolioAnalytics(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
+  const s = an.summary;
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"/><title>AlphaVault 1-Page Factsheet</title><style>body{font-family:Inter,system-ui,sans-serif;max-width:900px;margin:28px auto;color:#0f172a;padding:0 20px;}h1{margin:0 0 4px;}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12.5px;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right;}th:first-child,td:first-child{text-align:left;}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0;}.kpi{border:1px solid #cbd5e1;border-radius:8px;padding:10px;background:#f8fafc;}.lbl{font-size:11px;color:#475569;}.val{font-size:18px;font-weight:700;margin-top:2px;}</style></head><body><h1>AlphaVault 1-Page Portfolio Factsheet</h1><div style="color:#475569;font-size:12px;">Generated: ${new Date().toISOString().slice(0, 10)} • Holdings: ${s.open_count} • 1 USD = ฿${an.fx.toFixed(2)}</div><div class="kpis"><div class="kpi"><div class="lbl">Portfolio Value</div><div class="val">$${s.total_market_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Net Cost Basis</div><div class="val">$${s.total_cost_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Total Net P&amp;L</div><div class="val">${s.total_net_pnl_usd>=0?"+":"-"}$${Math.abs(s.total_net_pnl_usd).toFixed(2)}</div></div><div class="kpi"><div class="lbl">Commissions</div><div class="val">$${s.total_fees_all_usd.toFixed(2)}</div></div></div><h3>Current Holdings</h3><table><thead><tr><th>Ticker</th><th>Qty/Lot</th><th>Avg Cost</th><th>Last Px</th><th>Value ($)</th><th>Net P&amp;L ($)</th><th>Weight%</th></tr></thead><tbody>${an.holdings.map((h)=>`<tr><td><strong>${_escHtml(h.ticker)}</strong></td><td>${Number(h.qty).toFixed(4)}</td><td>$${Number(h.avg_cost).toFixed(2)}</td><td>$${Number(h.current_px).toFixed(2)}</td><td>$${Number(h.market_usd).toFixed(2)}</td><td>${h.net_unrealized_usd>=0?"+":"-"}$${Math.abs(h.net_unrealized_usd).toFixed(2)}</td><td>${h.weight_pct.toFixed(1)}%</td></tr>`).join("")}</tbody></table></body></html>`;
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `alphavault-factsheet-${new Date().toISOString().slice(0, 10)}.html`;
+  a.click();
+  showToast("ดาวน์โหลด 1-Page Factsheet HTML เรียบร้อย (เปิดแล้วกด Ctrl+P เพื่อพิมพ์ PDF)");
+});
+
+// --- B) Quant Factory: Custom 2-5 Strategy Blender & FIRE Simulator ---
+async function loadBlenderSnapshot() {
+  try {
+    const rep = await apiFetch("/api/factory/blender");
+    STATE.blenderSnap = rep;
+    renderBlenderPanel(rep);
+    _mpPopulateAttributionModels();
+  } catch (_) {}
+}
+
+function _getBlenderSelections() {
+  const sids = [];
+  const wts = [];
+  for (let i = 0; i < 5; i++) {
+    const sid = $(`bl-slot-sid-${i}`)?.value || "";
+    const wt = Number($(`bl-slot-wt-${i}`)?.value || 0);
+    if (sid && wt > 0) {
+      sids.push(sid);
+      wts.push(wt);
+    }
+  }
+  return { sids, wts };
+}
+
+function renderBlenderPanel(rep) {
+  if (!rep || !rep.strategies) return;
+  const presets = rep.presets || [];
+  if ($("blender-preset-btns")) {
+    $("blender-preset-btns").innerHTML = presets.map((p) => `<button type="button" class="btn btn-outline btn-xs bl-preset-btn" data-pid="${_escHtml(p.id)}" title="${_escHtml(p.desc_th)}">${_escHtml(p.label)}</button>`).join("");
+    document.querySelectorAll(".bl-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pr = presets.find((x) => x.id === btn.dataset.pid);
+        if (!pr) return;
+        for (let i = 0; i < 5; i++) {
+          if ($(`bl-slot-sid-${i}`)) $(`bl-slot-sid-${i}`).value = pr.strategy_ids[i] || "";
+          if ($(`bl-slot-wt-${i}`)) $(`bl-slot-wt-${i}`).value = pr.weights_pct[i] != null ? pr.weights_pct[i] : 0;
+        }
+        runBlenderSim("blend");
+      });
+    });
+  }
+  if ($("blender-slot-rows") && !$("blender-slot-rows").children.length) {
+    const p0 = presets[0] || { strategy_ids: [], weights_pct: [] };
+    const opts = `<option value="">-- ไม่เลือก --</option>` + rep.strategies.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(s.short_name)} (${_escHtml(s.grade)}, SR ${s.sharpe})</option>`).join("");
+    $("blender-slot-rows").innerHTML = [0, 1, 2, 3, 4].map((i) => `
+      <div style="display:flex;gap:6px;align-items:center;background:rgba(15,23,42,0.5);padding:6px 8px;border-radius:8px;border:1px solid var(--border);">
+        <select id="bl-slot-sid-${i}" class="select-input" style="font-size:11px;flex:1;min-width:0;">${opts}</select>
+        <input type="number" id="bl-slot-wt-${i}" value="${p0.weights_pct[i] ?? 0}" min="0" max="100" step="5" style="width:54px;font-size:11px;" title="น้ำหนัก %" />
+      </div>
+    `).join("");
+    [0, 1, 2, 3, 4].forEach((i) => {
+      if ($(`bl-slot-sid-${i}`)) $(`bl-slot-sid-${i}`).value = p0.strategy_ids[i] || "";
+    });
+  }
+  if (rep.default_blend) renderBlenderResult(rep.default_blend);
+  if (rep.default_fire) renderBlenderFire(rep.default_fire);
+}
+
+function renderBlenderResult(res) {
+  if (!res || res.error) return;
+  const b = res.blended_stats || {};
+  const sp = res.spy_stats || {};
+  if ($("blender-corr-badge")) $("blender-corr-badge").textContent = `Avg Corr: ${fmtNum(res.avg_pairwise_corr, 2)}`;
+  if ($("blender-summary-note")) $("blender-summary-note").textContent = res.summary_th || "";
+  if ($("blender-kpi-grid")) {
+    $("blender-kpi-grid").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Blended CAGR / SPY</div><div class="kpi-value text-emerald" style="font-size:17px;">${fmtNum(b.cagr_pct, 2, "%")} <span style="font-size:12px;color:var(--text-dim);">/ ${fmtNum(sp.cagr_pct, 1, "%")}</span></div><div class="kpi-sub">Vol ${fmtNum(b.vol_pct, 1, "%")} • Sortino ${fmtNum(b.sortino, 2)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Sharpe / Calmar</div><div class="kpi-value text-cyan" style="font-size:17px;">${fmtNum(b.sharpe, 2)} / ${fmtNum(b.calmar, 2)}</div><div class="kpi-sub">SPY Sharpe ${fmtNum(sp.sharpe, 2)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">MaxDD / ปี 2022</div><div class="kpi-value text-amber" style="font-size:17px;">${fmtNum(b.max_dd_pct, 1, "%")} / ${fmtSigned(res.ret_2022_pct, 1, "%")}</div><div class="kpi-sub">COVID: ${fmtSigned(res.ret_covid_pct, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Diversification Benefit</div><div class="kpi-value text-emerald" style="font-size:17px;">-${fmtNum(res.div_benefit_pct, 1, "%")} Vol</div><div class="kpi-sub">Avg Corr ${fmtNum(res.avg_pairwise_corr, 2)}</div></div>
+    `;
+  }
+  const tks = res.unified_tickers || [];
+  if ($("blender-tickers-chip")) $("blender-tickers-chip").textContent = `${tks.length} Tickers`;
+  if ($("blender-tickers-table")) {
+    $("blender-tickers-table").innerHTML = `
+      <thead><tr><th>Ticker</th><th class="num">น้ำหนักรวม</th><th>มาจากกลยุทธ์</th></tr></thead>
+      <tbody>${tks.map((r) => `<tr><td><strong>${_escHtml(r.ticker)}</strong></td><td class="num text-cyan"><strong>${fmtNum(r.weight_pct, 1, "%")}</strong></td><td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.contributors)}</td></tr>`).join("")}</tbody>
+    `;
+  }
+  const ch = getOrCreateChart("chart-blender-equity");
+  if (ch && (res.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["Blended Portfolio", "SPY"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 12, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Blended Portfolio", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: res.blended_nav },
+        { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.5, type: "dashed" }, data: res.spy_nav },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderBlenderFire(res) {
+  if (!res || res.error) return;
+  if ($("blender-fire-badge")) $("blender-fire-badge").textContent = `${res.verdict} (${fmtNum(res.survival_rate_pct, 0, "%")})`;
+  if ($("blender-fire-note")) $("blender-fire-note").textContent = res.summary_th || "";
+  if ($("blender-fire-kpis")) {
+    $("blender-fire-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Median Wealth (${res.years_accum}Y)</div><div class="kpi-value text-emerald" style="font-size:15px;">฿${(res.p50_accum_thb / 1e6).toFixed(2)}M</div><div class="kpi-sub">Real: ฿${(res.p50_accum_real_thb / 1e6).toFixed(2)}M</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">P10 โชคร้าย</div><div class="kpi-value text-amber" style="font-size:15px;">฿${(res.p10_accum_thb / 1e6).toFixed(2)}M</div><div class="kpi-sub">P90: ฿${(res.p90_accum_thb / 1e6).toFixed(2)}M</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">โอกาสรอด (${res.years_retire}Y)</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(res.survival_rate_pct, 1, "%")}</div><div class="kpi-sub">SWR ${res.swr_pct}%/ปี</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">รายได้เกษียณจริง/ด.</div><div class="kpi-value text-emerald" style="font-size:15px;">฿${Math.round(res.safe_monthly_real_thb || 0).toLocaleString()}</div><div class="kpi-sub">กำลังซื้อวันนี้</div></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-blender-fire");
+  if (ch && (res.timeline_labels || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 }, valueFormatter: (v) => `฿${(Number(v) / 1e6).toFixed(2)}M` },
+      legend: { data: ["P90 (โชคดี)", "Median (P50)", "P10 (ลำดับร้าย)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 54, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: res.timeline_labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${(v / 1e6).toFixed(1)}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "P90 (โชคดี)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: res.p90_path },
+        { name: "Median (P50)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: res.p50_path },
+        { name: "P10 (ลำดับร้าย)", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8 }, data: res.p10_path },
+      ],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+async function runBlenderSim(mode = "blend") {
+  const { sids, wts } = _getBlenderSelections();
+  if (sids.length < 2) {
+    showToast("กรุณาเลือกกลยุทธ์อย่างน้อย 2 ตัวที่มีน้ำหนัก > 0%");
+    return;
+  }
+  try {
+    const res = await apiFetch("/api/factory/blender/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        strategy_ids: sids,
+        weights_pct: wts,
+        initial_thb: Number($("fire-init-thb")?.value ?? 500000),
+        monthly_dca_thb: Number($("fire-dca-thb")?.value ?? 15000),
+        years_accum: Number($("fire-y-accum")?.value ?? 10),
+        years_retire: Number($("fire-y-retire")?.value ?? 20),
+        swr_pct: Number($("fire-swr")?.value ?? 4.0),
+        inflation_pct: Number($("fire-infl")?.value ?? 2.5),
+      }),
+    });
+    if (mode === "fire") renderBlenderFire(res);
+    else renderBlenderResult(res);
+  } catch (err) {
+    showToast(`คำนวณ Blender ไม่สำเร็จ: ${err.message}`);
+  }
+}
+$("btn-blender-run")?.addEventListener("click", () => runBlenderSim("blend"));
+$("btn-blender-fire-run")?.addEventListener("click", () => runBlenderSim("fire"));
+
+// --- C) System 9: Cross-Sectional Factor Lab ---
+async function loadCockpitFactorLab() {
+  try {
+    const rep = await apiFetch("/api/cockpit/factor-lab");
+    STATE.cockpitFactorLab = rep;
+    renderCockpitFactorLab(rep);
+  } catch (_) {}
+}
+
+function renderCockpitFactorLab(rep) {
+  if (!rep || !rep.factors) return;
+  if ($("ck-flab-badge")) $("ck-flab-badge").textContent = `${rep.universe_count} Stocks • ${rep.sample_months} Months`;
+  if ($("ck-flab-summary-table")) {
+    $("ck-flab-summary-table").innerHTML = `
+      <thead><tr><th>Factor</th><th>กลุ่ม</th><th class="num">Mean IC</th><th class="num">IC-IR</th><th class="num">Hit%</th><th class="num">Q5−Q1 Ann%</th><th class="num">5d</th><th class="num">21d</th><th class="num">63d</th><th class="num">126d</th></tr></thead>
+      <tbody>${rep.factors.map((f) => `
+        <tr>
+          <td><strong>${_escHtml(f.label)}</strong></td>
+          <td><span class="badge badge-branch">${_escHtml(f.category)}</span></td>
+          <td class="num ${f.mean_ic >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(f.mean_ic, 4)}</td>
+          <td class="num"><strong>${fmtSigned(f.ic_ir, 2)}</strong></td>
+          <td class="num">${fmtNum(f.hit_pct, 1, "%")}</td>
+          <td class="num ${f.spread_ann_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(f.spread_ann_pct, 1, "%")}</strong></td>
+          <td class="num">${fmtSigned(f.decay?.["5d"], 3)}</td>
+          <td class="num">${fmtSigned(f.decay?.["21d"], 3)}</td>
+          <td class="num">${fmtSigned(f.decay?.["63d"], 3)}</td>
+          <td class="num">${fmtSigned(f.decay?.["126d"], 3)}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  const sel = $("flab-factor-select");
+  if (sel) {
+    sel.innerHTML = rep.factors.map((f) => `<option value="${_escHtml(f.id)}">${_escHtml(f.label)}</option>`).join("");
+    sel.onchange = () => renderFactorQuintileChart(rep, sel.value);
+    renderFactorQuintileChart(rep, sel.value || rep.factors[0]?.id);
+  }
+  if ($("ck-flab-sliders")) {
+    const dw = rep.default_weights || {};
+    $("ck-flab-sliders").innerHTML = rep.factors.map((f) => {
+      const shortLbl = String(f.label || f.id).replace(/^SEC PIT\s+/, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+Ratio$/, "");
+      return `
+      <label class="field-box" style="padding:4px 6px;">
+        <span style="font-size:10px;">${_escHtml(shortLbl)}: <strong id="lbl-fw-${_escHtml(f.id)}">${Number(dw[f.id] ?? 0).toFixed(2)}</strong></span>
+        <input type="range" class="flab-wt-slider" data-fid="${_escHtml(f.id)}" min="-0.3" max="0.5" step="0.05" value="${dw[f.id] ?? 0}" />
+      </label>
+    `;
+    }).join("");
+    document.querySelectorAll(".flab-wt-slider").forEach((el) => {
+      el.addEventListener("input", () => {
+        const lbl = $(`lbl-fw-${el.dataset.fid}`);
+        if (lbl) lbl.textContent = Number(el.value).toFixed(2);
+      });
+    });
+  }
+  if (rep.default_combined) renderFactorCombined(rep.default_combined);
+}
+
+function renderFactorQuintileChart(rep, fid) {
+  const qs = (rep.quintile_returns || {})[fid] || [];
+  const ch = getOrCreateChart("chart-cockpit-factor-q");
+  if (ch && qs.length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      grid: { left: 46, right: 14, top: 22, bottom: 26 },
+      xAxis: { type: "category", data: ["Q1 (Low)", "Q2", "Q3", "Q4", "Q5 (High)"], axisLabel: { color: "#e2e8f0", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ type: "bar", barMaxWidth: 42, data: qs.map((v, idx) => ({ value: v, itemStyle: { color: idx === 4 ? "#10b981" : (idx === 0 ? "#f43f5e" : "#38bdf8"), borderRadius: v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+function renderFactorCombined(res) {
+  if (!res || res.error) return;
+  if ($("ck-flab-comb-note")) $("ck-flab-comb-note").textContent = res.summary_th || "";
+  if ($("ck-flab-comb-kpis")) {
+    $("ck-flab-comb-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Composite IC</div><div class="kpi-value text-emerald" style="font-size:15px;">${fmtSigned(res.composite_ic, 4)}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Composite IC-IR</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtSigned(res.composite_ic_ir, 2)}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Effective Factors</div><div class="kpi-value text-amber" style="font-size:15px;">${fmtNum(res.effective_factors, 2)}</div></div>
+    `;
+  }
+  if ($("ck-flab-top10-table")) {
+    $("ck-flab-top10-table").innerHTML = `
+      <thead><tr><th>#</th><th>Ticker</th><th class="num">Composite Z</th></tr></thead>
+      <tbody>${(res.top10 || []).map((r) => `<tr><td>${r.rank}</td><td><strong>${_escHtml(r.ticker)}</strong></td><td class="num text-emerald"><strong>${fmtSigned(r.score, 2)}</strong></td></tr>`).join("")}</tbody>
+    `;
+  }
+}
+
+$("btn-flab-combine")?.addEventListener("click", async () => {
+  const weights_map = {};
+  document.querySelectorAll(".flab-wt-slider").forEach((el) => {
+    weights_map[el.dataset.fid] = Number(el.value);
+  });
+  try {
+    const res = await apiFetch("/api/cockpit/expansion-calc", {
+      method: "POST",
+      body: JSON.stringify({ mode: "factor_combine", weights_map }),
+    });
+    renderFactorCombined(res);
+  } catch (err) {
+    showToast(`คำนวณ Composite Factor ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- D) System 10: Intraday 1H Alpha & Crypto Funding Carry ---
+async function loadCockpitIntradayFunding() {
+  try {
+    const rep = await apiFetch("/api/cockpit/intraday-funding");
+    STATE.cockpitIntradayFunding = rep;
+    renderCockpitIntradayFunding(rep);
+  } catch (_) {}
+}
+
+function renderCockpitIntradayFunding(rep) {
+  if (!rep) return;
+  const fl = rep.funding_lab || {};
+  const ih = rep.intraday_1h || {};
+  if ($("ck-intra-badge")) $("ck-intra-badge").textContent = `Funding ${fl.window_days || 0}d • 1H Corr ${ih.avg_corr_spy ?? 0}`;
+  if ($("ck-intra-funding-table")) {
+    $("ck-intra-funding-table").innerHTML = `
+      <thead><tr><th>Perp</th><th class="num">APY%</th><th class="num">8h bps</th><th class="num">Pos%</th><th class="num">Sharpe</th><th class="num">MaxNeg</th></tr></thead>
+      <tbody>${(fl.coin_stats || []).map((r) => `
+        <tr><td><strong>${_escHtml(r.symbol)}</strong></td><td class="num text-emerald"><strong>${fmtSigned(r.apy_pct, 2, "%")}</strong></td><td class="num">${fmtSigned(r.mean_8h_bps, 2)}</td><td class="num">${fmtNum(r.pos_days_pct, 1, "%")}</td><td class="num">${fmtNum(r.sharpe, 2)}</td><td class="num">${r.max_neg_streak_d}d</td></tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if (fl.default_sim) renderFundingCarry(fl.default_sim);
+  if ($("ck-intra-1h-note")) $("ck-intra-1h-note").textContent = `${ih.source || ""} • |Corr vs SPY| เฉลี่ยเพียง ${ih.avg_corr_spy ?? 0} (กระจายความเสี่ยงออกจากกราฟ Day)`;
+  if ($("ck-intra-1h-table")) {
+    $("ck-intra-1h-table").innerHTML = `
+      <thead><tr><th>Strategy</th><th>Asset</th><th class="num">Ret%</th><th class="num">Win%</th><th class="num">PF</th><th class="num">SR</th><th class="num">MDD</th><th class="num">Corr</th></tr></thead>
+      <tbody>${(ih.results || []).map((r) => `
+        <tr><td>${_escHtml(r.strategy)}</td><td><strong>${_escHtml(r.asset)}</strong></td><td class="num ${r.ret_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.ret_pct, 2, "%")}</strong></td><td class="num">${fmtNum(r.win_pct, 1, "%")}</td><td class="num">${fmtNum(r.pf, 2)}</td><td class="num">${fmtNum(r.sharpe, 2)}</td><td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td><td class="num text-cyan">${fmtSigned(r.corr_spy, 2)}</td></tr>
+      `).join("")}</tbody>
+    `;
+  }
+}
+
+function renderFundingCarry(res) {
+  if (!res || res.error) return;
+  if ($("ck-intra-fund-note")) $("ck-intra-fund-note").textContent = res.summary_th || "";
+  const ch = getOrCreateChart("chart-cockpit-funding");
+  if (ch && (res.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 52, right: 12, top: 18, bottom: 22 },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${Math.round(v)}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Carry NAV ($)", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 2.2 }, areaStyle: { color: "rgba(245,158,11,0.12)" }, data: res.nav }],
+    }, true);
+    requestAnimationFrame(() => ch.resize());
+  }
+}
+
+$("btn-intra-fund-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/expansion-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "funding_carry",
+        capital_usd: Number($("intra-fund-cap")?.value ?? 10000),
+        leverage: Number($("intra-fund-lev")?.value ?? 1.0),
+        neg_stop_pct: Number($("intra-fund-stop")?.value ?? -0.03),
+      }),
+    });
+    renderFundingCarry(res);
+  } catch (err) {
+    showToast(`จำลอง Funding Carry ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+// --- E) System 11: Survivorship/Bankruptcy Stress & Weekly Quant Digest ---
+async function loadCockpitSurvivorshipDigest() {
+  try {
+    const rep = await apiFetch("/api/cockpit/survivorship-digest");
+    STATE.cockpitSurvDigest = rep;
+    renderCockpitSurvivorshipDigest(rep);
+  } catch (_) {}
+}
+
+function renderCockpitSurvivorshipDigest(rep) {
+  if (!rep) return;
+  const sa = rep.survivorship_audit || {};
+  const rows = sa.rows || [];
+  if ($("surv-strategy") && rows.length) {
+    $("surv-strategy").innerHTML = rows.map((r) => `<option value="${_escHtml(r.id)}">${_escHtml(r.name)} (${_escHtml(r.grade)})</option>`).join("");
+  }
+  if ($("ck-surv-table")) {
+    const vBadge = (v) => v === "SURVIVES" ? '<span class="ext-status-promoted">SURVIVES</span>' : (v === "WATCH" ? '<span class="ext-status-watch">WATCH</span>' : '<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">FRAGILE</span>');
+    $("ck-surv-table").innerHTML = `
+      <thead><tr><th>กลยุทธ์</th><th class="num">Base</th><th class="num">Std (-90%)</th><th class="num">Sev (-95%)</th><th class="num">SR→Std</th><th>สถานะ</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr><td><strong>${_escHtml(r.name)}</strong></td><td class="num">${fmtNum(r.base_cagr_pct, 1, "%")}</td><td class="num text-amber">${fmtNum(r.std_cagr_pct, 1, "%")}</td><td class="num text-rose">${fmtNum(r.sev_cagr_pct, 1, "%")}</td><td class="num">${fmtNum(r.base_sharpe, 2)}→${fmtNum(r.std_sharpe, 2)}</td><td>${vBadge(r.verdict)}</td></tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if (sa.default_sim) renderSurvivorshipSim(sa.default_sim);
+
+  const dg = rep.weekly_digest || {};
+  if ($("ck-digest-rebal-badge")) $("ck-digest-rebal-badge").textContent = `Rebalance: ${dg.next_rebalance_date || "-"} (${dg.days_to_rebalance ?? "-"}d)`;
+  if ($("ck-digest-chips")) {
+    $("ck-digest-chips").innerHTML = `
+      <span class="badge badge-pass">คลัง ${dg.passed_strategies ?? 0}/${dg.total_strategies ?? 0}</span>
+      <span class="badge ${dg.rebalance_alert ? "badge-ai" : "badge-branch"}">Rebal อีก ${dg.days_to_rebalance ?? "-"} วัน</span>
+      <span class="badge" style="background:rgba(244,63,94,0.16);color:#fda4af;">Decay RED: ${dg.red_decay_count ?? 0}</span>
+      <span class="badge badge-branch">Feeds: ${dg.feeds_online ?? 0}/${dg.feeds_total ?? 0}</span>
+      <span class="badge badge-branch">Earnings 7d: ${dg.earnings_warnings_count ?? 0}</span>
+    `;
+  }
+  if ($("ck-digest-preview")) $("ck-digest-preview").textContent = dg.digest_text || "";
+}
+
+function renderSurvivorshipSim(res) {
+  if (!res) return;
+  if ($("ck-surv-note")) $("ck-surv-note").textContent = res.summary_th || "";
+  if ($("ck-surv-kpis")) {
+    $("ck-surv-kpis").innerHTML = `
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Base → Stress CAGR</div><div class="kpi-value text-amber" style="font-size:14px;">${fmtNum(res.base_cagr_pct, 1, "%")} → ${fmtNum(res.stressed_cagr_p50_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Drag ต่อปี</div><div class="kpi-value text-rose" style="font-size:14px;">${fmtSigned(res.annual_drag_pct, 2, "%")}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Stressed SR / MDD95</div><div class="kpi-value text-cyan" style="font-size:14px;">${fmtNum(res.stressed_sharpe_p50, 2)} / ${fmtNum(res.stressed_mdd_p95_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Verdict</div><div class="kpi-value text-emerald" style="font-size:13px;">${_escHtml(res.verdict || "-")}</div></div>
+    `;
+  }
+}
+
+$("btn-surv-stress-calc")?.addEventListener("click", async () => {
+  try {
+    const res = await apiFetch("/api/cockpit/expansion-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "survivorship",
+        strategy_id: $("surv-strategy")?.value || "",
+        annual_bankruptcy_pct: Number($("surv-bank-pct")?.value ?? 2.0),
+        delist_loss_pct: Number($("surv-loss-pct")?.value ?? -90),
+        haircut_bps: Number($("surv-haircut-bps")?.value ?? 100),
+      }),
+    });
+    renderSurvivorshipSim(res);
+  } catch (err) {
+    showToast(`ทดสอบ Survivorship ไม่สำเร็จ: ${err.message}`);
+  }
+});
+
+$("btn-digest-copy")?.addEventListener("click", () => {
+  const txt = $("ck-digest-preview")?.textContent || "";
+  if (txt && navigator.clipboard) {
+    navigator.clipboard.writeText(txt).then(() => showToast("คัดลอก Weekly Quant Digest แล้ว"));
+  }
+});
+
+$("btn-digest-send")?.addEventListener("click", async () => {
+  try {
+    const txt = $("ck-digest-preview")?.textContent || "";
+    const res = await apiFetch("/api/cockpit/weekly-digest/send", {
+      method: "POST",
+      body: JSON.stringify({ digest_text: txt }),
+    });
+    showToast(res.dispatched ? "ส่ง Weekly Digest เรียบร้อย!" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook"));
+  } catch (err) {
+    showToast(`ส่ง Digest ไม่สำเร็จ: ${err.message}`);
   }
 });
 

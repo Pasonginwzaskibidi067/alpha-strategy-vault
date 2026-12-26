@@ -428,3 +428,130 @@ def dispatch_custom_brief(
         "channels": results,
         "reason": "" if ok else "ส่งแจ้งเตือนไม่สำเร็จ กรุณาตรวจสอบ Token/Webhook URL",
     }
+
+
+def build_weekly_digest(
+    overview: Optional[dict[str, Any]] = None,
+    market_pulse: Optional[dict[str, Any]] = None,
+    event_risk: Optional[dict[str, Any]] = None,
+    alpha_regen: Optional[dict[str, Any]] = None,
+    intraday_funding: Optional[dict[str, Any]] = None,
+    sources: Optional[dict[str, Any]] = None,
+    as_of_date: str = "",
+) -> dict[str, Any]:
+    """Build structured Weekly Quant Digest & Rebalance Watchdog (100% pure stdlib)."""
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+    dt_label = as_of_date or now.strftime("%Y-%m-%d")
+
+    # Compute next First-of-Month weekday rebalance date
+    yr = now.year + (1 if now.month == 12 else 0)
+    mo = 1 if now.month == 12 else now.month + 1
+    nxt_fom = datetime(yr, mo, 1, tzinfo=timezone.utc)
+    if nxt_fom.weekday() == 5:
+        nxt_fom += timedelta(days=2)
+    elif nxt_fom.weekday() == 6:
+        nxt_fom += timedelta(days=1)
+    days_to_rebal = max(0, (nxt_fom.date() - now.date()).days)
+    rebal_alert = days_to_rebal <= 4
+
+    ov_strats = (overview or {}).get("strategies") or []
+    total_n = len(ov_strats)
+    passed_list = [s for s in ov_strats if s.get("passed")]
+    passed_n = len(passed_list)
+    def _get_full(s: dict[str, Any]) -> dict[str, Any]:
+        return s.get("full") or ((s.get("metrics") or {}).get("full")) or {}
+
+    passed_sorted = sorted(
+        passed_list,
+        key=lambda s: float(_get_full(s).get("sharpe") or 0.0),
+        reverse=True,
+    )
+    top5 = [
+        {
+            "id": str(s.get("id")),
+            "name": str(s.get("name_en") or s.get("id"))[:36],
+            "grade": str(s.get("grade") or "-"),
+            "cagr_pct": round(float(_get_full(s).get("cagr_pct") or 0.0), 2),
+            "sharpe": round(float(_get_full(s).get("sharpe") or 0.0), 2),
+        }
+        for s in passed_sorted[:5]
+    ]
+
+    # Macro Regime
+    mp = market_pulse or {}
+    reg_obj = mp.get("macro_regime") or mp.get("regime") or {}
+    regime_lbl = str(reg_obj.get("label_th") or reg_obj.get("name_th") or reg_obj.get("regime") or "Unknown")
+
+    # Alpha Decay RED alerts
+    ar = alpha_regen or {}
+    ar_sum = ar.get("summary") or {}
+    red_items = ar.get("red_strategies") or ar.get("strategies") or []
+    red_count = int(ar_sum.get("red_count") or sum(1 for x in red_items if str(x.get("decay_status") or x.get("status") or "").upper() == "RED"))
+    top_red = [str(x.get("strategy_id") or x.get("id") or "") for x in red_items[:3] if (x.get("strategy_id") or x.get("id"))]
+
+    # Upcoming Earnings warnings
+    ev = event_risk or {}
+    earn_warns = [str(w) for w in (ev.get("earnings_warnings") or [])[:5]]
+
+    # Crypto funding carry leader
+    inf = intraday_funding or {}
+    fc_rows = ((inf.get("funding_lab") or {}).get("coin_stats")) or []
+    best_fund = max(fc_rows, key=lambda r: float(r.get("apy_pct") or -999.0)) if fc_rows else None
+
+    # Data feeds health
+    feeds = (sources or {}).get("data_sources") or []
+    online_n = sum(1 for f in feeds if str(f.get("status") or "").lower() in ("online", "ok", "fresh"))
+    feed_tot = len(feeds)
+
+    lines = [
+        f"📬 AlphaVault Weekly Quant Digest ({dt_label})",
+        f"{'⚠️ เตือน Rebalance ใกล้ถึง!' if rebal_alert else '📅 รอบ Rebalance ถัดไป:'} {nxt_fom.strftime('%Y-%m-%d')} (อีก {days_to_rebal} วัน)",
+        f"• สภาวะตลาดปัจจุบัน: {regime_lbl}",
+        f"• สุขภาพคลังกลยุทธ์: ผ่านเกณฑ์ {passed_n} / {total_n} กลยุทธ์",
+        f"• แจ้งเตือน Alpha Decay (RED): {red_count} ตัว" + (f" ({', '.join(top_red)})" if top_red else ""),
+        f"• แหล่งข้อมูล Feed Online: {online_n} / {feed_tot}",
+    ]
+    if best_fund:
+        lines.append(f"• Crypto Funding Carry เด่นสุด: {best_fund.get('symbol')} ~{float(best_fund.get('apy_pct') or 0):+.2f}% APY (SR {float(best_fund.get('sharpe') or 0):.2f})")
+    if top5:
+        lines.append("🏆 Top-5 กลยุทธ์ Sharpe สูงสุด:")
+        for i, t in enumerate(top5, 1):
+            lines.append(f"  {i}. {t['id']} ({t['grade']}) — CAGR {t['cagr_pct']:.1f}% | SR {t['sharpe']:.2f}")
+    if earn_warns:
+        lines.append("⚠️ หุ้นใกล้ประกาศงบ (Earnings Guard):")
+        for w in earn_warns[:3]:
+            lines.append(f"  - {w}")
+
+    return {
+        "as_of_date": dt_label,
+        "next_rebalance_date": nxt_fom.strftime("%Y-%m-%d"),
+        "days_to_rebalance": days_to_rebal,
+        "rebalance_alert": rebal_alert,
+        "regime_label": regime_lbl,
+        "total_strategies": total_n,
+        "passed_strategies": passed_n,
+        "red_decay_count": red_count,
+        "top_red_ids": top_red,
+        "feeds_online": online_n,
+        "feeds_total": feed_tot,
+        "best_funding": best_fund,
+        "earnings_warnings_count": len(earn_warns),
+        "top5": top5,
+        "digest_text": "\n".join(lines),
+    }
+
+
+def dispatch_weekly_digest(
+    settings: Optional[dict[str, Any]],
+    digest_text: str,
+    record_history_fn: Optional[Callable[[dict[str, Any]], Any]] = None,
+) -> dict[str, Any]:
+    """Dispatch Weekly Quant Digest via configured Telegram/Discord webhooks."""
+    return dispatch_custom_brief(
+        settings=settings,
+        title="📬 AlphaVault Weekly Quant Digest",
+        message_text=str(digest_text or "").strip(),
+        record_history_fn=record_history_fn,
+    )

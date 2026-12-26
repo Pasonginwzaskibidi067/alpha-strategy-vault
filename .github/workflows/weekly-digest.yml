@@ -1,0 +1,44 @@
+name: Weekly Quant Digest & Rebalance Watchdog
+
+on:
+  schedule:
+    # Every Sunday 13:00 UTC (20:00 Bangkok time)
+    - cron: '0 13 * * 0'
+  workflow_dispatch:
+
+jobs:
+  send-weekly-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Dispatch Weekly Quant Digest (pure stdlib)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          python - << 'PYEOF'
+          import json
+          from pathlib import Path
+          import webhook_alerts
+
+          snap_path = Path("api/_snapshot/survivorship_digest.json")
+          if not snap_path.exists():
+              print("survivorship_digest.json not found — skipping.")
+              raise SystemExit(0)
+          data = json.loads(snap_path.read_text(encoding="utf-8"))
+          digest_text = (data.get("weekly_digest") or {}).get("digest_text") or ""
+          if not digest_text:
+              print("No digest_text available — skipping.")
+              raise SystemExit(0)
+          res = webhook_alerts.dispatch_weekly_digest({}, digest_text)
+          print("Digest dispatch result:", json.dumps(res, ensure_ascii=False))
+          PYEOF
