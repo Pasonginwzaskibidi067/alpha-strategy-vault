@@ -2601,53 +2601,98 @@
             <div class="regen-rec-banner" id="cadence-verdict-banner" style="margin-bottom:10px;">กำลังโหลดผลเปรียบเทียบความถี่การเปลี่ยนค่า...</div>
             <div class="kpi-grid" id="cadence-kpi-grid" style="margin-bottom:12px;"></div>
 
-            <div class="table-wrap" style="overflow-x:auto;margin-bottom:14px;">
-              <table class="data-table compact" id="cadence-compare-table"></table>
+            <!-- 3-Tab Sub-View Bar -->
+            <div class="inline-actions" id="cadence-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+              <button type="button" class="topic-chip active" data-cstab="overview">📊 ภาพรวม 6 ความถี่ (Overview)</button>
+              <button type="button" class="topic-chip" data-cstab="robustness">🛡️ Robustness &amp; Overfitting Audit</button>
+              <button type="button" class="topic-chip" data-cstab="fullquant">📐 ค่าวัด Quant ทั้งหมด (30+ Metrics)</button>
             </div>
 
-            <div class="two-col-grid" style="margin-bottom:14px;gap:14px;">
-              <div class="subcard">
-                <div class="panel-header-mini" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;">
-                  <h4>📈 ผลตอบแทนสะสมเทียบทั้ง 6 ความถี่ (Base = 100)</h4>
-                  <div class="inline-actions" id="cadence-chart-mode-btns" style="gap:4px;">
-                    <button type="button" class="topic-chip active" data-ccmode="nav">📈 Equity</button>
-                    <button type="button" class="topic-chip" data-ccmode="dd">📉 Drawdown %</button>
+            <!-- Sub-Pane 1: Overview -->
+            <div id="cadence-pane-overview">
+              <div class="table-wrap" style="overflow-x:auto;margin-bottom:14px;">
+                <table class="data-table compact" id="cadence-compare-table"></table>
+              </div>
+
+              <div class="two-col-grid" style="margin-bottom:14px;gap:14px;">
+                <div class="subcard">
+                  <div class="panel-header-mini" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                    <h4>📈 ผลตอบแทนสะสมเทียบทั้ง 6 ความถี่ (Base = 100)</h4>
+                    <div class="inline-actions" id="cadence-chart-mode-btns" style="gap:4px;">
+                      <button type="button" class="topic-chip active" data-ccmode="nav">📈 Equity</button>
+                      <button type="button" class="topic-chip" data-ccmode="dd">📉 Drawdown %</button>
+                    </div>
+                  </div>
+                  <div id="chart-cadence-equity" class="echarts-box" style="height:260px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini" style="margin-bottom:6px;">
+                    <h4>📊 Sharpe / OOS Sharpe / % ชนะ Static หลังเปลี่ยน</h4>
+                  </div>
+                  <div id="chart-cadence-bars" class="echarts-box" style="height:260px;"></div>
+                </div>
+              </div>
+
+              <div class="subcard" id="cadence-perstrat-wrap" style="margin-bottom:12px;">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🧩 สรุปรายกลยุทธ์: ความถี่ไหนชนะในแต่ละกลยุทธ์ (8 ตัวแทนข้ามกลุ่ม)</h4>
+                  <span class="gate-summary-chip" id="cadence-perstrat-chip">คลิกแถวเพื่อดูผลหลังเปลี่ยนรายครั้ง</span>
+                </div>
+                <div class="table-wrap" style="overflow-x:auto;">
+                  <table class="data-table compact" id="cadence-perstrat-table"></table>
+                </div>
+              </div>
+
+              <div class="subcard hidden" id="cadence-postchange-box">
+                <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+                  <h4>🔍 ผลลัพธ์จริงหลังเปลี่ยนค่าทีละรอบ (Post-Change Forward Attribution)</h4>
+                  <div class="inline-actions" id="cadence-inspect-chips" style="gap:4px;flex-wrap:wrap;">
+                    <button type="button" class="topic-chip" data-cfreq="1M">1M</button>
+                    <button type="button" class="topic-chip" data-cfreq="3M">3M</button>
+                    <button type="button" class="topic-chip active" data-cfreq="1Y">1Y</button>
+                    <button type="button" class="topic-chip" data-cfreq="3Y">3Y</button>
+                    <button type="button" class="topic-chip" data-cfreq="5Y">5Y</button>
                   </div>
                 </div>
-                <div id="chart-cadence-equity" class="echarts-box" style="height:260px;"></div>
-              </div>
-              <div class="subcard">
-                <div class="panel-header-mini" style="margin-bottom:6px;">
-                  <h4>📊 Sharpe / OOS Sharpe / % ชนะ Static หลังเปลี่ยน</h4>
+                <div id="chart-cadence-postbar" class="echarts-box" style="height:190px;margin-bottom:10px;"></div>
+                <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                  <table class="data-table compact" id="cadence-windows-table"></table>
                 </div>
-                <div id="chart-cadence-bars" class="echarts-box" style="height:260px;"></div>
               </div>
             </div>
 
-            <div class="subcard" id="cadence-perstrat-wrap" style="margin-bottom:12px;">
-              <div class="panel-header-mini" style="margin-bottom:6px;">
-                <h4>🧩 สรุปรายกลยุทธ์: ความถี่ไหนชนะในแต่ละกลยุทธ์ (8 ตัวแทนข้ามกลุ่ม)</h4>
-                <span class="gate-summary-chip" id="cadence-perstrat-chip">คลิกแถวเพื่อดูผลหลังเปลี่ยนรายครั้ง</span>
+            <!-- Sub-Pane 2: Robustness & Overfitting Audit -->
+            <div id="cadence-pane-robustness" class="hidden">
+              <div class="table-wrap" style="overflow-x:auto;margin-bottom:14px;">
+                <table class="data-table compact" id="cadence-rob-table"></table>
+              </div>
+              <div class="subcard" style="margin-bottom:12px;">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🛡️ เปรียบเทียบ Robustness Score, DSR %, WFE % และ PBO Overfit Risk (%)</h4>
+                  <span class="gate-summary-chip" id="cadence-rob-chip">5-Pillar Audit</span>
+                </div>
+                <div id="chart-cadence-robustness" class="echarts-box" style="height:270px;"></div>
+              </div>
+              <div class="subcard" style="background:rgba(15,23,42,0.55);font-size:11.5px;color:#cbd5e1;line-height:1.6;">
+                <strong>คู่มืออ่านค่า Overfitting &amp; Robustness:</strong>
+                <span class="badge badge-pass" style="font-size:9.5px;">GENUINE</span> น่าเชื่อถือ (PBO ≤ 42%, WFE ≥ 65%, Decay ≤ 0.30 SR) ·
+                <span class="badge badge-rescue" style="font-size:9.5px;">MODERATE</span> ระวังปานกลาง ·
+                <span class="badge badge-fail" style="font-size:9.5px;">OVERFIT</span> เสี่ยงฟิตอดีตสูง (PBO ≥ 60%, Decay ≥ 0.45 SR หรือ WFE &lt; 45% และแพ้ Static) |
+                <strong>PBO %</strong> = โอกาสที่ตัวชนะ #1 ในอดีตจะตกลงไปต่ำกว่าค่ามัธยฐานหลังเปลี่ยน ·
+                <strong>IS→OOS ρ</strong> = ความต่อเนื่องของอันดับกลยุทธ์จากอดีตสู่อนาคต ·
+                <strong>DSR %</strong> = ความมั่นใจว่า Sharpe สูงจริงหลังหักโทษจำนวนการลองทั้งหมด (<code>N_eff</code>) ·
+                <strong>Paired Boot p-val</strong> = โอกาสบังเอิญชนะ Static จาก 12M Block Bootstrap
+              </div>
+            </div>
+
+            <!-- Sub-Pane 3: Full 30+ Quant Metrics Matrix -->
+            <div id="cadence-pane-fullquant" class="hidden">
+              <div class="panel-header-mini" style="margin-bottom:8px;">
+                <h4>📐 ตารางเปรียบเทียบค่าวัดเชิงปริมาณทั้งหมด (Transposed Matrix • ช่องสีเขียว = ดีที่สุดในแถว)</h4>
+                <span class="gate-summary-chip" id="cadence-fq-chip">40+ Metrics</span>
               </div>
               <div class="table-wrap" style="overflow-x:auto;">
-                <table class="data-table compact" id="cadence-perstrat-table"></table>
-              </div>
-            </div>
-
-            <div class="subcard hidden" id="cadence-postchange-box">
-              <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-                <h4>🔍 ผลลัพธ์จริงหลังเปลี่ยนค่าทีละรอบ (Post-Change Forward Attribution)</h4>
-                <div class="inline-actions" id="cadence-inspect-chips" style="gap:4px;flex-wrap:wrap;">
-                  <button type="button" class="topic-chip" data-cfreq="1M">1M</button>
-                  <button type="button" class="topic-chip" data-cfreq="3M">3M</button>
-                  <button type="button" class="topic-chip active" data-cfreq="1Y">1Y</button>
-                  <button type="button" class="topic-chip" data-cfreq="3Y">3Y</button>
-                  <button type="button" class="topic-chip" data-cfreq="5Y">5Y</button>
-                </div>
-              </div>
-              <div id="chart-cadence-postbar" class="echarts-box" style="height:190px;margin-bottom:10px;"></div>
-              <div class="table-wrap" style="max-height:240px;overflow:auto;">
-                <table class="data-table compact" id="cadence-windows-table"></table>
+                <table class="data-table compact" id="cadence-fullquant-table"></table>
               </div>
             </div>
           </div>

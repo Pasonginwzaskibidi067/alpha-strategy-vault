@@ -26,6 +26,7 @@ const STATE = {
   cadenceMode: "param",
   cadenceChartMode: "nav",
   cadenceInspectFreq: "1Y",
+  cadenceSubTab: "overview",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -11642,11 +11643,12 @@ function renderCadencePanel(res) {
   const rowMap = Object.fromEntries(rows.map((r) => [r.id, r]));
   const bestR = rowMap[res.best_cadence_id] || rows[0] || {};
   const bestOosR = rowMap[res.best_oos_cadence_id] || rows[0] || {};
+  const bestRobR = rowMap[res.best_rob_cadence_id] || rows[0] || {};
   const stR = rowMap.static || rows[0] || {};
   const r1m = rowMap["1M"] || {};
 
   if ($("cadence-best-badge")) {
-    $("cadence-best-badge").textContent = `ชนะ: ${bestR.label || "-"} (SR ${fmtNum(bestR.sharpe, 2)})`;
+    $("cadence-best-badge").textContent = `ชนะ: ${bestR.label || "-"} (SR ${fmtNum(bestR.sharpe, 2)} • Rob ${fmtNum(bestRobR.wf_rob_score, 0)})`;
   }
   if ($("cadence-verdict-banner")) {
     $("cadence-verdict-banner").innerHTML = `<strong>${_escHtml(res.strategy_name || "")}</strong> • ${_escHtml(res.verdict_th || "")}`;
@@ -11655,30 +11657,35 @@ function renderCadencePanel(res) {
     const isAgg = res.mode === "aggregate";
     $("cadence-kpi-grid").innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">ความถี่ชนะเลิศ (Full Sharpe)</div>
+        <div class="kpi-label">ชนะเลิศ Sharpe / OOS 2020+</div>
         <div class="kpi-value text-emerald" style="font-size:16px;">${_escHtml(bestR.label || "-")}</div>
         <div class="kpi-sub">SR ${fmtNum(bestR.sharpe, 2)} (${fmtSigned(bestR.delta_sharpe, 2)} vs Static) • OOS Best: ${_escHtml(bestOosR.id || "-")} (${fmtNum(bestOosR.oos_sharpe, 2)})</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">ชนะ Static หลังเปลี่ยน (${_escHtml(bestR.id === "static" ? "1Y" : bestR.id)})</div>
-        <div class="kpi-value text-cyan" style="font-size:17px;">${fmtNum((bestR.id === "static" ? rowMap["1Y"]?.post_change_beat_static_pct : bestR.post_change_beat_static_pct), 1, "%")}</div>
-        <div class="kpi-sub">${isAgg ? `ชนะ Static เฉลี่ย ${bestR.id === "static" ? (rowMap["1Y"]?.beat_static_strat_count ?? 0) : (bestR.beat_static_strat_count ?? 0)}/${res.n_strategies || 8} กลยุทธ์` : `α เฉลี่ยหลังเปลี่ยน ${fmtSigned((bestR.id === "static" ? rowMap["1Y"]?.avg_post_change_alpha_pct : bestR.avg_post_change_alpha_pct), 2, "%")}`}</div>
+        <div class="kpi-label">Robustness สูงสุด (5-Pillar)</div>
+        <div class="kpi-value text-cyan" style="font-size:16px;">${_escHtml(bestRobR.id || "-").toUpperCase()} • ${fmtNum(bestRobR.wf_rob_score, 1)} (${_escHtml(bestRobR.wf_rob_grade || "-")})</div>
+        <div class="kpi-sub">DSR ${fmtNum(bestRobR.dsr_pct, 1, "%")} • ${bestRobR.pbo_pct != null ? `PBO ${fmtNum(bestRobR.pbo_pct, 0, "%")}` : "No Search Overfit"}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Overfit Decay (1M: Train → Fwd SR)</div>
         <div class="kpi-value text-amber" style="font-size:17px;">${fmtSigned(r1m.overfit_decay_sr, 2)} SR</div>
-        <div class="kpi-sub">1M Train ${fmtNum(r1m.avg_train_sr_picked, 2)} → Fwd จริง ${fmtNum(r1m.avg_fwd_sr_realized, 2)}</div>
+        <div class="kpi-sub">1M PBO ${fmtNum(r1m.pbo_pct, 0, "%")} • WFE ${fmtNum(r1m.wfe_pct, 0, "%")} • ${_escHtml(r1m.overfit_verdict || "-")}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">จำนวนครั้งเปลี่ยน &amp; ค่าสลับ (1M)</div>
-        <div class="kpi-value text-rose" style="font-size:17px;">${fmtNum(r1m.n_switches, 0)} ครั้ง</div>
-        <div class="kpi-sub">Fee Drag ~${fmtNum(r1m.est_extra_fee_drag_pct, 2, "%/ปี")} (1Y: ${fmtNum(rowMap["1Y"]?.n_switches, 0)} ครั้ง)</div>
+        <div class="kpi-label">ชนะ Static หลังเปลี่ยน (${_escHtml(bestR.id === "static" ? "1Y" : bestR.id)})</div>
+        <div class="kpi-value text-emerald" style="font-size:17px;">${fmtNum((bestR.id === "static" ? rowMap["1Y"]?.post_change_beat_static_pct : bestR.post_change_beat_static_pct), 1, "%")}</div>
+        <div class="kpi-sub">${isAgg ? `ชนะ Static ${bestR.id === "static" ? (rowMap["1Y"]?.beat_static_strat_count ?? 0) : (bestR.beat_static_strat_count ?? 0)}/${res.n_strategies || 8} ตัว` : `1M สลับ ${fmtNum(r1m.n_switches, 0)} ครั้ง (~${fmtNum(r1m.est_extra_fee_drag_pct, 2, "%/ปี")})`}</div>
       </div>
     `;
   }
 
-  // 6-Cadence Comparison Table
+  // 6-Cadence Comparison Table (enriched with WF Rob, PBO%, Overfit Badge)
   const isAgg = res.mode === "aggregate";
+  const ovBadge = (v) => {
+    if (v === "GENUINE") return `<span class="badge badge-pass" style="font-size:9px;padding:1px 5px;">GENUINE</span>`;
+    if (v === "OVERFIT") return `<span class="badge badge-fail" style="font-size:9px;padding:1px 5px;">OVERFIT</span>`;
+    return `<span class="badge badge-rescue" style="font-size:9px;padding:1px 5px;">${_escHtml(v || "MOD")}</span>`;
+  };
   if ($("cadence-compare-table")) {
     $("cadence-compare-table").innerHTML = `
       <thead>
@@ -11689,13 +11696,13 @@ function renderCadencePanel(res) {
           <th class="num">Sharpe</th>
           <th class="num">ΔSR</th>
           <th class="num">OOS Sh</th>
-          <th class="num">Calmar</th>
           <th class="num">MaxDD</th>
-          <th class="num">เปลี่ยนจริง</th>
-          <th class="num">% ชนะหลังเปลี่ยน</th>
-          <th class="num">α/รอบ</th>
-          <th class="num">Overfit ΔSR</th>
-          <th class="num">Fee Drag/ปี</th>
+          <th class="num">WF Rob</th>
+          <th class="num">PBO %</th>
+          <th>Verdict</th>
+          <th class="num">เปลี่ยน</th>
+          <th class="num">% ชนะ</th>
+          <th class="num">Fee/ปี</th>
           ${isAgg ? `<th class="num">#1 Win</th><th class="num">ชนะ Static</th>` : ""}
         </tr>
       </thead>
@@ -11711,12 +11718,12 @@ function renderCadencePanel(res) {
               <td class="num"><strong>${fmtNum(r.sharpe, 2)}</strong></td>
               <td class="num ${(r.delta_sharpe ?? 0) > 0 ? "text-emerald" : ((r.delta_sharpe ?? 0) < 0 ? "text-rose" : "")}">${isStat ? "-" : fmtSigned(r.delta_sharpe, 2)}</td>
               <td class="num ${r.id === res.best_oos_cadence_id ? "text-cyan" : ""}"><strong>${fmtNum(r.oos_sharpe, 2)}</strong></td>
-              <td class="num">${fmtNum(r.calmar, 2)}</td>
               <td class="num text-rose">${fmtNum(r.max_dd_pct, 1, "%")}</td>
-              <td class="num">${isStat ? "0" : `${fmtNum(r.n_switches, 0)} / ${fmtNum(r.n_reopts, 0)}`}</td>
+              <td class="num ${r.id === res.best_rob_cadence_id ? "text-emerald" : ""}"><strong>${fmtNum(r.wf_rob_score, 1)}</strong> <span style="font-size:10px;color:var(--text-dim);">(${_escHtml(r.wf_rob_grade || "-")})</span></td>
+              <td class="num ${(r.pbo_pct ?? 0) >= 60 ? "text-rose" : ((r.pbo_pct ?? 100) <= 42 ? "text-emerald" : "text-amber")}">${r.pbo_pct != null ? fmtNum(r.pbo_pct, 0, "%") : "-"}</td>
+              <td>${ovBadge(r.overfit_verdict)}</td>
+              <td class="num">${isStat ? "0" : `${fmtNum(r.n_switches, 0)}/${fmtNum(r.n_reopts, 0)}`}</td>
               <td class="num">${r.post_change_beat_static_pct != null ? fmtNum(r.post_change_beat_static_pct, 1, "%") : "-"}</td>
-              <td class="num ${(r.avg_post_change_alpha_pct ?? 0) > 0 ? "text-emerald" : ((r.avg_post_change_alpha_pct ?? 0) < 0 ? "text-rose" : "")}">${r.avg_post_change_alpha_pct != null ? fmtSigned(r.avg_post_change_alpha_pct, 2, "%") : "-"}</td>
-              <td class="num ${(r.overfit_decay_sr ?? 0) > 0.35 ? "text-rose" : "text-amber"}">${r.overfit_decay_sr != null ? fmtSigned(r.overfit_decay_sr, 2) : "-"}</td>
               <td class="num">${fmtNum(r.est_extra_fee_drag_pct, 2, "%")}</td>
               ${isAgg ? `<td class="num"><strong>${r.win_count ?? 0}/${res.n_strategies ?? 8}</strong></td><td class="num">${isStat ? "-" : `${r.beat_static_strat_count ?? 0}/${res.n_strategies ?? 8}`}</td>` : ""}
             </tr>
@@ -11776,7 +11783,200 @@ function renderCadencePanel(res) {
 
   renderCadenceEquityChart(res);
   renderCadenceBarsChart(res);
+  renderCadenceRobustnessTab(res);
+  renderCadenceFullQuantTab(res);
+  _syncCadenceSubTabs();
   resizeVisibleCharts();
+}
+
+function _syncCadenceSubTabs() {
+  const tab = STATE.cadenceSubTab || "overview";
+  document.querySelectorAll("#cadence-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cstab === tab);
+  });
+  $("cadence-pane-overview")?.classList.toggle("hidden", tab !== "overview");
+  $("cadence-pane-robustness")?.classList.toggle("hidden", tab !== "robustness");
+  $("cadence-pane-fullquant")?.classList.toggle("hidden", tab !== "fullquant");
+}
+
+function renderCadenceRobustnessTab(res) {
+  const rows = res?.comparison_rows || [];
+  if (!rows.length) return;
+  const ovBadge = (v) => {
+    if (v === "GENUINE") return `<span class="badge badge-pass" style="font-size:9.5px;">GENUINE</span>`;
+    if (v === "OVERFIT") return `<span class="badge badge-fail" style="font-size:9.5px;">OVERFIT</span>`;
+    return `<span class="badge badge-rescue" style="font-size:9.5px;">${_escHtml(v || "MODERATE")}</span>`;
+  };
+  if ($("cadence-rob-chip")) {
+    const br = rows.find((r) => r.id === res.best_rob_cadence_id) || rows[0];
+    $("cadence-rob-chip").textContent = `Top Robustness: ${String(br.id).toUpperCase()} (${fmtNum(br.wf_rob_score, 1)}/100 • ${br.wf_rob_grade || "-"})`;
+  }
+  if ($("cadence-rob-table")) {
+    $("cadence-rob-table").innerHTML = `
+      <thead>
+        <tr>
+          <th>ความถี่</th>
+          <th class="num">WF Rob (0–100)</th>
+          <th>Overfit Verdict</th>
+          <th class="num">WFE %</th>
+          <th class="num">PBO %</th>
+          <th class="num">IS→OOS ρ</th>
+          <th class="num">DSR % (N_eff)</th>
+          <th class="num">Paired Beat % (p)</th>
+          <th class="num">Boot SR P05</th>
+          <th class="num">Boot MDD P95</th>
+          <th class="num">Regime +Blocks</th>
+          <th class="num">2× Cost SR</th>
+          <th class="num">Overfit ΔSR</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((r) => {
+          const isBestRob = r.id === res.best_rob_cadence_id;
+          const isStat = r.id === "static";
+          return `
+            <tr style="${isBestRob ? "background:rgba(16,185,129,0.12);" : ""}">
+              <td><strong>${_escHtml(r.label)}</strong> ${isBestRob ? `<span class="badge badge-pass" style="font-size:9px;padding:1px 4px;">TOP</span>` : ""}</td>
+              <td class="num"><strong>${fmtNum(r.wf_rob_score, 1)}</strong> <span class="badge badge-branch" style="font-size:9.5px;">${_escHtml(r.wf_rob_grade || "-")}</span></td>
+              <td>${ovBadge(r.overfit_verdict)}</td>
+              <td class="num ${(r.wfe_pct ?? 0) >= 65 ? "text-emerald" : ((r.wfe_pct ?? 0) < 45 ? "text-rose" : "text-amber")}">${fmtNum(r.wfe_pct, 1, "%")}</td>
+              <td class="num ${r.pbo_pct == null ? "" : ((r.pbo_pct >= 60) ? "text-rose" : (r.pbo_pct <= 42 ? "text-emerald" : "text-amber"))}"><strong>${r.pbo_pct != null ? fmtNum(r.pbo_pct, 1, "%") : "N/A"}</strong></td>
+              <td class="num ${(r.is_oos_rank_corr ?? 0) >= 0.15 ? "text-emerald" : ((r.is_oos_rank_corr ?? 0) < 0 ? "text-rose" : "")}">${r.is_oos_rank_corr != null ? fmtSigned(r.is_oos_rank_corr, 3) : "N/A"}</td>
+              <td class="num ${(r.dsr_pct ?? 0) >= 50 ? "text-emerald" : "text-amber"}">${fmtNum(r.dsr_pct, 1, "%")} <span style="font-size:10px;color:var(--text-dim);">(${r.n_eff_trials ?? "-"})</span></td>
+              <td class="num">${isStat ? "-" : `${fmtNum(r.boot_beat_static_pct, 1, "%")} <span style="font-size:10px;color:var(--text-dim);">(${fmtNum(r.boot_pvalue, 3)})</span>`}</td>
+              <td class="num ${(r.boot_sr_p05 ?? 0) >= 0.2 ? "text-emerald" : "text-rose"}">${fmtNum(r.boot_sr_p05, 2)}</td>
+              <td class="num text-rose">${fmtNum(r.boot_mdd_p95_pct, 1, "%")}</td>
+              <td class="num">${fmtNum(r.regime_pos_pct, 0, "%")} ${r.regime_pos_blocks ? `<span style="font-size:10px;color:var(--text-dim);">(${_escHtml(r.regime_pos_blocks)})</span>` : ""}</td>
+              <td class="num">${fmtNum(r.cost_stress_2x_sr, 2)}</td>
+              <td class="num ${(r.overfit_decay_sr ?? 0) >= 0.45 ? "text-rose" : "text-amber"}">${r.overfit_decay_sr != null ? fmtSigned(r.overfit_decay_sr, 2) : "-"}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+  }
+  const ch = getOrCreateChart("chart-cadence-robustness");
+  if (ch) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      legend: { data: ["WF Robustness (0–100)", "DSR %", "WFE % (cap 120)", "PBO Overfit %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 16, top: 32, bottom: 26 },
+      xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+      yAxis: { type: "value", min: 0, max: 120, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "WF Robustness (0–100)", type: "bar", barMaxWidth: 18, itemStyle: { color: "#10b981" }, data: rows.map((r) => r.wf_rob_score) },
+        { name: "DSR %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#38bdf8" }, data: rows.map((r) => r.dsr_pct) },
+        { name: "WFE % (cap 120)", type: "bar", barMaxWidth: 18, itemStyle: { color: "#a855f7" }, data: rows.map((r) => (r.wfe_pct != null ? Math.max(0, Math.min(120, r.wfe_pct)) : 0)) },
+        { name: "PBO Overfit %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#f43f5e" }, data: rows.map((r) => (r.pbo_pct != null ? r.pbo_pct : 0)) },
+      ],
+    }, true);
+  }
+}
+
+function renderCadenceFullQuantTab(res) {
+  const tbl = $("cadence-fullquant-table");
+  const rows = res?.comparison_rows || [];
+  if (!tbl || !rows.length) return;
+
+  // [sectionTitle, [[label, key, format, higherIsBetter], ...]]
+  const groups = [
+    ["📈 Return & Risk-Adjusted", [
+      ["CAGR (%)", "cagr_pct", "pct2", true],
+      ["Total Return (%)", "total_return_pct", "pct1", true],
+      ["OOS CAGR 2020+ (%)", "oos_cagr_pct", "pct2", true],
+      ["Annualized Vol (%)", "vol_pct", "pct2", false],
+      ["Downside Vol (%)", "downside_vol_pct", "pct2", false],
+      ["Sharpe Ratio", "sharpe", "num2", true],
+      ["OOS Sharpe (2020+)", "oos_sharpe", "num2", true],
+      ["Sortino Ratio", "sortino", "num2", true],
+      ["OOS Sortino (2020+)", "oos_sortino", "num2", true],
+      ["Calmar Ratio", "calmar", "num2", true],
+      ["Omega Ratio", "omega", "num2", true],
+      ["Ulcer Performance Index (UPI)", "upi", "num2", true],
+      ["Pain Ratio", "pain_ratio", "num2", true],
+    ]],
+    ["🛡️ Tail Risk & Drawdown", [
+      ["Max Drawdown (%)", "max_dd_pct", "pct2", true],
+      ["OOS Max Drawdown (%)", "oos_max_dd_pct", "pct2", true],
+      ["Max Underwater (เดือน)", "max_dd_months", "int", false],
+      ["Ulcer Index (%)", "ulcer_index", "pct2", false],
+      ["Pain Index (%)", "pain_index", "pct2", false],
+      ["VaR 95% Monthly (%)", "var95_pct", "pct2", true],
+      ["CVaR 95% Monthly (%)", "cvar95_pct", "pct2", true],
+      ["Tail Ratio (|P95|/|P05|)", "tail_ratio", "num2", true],
+      ["Skewness", "skewness", "sig2", true],
+      ["Excess Kurtosis", "excess_kurtosis", "num2", false],
+    ]],
+    ["🎯 Relative to S&P 500 (SPY)", [
+      ["Correlation vs SPY", "corr_spy", "num2", false],
+      ["Beta vs SPY", "beta_spy", "num2", false],
+      ["CAPM Alpha (%/ปี)", "alpha_ann_pct", "spct2", true],
+      ["Tracking Error (%/ปี)", "tracking_error_pct", "pct2", false],
+      ["Information Ratio", "info_ratio", "sig2", true],
+      ["Treynor Ratio", "treynor", "num2", true],
+      ["Upside Capture (%)", "upside_capture_pct", "pct1", true],
+      ["Downside Capture (%)", "downside_capture_pct", "pct1", false],
+      ["Beat SPY Months (%)", "win_vs_spy_pct", "pct1", true],
+    ]],
+    ["🔥 Consistency & Crisis Stress", [
+      ["Winning Months (%)", "win_month_pct", "pct1", true],
+      ["Profit Factor", "profit_factor", "num2", true],
+      ["Positive Years (%)", "pos_years_pct", "pct1", true],
+      ["Best Month (%)", "best_month_pct", "spct2", true],
+      ["Worst Month (%)", "worst_month_pct", "spct2", true],
+      ["Best Year (%)", "best_year_pct", "spct2", true],
+      ["Worst Year (%)", "worst_year_pct", "spct2", true],
+      ["COVID Feb–Mar 2020 (%)", "ret_covid_pct", "spct2", true],
+      ["Bear 2022 (%)", "ret_2022_pct", "spct2", true],
+      ["2025 (%)", "ret_2025_pct", "spct2", true],
+      ["2026 YTD (%)", "ret_2026_ytd_pct", "spct2", true],
+    ]],
+  ];
+
+  const fmtFq = (v, kind) => {
+    if (v == null || Number.isNaN(Number(v))) return "-";
+    if (kind === "pct2") return fmtNum(v, 2, "%");
+    if (kind === "pct1") return fmtNum(v, 1, "%");
+    if (kind === "spct2") return fmtSigned(v, 2, "%");
+    if (kind === "sig2") return fmtSigned(v, 2);
+    if (kind === "int") return `${Math.round(Number(v))}`;
+    return fmtNum(v, 2);
+  };
+
+  let metricCount = 0;
+  let bodyHtml = "";
+  groups.forEach(([secTitle, items]) => {
+    bodyHtml += `<tr style="background:rgba(56,189,248,0.10);"><td colspan="${rows.length + 1}" style="font-weight:700;color:#38bdf8;font-size:11px;padding:6px 8px;">${_escHtml(secTitle)}</td></tr>`;
+    items.forEach(([lbl, key, kind, hiGood]) => {
+      metricCount++;
+      const vals = rows.map((r) => {
+        const fq = r.full_quant || {};
+        const v = fq[key];
+        return v == null || Number.isNaN(Number(v)) ? null : Number(v);
+      });
+      const finite = vals.filter((x) => x !== null);
+      const bestVal = finite.length ? (hiGood ? Math.max(...finite) : Math.min(...finite)) : null;
+      bodyHtml += `<tr>
+        <td style="font-size:11.5px;white-space:nowrap;">${_escHtml(lbl)}</td>
+        ${vals.map((v) => {
+          const isBest = v !== null && bestVal !== null && Math.abs(v - bestVal) < 1e-9;
+          return `<td class="num" style="${isBest ? "background:rgba(16,185,129,0.14);color:#34d399;font-weight:700;" : ""}">${fmtFq(v, kind)}</td>`;
+        }).join("")}
+      </tr>`;
+    });
+  });
+
+  if ($("cadence-fq-chip")) $("cadence-fq-chip").textContent = `${metricCount} Metrics × ${rows.length} Cadences`;
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>ตัวชี้วัด (Quant Metric)</th>
+        ${rows.map((r) => `<th class="num">${_escHtml(r.id.toUpperCase())}</th>`).join("")}
+      </tr>
+    </thead>
+    <tbody>${bodyHtml}</tbody>
+  `;
 }
 
 function renderCadenceEquityChart(res) {
@@ -11975,6 +12175,17 @@ $("cadence-inspect-chips")?.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-cfreq]");
   if (!btn) return;
   renderCadencePostChangeLedger(STATE.cadenceActiveRes, btn.dataset.cfreq);
+});
+$("cadence-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-cstab]");
+  if (!btn) return;
+  STATE.cadenceSubTab = btn.dataset.cstab;
+  _syncCadenceSubTabs();
+  if (STATE.cadenceActiveRes) {
+    if (STATE.cadenceSubTab === "robustness") renderCadenceRobustnessTab(STATE.cadenceActiveRes);
+    if (STATE.cadenceSubTab === "fullquant") renderCadenceFullQuantTab(STATE.cadenceActiveRes);
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
 });
 $("cadence-strategy-select")?.addEventListener("change", () => {
   if (STATE.cadenceMode !== "param") return;

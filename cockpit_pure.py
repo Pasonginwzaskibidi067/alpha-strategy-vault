@@ -2737,6 +2737,290 @@ def _compounded_pct(rs: list[float]) -> float:
     return round((acc - 1.0) * 100.0, 2)
 
 
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _norm_ppf(p: float) -> float:
+    """Acklam rational inverse normal CDF (pure stdlib, ~1e-8 accuracy)."""
+    p = max(1e-9, min(1.0 - 1e-9, float(p)))
+    a = (-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
+         1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00)
+    b = (-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
+         6.680131188771972e+01, -1.328068155288572e+01)
+    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
+         -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00)
+    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
+         3.754408661907416e+00)
+    plow, phigh = 0.02425, 1.0 - 0.02425
+    if p < plow:
+        q = math.sqrt(-2.0 * math.log(p))
+        return (((((c[0]*q + c[1])*q + c[2])*q + c[3])*q + c[4])*q + c[5]) / ((((d[0]*q + d[1])*q + d[2])*q + d[3])*q + 1.0)
+    if p <= phigh:
+        q = p - 0.5
+        r = q * q
+        return (((((a[0]*r + a[1])*r + a[2])*r + a[3])*r + a[4])*r + a[5])*q / (((((b[0]*r + b[1])*r + b[2])*r + b[3])*r + b[4])*r + 1.0)
+    q = math.sqrt(-2.0 * math.log(1.0 - p))
+    return -(((((c[0]*q + c[1])*q + c[2])*q + c[3])*q + c[4])*q + c[5]) / ((((d[0]*q + d[1])*q + d[2])*q + d[3])*q + 1.0)
+
+
+def _compute_dsr_monthly(
+    sr_ann: float,
+    n_months: int,
+    skew: float,
+    ex_kurt: float,
+    n_trials: int,
+) -> tuple[float, float, float]:
+    """Bailey & López de Prado (2014) Deflated Sharpe Ratio on monthly returns."""
+    n_obs = max(12, int(n_months))
+    sr_m = float(sr_ann) / math.sqrt(12.0)
+    n_tr = max(1, int(n_trials))
+    if n_tr <= 1:
+        sr0_m = 0.0
+    else:
+        euler_g = 0.5772156649
+        z_max = (1.0 - euler_g) * _norm_ppf(1.0 - 1.0 / n_tr) + euler_g * _norm_ppf(1.0 - 1.0 / (n_tr * math.e))
+        sr0_m = z_max / math.sqrt(max(n_obs - 1, 1))
+    sr0_ann = sr0_m * math.sqrt(12.0)
+    # raw kurtosis = ex_kurt + 3.0 -> (kurt - 1)/4 = (ex_kurt + 2)/4
+    denom_sq = max(1e-6, 1.0 - float(skew) * sr_m + ((float(ex_kurt) + 2.0) / 4.0) * (sr_m * sr_m))
+    z_stat = (sr_m - sr0_m) * math.sqrt(max(n_obs - 1, 1)) / math.sqrt(denom_sq)
+    dsr_pct = round(_norm_cdf(z_stat) * 100.0, 1)
+    return dsr_pct, round(100.0 - dsr_pct, 1), round(sr0_ann, 2)
+
+
+def _avg_ranks(vals: list[float]) -> list[float]:
+    n = len(vals)
+    order = sorted(range(n), key=lambda i: vals[i])
+    ranks = [0.0] * n
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and vals[order[j + 1]] == vals[order[i]]:
+            j += 1
+        avg_r = (i + j) * 0.5 + 1.0
+        for m in range(i, j + 1):
+            ranks[order[m]] = avg_r
+        i = j + 1
+    return ranks
+
+
+def _spearman_rank_corr_pure(xs: list[float], ys: list[float]) -> float:
+    k = min(len(xs), len(ys))
+    if k < 3:
+        return 0.0
+    rx = _avg_ranks(xs[:k])
+    ry = _avg_ranks(ys[:k])
+    mx = sum(rx) / k
+    my = sum(ry) / k
+    num = sum((rx[i] - mx) * (ry[i] - my) for i in range(k))
+    dx = math.sqrt(sum((rx[i] - mx) ** 2 for i in range(k)))
+    dy = math.sqrt(sum((ry[i] - my) ** 2 for i in range(k)))
+    return num / (dx * dy) if (dx * dy) > 1e-12 else 0.0
+
+
+def _paired_block_bootstrap_wf(
+    cad_rs: list[float],
+    static_rs: list[float],
+    rf_rs: list[float],
+    n_paths: int = 150,
+    block: int = 12,
+    seed: int = 42,
+    is_static: bool = False,
+) -> dict[str, float]:
+    """Paired 12-month block bootstrap comparing cadence vs Static on identical blocks."""
+    n = len(cad_rs)
+    if n < 24 or n_paths < 10:
+        return {
+            "boot_sr_p05": 0.0,
+            "boot_sr_p50": 0.0,
+            "boot_pos_sr_pct": 0.0,
+            "boot_mdd_p95_pct": 0.0,
+            "boot_beat_static_pct": 50.0 if is_static else 0.0,
+            "boot_pvalue": 1.0,
+        }
+    blk = min(block, max(3, n // 3))
+    max_st = max(1, n - blk)
+    rng = random.Random(seed)
+    c_exc = [cad_rs[i] - rf_rs[i] for i in range(n)]
+    s_exc = [static_rs[i] - rf_rs[i] for i in range(n)]
+    sqrt12 = math.sqrt(12.0)
+
+    sr_c_list: list[float] = []
+    mdd_c_list: list[float] = []
+    beat_cnt = 0
+    for _ in range(n_paths):
+        idx: list[int] = []
+        while len(idx) < n:
+            st = rng.randint(0, max_st - 1)
+            idx.extend(range(st, st + blk))
+        idx = idx[:n]
+
+        # Cadence SR & MDD
+        ec_sum = 0.0
+        ec_sq = 0.0
+        es_sum = 0.0
+        es_sq = 0.0
+        nav = 1.0
+        pk = 1.0
+        mdd = 0.0
+        for ii in idx:
+            ec = c_exc[ii]
+            ec_sum += ec
+            ec_sq += ec * ec
+            es = s_exc[ii]
+            es_sum += es
+            es_sq += es * es
+            nav *= max(1.0 + cad_rs[ii], 1e-6)
+            if nav > pk:
+                pk = nav
+            dd = nav / pk - 1.0
+            if dd < mdd:
+                mdd = dd
+        mc = ec_sum / n
+        vc = max(0.0, (ec_sq / n) - mc * mc)
+        src = (mc / math.sqrt(vc)) * sqrt12 if vc > 1e-12 else 0.0
+        ms = es_sum / n
+        vs = max(0.0, (es_sq / n) - ms * ms)
+        srs = (ms / math.sqrt(vs)) * sqrt12 if vs > 1e-12 else 0.0
+        sr_c_list.append(src)
+        mdd_c_list.append(mdd * 100.0)
+        if src > srs:
+            beat_cnt += 1
+
+    sr_c_list.sort()
+    mdd_c_list.sort()
+    p05_sr = _pct_quantile(sr_c_list, 0.05)
+    p50_sr = _pct_quantile(sr_c_list, 0.50)
+    p95_mdd = _pct_quantile(mdd_c_list, 0.05)  # worst 5% drawdown (most negative)
+    pos_pct = sum(1 for v in sr_c_list if v > 0.0) / n_paths * 100.0
+    beat_pct = 50.0 if is_static else (beat_cnt / n_paths * 100.0)
+    pval = 1.0 if is_static else max(1.0 / n_paths, 1.0 - (beat_cnt / n_paths))
+    return {
+        "boot_sr_p05": round(p05_sr, 2),
+        "boot_sr_p50": round(p50_sr, 2),
+        "boot_pos_sr_pct": round(pos_pct, 1),
+        "boot_mdd_p95_pct": round(p95_mdd, 1),
+        "boot_beat_static_pct": round(beat_pct, 1),
+        "boot_pvalue": round(pval, 3),
+    }
+
+
+def _compute_regime_consistency(
+    rs: list[float],
+    rf_rs: list[float],
+    dates: list[str],
+) -> tuple[float, int, int]:
+    """Fraction of 3-year market regimes with positive annualized excess Sharpe."""
+    blocks = ((2012, 2014), (2015, 2017), (2018, 2020), (2021, 2023), (2024, 2026))
+    pos = 0
+    tot = 0
+    for y0, y1 in blocks:
+        ex_vals = []
+        for i, d in enumerate(dates):
+            yr = int(str(d)[:4])
+            if y0 <= yr <= y1:
+                ex_vals.append(rs[i] - rf_rs[i])
+        if len(ex_vals) >= 12:
+            tot += 1
+            if (sum(ex_vals) / len(ex_vals)) > 0.0:
+                pos += 1
+    if tot == 0:
+        return 0.0, 0, 0
+    return round((pos / tot) * 100.0, 1), pos, tot
+
+
+def _score_wf_robustness(row: dict[str, Any]) -> tuple[float, str, str, dict[str, float]]:
+    """5-Pillar composite Walk-Forward Robustness Score (0-100), Grade & Overfit Verdict."""
+    is_stat = row.get("id") == "static"
+    sr = float(row.get("sharpe") or 0.0)
+    oos_sr = float(row.get("oos_sharpe") or 0.0)
+    wfe = float(row.get("wfe_pct") if row.get("wfe_pct") is not None else 70.0)
+    pbo = row.get("pbo_pct")
+    rank_r = float(row.get("is_oos_rank_corr") or 0.0)
+    dsr = float(row.get("dsr_pct") or 0.0)
+    boot_p05 = float(row.get("boot_sr_p05") or 0.0)
+    boot_mdd = abs(float(row.get("boot_mdd_p95_pct") or 25.0))
+    cvar95 = abs(float(row.get("cvar95_pct") or 6.0))
+    reg_pct = float(row.get("regime_pos_pct") or 0.0)
+    stress_sr = float(row.get("cost_stress_2x_sr") or 0.0)
+    r22 = float(row.get("ret_2022_pct") if row.get("ret_2022_pct") is not None else -10.0)
+    oos_ret = float(row.get("oos_retention_pct") if row.get("oos_retention_pct") is not None else 80.0)
+    decay = row.get("overfit_decay_sr")
+    dsr_delta = float(row.get("delta_sharpe") or 0.0)
+
+    # P1: OOS Edge (25 pts)
+    p1 = min(25.0, max(0.0, (sr + oos_sr) * 10.5))
+    # P2: Anti-Overfitting (25 pts)
+    if is_stat:
+        p2 = min(15.0, max(0.0, (oos_ret / 110.0) * 15.0)) + 10.0
+    else:
+        wfe_pts = min(10.0, max(0.0, (wfe / 100.0) * 10.0))
+        pbo_val = float(pbo) if pbo is not None else 50.0
+        pbo_pts = min(10.0, max(0.0, ((100.0 - pbo_val) / 80.0) * 10.0))
+        rnk_pts = min(5.0, max(0.0, ((rank_r + 0.20) / 0.80) * 5.0))
+        p2 = wfe_pts + pbo_pts + rnk_pts
+    # P3: Multiple-Testing DSR (15 pts)
+    p3 = min(15.0, max(0.0, (dsr / 100.0) * 15.0))
+    # P4: Bootstrap & Tail Resilience (20 pts)
+    p4_sr = min(10.0, max(0.0, ((boot_p05 + 0.30) / 1.10) * 10.0))
+    p4_dd = min(6.0, max(0.0, ((35.0 - boot_mdd) / 25.0) * 6.0))
+    p4_cv = min(4.0, max(0.0, ((12.0 - cvar95) / 9.0) * 4.0))
+    p4 = p4_sr + p4_dd + p4_cv
+    # P5: Regime & Cost Stability (15 pts)
+    ret_cost = (stress_sr / max(sr, 0.10)) if sr > 0.0 else 0.0
+    p5 = (reg_pct / 100.0) * 7.0 + min(5.0, max(0.0, ret_cost * 5.0)) + min(3.0, max(0.0, ((r22 + 20.0) / 25.0) * 3.0))
+
+    total = round(min(100.0, max(0.0, p1 + p2 + p3 + p4 + p5)), 1)
+    if total >= 85.0:
+        grade = "A+"
+    elif total >= 75.0:
+        grade = "A"
+    elif total >= 65.0:
+        grade = "B+"
+    elif total >= 55.0:
+        grade = "B"
+    elif total >= 45.0:
+        grade = "C"
+    else:
+        grade = "D"
+
+    if is_stat:
+        if oos_ret < 30.0:
+            verdict = "OVERFIT"
+        elif dsr >= 50.0 and oos_ret >= 60.0:
+            verdict = "GENUINE"
+        else:
+            verdict = "MODERATE"
+    else:
+        pbo_v = float(pbo) if pbo is not None else 50.0
+        if pbo_v >= 60.0 or (decay is not None and float(decay) >= 0.48) or (wfe < 45.0 and dsr_delta < 0.0) or (dsr < 45.0 and dsr_delta < 0.0):
+            verdict = "OVERFIT"
+        elif pbo_v <= 42.0 and wfe >= 65.0 and dsr >= 60.0 and (decay is None or float(decay) <= 0.42):
+            verdict = "GENUINE"
+        else:
+            verdict = "MODERATE"
+
+    pillars = {
+        "edge": round(p1, 1),
+        "anti_overfit": round(p2, 1),
+        "dsr": round(p3, 1),
+        "bootstrap_tail": round(p4, 1),
+        "regime_cost": round(p5, 1),
+    }
+    return total, grade, verdict, pillars
+
+
+def _pack_full_quant(st_full: dict[str, Any], st_oos: dict[str, Any]) -> dict[str, Any]:
+    out = dict(st_full)
+    out.pop("months", None)
+    out["oos_cagr_pct"] = st_oos.get("cagr_pct")
+    out["oos_sharpe"] = st_oos.get("sharpe")
+    out["oos_sortino"] = st_oos.get("sortino")
+    out["oos_max_dd_pct"] = st_oos.get("max_dd_pct")
+    return out
+
+
 def simulate_param_cadence_pure(
     strategy_id: str,
     strategy_name: str,
@@ -2752,6 +3036,7 @@ def simulate_param_cadence_pure(
     objective: str = "sharpe_dd",
     hysteresis: float = 0.05,
     switch_cost_bps: float = 15.0,
+    n_boot: int = 150,
 ) -> dict[str, Any]:
     """Strictly causal walk-forward parameter re-optimization cadence comparison."""
     n = len(monthly_dates or [])
@@ -2799,50 +3084,91 @@ def simulate_param_cadence_pure(
             navs_s, dds_s = _build_nav_and_dd(static_rs_eval)
             navs_map[cid] = navs_s
             dds_map[cid] = dds_s
-            comparison_rows.append(
-                {
-                    "id": cid,
-                    "label": label,
-                    "step_months": 0,
-                    "cagr_pct": static_stats["cagr_pct"],
-                    "delta_cagr_pct": 0.0,
-                    "vol_pct": static_stats["vol_pct"],
-                    "sharpe": static_stats["sharpe"],
-                    "delta_sharpe": 0.0,
-                    "oos_cagr_pct": static_oos["cagr_pct"],
-                    "oos_sharpe": static_oos["sharpe"],
-                    "delta_oos_sharpe": 0.0,
-                    "sortino": static_stats["sortino"],
-                    "calmar": static_stats["calmar"],
-                    "max_dd_pct": static_stats["max_dd_pct"],
-                    "delta_mdd_pct": 0.0,
-                    "oos_max_dd_pct": static_oos["max_dd_pct"],
-                    "n_reopts": 0,
-                    "n_switches": 0,
-                    "switch_rate_pct": 0.0,
-                    "post_change_beat_static_pct": None,
-                    "all_windows_beat_static_pct": None,
-                    "avg_post_change_ret_pct": None,
-                    "avg_post_change_alpha_pct": None,
-                    "avg_train_sr_picked": None,
-                    "avg_fwd_sr_realized": None,
-                    "overfit_decay_sr": None,
-                    "est_extra_fee_drag_pct": 0.0,
-                }
+            is_idx_eval = [i for i, d in enumerate(eval_dates) if d < str(oos_start)]
+            st_is_static = _compute_monthly_quant_stats(
+                [static_rs_eval[i] for i in is_idx_eval],
+                [rf_eval[i] for i in is_idx_eval],
+                [spy_eval[i] for i in is_idx_eval],
+                [eval_dates[i] for i in is_idx_eval],
+            ) if len(is_idx_eval) >= 12 else static_stats
+            oos_ret_pct = round(max(-100.0, min(200.0, (static_oos["sharpe"] / max(st_is_static["sharpe"], 0.10)) * 100.0)), 1)
+            dsr_pct, luck_pct, sr0_ann = _compute_dsr_monthly(
+                static_stats["sharpe"], len(static_rs_eval), static_stats["skewness"], static_stats["excess_kurtosis"], k_cands
             )
+            boot = _paired_block_bootstrap_wf(static_rs_eval, static_rs_eval, rf_eval, n_paths=n_boot, block=12, seed=42, is_static=True)
+            reg_pct, reg_pos, reg_tot = _compute_regime_consistency(static_rs_eval, rf_eval, eval_dates)
+            row_st: dict[str, Any] = {
+                "id": cid,
+                "label": label,
+                "step_months": 0,
+                "cagr_pct": static_stats["cagr_pct"],
+                "delta_cagr_pct": 0.0,
+                "vol_pct": static_stats["vol_pct"],
+                "sharpe": static_stats["sharpe"],
+                "delta_sharpe": 0.0,
+                "oos_cagr_pct": static_oos["cagr_pct"],
+                "oos_sharpe": static_oos["sharpe"],
+                "delta_oos_sharpe": 0.0,
+                "sortino": static_stats["sortino"],
+                "calmar": static_stats["calmar"],
+                "max_dd_pct": static_stats["max_dd_pct"],
+                "delta_mdd_pct": 0.0,
+                "oos_max_dd_pct": static_oos["max_dd_pct"],
+                "omega": static_stats["omega"],
+                "upi": static_stats["upi"],
+                "pain_ratio": static_stats["pain_ratio"],
+                "cvar95_pct": static_stats["cvar95_pct"],
+                "alpha_ann_pct": static_stats["alpha_ann_pct"],
+                "beta_spy": static_stats["beta_spy"],
+                "upside_capture_pct": static_stats["upside_capture_pct"],
+                "downside_capture_pct": static_stats["downside_capture_pct"],
+                "ret_2022_pct": static_stats["ret_2022_pct"],
+                "n_reopts": 0,
+                "n_switches": 0,
+                "switch_rate_pct": 0.0,
+                "post_change_beat_static_pct": None,
+                "all_windows_beat_static_pct": None,
+                "avg_post_change_ret_pct": None,
+                "avg_post_change_alpha_pct": None,
+                "avg_train_sr_picked": round(float(st_is_static["sharpe"]), 2),
+                "avg_fwd_sr_realized": static_oos["sharpe"],
+                "overfit_decay_sr": round(float(st_is_static["sharpe"] - static_oos["sharpe"]), 2),
+                "est_extra_fee_drag_pct": 0.0,
+                "wfe_pct": oos_ret_pct,
+                "oos_retention_pct": oos_ret_pct,
+                "pbo_pct": None,
+                "is_oos_rank_corr": None,
+                "dsr_pct": dsr_pct,
+                "luck_risk_pct": luck_pct,
+                "sr0_ann": sr0_ann,
+                "n_eff_trials": k_cands,
+                "cost_stress_2x_sr": static_stats["sharpe"],
+                "regime_pos_pct": reg_pct,
+                "regime_pos_blocks": f"{reg_pos}/{reg_tot}",
+                **boot,
+                "full_quant": _pack_full_quant(static_stats, static_oos),
+            }
+            sc_rob, gr_rob, ov_v, pillars = _score_wf_robustness(row_st)
+            row_st["wf_rob_score"] = sc_rob
+            row_st["wf_rob_grade"] = gr_rob
+            row_st["overfit_verdict"] = ov_v
+            row_st["wf_rob_pillars"] = pillars
+            comparison_rows.append(row_st)
             continue
 
         cur_k = 0
         cad_rs_eval: list[float] = []
+        cad_rs_2x_eval: list[float] = []
         all_wins: list[dict[str, Any]] = []
         n_reopts = 0
         n_switches = 0
         sw_beat_cnt = 0
         all_beat_cnt = 0
+        pbo_below_med = 0
+        rank_corrs: list[float] = []
         sw_fwd_rets: list[float] = []
         sw_alphas: list[float] = []
         train_srs: list[float] = []
-        fwd_srs: list[float] = []
 
         for t in range(eval_idx, n, step_m):
             t_end = min(n, t + step_m)
@@ -2873,16 +3199,29 @@ def simulate_param_cadence_pure(
             prev_k = cur_k
             cur_k = chosen_k
 
+            # Empirical PBO & IS->OOS Spearman rank persistence across all candidates in this window
+            all_fwd_rets = [
+                _compounded_pct([float(cand_monthly_rets[k][i]) if i < len(cand_monthly_rets[k]) else 0.0 for i in range(t, t_end)])
+                for k in range(k_cands)
+            ]
+            if k_cands >= 3:
+                rank_corrs.append(_spearman_rank_corr_pure(scores, all_fwd_rets))
+                # 1 = best forward return, k_cands = worst
+                fwd_rank_best_is = 1 + sum(1 for k in range(k_cands) if all_fwd_rets[k] > all_fwd_rets[best_k])
+                if fwd_rank_best_is > (k_cands * 0.5):
+                    pbo_below_med += 1
+
             # Apply strictly forward out-of-sample returns for [t, t_end)
             fwd_rs: list[float] = []
             fwd_st_rs: list[float] = []
             for i in range(t, t_end):
-                rv = float(cand_monthly_rets[chosen_k][i]) if i < len(cand_monthly_rets[chosen_k]) else 0.0
-                if i == t and switched:
-                    rv -= sw_cost
+                rv_raw = float(cand_monthly_rets[chosen_k][i]) if i < len(cand_monthly_rets[chosen_k]) else 0.0
+                rv = rv_raw - (sw_cost if (i == t and switched) else 0.0)
+                rv2 = rv_raw - (2.0 * sw_cost if (i == t and switched) else 0.0)
                 fwd_rs.append(rv)
                 fwd_st_rs.append(static_rs_full[i])
                 cad_rs_eval.append(rv)
+                cad_rs_2x_eval.append(rv2)
 
             fwd_ret_pct = _compounded_pct(fwd_rs)
             fwd_st_pct = _compounded_pct(fwd_st_rs)
@@ -2940,44 +3279,90 @@ def simulate_param_cadence_pure(
         avg_tr_sr = round(sum(train_srs) / len(train_srs), 2) if train_srs else None
         avg_fw_sr = round(float(st_c["sharpe"]), 2)
         ov_decay = round(avg_tr_sr - avg_fw_sr, 2) if avg_tr_sr is not None else None
-
-        comparison_rows.append(
-            {
-                "id": cid,
-                "label": label,
-                "step_months": step_m,
-                "cagr_pct": st_c["cagr_pct"],
-                "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
-                "vol_pct": st_c["vol_pct"],
-                "sharpe": st_c["sharpe"],
-                "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
-                "oos_cagr_pct": oos_c["cagr_pct"],
-                "oos_sharpe": oos_c["sharpe"],
-                "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
-                "sortino": st_c["sortino"],
-                "calmar": st_c["calmar"],
-                "max_dd_pct": st_c["max_dd_pct"],
-                "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
-                "oos_max_dd_pct": oos_c["max_dd_pct"],
-                "n_reopts": n_reopts,
-                "n_switches": n_switches,
-                "switch_rate_pct": round((n_switches / n_reopts) * 100.0, 1) if n_reopts else 0.0,
-                "post_change_beat_static_pct": round((sw_beat_cnt / n_switches) * 100.0, 1) if n_switches else None,
-                "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
-                "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
-                "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
-                "avg_train_sr_picked": avg_tr_sr,
-                "avg_fwd_sr_realized": avg_fw_sr,
-                "overfit_decay_sr": ov_decay,
-                "est_extra_fee_drag_pct": round((n_switches * (switch_cost_bps / 100.0)) / eval_yrs, 2),
-            }
+        wfe_pct = round(max(-100.0, min(200.0, (avg_fw_sr / max(avg_tr_sr, 0.10)) * 100.0)), 1) if avg_tr_sr is not None else 0.0
+        is_idx_eval = [i for i, d in enumerate(eval_dates) if d < str(oos_start)]
+        is_c = _compute_monthly_quant_stats(
+            [cad_rs_eval[i] for i in is_idx_eval],
+            [rf_eval[i] for i in is_idx_eval],
+            [spy_eval[i] for i in is_idx_eval],
+            [eval_dates[i] for i in is_idx_eval],
+        ) if len(is_idx_eval) >= 12 else st_c
+        oos_ret_pct = round(max(-100.0, min(200.0, (oos_c["sharpe"] / max(is_c["sharpe"], 0.10)) * 100.0)), 1)
+        pbo_pct = round((pbo_below_med / n_reopts) * 100.0, 1) if (n_reopts and k_cands >= 3) else None
+        rank_corr_avg = round(sum(rank_corrs) / len(rank_corrs), 3) if rank_corrs else None
+        n_eff_trials = int(k_cands * (1 + n_reopts))
+        dsr_pct, luck_pct, sr0_ann = _compute_dsr_monthly(
+            st_c["sharpe"], len(cad_rs_eval), st_c["skewness"], st_c["excess_kurtosis"], n_eff_trials
         )
+        st_2x = _compute_monthly_quant_stats(cad_rs_2x_eval, rf_eval, spy_eval, eval_dates)
+        boot = _paired_block_bootstrap_wf(cad_rs_eval, static_rs_eval, rf_eval, n_paths=n_boot, block=12, seed=42, is_static=False)
+        reg_pct, reg_pos, reg_tot = _compute_regime_consistency(cad_rs_eval, rf_eval, eval_dates)
+
+        row_c: dict[str, Any] = {
+            "id": cid,
+            "label": label,
+            "step_months": step_m,
+            "cagr_pct": st_c["cagr_pct"],
+            "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
+            "vol_pct": st_c["vol_pct"],
+            "sharpe": st_c["sharpe"],
+            "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
+            "oos_cagr_pct": oos_c["cagr_pct"],
+            "oos_sharpe": oos_c["sharpe"],
+            "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
+            "sortino": st_c["sortino"],
+            "calmar": st_c["calmar"],
+            "max_dd_pct": st_c["max_dd_pct"],
+            "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
+            "oos_max_dd_pct": oos_c["max_dd_pct"],
+            "omega": st_c["omega"],
+            "upi": st_c["upi"],
+            "pain_ratio": st_c["pain_ratio"],
+            "cvar95_pct": st_c["cvar95_pct"],
+            "alpha_ann_pct": st_c["alpha_ann_pct"],
+            "beta_spy": st_c["beta_spy"],
+            "upside_capture_pct": st_c["upside_capture_pct"],
+            "downside_capture_pct": st_c["downside_capture_pct"],
+            "ret_2022_pct": st_c["ret_2022_pct"],
+            "n_reopts": n_reopts,
+            "n_switches": n_switches,
+            "switch_rate_pct": round((n_switches / n_reopts) * 100.0, 1) if n_reopts else 0.0,
+            "post_change_beat_static_pct": round((sw_beat_cnt / n_switches) * 100.0, 1) if n_switches else None,
+            "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
+            "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
+            "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
+            "avg_train_sr_picked": avg_tr_sr,
+            "avg_fwd_sr_realized": avg_fw_sr,
+            "overfit_decay_sr": ov_decay,
+            "est_extra_fee_drag_pct": round((n_switches * (switch_cost_bps / 100.0)) / eval_yrs, 2),
+            "wfe_pct": wfe_pct,
+            "oos_retention_pct": oos_ret_pct,
+            "pbo_pct": pbo_pct,
+            "is_oos_rank_corr": rank_corr_avg,
+            "dsr_pct": dsr_pct,
+            "luck_risk_pct": luck_pct,
+            "sr0_ann": sr0_ann,
+            "n_eff_trials": n_eff_trials,
+            "cost_stress_2x_sr": st_2x["sharpe"],
+            "regime_pos_pct": reg_pct,
+            "regime_pos_blocks": f"{reg_pos}/{reg_tot}",
+            **boot,
+            "full_quant": _pack_full_quant(st_c, oos_c),
+        }
+        sc_rob, gr_rob, ov_v, pillars = _score_wf_robustness(row_c)
+        row_c["wf_rob_score"] = sc_rob
+        row_c["wf_rob_grade"] = gr_rob
+        row_c["overfit_verdict"] = ov_v
+        row_c["wf_rob_pillars"] = pillars
+        comparison_rows.append(row_c)
 
     spy_navs, _ = _build_nav_and_dd(spy_eval)
     best_row = max(comparison_rows, key=lambda r: (r["sharpe"], r["cagr_pct"]))
     best_oos_row = max(comparison_rows, key=lambda r: (r["oos_sharpe"], r["oos_cagr_pct"]))
+    best_rob_row = max(comparison_rows, key=lambda r: (r["wf_rob_score"], r["sharpe"]))
     best_cid = best_row["id"]
     best_oos_cid = best_oos_row["id"]
+    best_rob_cid = best_rob_row["id"]
 
     if best_cid == "static":
         verdict = (
@@ -3012,6 +3397,7 @@ def simulate_param_cadence_pure(
         ],
         "best_cadence_id": best_cid,
         "best_oos_cadence_id": best_oos_cid,
+        "best_rob_cadence_id": best_rob_cid,
         "verdict_th": verdict,
         "comparison_rows": comparison_rows,
         "curves": {
@@ -3064,41 +3450,88 @@ def aggregate_cadence_studies_pure(studies: list[dict[str, Any]]) -> dict[str, A
 
     for cid in cad_ids:
         step_m, label = cad_meta[cid]
-        comparison_rows.append(
-            {
-                "id": cid,
-                "label": label,
-                "step_months": step_m,
-                "cagr_pct": _avg_field(cid, "cagr_pct"),
-                "delta_cagr_pct": _avg_field(cid, "delta_cagr_pct"),
-                "vol_pct": _avg_field(cid, "vol_pct"),
-                "sharpe": _avg_field(cid, "sharpe"),
-                "delta_sharpe": _avg_field(cid, "delta_sharpe"),
-                "oos_cagr_pct": _avg_field(cid, "oos_cagr_pct"),
-                "oos_sharpe": _avg_field(cid, "oos_sharpe"),
-                "delta_oos_sharpe": _avg_field(cid, "delta_oos_sharpe"),
-                "sortino": _avg_field(cid, "sortino"),
-                "calmar": _avg_field(cid, "calmar"),
-                "max_dd_pct": _avg_field(cid, "max_dd_pct"),
-                "delta_mdd_pct": _avg_field(cid, "delta_mdd_pct"),
-                "oos_max_dd_pct": _avg_field(cid, "oos_max_dd_pct"),
-                "n_reopts": _avg_field(cid, "n_reopts"),
-                "n_switches": _avg_field(cid, "n_switches"),
-                "switch_rate_pct": _avg_field(cid, "switch_rate_pct"),
-                "post_change_beat_static_pct": _avg_field(cid, "post_change_beat_static_pct"),
-                "all_windows_beat_static_pct": _avg_field(cid, "all_windows_beat_static_pct"),
-                "avg_post_change_ret_pct": _avg_field(cid, "avg_post_change_ret_pct"),
-                "avg_post_change_alpha_pct": _avg_field(cid, "avg_post_change_alpha_pct"),
-                "avg_train_sr_picked": _avg_field(cid, "avg_train_sr_picked"),
-                "avg_fwd_sr_realized": _avg_field(cid, "avg_fwd_sr_realized"),
-                "overfit_decay_sr": _avg_field(cid, "overfit_decay_sr"),
-                "est_extra_fee_drag_pct": _avg_field(cid, "est_extra_fee_drag_pct"),
-                "win_count": win_counts[cid],
-                "oos_win_count": oos_win_counts[cid],
-                "beat_static_strat_count": beat_sr_counts[cid],
-                "beat_static_oos_count": beat_oos_counts[cid],
-            }
-        )
+        # Aggregate all full_quant keys across the N strategies
+        fq_keys: list[str] = []
+        for st in valid:
+            rr = next((x for x in st["comparison_rows"] if x["id"] == cid), None)
+            if rr and isinstance(rr.get("full_quant"), dict):
+                fq_keys = list(rr["full_quant"].keys())
+                break
+        agg_fq: dict[str, Any] = {}
+        for fk in fq_keys:
+            fvals = []
+            for st in valid:
+                rr = next((x for x in st["comparison_rows"] if x["id"] == cid), None)
+                fv = (rr or {}).get("full_quant", {}).get(fk)
+                if fv is not None:
+                    fvals.append(float(fv))
+            agg_fq[fk] = round(sum(fvals) / len(fvals), 2) if fvals else None
+
+        row_agg: dict[str, Any] = {
+            "id": cid,
+            "label": label,
+            "step_months": step_m,
+            "cagr_pct": _avg_field(cid, "cagr_pct"),
+            "delta_cagr_pct": _avg_field(cid, "delta_cagr_pct"),
+            "vol_pct": _avg_field(cid, "vol_pct"),
+            "sharpe": _avg_field(cid, "sharpe"),
+            "delta_sharpe": _avg_field(cid, "delta_sharpe"),
+            "oos_cagr_pct": _avg_field(cid, "oos_cagr_pct"),
+            "oos_sharpe": _avg_field(cid, "oos_sharpe"),
+            "delta_oos_sharpe": _avg_field(cid, "delta_oos_sharpe"),
+            "sortino": _avg_field(cid, "sortino"),
+            "calmar": _avg_field(cid, "calmar"),
+            "max_dd_pct": _avg_field(cid, "max_dd_pct"),
+            "delta_mdd_pct": _avg_field(cid, "delta_mdd_pct"),
+            "oos_max_dd_pct": _avg_field(cid, "oos_max_dd_pct"),
+            "omega": _avg_field(cid, "omega"),
+            "upi": _avg_field(cid, "upi"),
+            "pain_ratio": _avg_field(cid, "pain_ratio"),
+            "cvar95_pct": _avg_field(cid, "cvar95_pct"),
+            "alpha_ann_pct": _avg_field(cid, "alpha_ann_pct"),
+            "beta_spy": _avg_field(cid, "beta_spy"),
+            "upside_capture_pct": _avg_field(cid, "upside_capture_pct"),
+            "downside_capture_pct": _avg_field(cid, "downside_capture_pct"),
+            "ret_2022_pct": _avg_field(cid, "ret_2022_pct"),
+            "n_reopts": _avg_field(cid, "n_reopts"),
+            "n_switches": _avg_field(cid, "n_switches"),
+            "switch_rate_pct": _avg_field(cid, "switch_rate_pct"),
+            "post_change_beat_static_pct": _avg_field(cid, "post_change_beat_static_pct"),
+            "all_windows_beat_static_pct": _avg_field(cid, "all_windows_beat_static_pct"),
+            "avg_post_change_ret_pct": _avg_field(cid, "avg_post_change_ret_pct"),
+            "avg_post_change_alpha_pct": _avg_field(cid, "avg_post_change_alpha_pct"),
+            "avg_train_sr_picked": _avg_field(cid, "avg_train_sr_picked"),
+            "avg_fwd_sr_realized": _avg_field(cid, "avg_fwd_sr_realized"),
+            "overfit_decay_sr": _avg_field(cid, "overfit_decay_sr"),
+            "est_extra_fee_drag_pct": _avg_field(cid, "est_extra_fee_drag_pct"),
+            "wfe_pct": _avg_field(cid, "wfe_pct"),
+            "oos_retention_pct": _avg_field(cid, "oos_retention_pct"),
+            "pbo_pct": _avg_field(cid, "pbo_pct"),
+            "is_oos_rank_corr": _avg_field(cid, "is_oos_rank_corr"),
+            "dsr_pct": _avg_field(cid, "dsr_pct"),
+            "luck_risk_pct": _avg_field(cid, "luck_risk_pct"),
+            "sr0_ann": _avg_field(cid, "sr0_ann"),
+            "n_eff_trials": round(_avg_field(cid, "n_eff_trials") or 0),
+            "cost_stress_2x_sr": _avg_field(cid, "cost_stress_2x_sr"),
+            "regime_pos_pct": _avg_field(cid, "regime_pos_pct"),
+            "boot_sr_p05": _avg_field(cid, "boot_sr_p05"),
+            "boot_sr_p50": _avg_field(cid, "boot_sr_p50"),
+            "boot_pos_sr_pct": _avg_field(cid, "boot_pos_sr_pct"),
+            "boot_mdd_p95_pct": _avg_field(cid, "boot_mdd_p95_pct"),
+            "boot_beat_static_pct": _avg_field(cid, "boot_beat_static_pct"),
+            "boot_pvalue": _avg_field(cid, "boot_pvalue"),
+            "win_count": win_counts[cid],
+            "oos_win_count": oos_win_counts[cid],
+            "beat_static_strat_count": beat_sr_counts[cid],
+            "beat_static_oos_count": beat_oos_counts[cid],
+            "full_quant": agg_fq,
+        }
+        sc_rob, gr_rob, ov_v, pillars = _score_wf_robustness(row_agg)
+        row_agg["wf_rob_score"] = sc_rob
+        row_agg["wf_rob_grade"] = gr_rob
+        row_agg["overfit_verdict"] = ov_v
+        row_agg["wf_rob_pillars"] = pillars
+        comparison_rows.append(row_agg)
 
     # Equal-weight average NAV & DD curves across the N strategies
     min_len = min(len((s.get("curves") or {}).get("dates") or []) for s in valid)
@@ -3147,12 +3580,14 @@ def aggregate_cadence_studies_pure(studies: list[dict[str, Any]]) -> dict[str, A
     # Aggregate windows for 1Y/3Y/5Y summary view (pick first study as sample? Better: empty + show per_strategy table!)
     best_row = max(comparison_rows, key=lambda r: (float(r["sharpe"] or 0.0), float(r["cagr_pct"] or 0.0)))
     best_oos_row = max(comparison_rows, key=lambda r: (float(r["oos_sharpe"] or 0.0), float(r["oos_cagr_pct"] or 0.0)))
+    best_rob_row = max(comparison_rows, key=lambda r: (float(r["wf_rob_score"] or 0.0), float(r["sharpe"] or 0.0)))
     st_row = comparison_rows[0]
     r_1m = next((r for r in comparison_rows if r["id"] == "1M"), st_row)
     verdict = (
         f"สรุปเฉลี่ยข้าม {m} กลยุทธ์: อันดับ 1 Full Sharpe คือ {best_row['label']} (SR {best_row['sharpe']:.2f}, ΔSR {best_row['delta_sharpe']:+.2f}, CAGR {best_row['cagr_pct']:.1f}%) "
-        f"| อันดับ 1 OOS 2020+ คือ {best_oos_row['label']} (OOS SR {best_oos_row['oos_sharpe']:.2f}, ΔOOS {best_oos_row['delta_oos_sharpe']:+.2f}) "
-        f"| การจูนถี่ทุกเดือน (1M) เปลี่ยนเฉลี่ย {r_1m['n_switches'] or 0:.0f} ครั้ง (ค่าสลับ ~{r_1m['est_extra_fee_drag_pct'] or 0:.2f}%/ปี, Overfit Decay {r_1m['overfit_decay_sr'] or 0:+.2f} SR)"
+        f"| Robustness สูงสุดคือ {best_rob_row['label']} ({best_rob_row['wf_rob_score']:.1f}/100 Grade {best_rob_row['wf_rob_grade']}) "
+        f"| อันดับ 1 OOS 2020+ คือ {best_oos_row['label']} (OOS SR {best_oos_row['oos_sharpe']:.2f}) "
+        f"| การจูนถี่ทุกเดือน (1M) PBO {r_1m['pbo_pct'] or 0:.0f}% • Overfit Decay {r_1m['overfit_decay_sr'] or 0:+.2f} SR"
     )
 
     return {
@@ -3164,6 +3599,7 @@ def aggregate_cadence_studies_pure(studies: list[dict[str, Any]]) -> dict[str, A
         "settings": valid[0].get("settings") or {},
         "best_cadence_id": best_row["id"],
         "best_oos_cadence_id": best_oos_row["id"],
+        "best_rob_cadence_id": best_rob_row["id"],
         "verdict_th": verdict,
         "comparison_rows": comparison_rows,
         "per_strategy": per_strategy,
@@ -3257,51 +3693,92 @@ def simulate_strategy_swap_cadence_pure(
             navs_s, dds_s = _build_nav_and_dd(static_rs_eval)
             navs_map[cid] = navs_s
             dds_map[cid] = dds_s
-            comparison_rows.append(
-                {
-                    "id": cid,
-                    "label": f"Static Top-{k_pick} ({', '.join(_short(s) for s in static_held[:2])}…)",
-                    "step_months": 0,
-                    "cagr_pct": static_stats["cagr_pct"],
-                    "delta_cagr_pct": 0.0,
-                    "vol_pct": static_stats["vol_pct"],
-                    "sharpe": static_stats["sharpe"],
-                    "delta_sharpe": 0.0,
-                    "oos_cagr_pct": static_oos["cagr_pct"],
-                    "oos_sharpe": static_oos["sharpe"],
-                    "delta_oos_sharpe": 0.0,
-                    "sortino": static_stats["sortino"],
-                    "calmar": static_stats["calmar"],
-                    "max_dd_pct": static_stats["max_dd_pct"],
-                    "delta_mdd_pct": 0.0,
-                    "oos_max_dd_pct": static_oos["max_dd_pct"],
-                    "n_reopts": 0,
-                    "n_switches": 0,
-                    "switch_rate_pct": 0.0,
-                    "post_change_beat_static_pct": None,
-                    "all_windows_beat_static_pct": None,
-                    "avg_post_change_ret_pct": None,
-                    "avg_post_change_alpha_pct": None,
-                    "avg_train_sr_picked": None,
-                    "avg_fwd_sr_realized": None,
-                    "overfit_decay_sr": None,
-                    "est_extra_fee_drag_pct": 0.0,
-                }
+            is_idx_sw = [i for i, d in enumerate(eval_dates) if d < str(oos_start)]
+            st_is_sw = _compute_monthly_quant_stats(
+                [static_rs_eval[i] for i in is_idx_sw],
+                [rf_eval[i] for i in is_idx_sw],
+                [spy_eval[i] for i in is_idx_sw],
+                [eval_dates[i] for i in is_idx_sw],
+            ) if len(is_idx_sw) >= 12 else static_stats
+            oos_ret_sw = round(max(-100.0, min(200.0, (static_oos["sharpe"] / max(st_is_sw["sharpe"], 0.10)) * 100.0)), 1)
+            dsr_pct, luck_pct, sr0_ann = _compute_dsr_monthly(
+                static_stats["sharpe"], len(static_rs_eval), static_stats["skewness"], static_stats["excess_kurtosis"], len(pool_ids)
             )
+            boot_s = _paired_block_bootstrap_wf(static_rs_eval, static_rs_eval, rf_eval, n_paths=150, block=12, seed=42, is_static=True)
+            reg_pct, reg_pos, reg_tot = _compute_regime_consistency(static_rs_eval, rf_eval, eval_dates)
+            row_sw0: dict[str, Any] = {
+                "id": cid,
+                "label": f"Static Top-{k_pick} ({', '.join(_short(s) for s in static_held[:2])}…)",
+                "step_months": 0,
+                "cagr_pct": static_stats["cagr_pct"],
+                "delta_cagr_pct": 0.0,
+                "vol_pct": static_stats["vol_pct"],
+                "sharpe": static_stats["sharpe"],
+                "delta_sharpe": 0.0,
+                "oos_cagr_pct": static_oos["cagr_pct"],
+                "oos_sharpe": static_oos["sharpe"],
+                "delta_oos_sharpe": 0.0,
+                "sortino": static_stats["sortino"],
+                "calmar": static_stats["calmar"],
+                "max_dd_pct": static_stats["max_dd_pct"],
+                "delta_mdd_pct": 0.0,
+                "oos_max_dd_pct": static_oos["max_dd_pct"],
+                "omega": static_stats["omega"],
+                "upi": static_stats["upi"],
+                "pain_ratio": static_stats["pain_ratio"],
+                "cvar95_pct": static_stats["cvar95_pct"],
+                "alpha_ann_pct": static_stats["alpha_ann_pct"],
+                "beta_spy": static_stats["beta_spy"],
+                "upside_capture_pct": static_stats["upside_capture_pct"],
+                "downside_capture_pct": static_stats["downside_capture_pct"],
+                "ret_2022_pct": static_stats["ret_2022_pct"],
+                "n_reopts": 0,
+                "n_switches": 0,
+                "switch_rate_pct": 0.0,
+                "post_change_beat_static_pct": None,
+                "all_windows_beat_static_pct": None,
+                "avg_post_change_ret_pct": None,
+                "avg_post_change_alpha_pct": None,
+                "avg_train_sr_picked": round(float(st_is_sw["sharpe"]), 2),
+                "avg_fwd_sr_realized": static_oos["sharpe"],
+                "overfit_decay_sr": round(float(st_is_sw["sharpe"] - static_oos["sharpe"]), 2),
+                "est_extra_fee_drag_pct": 0.0,
+                "wfe_pct": oos_ret_sw,
+                "oos_retention_pct": oos_ret_sw,
+                "pbo_pct": None,
+                "is_oos_rank_corr": None,
+                "dsr_pct": dsr_pct,
+                "luck_risk_pct": luck_pct,
+                "sr0_ann": sr0_ann,
+                "n_eff_trials": len(pool_ids),
+                "cost_stress_2x_sr": static_stats["sharpe"],
+                "regime_pos_pct": reg_pct,
+                "regime_pos_blocks": f"{reg_pos}/{reg_tot}",
+                **boot_s,
+                "full_quant": _pack_full_quant(static_stats, static_oos),
+            }
+            sc_rob, gr_rob, ov_v, pillars = _score_wf_robustness(row_sw0)
+            row_sw0["wf_rob_score"] = sc_rob
+            row_sw0["wf_rob_grade"] = gr_rob
+            row_sw0["overfit_verdict"] = ov_v
+            row_sw0["wf_rob_pillars"] = pillars
+            comparison_rows.append(row_sw0)
             continue
 
         cur_held = list(static_held)
         cad_rs_eval: list[float] = []
+        cad_rs_2x_eval: list[float] = []
         all_wins: list[dict[str, Any]] = []
         n_reopts = 0
         n_slot_switches = 0
         n_win_switched = 0
         sw_beat_cnt = 0
         all_beat_cnt = 0
+        pbo_below_med = 0
+        rank_corrs: list[float] = []
         sw_fwd_rets: list[float] = []
         sw_alphas: list[float] = []
         train_srs: list[float] = []
-        fwd_srs: list[float] = []
 
         for t in range(eval_idx, n, step_m):
             t_end = min(n, t + step_m)
@@ -3337,16 +3814,30 @@ def simulate_strategy_swap_cadence_pure(
                 n_win_switched += 1
             cur_held = new_held
 
+            # Empirical PBO & IS->OOS Spearman rank persistence across the strategy pool
+            pool_scores_vec = [sc[s] for s in pool_ids]
+            pool_fwd_vec = [
+                _compounded_pct([float(strat_monthly_rets[s][i]) if i < len(strat_monthly_rets[s]) else 0.0 for i in range(t, t_end)])
+                for s in pool_ids
+            ]
+            if len(pool_ids) >= 4:
+                rank_corrs.append(_spearman_rank_corr_pure(pool_scores_vec, pool_fwd_vec))
+                held_fwd_avg = sum(pool_fwd_vec[pool_ids.index(s)] for s in cur_held) / k_pick
+                med_fwd = _pct_quantile(sorted(pool_fwd_vec), 0.50)
+                if held_fwd_avg < med_fwd:
+                    pbo_below_med += 1
+
             slot_cost = (sw_slots / k_pick) * sw_cost
             fwd_rs: list[float] = []
             fwd_st_rs: list[float] = []
             for i in range(t, t_end):
-                rv = sum(float(strat_monthly_rets[s][i]) if i < len(strat_monthly_rets[s]) else 0.0 for s in cur_held) / k_pick
-                if i == t and switched:
-                    rv -= slot_cost
+                rv_raw = sum(float(strat_monthly_rets[s][i]) if i < len(strat_monthly_rets[s]) else 0.0 for s in cur_held) / k_pick
+                rv = rv_raw - (slot_cost if (i == t and switched) else 0.0)
+                rv2 = rv_raw - (2.0 * slot_cost if (i == t and switched) else 0.0)
                 fwd_rs.append(rv)
                 fwd_st_rs.append(static_rs_full[i])
                 cad_rs_eval.append(rv)
+                cad_rs_2x_eval.append(rv2)
 
             fwd_ret_pct = _compounded_pct(fwd_rs)
             fwd_st_pct = _compounded_pct(fwd_st_rs)
@@ -3402,42 +3893,87 @@ def simulate_strategy_swap_cadence_pure(
         avg_tr_sr = round(sum(train_srs) / len(train_srs), 2) if train_srs else None
         avg_fw_sr = round(float(st_c["sharpe"]), 2)
         ov_decay = round(avg_tr_sr - avg_fw_sr, 2) if avg_tr_sr is not None else None
-
-        comparison_rows.append(
-            {
-                "id": cid,
-                "label": label,
-                "step_months": step_m,
-                "cagr_pct": st_c["cagr_pct"],
-                "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
-                "vol_pct": st_c["vol_pct"],
-                "sharpe": st_c["sharpe"],
-                "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
-                "oos_cagr_pct": oos_c["cagr_pct"],
-                "oos_sharpe": oos_c["sharpe"],
-                "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
-                "sortino": st_c["sortino"],
-                "calmar": st_c["calmar"],
-                "max_dd_pct": st_c["max_dd_pct"],
-                "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
-                "oos_max_dd_pct": oos_c["max_dd_pct"],
-                "n_reopts": n_reopts,
-                "n_switches": n_slot_switches,
-                "switch_rate_pct": round((n_win_switched / n_reopts) * 100.0, 1) if n_reopts else 0.0,
-                "post_change_beat_static_pct": round((sw_beat_cnt / n_win_switched) * 100.0, 1) if n_win_switched else None,
-                "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
-                "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
-                "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
-                "avg_train_sr_picked": avg_tr_sr,
-                "avg_fwd_sr_realized": avg_fw_sr,
-                "overfit_decay_sr": ov_decay,
-                "est_extra_fee_drag_pct": round(((n_slot_switches / k_pick) * (switch_cost_bps / 100.0)) / eval_yrs, 2),
-            }
+        wfe_pct = round(max(-100.0, min(200.0, (avg_fw_sr / max(avg_tr_sr, 0.10)) * 100.0)), 1) if avg_tr_sr is not None else 0.0
+        is_idx_sw = [i for i, d in enumerate(eval_dates) if d < str(oos_start)]
+        is_c = _compute_monthly_quant_stats(
+            [cad_rs_eval[i] for i in is_idx_sw],
+            [rf_eval[i] for i in is_idx_sw],
+            [spy_eval[i] for i in is_idx_sw],
+            [eval_dates[i] for i in is_idx_sw],
+        ) if len(is_idx_sw) >= 12 else st_c
+        oos_ret_sw = round(max(-100.0, min(200.0, (oos_c["sharpe"] / max(is_c["sharpe"], 0.10)) * 100.0)), 1)
+        pbo_pct = round((pbo_below_med / n_reopts) * 100.0, 1) if (n_reopts and len(pool_ids) >= 4) else None
+        rank_corr_avg = round(sum(rank_corrs) / len(rank_corrs), 3) if rank_corrs else None
+        n_eff_trials = int(len(pool_ids) * (1 + n_reopts))
+        dsr_pct, luck_pct, sr0_ann = _compute_dsr_monthly(
+            st_c["sharpe"], len(cad_rs_eval), st_c["skewness"], st_c["excess_kurtosis"], n_eff_trials
         )
+        st_2x = _compute_monthly_quant_stats(cad_rs_2x_eval, rf_eval, spy_eval, eval_dates)
+        boot_c = _paired_block_bootstrap_wf(cad_rs_eval, static_rs_eval, rf_eval, n_paths=150, block=12, seed=42, is_static=False)
+        reg_pct, reg_pos, reg_tot = _compute_regime_consistency(cad_rs_eval, rf_eval, eval_dates)
+
+        row_sw: dict[str, Any] = {
+            "id": cid,
+            "label": label,
+            "step_months": step_m,
+            "cagr_pct": st_c["cagr_pct"],
+            "delta_cagr_pct": round(st_c["cagr_pct"] - static_stats["cagr_pct"], 2),
+            "vol_pct": st_c["vol_pct"],
+            "sharpe": st_c["sharpe"],
+            "delta_sharpe": round(st_c["sharpe"] - static_stats["sharpe"], 2),
+            "oos_cagr_pct": oos_c["cagr_pct"],
+            "oos_sharpe": oos_c["sharpe"],
+            "delta_oos_sharpe": round(oos_c["sharpe"] - static_oos["sharpe"], 2),
+            "sortino": st_c["sortino"],
+            "calmar": st_c["calmar"],
+            "max_dd_pct": st_c["max_dd_pct"],
+            "delta_mdd_pct": round(st_c["max_dd_pct"] - static_stats["max_dd_pct"], 2),
+            "oos_max_dd_pct": oos_c["max_dd_pct"],
+            "omega": st_c["omega"],
+            "upi": st_c["upi"],
+            "pain_ratio": st_c["pain_ratio"],
+            "cvar95_pct": st_c["cvar95_pct"],
+            "alpha_ann_pct": st_c["alpha_ann_pct"],
+            "beta_spy": st_c["beta_spy"],
+            "upside_capture_pct": st_c["upside_capture_pct"],
+            "downside_capture_pct": st_c["downside_capture_pct"],
+            "ret_2022_pct": st_c["ret_2022_pct"],
+            "n_reopts": n_reopts,
+            "n_switches": n_slot_switches,
+            "switch_rate_pct": round((n_win_switched / n_reopts) * 100.0, 1) if n_reopts else 0.0,
+            "post_change_beat_static_pct": round((sw_beat_cnt / n_win_switched) * 100.0, 1) if n_win_switched else None,
+            "all_windows_beat_static_pct": round((all_beat_cnt / n_reopts) * 100.0, 1) if n_reopts else None,
+            "avg_post_change_ret_pct": round(sum(sw_fwd_rets) / len(sw_fwd_rets), 2) if sw_fwd_rets else None,
+            "avg_post_change_alpha_pct": round(sum(sw_alphas) / len(sw_alphas), 2) if sw_alphas else None,
+            "avg_train_sr_picked": avg_tr_sr,
+            "avg_fwd_sr_realized": avg_fw_sr,
+            "overfit_decay_sr": ov_decay,
+            "est_extra_fee_drag_pct": round(((n_slot_switches / k_pick) * (switch_cost_bps / 100.0)) / eval_yrs, 2),
+            "wfe_pct": wfe_pct,
+            "oos_retention_pct": oos_ret_sw,
+            "pbo_pct": pbo_pct,
+            "is_oos_rank_corr": rank_corr_avg,
+            "dsr_pct": dsr_pct,
+            "luck_risk_pct": luck_pct,
+            "sr0_ann": sr0_ann,
+            "n_eff_trials": n_eff_trials,
+            "cost_stress_2x_sr": st_2x["sharpe"],
+            "regime_pos_pct": reg_pct,
+            "regime_pos_blocks": f"{reg_pos}/{reg_tot}",
+            **boot_c,
+            "full_quant": _pack_full_quant(st_c, oos_c),
+        }
+        sc_rob, gr_rob, ov_v, pillars = _score_wf_robustness(row_sw)
+        row_sw["wf_rob_score"] = sc_rob
+        row_sw["wf_rob_grade"] = gr_rob
+        row_sw["overfit_verdict"] = ov_v
+        row_sw["wf_rob_pillars"] = pillars
+        comparison_rows.append(row_sw)
 
     spy_navs, _ = _build_nav_and_dd(spy_eval)
     best_row = max(comparison_rows, key=lambda r: (r["sharpe"], r["cagr_pct"]))
     best_oos_row = max(comparison_rows, key=lambda r: (r["oos_sharpe"], r["oos_cagr_pct"]))
+    best_rob_row = max(comparison_rows, key=lambda r: (r["wf_rob_score"], r["sharpe"]))
     verdict = (
         f"โหมดสลับตัวกลยุทธ์ Top-{k_pick} จาก {len(pool_ids)} ตัว ({eval_dates[0]}–{eval_dates[-1]}): "
         f"ดีสุดคือ {best_row['label']} (SR {best_row['sharpe']:.2f}, ΔSR {best_row['delta_sharpe']:+.2f}, CAGR {best_row['cagr_pct']:.1f}%) "
@@ -3461,6 +3997,7 @@ def simulate_strategy_swap_cadence_pure(
         },
         "best_cadence_id": best_row["id"],
         "best_oos_cadence_id": best_oos_row["id"],
+        "best_rob_cadence_id": best_rob_row["id"],
         "verdict_th": verdict,
         "comparison_rows": comparison_rows,
         "curves": {

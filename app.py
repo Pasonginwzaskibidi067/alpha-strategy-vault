@@ -3312,6 +3312,7 @@ class AlphaRegenCadenceHandler(BaseAPIHandler):
                         objective=objective,
                         hysteresis=hysteresis,
                         switch_cost_bps=switch_cost_bps,
+                        n_boot=100,
                     )
                     for gsid, g in grids.items()
                 ]
