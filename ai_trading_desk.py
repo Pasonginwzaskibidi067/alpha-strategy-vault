@@ -550,6 +550,7 @@ def load_cached_ai_desk() -> Optional[dict[str, Any]]:
 def build_ai_trading_desk_snapshot(
     prices: Optional[pd.DataFrame] = None,
     live_binance: bool = True,
+    live_deribit: bool = True,
 ) -> dict[str, Any]:
     """Build complete System 12 AI Trading Desk snapshot."""
     assets: dict[str, dict[str, Any]] = {}
@@ -562,6 +563,42 @@ def build_ai_trading_desk_snapshot(
         asset_order.append(sym)
 
     order_flow = fetch_binance_order_flow() if live_binance else {}
+    deribit_options = cockpit_pure.fetch_deribit_options_surface_pure() if live_deribit else {}
+
+    # Integrate BTC Deribit Options Risk Guard into BTCUSD Committee & Risk Officer
+    btc_opt = deribit_options.get("BTC") or {}
+    if btc_opt.get("status") == "LIVE" and "BTCUSD" in assets:
+        rg = btc_opt.get("risk_guard") or {}
+        opt_mult = float(rg.get("risk_mult") or 1.0)
+        base_mult = float(assets["BTCUSD"].get("size_mult") or 1.0)
+        eff_mult = round(max(0.25, min(1.00, base_mult * opt_mult)), 2)
+        guard_obj = {
+            "currency": "BTC",
+            "regime": rg.get("regime", "CALM_CONTANGO"),
+            "options_size_mult": opt_mult,
+            "effective_size_mult": eff_mult,
+            "atm_iv_1m": btc_opt.get("atm_iv_1m"),
+            "rv_30d_pct": btc_opt.get("rv_30d_pct"),
+            "vrp_1m_pct": btc_opt.get("vrp_1m_pct"),
+            "skew_25d_1m": btc_opt.get("skew_25d_1m"),
+            "term_regime": btc_opt.get("term_regime"),
+            "term_3m_minus_1w": btc_opt.get("term_3m_minus_1w"),
+            "weekly_max_pain": btc_opt.get("weekly_max_pain"),
+            "weekly_max_pain_exp": btc_opt.get("weekly_max_pain_exp"),
+            "weekly_max_pain_dist_pct": btc_opt.get("weekly_max_pain_dist_pct"),
+            "summary_th": rg.get("summary_th", ""),
+            "warnings_th": rg.get("warnings_th") or [],
+        }
+        assets["BTCUSD"]["options_guard"] = guard_obj
+        ro = assets["BTCUSD"]["committee"]["risk_officer"]
+        ro["options_size_mult"] = opt_mult
+        ro["effective_size_mult"] = eff_mult
+        ro["verdict_th"] = (
+            f"{ro.get('verdict_th', '')} | 🎯 Deribit Options Guard ({rg.get('regime', '-')}): "
+            f"25d Skew {btc_opt.get('skew_25d_1m', 0):+.2f}% • Term {btc_opt.get('term_regime', '-')} → "
+            f"Options Mult {opt_mult:.2f}× (Effective {eff_mult:.2f}×)"
+        )
+
     as_of = assets[asset_order[0]]["as_of"] if asset_order else datetime.now(timezone.utc).strftime("%Y-%m-%d")
     payload = sanitize_json(
         {
@@ -571,6 +608,8 @@ def build_ai_trading_desk_snapshot(
             "assets": assets,
             "order_flow_symbols": [s for s in ORDER_FLOW_SYMBOLS if s in order_flow],
             "order_flow": order_flow,
+            "deribit_options_currencies": [c for c in ("BTC", "ETH") if c in deribit_options],
+            "deribit_options": deribit_options,
         }
     )
     try:

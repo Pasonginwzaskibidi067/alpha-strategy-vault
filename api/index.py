@@ -1866,6 +1866,41 @@ class handler(BaseHTTPRequestHandler):
             self._send_json({"trades": [], "portfolios": [], "cloud_storage": "localStorage"})
             return
 
+        if path == "/api/cockpit/ai-desk/options":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            desk = _load_snap("ai_trading_desk.json") or {}
+            cached_opts = desk.get("deribit_options") or {}
+            if not force and any((v or {}).get("status") == "LIVE" for v in cached_opts.values()):
+                self._send_json(
+                    {
+                        "generated_at": desk.get("generated_at"),
+                        "currencies": [c for c in ("BTC", "ETH") if c in cached_opts],
+                        "options": cached_opts,
+                        "fallback": False,
+                    }
+                )
+                return
+            live = cockpit_pure.fetch_deribit_options_surface_pure(timeout=8.0)
+            if any((v or {}).get("status") == "LIVE" for v in live.values()):
+                self._send_json(
+                    {
+                        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "currencies": [c for c in ("BTC", "ETH") if c in live],
+                        "options": live,
+                        "fallback": False,
+                    }
+                )
+                return
+            self._send_json(
+                {
+                    "generated_at": desk.get("generated_at"),
+                    "currencies": [c for c in ("BTC", "ETH") if c in cached_opts],
+                    "options": cached_opts,
+                    "fallback": True,
+                }
+            )
+            return
+
         if path == "/api/alerts/settings":
             prev = _load_snap("alert_preview.json") or {"settings": webhook_alerts.sanitize_settings_for_ui({}), "history": [], "cloud_readonly": True}
             self._send_json(prev)

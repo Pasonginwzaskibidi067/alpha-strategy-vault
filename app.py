@@ -1849,6 +1849,42 @@ class AiTradingDeskHandler(BaseAPIHandler):
         self.write_json(await loop.run_in_executor(EXECUTOR, lambda: _ensure_ai_desk_sync(force=force)))
 
 
+class AiTradingDeskOptionsHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            desk = _ensure_ai_desk_sync(force=False)
+            cached_opts = desk.get("deribit_options") or {}
+            if not force and any((v or {}).get("status") == "LIVE" for v in cached_opts.values()):
+                return {
+                    "generated_at": desk.get("generated_at"),
+                    "currencies": [c for c in ("BTC", "ETH") if c in cached_opts],
+                    "options": cached_opts,
+                    "fallback": False,
+                }
+            live = cockpit_pure.fetch_deribit_options_surface_pure()
+            if any((v or {}).get("status") == "LIVE" for v in live.values()):
+                if "default" in _AI_DESK_CACHE:
+                    _AI_DESK_CACHE["default"]["deribit_options"] = live
+                    _AI_DESK_CACHE["default"]["deribit_options_currencies"] = [c for c in ("BTC", "ETH") if c in live]
+                return {
+                    "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "currencies": [c for c in ("BTC", "ETH") if c in live],
+                    "options": live,
+                    "fallback": False,
+                }
+            return {
+                "generated_at": desk.get("generated_at"),
+                "currencies": [c for c in ("BTC", "ETH") if c in cached_opts],
+                "options": cached_opts,
+                "fallback": True,
+            }
+
+        self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+
+
 class AiTradingDeskReplayHandler(BaseAPIHandler):
     async def post(self) -> None:
         body = self.parse_json_body()
@@ -3899,6 +3935,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/intraday-funding", IntradayFundingHandler),
             (r"/api/cockpit/survivorship-digest", SurvivorshipDigestHandler),
             (r"/api/cockpit/ai-desk", AiTradingDeskHandler),
+            (r"/api/cockpit/ai-desk/options", AiTradingDeskOptionsHandler),
             (r"/api/cockpit/ai-desk/replay", AiTradingDeskReplayHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),

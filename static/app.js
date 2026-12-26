@@ -31,6 +31,13 @@ const STATE = {
   aiDeskSymbol: "BTCUSD",
   aiDeskSubTab: "committee",
   aiDeskOfSym: "BTCUSDT",
+  aiDeskOptCcy: "BTC",
+  aiDeskOptMode: "2d",
+  aiDeskOptMpExp: null,
+  aiDesk3dYaw: -0.62,
+  aiDesk3dPitch: 0.48,
+  aiDesk3dSpin: false,
+  aiDesk3dRaf: null,
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -14979,6 +14986,20 @@ async function loadCockpitAiDesk(force = false) {
   }
 }
 
+function _stopAiDesk3dSpin() {
+  STATE.aiDesk3dSpin = false;
+  if (STATE.aiDesk3dRaf) {
+    cancelAnimationFrame(STATE.aiDesk3dRaf);
+    STATE.aiDesk3dRaf = null;
+  }
+  const sb = $("btn-ad-iv3d-spin");
+  if (sb) {
+    sb.classList.remove("btn-primary");
+    sb.classList.add("btn-outline");
+    sb.textContent = "🔄 หมุนอัตโนมัติ";
+  }
+}
+
 function _syncAiDeskSubTabs() {
   const tab = STATE.aiDeskSubTab || "committee";
   document.querySelectorAll("#aidesk-subtabs button").forEach((b) => {
@@ -14987,6 +15008,12 @@ function _syncAiDeskSubTabs() {
   $("aidesk-pane-committee")?.classList.toggle("hidden", tab !== "committee");
   $("aidesk-pane-forecast")?.classList.toggle("hidden", tab !== "forecast");
   $("aidesk-pane-orderflow")?.classList.toggle("hidden", tab !== "orderflow");
+  $("aidesk-pane-options")?.classList.toggle("hidden", tab !== "options");
+  if (tab !== "options") {
+    _stopAiDesk3dSpin();
+  } else if (STATE.aiDeskOptMode === "3d") {
+    requestAnimationFrame(() => renderAiDeskIv3d());
+  }
 }
 
 function _adActionBadge(act) {
@@ -15001,7 +15028,9 @@ function renderCockpitAiDesk(rep) {
   if (!rep.assets[STATE.aiDeskSymbol] && order.length) STATE.aiDeskSymbol = order[0];
   if ($("aidesk-status-badge")) {
     const liveOf = Object.values(rep.order_flow || {}).filter((x) => x.status === "LIVE").length;
-    $("aidesk-status-badge").textContent = `OHLC ${rep.as_of_date || "-"} • ${liveOf}/${(rep.order_flow_symbols || []).length} OrderFlow LIVE`;
+    const liveOpt = Object.values(rep.deribit_options || {}).filter((x) => x.status === "LIVE").length;
+    const optPart = (rep.deribit_options_currencies || []).length ? ` • ${liveOpt}/${rep.deribit_options_currencies.length} Opt LIVE` : "";
+    $("aidesk-status-badge").textContent = `OHLC ${rep.as_of_date || "-"} • ${liveOf}/${(rep.order_flow_symbols || []).length} OF LIVE${optPart}`;
   }
 
   if ($("aidesk-scanner-cards")) {
@@ -15044,6 +15073,11 @@ function renderCockpitAiDesk(rep) {
   if (ofSyms.length) {
     if (!ofSyms.includes(STATE.aiDeskOfSym)) STATE.aiDeskOfSym = ofSyms[0];
     renderAiDeskOrderFlow(STATE.aiDeskOfSym);
+  }
+  const optCcys = rep.deribit_options_currencies || Object.keys(rep.deribit_options || {});
+  if (optCcys.length) {
+    if (!optCcys.includes(STATE.aiDeskOptCcy)) STATE.aiDeskOptCcy = optCcys[0];
+    renderAiDeskOptions(STATE.aiDeskOptCcy);
   }
   _syncAiDeskSubTabs();
   requestAnimationFrame(() => resizeVisibleCharts());
@@ -15089,6 +15123,26 @@ function renderAiDeskCommitteeAndSmc(asset) {
           <div style="display:flex;justify-content:space-between;"><strong>🛡️ Vol-Forecast Risk Officer</strong><span class="text-cyan" style="font-family:var(--font-mono);font-size:11.5px;">Size ${fmtNum(risk.size_mult, 2, "x")} • Vol ${fmtNum(risk.forecast_vol_pct, 1, "%")}</span></div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;">${_escHtml(risk.verdict_th || "-")}</div>
         </div>
+        ${asset.options_guard ? (() => {
+          const og = asset.options_guard;
+          const regCol = og.regime === "PANIC_BACKWARDATION" ? "#f43f5e" : (og.regime === "ELEVATED_FEAR" ? "#f59e0b" : "#10b981");
+          return `
+        <div class="regen-item-card" id="aidesk-btc-options-guard-card" style="border-left:3px solid ${regCol};background:rgba(15,23,42,0.75);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>🎯 Deribit Options Risk Guard (${_escHtml(og.currency || "BTC")})</strong>
+            <span style="font-family:var(--font-mono);font-size:11px;color:${regCol};">${_escHtml(og.regime || "-")} • Opt ${fmtNum(og.options_size_mult, 2, "x")} → Eff ${fmtNum(og.effective_size_mult, 2, "x")}</span>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:10.8px;color:#e2e8f0;margin-top:5px;display:flex;gap:10px;flex-wrap:wrap;">
+            <span>ATM 1M: <strong>${fmtNum(og.atm_iv_1m, 1, "%")}</strong> vs RV ${fmtNum(og.rv_30d_pct, 1, "%")}</span>
+            <span>25d Skew: <strong class="${(og.skew_25d_1m ?? 0) < -5 ? "text-rose" : "text-cyan"}">${fmtSigned(og.skew_25d_1m, 2, "%")}</strong></span>
+            <span>Term: <strong>${_escHtml(og.term_regime || "-")}</strong> (${fmtSigned(og.term_3m_minus_1w, 1, "%")})</span>
+            <span>Max Pain 1W: <strong>${og.weekly_max_pain != null ? Number(og.weekly_max_pain).toLocaleString() : "-"}</strong> (${fmtSigned(og.weekly_max_pain_dist_pct, 1, "%")})</span>
+          </div>
+          <div style="margin-top:6px;">
+            <button type="button" class="btn btn-outline btn-xs" id="btn-ad-jump-options">เปิดแท็บ Deribit Options Guard →</button>
+          </div>
+        </div>`;
+        })() : ""}
       </div>
       <div style="margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;text-align:center;">
         <div class="sim-metric-box"><div class="mini-metric-label">Setup Score</div><div class="mini-metric-val text-cyan">${fv.setup_score ?? "-"}/100</div></div>
@@ -15276,7 +15330,7 @@ function renderAiDeskOrderFlow(sym) {
     $("aidesk-of-kpis").innerHTML = `
       <div class="kpi-card"><div class="kpi-label">Mid Price / Imbalance</div><div class="kpi-value ${imbCls}" style="font-size:15.5px;">$${Number(d.mid_price).toLocaleString()} (${fmtSigned(d.imbalance_pct, 1, "%")})</div><div class="kpi-sub">Bid $${(d.bid_liq_usd / 1e6).toFixed(2)}M vs Ask $${(d.ask_liq_usd / 1e6).toFixed(2)}M</div></div>
       <div class="kpi-card"><div class="kpi-label">Biggest Bid / Ask Wall</div><div class="kpi-value text-cyan" style="font-size:13.5px;">${bw.price ? `$${Number(bw.price).toLocaleString()}` : "-"} / ${aw.price ? `$${Number(aw.price).toLocaleString()}` : "-"}</div><div class="kpi-sub">Bid $${((bw.usd || 0) / 1e3).toFixed(0)}K • Ask $${((aw.usd || 0) / 1e3).toFixed(0)}K</div></div>
-      <div class="kpi-card"><div class="kpi-label">24h Net Taker Delta</div><div class="kpi-value ${dCls}" style="font-size:16px;">${fmtSigned(d.delta_24h_musd, 2, "M$")}</div><div class="kpi-sub">Verdict: ${_escHtml(d.flow_verdict)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">24h Net Taker Delta</div><div class="kpi-value ${dCls}" style="font-size:16px;">${(d.delta_24h_musd ?? 0) >= 0 ? "+" : "-"}$${Math.abs(Number(d.delta_24h_musd ?? 0)).toFixed(2)}M</div><div class="kpi-sub">Verdict: ${_escHtml(d.flow_verdict)}</div></div>
       <div class="kpi-card"><div class="kpi-label">Open Interest (USD)</div><div class="kpi-value text-amber" style="font-size:16px;">${d.oi_usd != null ? `$${(d.oi_usd / 1e9).toFixed(2)}B` : "Spot N/A"}</div><div class="kpi-sub">${d.oi_coin != null ? `${Number(d.oi_coin).toLocaleString()} coins` : "No Perp OI"}</div></div>
     `;
   }
@@ -15346,6 +15400,531 @@ $("btn-aidesk-refresh")?.addEventListener("click", async () => {
   showToast("อัปเดต AI Trading Desk & Binance Order Flow สดเรียบร้อย");
 });
 $("btn-ad-replay-run")?.addEventListener("click", runAiDeskReplay);
+
+// ---------------------------------------------------------------------------
+// System 12 Sub-Tab 4: Deribit Options Risk Guard (2D ECharts + 3D IV Surface)
+// ---------------------------------------------------------------------------
+function _ivColorRamp(t) {
+  const c = Math.max(0, Math.min(1, t));
+  const stops = [
+    [0.0, [30, 58, 138]],    // deep indigo/blue (low IV)
+    [0.25, [14, 165, 233]],  // cyan
+    [0.5, [16, 185, 129]],   // emerald
+    [0.75, [245, 158, 11]],  // amber
+    [1.0, [244, 63, 94]],    // rose/magenta (high IV)
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i];
+    const [t1, c1] = stops[i + 1];
+    if (c >= t0 && c <= t1) {
+      const f = (c - t0) / Math.max(1e-6, t1 - t0);
+      const r = Math.round(c0[0] + f * (c1[0] - c0[0]));
+      const g = Math.round(c0[1] + f * (c1[1] - c0[1]));
+      const b = Math.round(c0[2] + f * (c1[2] - c0[2]));
+      return `rgb(${r},${g},${b})`;
+    }
+  }
+  return "rgb(244,63,94)";
+}
+
+function _renderAiDeskMaxPainChart(d, expKey) {
+  const prof = (d.max_pain_profiles || {})[expKey];
+  if (!prof) return;
+  if ($("aidesk-opt-mp-chip")) {
+    $("aidesk-opt-mp-chip").textContent = `Max Pain: ${prof.max_pain != null ? Number(prof.max_pain).toLocaleString() : "-"} (${fmtSigned(prof.dist_pct, 1, "%")}) • P/C ${fmtNum(prof.pcr, 2)}`;
+  }
+  const ch = getOrCreateChart("chart-aidesk-opt-maxpain");
+  const st = prof.strikes || [];
+  if (!ch || !st.length) return;
+  const mpLabel = prof.max_pain != null ? String(Number.isInteger(prof.max_pain) ? prof.max_pain : prof.max_pain) : null;
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+    legend: { data: ["Call OI", "Put OI", "Total Payout ($M)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    grid: { left: 52, right: 52, top: 28, bottom: 32 },
+    xAxis: { type: "category", data: st.map((x) => String(x.k)), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
+    yAxis: [
+      { type: "value", name: "OI", nameTextStyle: { color: "#94a3b8", fontSize: 9 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      { type: "value", name: "Pain $M", nameTextStyle: { color: "#facc15", fontSize: 9 }, axisLabel: { color: "#facc15", fontSize: 9 }, splitLine: { show: false } },
+    ],
+    series: [
+      { name: "Call OI", type: "bar", itemStyle: { color: "rgba(16,185,129,0.78)" }, data: st.map((x) => x.call_oi) },
+      { name: "Put OI", type: "bar", itemStyle: { color: "rgba(244,63,94,0.78)" }, data: st.map((x) => x.put_oi) },
+      {
+        name: "Total Payout ($M)",
+        type: "line",
+        yAxisIndex: 1,
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { color: "#facc15", width: 2.2 },
+        data: st.map((x) => x.pain_musd),
+        markLine: mpLabel ? {
+          symbol: "none",
+          silent: true,
+          data: [{ xAxis: mpLabel, lineStyle: { color: "#38bdf8", type: "dashed", width: 1.8 }, label: { formatter: `Max Pain\n${Number(prof.max_pain).toLocaleString()}`, color: "#7dd3fc", fontSize: 9.5 } }],
+        } : undefined,
+      },
+    ],
+  }, true);
+}
+
+function renderAiDeskIv3d() {
+  const canvas = $("canvas-aidesk-iv3d");
+  if (!canvas) return;
+  const rep = STATE.cockpitAiDesk;
+  const ccy = STATE.aiDeskOptCcy || "BTC";
+  const d = (rep?.deribit_options || {})[ccy];
+  const s3 = d?.surface_3d;
+  if (!d || d.status !== "LIVE" || !s3 || !(s3.z_iv || []).length) {
+    if ($("aidesk-iv3d-hud")) $("aidesk-iv3d-hud").textContent = `${ccy} 3D IV Surface: ไม่มีข้อมูลสด`;
+    return;
+  }
+
+  // Bind pointer drag rotation once
+  if (!canvas.dataset.bound) {
+    canvas.dataset.bound = "1";
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    canvas.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      _stopAiDesk3dSpin();
+      canvas.style.cursor = "grabbing";
+      try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      const dx = ev.clientX - lastX;
+      const dy = ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      STATE.aiDesk3dYaw += dx * 0.0085;
+      STATE.aiDesk3dPitch = Math.max(0.12, Math.min(1.28, STATE.aiDesk3dPitch + dy * 0.007));
+      renderAiDeskIv3d();
+    });
+    const endDrag = () => {
+      dragging = false;
+      canvas.style.cursor = "grab";
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+  }
+
+  const rect = canvas.getBoundingClientRect();
+  const cssW = Math.max(320, rect.width || canvas.clientWidth || 760);
+  const cssH = Math.max(300, rect.height || canvas.clientHeight || 430);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const ms = s3.moneyness || [];
+  const tenors = s3.tenors || [];
+  const zMat = s3.z_iv || [];
+  const nT = tenors.length;
+  const nM = ms.length;
+  if (nT < 2 || nM < 2) return;
+
+  const zMin = Number(s3.z_min ?? 20);
+  const zMax = Math.max(zMin + 1, Number(s3.z_max ?? 90));
+  if ($("aidesk-iv3d-hud")) {
+    $("aidesk-iv3d-hud").textContent = `${ccy} · σ(K,T) · ${nM}×${nT} grid | ATM 1M ${fmtNum(s3.atm_1m, 1, "%")} | 25d Skew ${fmtSigned(s3.skew_1m, 2, "%")} | Term 3M−1W ${fmtSigned(s3.term_3m_1w, 1, "%")}`;
+  }
+
+  const yaw = STATE.aiDesk3dYaw;
+  const pitch = STATE.aiDesk3dPitch;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const scale = Math.min(cssW * 0.40, cssH * 0.56);
+  const cx0 = cssW * 0.47;
+  const cy0 = cssH * 0.55;
+  const camDist = 4.2;
+
+  const proj = (x, y, z) => {
+    const rx = x * cy - y * sy;
+    const ry = x * sy + y * cy;
+    const rz = z;
+    const py = ry * cp - rz * sp;
+    const pz = ry * sp + rz * cp;
+    const f = camDist / Math.max(1.2, camDist + py);
+    return { sx: cx0 + rx * f * scale, sy: cy0 - pz * f * scale, depth: py };
+  };
+
+  const toX = (mIdx) => -1.0 + (2.0 * mIdx) / (nM - 1);
+  const toY = (tIdx) => -1.0 + (2.0 * tIdx) / (nT - 1);
+  const toZ = (iv) => -0.62 + (1.35 * (iv - zMin)) / (zMax - zMin);
+
+  // Floor & subtle back-grid
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = "rgba(148,163,184,0.16)";
+  for (let i = 0; i <= 4; i++) {
+    const g = -1 + i * 0.5;
+    const a = proj(g, -1, -0.62), b = proj(g, 1, -0.62);
+    ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
+    const c = proj(-1, g, -0.62), e = proj(1, g, -0.62);
+    ctx.beginPath(); ctx.moveTo(c.sx, c.sy); ctx.lineTo(e.sx, e.sy); ctx.stroke();
+  }
+  // Vertical IV axis ribs on back corners
+  const zTicks = 4;
+  ctx.font = "10px monospace";
+  ctx.fillStyle = "#94a3b8";
+  for (let i = 0; i <= zTicks; i++) {
+    const ivVal = zMin + (i / zTicks) * (zMax - zMin);
+    const zPos = toZ(ivVal);
+    const p1 = proj(-1, 1, zPos), p2 = proj(1, 1, zPos), p3 = proj(1, -1, zPos);
+    ctx.strokeStyle = "rgba(148,163,184,0.14)";
+    ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy); ctx.lineTo(p3.sx, p3.sy); ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillText(`${ivVal.toFixed(0)}%`, p1.sx - 6, p1.sy + 3);
+  }
+
+  // Build & depth-sort quads back-to-front (painter's algorithm)
+  const quads = [];
+  for (let t = 0; t < nT - 1; t++) {
+    for (let m = 0; m < nM - 1; m++) {
+      const z00 = Number(zMat[t][m]), z10 = Number(zMat[t][m + 1]);
+      const z11 = Number(zMat[t + 1][m + 1]), z01 = Number(zMat[t + 1][m]);
+      const p00 = proj(toX(m), toY(t), toZ(z00));
+      const p10 = proj(toX(m + 1), toY(t), toZ(z10));
+      const p11 = proj(toX(m + 1), toY(t + 1), toZ(z11));
+      const p01 = proj(toX(m), toY(t + 1), toZ(z01));
+      const avgD = 0.25 * (p00.depth + p10.depth + p11.depth + p01.depth);
+      const avgZ = 0.25 * (z00 + z10 + z11 + z01);
+      quads.push({ pts: [p00, p10, p11, p01], avgD, avgZ });
+    }
+  }
+  quads.sort((a, b) => b.avgD - a.avgD);
+
+  for (const q of quads) {
+    const norm = (q.avgZ - zMin) / (zMax - zMin);
+    ctx.beginPath();
+    ctx.moveTo(q.pts[0].sx, q.pts[0].sy);
+    ctx.lineTo(q.pts[1].sx, q.pts[1].sy);
+    ctx.lineTo(q.pts[2].sx, q.pts[2].sy);
+    ctx.lineTo(q.pts[3].sx, q.pts[3].sy);
+    ctx.closePath();
+    ctx.globalAlpha = 0.84;
+    ctx.fillStyle = _ivColorRamp(norm);
+    ctx.fill();
+    ctx.globalAlpha = 0.42;
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 0.65;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Highlight ATM ridge (K/S == 1.00)
+  const atmIdx = ms.findIndex((x) => Math.abs(x - 1.0) < 0.005);
+  if (atmIdx >= 0) {
+    ctx.beginPath();
+    for (let t = 0; t < nT; t++) {
+      const p = proj(toX(atmIdx), toY(t), toZ(Number(zMat[t][atmIdx])) + 0.015);
+      if (t === 0) ctx.moveTo(p.sx, p.sy);
+      else ctx.lineTo(p.sx, p.sy);
+    }
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = "#38bdf8";
+    ctx.shadowBlur = 8;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  // Axis labels: Strike K/S & Tenor expiries
+  ctx.font = "10px monospace";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.textAlign = "center";
+  [0, Math.floor(nM / 4), atmIdx >= 0 ? atmIdx : Math.floor(nM / 2), Math.floor((3 * nM) / 4), nM - 1].forEach((mIdx) => {
+    const p = proj(toX(mIdx), -1.08, -0.64);
+    ctx.fillText(Number(ms[mIdx]).toFixed(2), p.sx, p.sy + 10);
+  });
+  const mTitle = proj(0, -1.26, -0.68);
+  ctx.fillStyle = "#7dd3fc";
+  ctx.fillText("Strike / Forward (K/S)", mTitle.sx, mTitle.sy + 14);
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.textAlign = "left";
+  tenors.forEach((lbl, tIdx) => {
+    if (tIdx === 0 || tIdx === nT - 1 || tIdx === Math.floor(nT / 2) || nT <= 5) {
+      const p = proj(1.08, toY(tIdx), -0.64);
+      ctx.fillText(lbl, p.sx + 4, p.sy + 4);
+    }
+  });
+  const tTitle = proj(1.24, 0, -0.72);
+  ctx.fillStyle = "#7dd3fc";
+  ctx.fillText("Tenor", tTitle.sx + 4, tTitle.sy + 12);
+
+  // Right-side IV% colorbar
+  const barX = cssW - 44;
+  const barY = 48;
+  const barH = Math.min(260, cssH - 96);
+  const grad = ctx.createLinearGradient(0, barY + barH, 0, barY);
+  grad.addColorStop(0.0, _ivColorRamp(0.0));
+  grad.addColorStop(0.25, _ivColorRamp(0.25));
+  grad.addColorStop(0.5, _ivColorRamp(0.5));
+  grad.addColorStop(0.75, _ivColorRamp(0.75));
+  grad.addColorStop(1.0, _ivColorRamp(1.0));
+  ctx.fillStyle = grad;
+  ctx.fillRect(barX, barY, 12, barH);
+  ctx.strokeStyle = "rgba(226,232,240,0.4)";
+  ctx.strokeRect(barX, barY, 12, barH);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.textAlign = "left";
+  ctx.font = "10px monospace";
+  ctx.fillText(`${zMax.toFixed(0)}%`, barX + 16, barY + 6);
+  ctx.fillText(`${((zMax + zMin) * 0.5).toFixed(0)}%`, barX + 16, barY + barH * 0.5 + 3);
+  ctx.fillText(`${zMin.toFixed(0)}%`, barX + 16, barY + barH + 3);
+  ctx.fillStyle = "#94a3b8";
+  ctx.textAlign = "center";
+  ctx.fillText("IV%", barX + 6, barY - 8);
+}
+
+function renderAiDeskOptions(ccy) {
+  const rep = STATE.cockpitAiDesk;
+  const opts = rep?.deribit_options || {};
+  const ccys = (rep?.deribit_options_currencies || Object.keys(opts));
+  if (!ccys.length) return;
+  if (!opts[ccy]) ccy = ccys[0];
+  STATE.aiDeskOptCcy = ccy;
+
+  if ($("aidesk-opt-chips")) {
+    $("aidesk-opt-chips").innerHTML = ccys.map((c) => {
+      const st = opts[c]?.status === "LIVE" ? "🟢" : "⚪";
+      return `<button type="button" class="topic-chip ad-opt-chip ${c === ccy ? "active" : ""}" data-optccy="${_escHtml(c)}">${st} ${_escHtml(c)} Options</button>`;
+    }).join("");
+    $("aidesk-opt-chips").querySelectorAll(".ad-opt-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        STATE.aiDeskOptCcy = b.dataset.optccy;
+        STATE.aiDeskOptMpExp = null;
+        renderAiDeskOptions(STATE.aiDeskOptCcy);
+      });
+    });
+  }
+
+  const mode = STATE.aiDeskOptMode || "2d";
+  $("btn-ad-opt-mode-2d")?.classList.toggle("btn-primary", mode === "2d");
+  $("btn-ad-opt-mode-2d")?.classList.toggle("btn-outline", mode !== "2d");
+  $("btn-ad-opt-mode-3d")?.classList.toggle("btn-primary", mode === "3d");
+  $("btn-ad-opt-mode-3d")?.classList.toggle("btn-outline", mode !== "3d");
+  $("aidesk-opt-2d-wrap")?.classList.toggle("hidden", mode !== "2d");
+  $("aidesk-opt-3d-wrap")?.classList.toggle("hidden", mode !== "3d");
+  if (mode !== "3d") _stopAiDesk3dSpin();
+
+  const d = opts[ccy];
+  if (!d || d.status !== "LIVE") {
+    if ($("aidesk-opt-kpis")) $("aidesk-opt-kpis").innerHTML = `<div class="kpi-card"><div class="kpi-label">${_escHtml(ccy)} Deribit</div><div class="kpi-value text-rose">OFFLINE</div><div class="kpi-sub">${_escHtml(d?.error || "No data")}</div></div>`;
+    if ($("aidesk-opt-guard-banner")) $("aidesk-opt-guard-banner").textContent = "ไม่สามารถดึงข้อมูล Deribit Options ได้ในขณะนี้";
+    return;
+  }
+
+  const rg = d.risk_guard || {};
+  if ($("aidesk-opt-src-chip")) $("aidesk-opt-src-chip").textContent = `${d.n_options_scanned || 0} สัญญา • ${d.n_expiries || 0} วันหมดอายุ • Spot $${Number(d.spot).toLocaleString()}`;
+  if ($("aidesk-opt-smile-chip")) $("aidesk-opt-smile-chip").textContent = `1M 25d Skew ${fmtSigned(d.skew_25d_1m, 2, "%")}`;
+  if ($("aidesk-opt-term-chip")) $("aidesk-opt-term-chip").textContent = `${d.term_regime || "-"} (${fmtSigned(d.term_3m_minus_1w, 1, "%")})`;
+
+  const vrpCls = (d.vrp_1m_pct ?? 0) >= 0 ? "text-emerald" : "text-rose";
+  const skCls = (d.skew_25d_1m ?? 0) <= -6 ? "text-rose" : ((d.skew_25d_1m ?? 0) >= 6 ? "text-amber" : "text-cyan");
+  const tmCls = d.term_regime === "BACKWARDATION" ? "text-rose" : (d.term_regime === "CONTANGO" ? "text-emerald" : "text-amber");
+  if ($("aidesk-opt-kpis")) {
+    $("aidesk-opt-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">ATM IV (1M) vs RV30 / VRP</div><div class="kpi-value ${vrpCls}" style="font-size:15.5px;">${fmtNum(d.atm_iv_1m, 1, "%")} <span style="font-size:11.5px;color:#94a3b8;">vs ${fmtNum(d.rv_30d_pct, 1, "%")}</span></div><div class="kpi-sub">VRP (IV−RV): <strong>${fmtSigned(d.vrp_1m_pct, 2, "%")}</strong> • 1W ${fmtNum(d.atm_iv_1w, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">25-Delta Skew (Call−Put)</div><div class="kpi-value ${skCls}" style="font-size:16px;">${fmtSigned(d.skew_25d_1m, 2, "%")}</div><div class="kpi-sub">1W ${fmtSigned(d.skew_25d_1w, 1, "%")} • 3M ${fmtSigned(d.skew_25d_3m, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">IV Term Structure (3M−1W)</div><div class="kpi-value ${tmCls}" style="font-size:15px;">${_escHtml(d.term_regime || "-")} (${fmtSigned(d.term_3m_minus_1w, 1, "%")})</div><div class="kpi-sub">1M−1W: ${fmtSigned(d.term_1m_minus_1w, 1, "%")} • Risk Mult <strong>${fmtNum(rg.risk_mult, 2, "×")}</strong></div></div>
+      <div class="kpi-card"><div class="kpi-label">Max Pain &amp; Put/Call OI</div><div class="kpi-value text-amber" style="font-size:15px;">${d.weekly_max_pain != null ? `$${Number(d.weekly_max_pain).toLocaleString()}` : "-"} <span style="font-size:11px;">(${fmtSigned(d.weekly_max_pain_dist_pct, 1, "%")})</span></div><div class="kpi-sub">1W ${d.weekly_max_pain_exp} P/C ${fmtNum(d.weekly_pcr, 2)} • 1M ${d.monthly_max_pain != null ? `$${Number(d.monthly_max_pain).toLocaleString()}` : "-"}</div></div>
+    `;
+  }
+
+  if ($("aidesk-opt-guard-banner")) {
+    const borderCol = rg.regime === "PANIC_BACKWARDATION" ? "rgba(244,63,94,0.65)" : (rg.regime === "ELEVATED_FEAR" ? "rgba(245,158,11,0.55)" : "rgba(16,185,129,0.5)");
+    $("aidesk-opt-guard-banner").style.borderColor = borderCol;
+    const warns = (rg.warnings_th || []).length
+      ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:11.5px;color:#fde68a;">${rg.warnings_th.map((w) => `<li>${_escHtml(w)}</li>`).join("")}</ul>`
+      : `<div style="font-size:11px;color:#6ee7b7;margin-top:4px;">✅ ไม่พบสัญญาณตื่นตระหนกผิดปกติในโครงสร้างออปชัน Deribit สามารถใช้ขนาดไม้ปกติได้</div>`;
+    $("aidesk-opt-guard-banner").innerHTML = `<strong>🎯 Options Risk Filter:</strong> ${_escHtml(rg.summary_th || "-")}${warns}`;
+  }
+
+  if (mode === "3d") {
+    requestAnimationFrame(() => renderAiDeskIv3d());
+    return;
+  }
+
+  // 2D Smile Curves
+  const chSmile = getOrCreateChart("chart-aidesk-opt-smile");
+  const scs = d.smile_curves || [];
+  if (chSmile && scs.length) {
+    const colors = ["#38bdf8", "#a855f7", "#f59e0b"];
+    chSmile.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: scs.map((s) => s.label), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 46, right: 16, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: (scs[0].moneyness || []).map((m) => Number(m).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: scs.map((s, idx) => ({
+        name: s.label,
+        type: "line",
+        smooth: true,
+        lineStyle: { color: colors[idx % colors.length], width: idx === 1 ? 2.4 : 1.7 },
+        itemStyle: { color: colors[idx % colors.length] },
+        data: s.ivs,
+        markLine: idx === 0 ? { symbol: "none", silent: true, data: [{ xAxis: "1.00", lineStyle: { color: "rgba(226,232,240,0.45)", type: "dashed" }, label: { formatter: "ATM", color: "#cbd5e1", fontSize: 9 } }] } : undefined,
+      })),
+    }, true);
+  }
+
+  // 2D Term Structure vs 30d Realized Vol
+  const chTerm = getOrCreateChart("chart-aidesk-opt-term");
+  const tc = d.term_curve || {};
+  if (chTerm && (tc.labels || []).length) {
+    chTerm.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["ATM IV (%)", "RV30 (%)", "25d Skew (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 44, right: 42, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: tc.labels, axisLabel: { color: "#94a3b8", fontSize: 8.8, rotate: 28 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#fb7185", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "ATM IV (%)", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2.3 }, itemStyle: { color: "#10b981" }, data: tc.atm_ivs },
+        { name: "RV30 (%)", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 1.5, type: "dashed" }, data: tc.labels.map(() => tc.rv_30d_pct) },
+        { name: "25d Skew (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(244,63,94,0.45)" }, data: tc.skews_25d },
+      ],
+    }, true);
+  }
+
+  // Max Pain expiry dropdown + chart
+  const mpOrder = d.max_pain_order || Object.keys(d.max_pain_profiles || {});
+  const mpSel = $("aidesk-opt-mp-exp");
+  if (mpOrder.length) {
+    if (!STATE.aiDeskOptMpExp || !mpOrder.includes(STATE.aiDeskOptMpExp)) {
+      STATE.aiDeskOptMpExp = mpOrder[0];
+    }
+    if (mpSel) {
+      mpSel.innerHTML = mpOrder.map((k) => {
+        const p = d.max_pain_profiles[k];
+        return `<option value="${_escHtml(k)}">${_escHtml(k)} (${p.dte}d • OI ${Number(p.total_oi).toLocaleString()})</option>`;
+      }).join("");
+      mpSel.value = STATE.aiDeskOptMpExp;
+    }
+    _renderAiDeskMaxPainChart(d, STATE.aiDeskOptMpExp);
+  }
+
+  // Expiry Summary Table
+  if ($("aidesk-opt-table")) {
+    const rows = d.expiry_table || [];
+    $("aidesk-opt-table").innerHTML = rows.length ? `
+      <thead><tr><th>Expiry</th><th class="num">DTE</th><th class="num">ATM IV</th><th class="num">25d Skew</th><th class="num">Max Pain</th><th class="num">ห่าง Spot</th><th class="num">Total OI</th><th class="num">P/C</th><th class="num">Call Wall</th><th class="num">Put Wall</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.expiry)}</strong></td>
+          <td class="num">${r.dte}d</td>
+          <td class="num text-cyan">${fmtNum(r.atm_iv, 1, "%")}</td>
+          <td class="num ${(r.skew_25d ?? 0) < -5 ? "text-rose" : "text-emerald"}">${fmtSigned(r.skew_25d, 2, "%")}</td>
+          <td class="num text-amber">${r.max_pain != null ? `$${Number(r.max_pain).toLocaleString()}` : "-"}</td>
+          <td class="num">${fmtSigned(r.dist_pct, 1, "%")}</td>
+          <td class="num">${Number(r.tot_oi).toLocaleString()}</td>
+          <td class="num ${(r.pcr ?? 0) >= 1.25 ? "text-rose" : ""}">${fmtNum(r.pcr, 2)}</td>
+          <td class="num text-emerald">${r.top_call_wall != null ? `$${Number(r.top_call_wall).toLocaleString()}` : "-"}</td>
+          <td class="num text-rose">${r.top_put_wall != null ? `$${Number(r.top_put_wall).toLocaleString()}` : "-"}</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:12px;">ไม่มีข้อมูลสัญญา Deribit</td></tr></tbody>`;
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+$("aidesk-opt-mp-exp")?.addEventListener("change", (e) => {
+  STATE.aiDeskOptMpExp = e.target.value;
+  const d = (STATE.cockpitAiDesk?.deribit_options || {})[STATE.aiDeskOptCcy];
+  if (d) _renderAiDeskMaxPainChart(d, STATE.aiDeskOptMpExp);
+});
+
+$("btn-ad-opt-mode-2d")?.addEventListener("click", () => {
+  STATE.aiDeskOptMode = "2d";
+  renderAiDeskOptions(STATE.aiDeskOptCcy);
+});
+
+$("btn-ad-opt-mode-3d")?.addEventListener("click", () => {
+  STATE.aiDeskOptMode = "3d";
+  renderAiDeskOptions(STATE.aiDeskOptCcy);
+});
+
+$("btn-ad-opt-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-ad-opt-refresh");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึง Deribit..."; }
+  try {
+    const res = await apiFetch("/api/cockpit/ai-desk/options?refresh=1");
+    if (res && res.options) {
+      if (!STATE.cockpitAiDesk) STATE.cockpitAiDesk = {};
+      STATE.cockpitAiDesk.deribit_options = res.options;
+      STATE.cockpitAiDesk.deribit_options_currencies = res.currencies || Object.keys(res.options);
+      renderAiDeskOptions(STATE.aiDeskOptCcy);
+      if (res.fallback) showToast("Deribit ออฟไลน์ชั่วคราว — ใช้ข้อมูล Snapshot ล่าสุด");
+      else showToast("อัปเดต Deribit Options (BTC/ETH) สดเรียบร้อย");
+    }
+  } catch (err) {
+    showToast(`รีเฟรช Deribit ไม่สำเร็จ: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Deribit สด"; }
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#btn-ad-jump-options")) {
+    STATE.aiDeskSubTab = "options";
+    STATE.aiDeskOptCcy = "BTC";
+    _syncAiDeskSubTabs();
+    renderAiDeskOptions("BTC");
+    $("aidesk-subtabs")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+  const viewBtn = e.target.closest("[data-iv3d-view]");
+  if (!viewBtn) return;
+  const v = viewBtn.dataset.iv3dView;
+  if (v === "default") {
+    _stopAiDesk3dSpin();
+    STATE.aiDesk3dYaw = -0.62;
+    STATE.aiDesk3dPitch = 0.48;
+    renderAiDeskIv3d();
+  } else if (v === "smile") {
+    _stopAiDesk3dSpin();
+    STATE.aiDesk3dYaw = 0.0;
+    STATE.aiDesk3dPitch = 0.24;
+    renderAiDeskIv3d();
+  } else if (v === "term") {
+    _stopAiDesk3dSpin();
+    STATE.aiDesk3dYaw = -1.52;
+    STATE.aiDesk3dPitch = 0.28;
+    renderAiDeskIv3d();
+  } else if (v === "spin") {
+    if (STATE.aiDesk3dSpin) {
+      _stopAiDesk3dSpin();
+    } else {
+      STATE.aiDesk3dSpin = true;
+      viewBtn.classList.add("btn-primary");
+      viewBtn.classList.remove("btn-outline");
+      viewBtn.textContent = "⏸ หยุดหมุน";
+      const tick = () => {
+        if (!STATE.aiDesk3dSpin || STATE.aiDeskSubTab !== "options" || STATE.aiDeskOptMode !== "3d") {
+          _stopAiDesk3dSpin();
+          return;
+        }
+        STATE.aiDesk3dYaw += 0.012;
+        renderAiDeskIv3d();
+        STATE.aiDesk3dRaf = requestAnimationFrame(tick);
+      };
+      STATE.aiDesk3dRaf = requestAnimationFrame(tick);
+    }
+  }
+});
 
 // ===========================================================================
 // Quantpedia-Style Screener Controls & Empirical Anomaly Lab

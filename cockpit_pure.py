@@ -4218,3 +4218,499 @@ def simulate_kronos_forecast_replay_pure(
             f"แตะ T1 {hit_t1_pct:.1f}% • T2 {hit_t2_pct:.1f}% • Stop {hit_stop_pct:.1f}% • E[R] {exp_r:+.2f}R → {v_th}"
         ),
     }
+
+
+# ==============================================================================
+# Deribit Public Options Surface & Risk Guard (Pure Python Stdlib)
+# ==============================================================================
+_DERIBIT_MONTHS: dict[str, int] = {
+    "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
+    "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
+}
+_DERIBIT_INST_RE = re.compile(r"^(BTC|ETH)-(\d{1,2})([A-Z]{3})(\d{2})-(\d+)-(C|P)$")
+_DERIBIT_MONEYNESS_GRID: list[float] = [
+    0.75, 0.79, 0.83, 0.87, 0.91, 0.94, 0.97, 1.00,
+    1.03, 1.06, 1.09, 1.13, 1.17, 1.21, 1.25,
+]
+
+
+def _bs_forward_delta(F: float, K: float, T: float, iv_dec: float, cp: str) -> Optional[float]:
+    """Pure-stdlib Black-76 / forward delta (zero scipy/numpy)."""
+    if F <= 0.0 or K <= 0.0 or T <= 1e-6 or iv_dec <= 1e-4:
+        return None
+    s = iv_dec * math.sqrt(T)
+    if s <= 1e-8:
+        return None
+    d1 = (math.log(F / K) + 0.5 * s * s) / s
+    nd1 = 0.5 * (1.0 + math.erf(d1 / math.sqrt(2.0)))
+    return nd1 if cp == "C" else (nd1 - 1.0)
+
+
+def _interp_1d_clamped(xs: list[float], ys: list[float], xq: float) -> float:
+    """Linear interpolation with edge clamping on pre-sorted (xs, ys)."""
+    if not xs:
+        return 0.0
+    if len(xs) == 1 or xq <= xs[0]:
+        return float(ys[0])
+    if xq >= xs[-1]:
+        return float(ys[-1])
+    for i in range(len(xs) - 1):
+        x0, x1 = xs[i], xs[i + 1]
+        if x0 <= xq <= x1:
+            if abs(x1 - x0) <= 1e-12:
+                return float(0.5 * (ys[i] + ys[i + 1]))
+            t = (xq - x0) / (x1 - x0)
+            return float(ys[i] + t * (ys[i + 1] - ys[i]))
+    return float(ys[-1])
+
+
+def _interp_iv_at_delta(pairs: list[tuple[float, float]], target_delta: float) -> Optional[float]:
+    """Linearly interpolate IV to exact target delta (fallback to nearest)."""
+    if not pairs:
+        return None
+    pts = sorted(pairs, key=lambda p: p[0])
+    # Deduplicate identical delta values by averaging IV
+    dedup: list[tuple[float, float]] = []
+    for d, iv in pts:
+        if dedup and abs(d - dedup[-1][0]) < 1e-6:
+            prev_d, prev_iv = dedup[-1]
+            dedup[-1] = (prev_d, 0.5 * (prev_iv + iv))
+        else:
+            dedup.append((d, iv))
+    xs = [p[0] for p in dedup]
+    ys = [p[1] for p in dedup]
+    if xs[0] <= target_delta <= xs[-1]:
+        return _interp_1d_clamped(xs, ys, target_delta)
+    # Fallback to nearest delta if chain doesn't bracket target
+    best = min(dedup, key=lambda p: abs(p[0] - target_delta))
+    return float(best[1])
+
+
+def _deribit_get_json(url: str, timeout: float) -> Any:
+    req = urllib.request.Request(url, headers={"User-Agent": "AlphaVault/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _pick_key_expiry(
+    exp_records: list[dict[str, Any]],
+    target_dte: float,
+    min_dte: float,
+    max_dte: float,
+) -> Optional[dict[str, Any]]:
+    liquid = [e for e in exp_records if e["tot_oi"] >= 50.0 and e["dte"] >= 2.0]
+    pool = liquid if liquid else [e for e in exp_records if e["dte"] >= 1.0] or exp_records
+    if not pool:
+        return None
+    in_win = [e for e in pool if min_dte <= e["dte"] <= max_dte]
+    cand = in_win if in_win else pool
+    return min(cand, key=lambda e: abs(e["dte"] - target_dte))
+
+
+def fetch_deribit_options_surface_pure(
+    currencies: tuple[str, ...] = ("BTC", "ETH"),
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Fetch zero-key Deribit BTC/ETH Options chain & build ATM IV, 25d Skew,
+    Term Structure, VRP, Max Pain, 2D smiles & 3D IV surface σ(K,T) using stdlib only.
+    """
+    now = datetime.now(timezone.utc)
+    ts_now = now.isoformat(timespec="seconds")
+    out: dict[str, Any] = {}
+
+    for raw_ccy in currencies:
+        ccy = str(raw_ccy).upper().strip()
+        try:
+            books_resp = _deribit_get_json(
+                f"https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={ccy}&kind=option",
+                timeout=timeout,
+            )
+            idx_resp = _deribit_get_json(
+                f"https://www.deribit.com/api/v2/public/get_index_price?index_name={ccy.lower()}_usd",
+                timeout=timeout,
+            )
+            hv_resp = _deribit_get_json(
+                f"https://www.deribit.com/api/v2/public/get_historical_volatility?currency={ccy}",
+                timeout=timeout,
+            )
+            books = books_resp.get("result") or []
+            spot = float((idx_resp.get("result") or {}).get("index_price") or 0.0)
+            hv_arr = hv_resp.get("result") or []
+            rv_30d_pct = round(float(hv_arr[-1][1]), 2) if hv_arr else 0.0
+            if not books or spot <= 0.0:
+                out[ccy] = {"currency": ccy, "status": "OFFLINE", "error": "Empty Deribit response", "updated_at": ts_now}
+                continue
+
+            by_exp: dict[str, dict[str, Any]] = {}
+            for b in books:
+                m = _DERIBIT_INST_RE.match(str(b.get("instrument_name") or ""))
+                if not m:
+                    continue
+                _, dd_s, mon_s, yy_s, strike_s, cp = m.groups()
+                mon = _DERIBIT_MONTHS.get(mon_s)
+                if not mon:
+                    continue
+                exp_dt = datetime(2000 + int(yy_s), mon, int(dd_s), 8, 0, 0, tzinfo=timezone.utc)
+                dte = (exp_dt - now).total_seconds() / 86400.0
+                if dte < 0.25:
+                    continue
+                exp_str = f"{int(dd_s)}{mon_s}{yy_s}"
+                K = float(strike_s)
+                iv = float(b.get("mark_iv") or 0.0)
+                oi = float(b.get("open_interest") or 0.0)
+                bid = float(b.get("bid_price") or 0.0)
+                F = float(b.get("underlying_price") or spot)
+                if F <= 0.0:
+                    F = spot
+                rec = by_exp.setdefault(exp_str, {"expiry": exp_str, "dte": dte, "F_sum": 0.0, "F_cnt": 0, "rows": []})
+                rec["F_sum"] += F
+                rec["F_cnt"] += 1
+                rec["rows"].append({"K": K, "cp": cp, "iv": iv, "oi": oi, "bid": bid})
+
+            exp_records: list[dict[str, Any]] = []
+            for exp_str, info in sorted(by_exp.items(), key=lambda kv: kv[1]["dte"]):
+                rows = info["rows"]
+                dte = float(info["dte"])
+                T = dte / 365.25
+                F = info["F_sum"] / max(info["F_cnt"], 1)
+
+                tot_oi = sum(r["oi"] for r in rows)
+                call_oi = sum(r["oi"] for r in rows if r["cp"] == "C")
+                put_oi = sum(r["oi"] for r in rows if r["cp"] == "P")
+                pcr = round(put_oi / max(call_oi, 1e-6), 2) if call_oi > 0 else 0.0
+
+                valid_all = [r for r in rows if 5.0 <= r["iv"] <= 250.0]
+                if not valid_all:
+                    continue
+                valid_liq = [r for r in valid_all if r["oi"] > 0.0 or r["bid"] > 0.0]
+                valid = valid_liq if len(valid_liq) >= 6 else valid_all
+
+                # ATM IV (strike closest to forward F)
+                atm_k = min({r["K"] for r in valid}, key=lambda k: abs(k - F))
+                atm_ivs = [r["iv"] for r in valid if r["K"] == atm_k]
+                atm_iv = round(sum(atm_ivs) / len(atm_ivs), 2)
+
+                # 25-Delta Call & Put IV interpolation -> 25d Skew = IV(25C) - IV(25P)
+                c_pairs: list[tuple[float, float]] = []
+                p_pairs: list[tuple[float, float]] = []
+                for r in valid:
+                    dl = _bs_forward_delta(F, r["K"], T, r["iv"] / 100.0, r["cp"])
+                    if dl is None:
+                        continue
+                    if r["cp"] == "C" and 0.03 <= dl <= 0.75:
+                        c_pairs.append((dl, r["iv"]))
+                    elif r["cp"] == "P" and -0.75 <= dl <= -0.03:
+                        p_pairs.append((dl, r["iv"]))
+                iv_25c = _interp_iv_at_delta(c_pairs, 0.25)
+                iv_25p = _interp_iv_at_delta(p_pairs, -0.25)
+                if iv_25c is not None and iv_25p is not None:
+                    skew_25d = round(iv_25c - iv_25p, 2)
+                else:
+                    skew_25d = 0.0
+
+                # OTM-only smile on fixed moneyness grid (clamped linear interp -> zero NaN)
+                by_m: dict[float, list[float]] = {}
+                for r in valid:
+                    m_ratio = r["K"] / F
+                    if m_ratio < 0.99 and r["cp"] != "P":
+                        continue
+                    if m_ratio > 1.01 and r["cp"] != "C":
+                        continue
+                    by_m.setdefault(round(m_ratio, 4), []).append(r["iv"])
+                if len(by_m) < 3:
+                    by_m = {}
+                    for r in valid:
+                        by_m.setdefault(round(r["K"] / F, 4), []).append(r["iv"])
+                m_xs = sorted(by_m.keys())
+                m_ys = [sum(by_m[x]) / len(by_m[x]) for x in m_xs]
+                smile_ivs = [round(max(5.0, min(250.0, _interp_1d_clamped(m_xs, m_ys, mq))), 2) for mq in _DERIBIT_MONEYNESS_GRID]
+
+                # Max Pain & OI walls per strike
+                strike_call_oi: dict[float, float] = {}
+                strike_put_oi: dict[float, float] = {}
+                for r in rows:
+                    if r["oi"] <= 0.0:
+                        continue
+                    if r["cp"] == "C":
+                        strike_call_oi[r["K"]] = strike_call_oi.get(r["K"], 0.0) + r["oi"]
+                    else:
+                        strike_put_oi[r["K"]] = strike_put_oi.get(r["K"], 0.0) + r["oi"]
+                oi_strikes = sorted(set(strike_call_oi.keys()) | set(strike_put_oi.keys()))
+                max_pain: Optional[float] = None
+                max_pain_dist_pct = 0.0
+                top_call_wall: Optional[float] = None
+                top_put_wall: Optional[float] = None
+                strike_profile: list[dict[str, Any]] = []
+                if oi_strikes:
+                    pain_map: list[tuple[float, float]] = []
+                    for s_k in oi_strikes:
+                        payout = 0.0
+                        for k_c, oi_c in strike_call_oi.items():
+                            if s_k > k_c:
+                                payout += oi_c * (s_k - k_c)
+                        for k_p, oi_p in strike_put_oi.items():
+                            if k_p > s_k:
+                                payout += oi_p * (k_p - s_k)
+                        pain_map.append((s_k, payout))
+                    best_k = min(pain_map, key=lambda x: x[1])[0]
+                    max_pain = round(best_k, 2) if best_k < 10000 else round(best_k, 0)
+                    max_pain_dist_pct = round(((best_k / spot) - 1.0) * 100.0, 2)
+                    if strike_call_oi:
+                        top_call_wall = max(strike_call_oi.items(), key=lambda x: x[1])[0]
+                    if strike_put_oi:
+                        top_put_wall = max(strike_put_oi.items(), key=lambda x: x[1])[0]
+
+                    # Trim strike profile to ~24 strikes closest to Spot for clean bar chart
+                    keep_set = set(sorted(oi_strikes, key=lambda k: abs(k - spot))[:24])
+                    if best_k in oi_strikes:
+                        keep_set.add(best_k)
+                    for s_k, payout in pain_map:
+                        if s_k in keep_set:
+                            strike_profile.append({
+                                "k": int(s_k) if float(s_k).is_integer() else round(s_k, 1),
+                                "call_oi": round(strike_call_oi.get(s_k, 0.0), 1),
+                                "put_oi": round(strike_put_oi.get(s_k, 0.0), 1),
+                                "pain_musd": round(payout / 1e6, 2),
+                            })
+
+                exp_records.append({
+                    "expiry": exp_str,
+                    "dte": round(dte, 1),
+                    "F": round(F, 2),
+                    "tot_oi": round(tot_oi, 1),
+                    "call_oi": round(call_oi, 1),
+                    "put_oi": round(put_oi, 1),
+                    "pcr": pcr,
+                    "atm_iv": atm_iv,
+                    "skew_25d": skew_25d,
+                    "max_pain": max_pain,
+                    "dist_pct": max_pain_dist_pct,
+                    "top_call_wall": int(top_call_wall) if (top_call_wall is not None and float(top_call_wall).is_integer()) else top_call_wall,
+                    "top_put_wall": int(top_put_wall) if (top_put_wall is not None and float(top_put_wall).is_integer()) else top_put_wall,
+                    "smile_ivs": smile_ivs,
+                    "strike_profile": strike_profile,
+                })
+
+            if not exp_records:
+                out[ccy] = {"currency": ccy, "status": "OFFLINE", "error": "No valid option expiries", "updated_at": ts_now}
+                continue
+
+            exp_1w = _pick_key_expiry(exp_records, 7.0, 3.0, 13.0) or exp_records[0]
+            exp_1m = _pick_key_expiry(exp_records, 30.0, 18.0, 46.0) or exp_records[-1]
+            exp_3m = _pick_key_expiry(exp_records, 90.0, 65.0, 130.0) or exp_records[-1]
+
+            atm_iv_1w = float(exp_1w["atm_iv"])
+            atm_iv_1m = float(exp_1m["atm_iv"])
+            atm_iv_3m = float(exp_3m["atm_iv"])
+            vrp_1m_pct = round(atm_iv_1m - rv_30d_pct, 2)
+            skew_25d_1w = float(exp_1w["skew_25d"])
+            skew_25d_1m = float(exp_1m["skew_25d"])
+            skew_25d_3m = float(exp_3m["skew_25d"])
+            term_1m_minus_1w = round(atm_iv_1m - atm_iv_1w, 2)
+            term_3m_minus_1w = round(atm_iv_3m - atm_iv_1w, 2)
+
+            if term_3m_minus_1w < -0.5 or term_1m_minus_1w < -0.8:
+                term_regime = "BACKWARDATION"
+            elif term_3m_minus_1w > 1.0:
+                term_regime = "CONTANGO"
+            else:
+                term_regime = "FLAT"
+
+            # Options Risk Filter (risk_guard)
+            risk_mult = 1.00
+            warnings_th: list[str] = []
+            tags: list[str] = []
+            if term_regime == "BACKWARDATION":
+                risk_mult -= 0.15
+                tags.append("BACKWARDATION")
+                warnings_th.append(
+                    f"Term Structure เกิด Backwardation (3M−1W = {term_3m_minus_1w:+.2f}%, 1M−1W = {term_1m_minus_1w:+.2f}%): "
+                    "ตลาดตื่นตระหนกหรือรอข่าวใหญ่ระยะสั้น แนะนำลดขนาดไม้และขยาย Stop-Loss"
+                )
+            if skew_25d_1m <= -7.0:
+                risk_mult -= 0.10
+                tags.append("PUT_FEAR")
+                warnings_th.append(
+                    f"25d Skew 1M ติดลบหนัก ({skew_25d_1m:+.2f}%): รายใหญ่จ่ายแพงซื้อ Put กันร่วง — "
+                    "ระวังไล่ LONG หรือจับตา Short-Squeeze หากแรงขายแออัดเกินไป"
+                )
+            elif skew_25d_1m >= 7.0:
+                risk_mult -= 0.10
+                tags.append("CALL_EUPHORIA")
+                warnings_th.append(
+                    f"25d Skew 1M เป็นบวกสูง ({skew_25d_1m:+.2f}%): ฝั่ง Call ร้อนแรงเกินปกติ เสี่ยงโดน Pullback ล้าง Leverage"
+                )
+            if vrp_1m_pct <= -2.0:
+                risk_mult -= 0.10
+                tags.append("NEG_VRP")
+                warnings_th.append(
+                    f"VRP ติดลบ ({vrp_1m_pct:+.2f}%): ความผันผวนจริง RV30 ({rv_30d_pct:.1f}%) สูงกว่า IV 1M ({atm_iv_1m:.1f}%) — "
+                    "ราคาสวิงแรงกว่าที่ตลาดออปชันคิดไว้ ควรเผื่อระยะ SL กว้างขึ้น"
+                )
+            if float(exp_1w["pcr"]) >= 1.25:
+                tags.append("HEAVY_PUT_OI")
+                warnings_th.append(
+                    f"สัปดาห์นี้ ({exp_1w['expiry']}) มี Put/Call OI สูง {exp_1w['pcr']:.2f} — "
+                    f"จับตาแรงดึง Max Pain ที่ {exp_1w['max_pain']:,.0f} ({exp_1w['dist_pct']:+.2f}% จาก Spot)"
+                    if exp_1w["max_pain"] is not None else
+                    f"สัปดาห์นี้ ({exp_1w['expiry']}) มี Put/Call OI สูง {exp_1w['pcr']:.2f}"
+                )
+
+            risk_mult = round(max(0.50, min(1.00, risk_mult)), 2)
+            if risk_mult <= 0.70:
+                regime = "PANIC_BACKWARDATION"
+            elif risk_mult <= 0.85:
+                regime = "ELEVATED_FEAR"
+            else:
+                regime = "CALM_CONTANGO"
+
+            w_mp_str = f"{exp_1w['max_pain']:,.0f} ({exp_1w['dist_pct']:+.1f}%)" if exp_1w["max_pain"] is not None else "-"
+            m_mp_str = f"{exp_1m['max_pain']:,.0f} ({exp_1m['dist_pct']:+.1f}%)" if exp_1m["max_pain"] is not None else "-"
+            summary_th = (
+                f"{ccy} Options Regime: {regime} • แนะนำตัวคูณความเสี่ยง {risk_mult:.2f}× | "
+                f"ATM IV 1M {atm_iv_1m:.1f}% vs RV30 {rv_30d_pct:.1f}% (VRP {vrp_1m_pct:+.1f}%) • "
+                f"25d Skew 1M {skew_25d_1m:+.2f}% • Term {term_regime} ({term_3m_minus_1w:+.1f}%) | "
+                f"Max Pain 1W ({exp_1w['expiry']}): {w_mp_str} • 1M ({exp_1m['expiry']}): {m_mp_str}"
+            )
+
+            # Smile curves (1W / 1M / 3M deduplicated if same expiry)
+            smile_curves: list[dict[str, Any]] = []
+            seen_exp: set[str] = set()
+            for lbl, rec in (("1W", exp_1w), ("1M", exp_1m), ("3M", exp_3m)):
+                if rec["expiry"] in seen_exp:
+                    continue
+                seen_exp.add(rec["expiry"])
+                smile_curves.append({
+                    "label": f"{lbl} ({rec['expiry']}, {rec['dte']:.0f}d)",
+                    "expiry": rec["expiry"],
+                    "dte": rec["dte"],
+                    "moneyness": list(_DERIBIT_MONEYNESS_GRID),
+                    "ivs": rec["smile_ivs"],
+                })
+
+            # Term structure across all expiries with OI > 0
+            oi_exps = [e for e in exp_records if e["tot_oi"] > 0.0]
+            if not oi_exps:
+                oi_exps = exp_records
+            term_curve = {
+                "labels": [e["expiry"] for e in oi_exps],
+                "dtes": [e["dte"] for e in oi_exps],
+                "atm_ivs": [e["atm_iv"] for e in oi_exps],
+                "skews_25d": [e["skew_25d"] for e in oi_exps],
+                "rv_30d_pct": rv_30d_pct,
+            }
+
+            # 3D IV Surface σ(K,T): cap at 8 major liquid tenors (dte >= 2, tot_oi >= 50)
+            s3_cand = [e for e in exp_records if e["dte"] >= 2.0 and e["tot_oi"] >= 50.0]
+            if len(s3_cand) < 4:
+                s3_cand = [e for e in exp_records if e["dte"] >= 1.0] or exp_records
+            if len(s3_cand) > 8:
+                # Pick evenly spaced indices preserving shortest and longest liquid tenor
+                idxs = sorted({round(i * (len(s3_cand) - 1) / 7.0) for i in range(8)})
+                s3_cand = [s3_cand[i] for i in idxs]
+            z_iv = [e["smile_ivs"] for e in s3_cand]
+            all_z = [v for row in z_iv for v in row if math.isfinite(v)]
+            z_min = round(min(all_z), 1) if all_z else 20.0
+            z_max = round(max(all_z), 1) if all_z else 90.0
+            if z_max <= z_min + 1.0:
+                z_max = z_min + 10.0
+
+            surface_3d = {
+                "moneyness": list(_DERIBIT_MONEYNESS_GRID),
+                "tenors": [e["expiry"] for e in s3_cand],
+                "dtes": [e["dte"] for e in s3_cand],
+                "z_iv": z_iv,
+                "z_min": z_min,
+                "z_max": z_max,
+                "atm_1m": atm_iv_1m,
+                "skew_1m": skew_25d_1m,
+                "term_3m_1w": term_3m_minus_1w,
+            }
+
+            # Max Pain profiles for top 4 major expiries (by OI among dte >= 2), sorted by DTE
+            mp_pool = [e for e in exp_records if e["dte"] >= 2.0 and e["tot_oi"] > 0.0 and e["strike_profile"]]
+            if not mp_pool:
+                mp_pool = [e for e in exp_records if e["strike_profile"]]
+            top_mp = sorted(sorted(mp_pool, key=lambda e: -e["tot_oi"])[:4], key=lambda e: e["dte"])
+            max_pain_profiles = {
+                e["expiry"]: {
+                    "expiry": e["expiry"],
+                    "dte": e["dte"],
+                    "max_pain": e["max_pain"],
+                    "dist_pct": e["dist_pct"],
+                    "total_oi": e["tot_oi"],
+                    "pcr": e["pcr"],
+                    "top_call_wall": e["top_call_wall"],
+                    "top_put_wall": e["top_put_wall"],
+                    "strikes": e["strike_profile"],
+                }
+                for e in top_mp
+            }
+
+            expiry_table = [
+                {
+                    "expiry": e["expiry"],
+                    "dte": e["dte"],
+                    "atm_iv": e["atm_iv"],
+                    "skew_25d": e["skew_25d"],
+                    "max_pain": e["max_pain"],
+                    "dist_pct": e["dist_pct"],
+                    "tot_oi": e["tot_oi"],
+                    "pcr": e["pcr"],
+                    "top_call_wall": e["top_call_wall"],
+                    "top_put_wall": e["top_put_wall"],
+                }
+                for e in oi_exps
+            ]
+
+            out[ccy] = {
+                "currency": ccy,
+                "status": "LIVE",
+                "source": "Deribit Public Options API",
+                "updated_at": ts_now,
+                "spot": round(spot, 2),
+                "rv_30d_pct": rv_30d_pct,
+                "atm_iv_1w": atm_iv_1w,
+                "atm_iv_1m": atm_iv_1m,
+                "atm_iv_3m": atm_iv_3m,
+                "vrp_1m_pct": vrp_1m_pct,
+                "skew_25d_1w": skew_25d_1w,
+                "skew_25d_1m": skew_25d_1m,
+                "skew_25d_3m": skew_25d_3m,
+                "term_1m_minus_1w": term_1m_minus_1w,
+                "term_3m_minus_1w": term_3m_minus_1w,
+                "term_regime": term_regime,
+                "weekly_max_pain": exp_1w["max_pain"],
+                "weekly_max_pain_exp": exp_1w["expiry"],
+                "weekly_max_pain_dist_pct": exp_1w["dist_pct"],
+                "weekly_pcr": exp_1w["pcr"],
+                "monthly_max_pain": exp_1m["max_pain"],
+                "monthly_max_pain_exp": exp_1m["expiry"],
+                "monthly_max_pain_dist_pct": exp_1m["dist_pct"],
+                "monthly_pcr": exp_1m["pcr"],
+                "n_options_scanned": len(books),
+                "n_expiries": len(oi_exps),
+                "risk_guard": {
+                    "regime": regime,
+                    "risk_mult": risk_mult,
+                    "tags": tags,
+                    "warnings_th": warnings_th,
+                    "summary_th": summary_th,
+                },
+                "smile_curves": smile_curves,
+                "term_curve": term_curve,
+                "surface_3d": surface_3d,
+                "max_pain_order": [e["expiry"] for e in top_mp],
+                "max_pain_profiles": max_pain_profiles,
+                "expiry_table": expiry_table,
+            }
+        except Exception as exc:
+            out[ccy] = {
+                "currency": ccy,
+                "status": "OFFLINE",
+                "error": str(exc)[:160],
+                "updated_at": ts_now,
+            }
+
+    return out
+

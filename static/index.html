@@ -3894,10 +3894,10 @@
             <div>
               <div class="badge-group" style="margin-bottom:6px;">
                 <span class="badge badge-ai">SYSTEM 12 • AI TRADING DESK</span>
-                <span class="badge badge-pass" id="aidesk-status-badge">@wavaai.feeds 5-in-1</span>
+                <span class="badge badge-pass" id="aidesk-status-badge">@wavaai.feeds 6-in-1</span>
               </div>
-              <h3>🤖 AI Trading Desk — 4-Agent Committee, SMC Structure, 1,000-Path Forecast &amp; Live Order Flow</h3>
-              <p class="panel-sub">คัดเฉพาะ 5 ความสามารถที่ AlphaVault ยังไม่มีจาก 16 GitHub repos (@wavaai.feeds): <strong>(1) 4-Agent Debate + Vol Size</strong>, <strong>(2) ICT SMC (BOS/CHoCH, FVG, OB, Sweeps)</strong>, <strong>(3) 0–100 AI Setup Scorer</strong>, <strong>(4) 1,000-Path Forecast &amp; Pre-Trade Replay</strong> และ <strong>(5) Live Binance Order Book Walls, Taker Delta &amp; OI</strong></p>
+              <h3>🤖 AI Trading Desk — 4-Agent Committee, SMC Structure, 1,000-Path Forecast, Order Flow &amp; Deribit Options</h3>
+              <p class="panel-sub">คัดเฉพาะ 6 ความสามารถสถาบันที่ AlphaVault ยังไม่มี (@wavaai.feeds + Deribit Options): <strong>(1) 4-Agent Debate + Vol Size</strong>, <strong>(2) ICT SMC (BOS/CHoCH, FVG, OB, Sweeps)</strong>, <strong>(3) 0–100 AI Setup Scorer</strong>, <strong>(4) 1,000-Path Forecast &amp; Pre-Trade Replay</strong>, <strong>(5) Live Binance Order Flow &amp; Walls</strong> และ <strong>(6) Deribit Options Guard (ATM IV, 25d Skew, Term Structure, Max Pain &amp; 2D/3D IV Surface)</strong></p>
             </div>
             <div class="inline-actions">
               <button type="button" class="btn btn-primary btn-sm" id="btn-aidesk-refresh">🔄 รีเฟรช Order Flow สด</button>
@@ -3910,6 +3910,7 @@
             <button type="button" class="topic-chip active" data-adtab="committee">🏛️ 4-Agent Desk &amp; SMC Structure</button>
             <button type="button" class="topic-chip" data-adtab="forecast">🔮 1,000-Path Forecast &amp; Pre-Trade Replay</button>
             <button type="button" class="topic-chip" data-adtab="orderflow">🌊 Live Binance Order Flow &amp; Walls</button>
+            <button type="button" class="topic-chip" data-adtab="options">🎯 Deribit Options Guard (IV • Skew • Max Pain • 3D)</button>
           </div>
 
           <!-- Sub-Tab 1: 4-Agent Committee & SMC Candlestick Chart -->
@@ -3987,6 +3988,84 @@
                   <span class="gate-summary-chip" id="aidesk-of-verdict">-</span>
                 </div>
                 <div id="chart-aidesk-cvd" class="echarts-box" style="height:300px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Deribit Options Risk Guard (ATM IV, 25d Skew, Term Structure, Max Pain + 2D/3D Surface) -->
+          <div id="aidesk-pane-options" class="hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div class="inline-actions" id="aidesk-opt-chips" style="gap:6px;flex-wrap:wrap;"></div>
+              <div class="inline-actions" style="gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-xs" id="btn-ad-opt-mode-2d">📊 โหมด 2D (อ่านง่าย)</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-ad-opt-mode-3d">🧊 โหมด 3D IV Surface σ(K,T)</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-ad-opt-refresh">🔄 รีเฟรช Deribit สด</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid" id="aidesk-opt-kpis" style="margin-bottom:10px;"></div>
+            <div class="regen-rec-banner" id="aidesk-opt-guard-banner" style="margin-bottom:12px;">-</div>
+
+            <!-- 2D Mode (Default, Easy to Read) -->
+            <div id="aidesk-opt-2d-wrap">
+              <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+                <div class="subcard">
+                  <div class="panel-header-mini" style="margin-bottom:6px;">
+                    <h4>📈 2D IV Smile &amp; 25-Delta Skew (K/S Moneyness)</h4>
+                    <span class="gate-summary-chip" id="aidesk-opt-smile-chip">-</span>
+                  </div>
+                  <div id="chart-aidesk-opt-smile" class="echarts-box" style="height:270px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini" style="margin-bottom:6px;">
+                    <h4>⏳ IV Term Structure vs 30d Realized Vol</h4>
+                    <span class="gate-summary-chip" id="aidesk-opt-term-chip">-</span>
+                  </div>
+                  <div id="chart-aidesk-opt-term" class="echarts-box" style="height:270px;"></div>
+                </div>
+              </div>
+
+              <div class="subcard" style="margin-bottom:14px;">
+                <div class="panel-header-mini" style="margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+                  <h4>🧲 Max Pain &amp; Call/Put Open Interest Walls by Strike</h4>
+                  <div class="inline-actions" style="gap:8px;align-items:center;">
+                    <span class="gate-summary-chip" id="aidesk-opt-mp-chip">-</span>
+                    <select id="aidesk-opt-mp-exp" class="select-input" style="font-size:11px;padding:3px 8px;"></select>
+                  </div>
+                </div>
+                <div id="chart-aidesk-opt-maxpain" class="echarts-box" style="height:260px;"></div>
+              </div>
+
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📅 ตารางสรุปสัญญา Deribit Options แยกตามวันหมดอายุ</h4>
+                  <span class="gate-summary-chip" id="aidesk-opt-src-chip">Deribit Public API</span>
+                </div>
+                <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                  <table class="data-table compact" id="aidesk-opt-table"></table>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3D Surface Mode (Interactive Pure-Canvas σ(K,T)) -->
+            <div id="aidesk-opt-3d-wrap" class="hidden">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                  <div>
+                    <h4 style="margin:0;">🧊 Interactive 3D Implied Volatility Surface — σ(K, T)</h4>
+                    <div id="aidesk-iv3d-hud" style="font-family:var(--font-mono);font-size:11px;color:#7dd3fc;margin-top:2px;">-</div>
+                  </div>
+                  <div class="inline-actions" style="gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-xs" data-iv3d-view="default">🎯 มุมมาตรฐาน</button>
+                    <button type="button" class="btn btn-outline btn-xs" data-iv3d-view="smile">📐 ด้าน Smile</button>
+                    <button type="button" class="btn btn-outline btn-xs" data-iv3d-view="term">📈 ด้าน Term</button>
+                    <button type="button" class="btn btn-outline btn-xs" id="btn-ad-iv3d-spin" data-iv3d-view="spin">🔄 หมุนอัตโนมัติ</button>
+                  </div>
+                </div>
+                <canvas id="canvas-aidesk-iv3d" style="width:100%;height:430px;display:block;cursor:grab;border-radius:10px;background:radial-gradient(circle at 50% 35%, rgba(30,41,59,0.65), rgba(9,13,26,0.96));"></canvas>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:8px;text-align:center;">
+                  ลากเมาส์เพื่อหมุนมุมมอง 3D ได้อิสระ • สีฟ้า/ม่วง = IV ต่ำ, สีเหลือง/ชมพู = IV สูง • เส้นขาวเรืองแสง = ATM (K/S = 1.00)
+                </div>
               </div>
             </div>
           </div>
