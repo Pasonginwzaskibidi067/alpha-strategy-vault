@@ -12,6 +12,9 @@ import all_weather
 import alpha_regen
 import ai_trading_desk
 import medsoopa_quant_lab
+import global_free_intel
+import institutional_flow_tracker
+import frontier_quant_lab
 import app as web_app
 import clenow_adaptive
 import crisis_and_thai_lab
@@ -59,7 +62,7 @@ STRAT_DIR = SNAP_DIR / "strategies"
 
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(sanitize_json(data), ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps(sanitize_json(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     path.write_text(text, encoding="utf-8")
 
 
@@ -405,6 +408,15 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Building System 13 MedSoopa Quant Lab snapshot (HAR-RV, Hawkes, Hill, t-Copula, 4 Stat Tests)...")
     ms_snap = medsoopa_quant_lab.build_medsoopa_lab_snapshot(prices=all_prices)
     _write_json(SNAP_DIR / "medsoopa_lab.json", ms_snap)
+    print("[Snapshot] Building System 14 Global Free-Data Intel snapshot (NY Fed, Treasury, CFTC COT, DeFiLlama, Mempool, F&G, Crowding)...")
+    gi_snap = global_free_intel.build_global_intel_snapshot(prices=all_prices)
+    _write_json(SNAP_DIR / "global_intel.json", gi_snap)
+    print("[Snapshot] Building System 15 Whale & Gov Flow Tracker snapshot (SEC 13F-HR, Treasury TIC, Fed SOMA, CFTC Disagg, CoinGecko)...")
+    wf_snap = institutional_flow_tracker.build_whale_flows_snapshot()
+    _write_json(SNAP_DIR / "whale_flows.json", wf_snap)
+    print("[Snapshot] Building System 16 Frontier Quant Lab snapshot (ACI, PSY BSADF, Turbulence+CS, OHLC/Almgren-Chriss, FFD d*, 5 Live Feeds)...")
+    fq_snap = frontier_quant_lab.build_frontier_quant_snapshot(fetch_live=True)
+    _write_json(SNAP_DIR / "frontier_quant.json", fq_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

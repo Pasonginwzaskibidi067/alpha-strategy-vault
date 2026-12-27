@@ -4902,3 +4902,2911 @@ def simulate_hwm_fee_drag_pure(
         "summary_th": summary_th,
     }
 
+
+# ==============================================================================
+# Global Free-Data Intel (6 Verified Zero-Key Institutional Public APIs, stdlib)
+# ==============================================================================
+_CFTC_MARKETS: list[tuple[str, str, str]] = [
+    ("088691", "Gold (XAUUSD)", "Metal"),
+    ("084691", "Silver (XAGUSD)", "Metal"),
+    ("067651", "WTI Crude (USOIL)", "Energy"),
+    ("13874A", "S&P 500 (US500)", "Equity"),
+    ("209742", "Nasdaq-100 (USTEC)", "Equity"),
+    ("043602", "US 10Y Note (TLT)", "Rates"),
+    ("099741", "Euro FX (EURUSD)", "FX"),
+    ("097741", "Japanese Yen (USDJPY)", "FX"),
+    ("133741", "Bitcoin CME (BTCUSD)", "Crypto"),
+]
+_GI_CROWDING_SYMS: tuple[str, ...] = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "PAXGUSDT")
+
+
+def _gi_http_json(url: str, timeout: float = 10.0) -> Any:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "AlphaVaultQuantLab/2.0"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _gi_latest_le(sorted_pairs: list[tuple[str, float]], target_date: str) -> Optional[float]:
+    """Return value at the latest date <= target_date from pre-sorted (YYYY-MM-DD, val)."""
+    if not sorted_pairs:
+        return None
+    lo, hi = 0, len(sorted_pairs) - 1
+    ans = -1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if sorted_pairs[mid][0] <= target_date:
+            ans = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return sorted_pairs[ans][1] if ans >= 0 else None
+
+
+def fetch_global_free_intel_pure(
+    timeout: float = 10.0,
+    include_raw_histories: bool = False,
+) -> dict[str, Any]:
+    """Fetch 6 verified zero-API-key institutional global datasets in parallel (pure stdlib)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    t0 = datetime.now(timezone.utc)
+    ts_now = t0.isoformat(timespec="seconds")
+
+    # Helper fetchers
+    def _fetch_liquidity() -> dict[str, Any]:
+        tga_url = (
+            "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/dts/"
+            "operating_cash_balance?filter="
+            + urllib.parse.quote("account_type:eq:Treasury General Account (TGA) Closing Balance,record_date:gte:2022-01-01")
+            + "&sort=record_date&page[size]=2000"
+        )
+        debt_url = (
+            "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/"
+            "debt_to_penny?sort=-record_date&page[size]=5"
+        )
+        with ThreadPoolExecutor(max_workers=5) as sub:
+            f_soma = sub.submit(_gi_http_json, "https://markets.newyorkfed.org/api/soma/summary.json", timeout)
+            f_tga = sub.submit(_gi_http_json, tga_url, timeout)
+            f_rrp = sub.submit(_gi_http_json, "https://markets.newyorkfed.org/api/rp/reverserepo/propositions/search.json?startDate=2022-01-01", timeout)
+            f_rates = sub.submit(_gi_http_json, "https://markets.newyorkfed.org/api/rates/all/latest.json", timeout)
+            f_debt = sub.submit(_gi_http_json, debt_url, timeout)
+
+            soma_rows = (f_soma.result().get("soma") or {}).get("summary") or []
+            tga_rows = f_tga.result().get("data") or []
+            rrp_rows = (f_rrp.result().get("repo") or {}).get("operations") or []
+            rate_rows = f_rates.result().get("refRates") or []
+            debt_rows = f_debt.result().get("data") or []
+
+        soma_pairs: list[tuple[str, float]] = sorted(
+            (str(r["asOfDate"])[:10], float(r["total"]) / 1e12)
+            for r in soma_rows
+            if r.get("asOfDate") and r.get("total") not in (None, "") and str(r["asOfDate"])[:10] >= "2022-01-01"
+        )
+        tga_pairs: list[tuple[str, float]] = sorted(
+            (str(r["record_date"])[:10], float(r["open_today_bal"]) / 1e6)
+            for r in tga_rows
+            if r.get("record_date") and r.get("open_today_bal") not in (None, "", "null")
+        )
+        rrp_by_dt: dict[str, float] = {}
+        for r in rrp_rows:
+            dt_s = str(r.get("operationDate") or "")[:10]
+            if not dt_s:
+                continue
+            rrp_by_dt[dt_s] = rrp_by_dt.get(dt_s, 0.0) + float(r.get("totalAmtAccepted") or 0.0) / 1e12
+        rrp_pairs = sorted(rrp_by_dt.items())
+
+        aligned_dates: list[str] = []
+        aligned_net: list[float] = []
+        aligned_soma: list[float] = []
+        aligned_tga_b: list[float] = []
+        aligned_rrp_b: list[float] = []
+        for dt_s, sm_t in soma_pairs:
+            if dt_s < "2022-04-01":
+                continue
+            tg_t = _gi_latest_le(tga_pairs, dt_s)
+            rp_t = _gi_latest_le(rrp_pairs, dt_s)
+            if tg_t is None:
+                continue
+            rp_val = rp_t if rp_t is not None else 0.0
+            nl_t = sm_t - tg_t - rp_val
+            aligned_dates.append(dt_s)
+            aligned_net.append(round(nl_t, 3))
+            aligned_soma.append(round(sm_t, 3))
+            aligned_tga_b.append(round(tg_t * 1000.0, 1))
+            aligned_rrp_b.append(round(rp_val * 1000.0, 1))
+
+        if not aligned_dates:
+            raise RuntimeError("No aligned Net Liquidity observations")
+
+        # Keep latest ~200 weekly observations for chart
+        if len(aligned_dates) > 200:
+            aligned_dates = aligned_dates[-200:]
+            aligned_net = aligned_net[-200:]
+            aligned_soma = aligned_soma[-200:]
+            aligned_tga_b = aligned_tga_b[-200:]
+            aligned_rrp_b = aligned_rrp_b[-200:]
+
+        nl_now = aligned_net[-1]
+        nl_30 = aligned_net[-5] if len(aligned_net) >= 5 else aligned_net[0]
+        nl_90 = aligned_net[-13] if len(aligned_net) >= 13 else aligned_net[0]
+        chg_30_b = round((nl_now - nl_30) * 1000.0, 1)
+        chg_90_b = round((nl_now - nl_90) * 1000.0, 1)
+        chg_90_pct = round(((nl_now / max(nl_90, 0.01)) - 1.0) * 100.0, 2)
+        if chg_90_pct > 0.5:
+            regime = "EXPANDING"
+        elif chg_90_pct < -0.5:
+            regime = "CONTRACTING"
+        else:
+            regime = "NEUTRAL"
+
+        # Reference rates
+        rates_map: dict[str, Optional[float]] = {}
+        rate_dt = ""
+        for rr in rate_rows:
+            tp = str(rr.get("type") or "")
+            if tp in ("SOFR", "EFFR", "TGCR", "OBFR") and rr.get("percentRate") is not None:
+                rates_map[tp] = round(float(rr["percentRate"]), 2)
+                rate_dt = str(rr.get("effectiveDate") or rate_dt)[:10]
+        sofr = rates_map.get("SOFR")
+        effr = rates_map.get("EFFR")
+        spread_bps = round((sofr - effr) * 100.0, 1) if (sofr is not None and effr is not None) else 0.0
+
+        # US Debt
+        debt_public_t = None
+        debt_total_t = None
+        debt_dt = ""
+        if debt_rows:
+            d0 = debt_rows[0]
+            debt_dt = str(d0.get("record_date") or "")[:10]
+            if d0.get("debt_held_public_amt"):
+                debt_public_t = round(float(d0["debt_held_public_amt"]) / 1e12, 2)
+            if d0.get("tot_pub_debt_out_amt"):
+                debt_total_t = round(float(d0["tot_pub_debt_out_amt"]) / 1e12, 2)
+
+        return {
+            "status": "LIVE",
+            "source": "NY Fed Markets + US Treasury Fiscal Data",
+            "updated_at": ts_now,
+            "as_of_date": aligned_dates[-1],
+            "net_liq_t": round(nl_now, 3),
+            "soma_t": aligned_soma[-1],
+            "tga_b": aligned_tga_b[-1],
+            "rrp_b": aligned_rrp_b[-1],
+            "chg_30d_b": chg_30_b,
+            "chg_90d_b": chg_90_b,
+            "chg_90d_pct": chg_90_pct,
+            "regime": regime,
+            "sofr_pct": sofr,
+            "effr_pct": effr,
+            "tgcr_pct": rates_map.get("TGCR"),
+            "obfr_pct": rates_map.get("OBFR"),
+            "sofr_effr_spread_bps": spread_bps,
+            "rates_date": rate_dt,
+            "debt_public_t": debt_public_t,
+            "debt_total_t": debt_total_t,
+            "debt_date": debt_dt,
+            "chart": {
+                "dates": aligned_dates,
+                "net_liq_t": aligned_net,
+                "soma_t": aligned_soma,
+                "tga_b": aligned_tga_b,
+                "rrp_b": aligned_rrp_b,
+            },
+        }
+
+    def _fetch_cftc_cot() -> dict[str, Any]:
+        codes_sql = ",".join(f"'{c[0]}'" for c in _CFTC_MARKETS)
+        where_q = f"cftc_contract_market_code in ({codes_sql}) AND report_date_as_yyyy_mm_dd >= '2024-01-01'"
+        url = (
+            "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
+            f"?$where={urllib.parse.quote(where_q)}"
+            f"&$order={urllib.parse.quote('report_date_as_yyyy_mm_dd ASC')}"
+            "&$limit=2500"
+        )
+        rows = _gi_http_json(url, timeout=timeout + 4.0)
+        by_code: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            code = str(r.get("cftc_contract_market_code") or "").strip()
+            if not code:
+                continue
+            by_code.setdefault(code, []).append(r)
+
+        markets_out: list[dict[str, Any]] = []
+        latest_dt = ""
+        for code, lbl, cat in _CFTC_MARKETS:
+            series = by_code.get(code) or []
+            if not series:
+                continue
+            nets: list[float] = []
+            for s in series:
+                n_l = float(s.get("noncomm_positions_long_all") or 0.0)
+                n_s = float(s.get("noncomm_positions_short_all") or 0.0)
+                nets.append(n_l - n_s)
+            last = series[-1]
+            prev_net = nets[-2] if len(nets) >= 2 else nets[-1]
+            cur_net = nets[-1]
+            comm_l = float(last.get("comm_positions_long_all") or 0.0)
+            comm_s = float(last.get("comm_positions_short_all") or 0.0)
+            comm_net = comm_l - comm_s
+            oi = float(last.get("open_interest_all") or 0.0)
+            dt_s = str(last.get("report_date_as_yyyy_mm_dd") or "")[:10]
+            if dt_s > latest_dt:
+                latest_dt = dt_s
+
+            mn = min(nets)
+            mx = max(nets)
+            pct_idx = round(((cur_net - mn) / max(mx - mn, 1.0)) * 100.0, 1)
+            if pct_idx >= 85.0:
+                pos_status = "CROWDED_LONG"
+            elif pct_idx <= 15.0:
+                pos_status = "WASHED_OUT_SHORT"
+            else:
+                pos_status = "NEUTRAL"
+
+            markets_out.append({
+                "code": code,
+                "label": lbl,
+                "category": cat,
+                "report_date": dt_s,
+                "spec_net": int(round(cur_net)),
+                "comm_net": int(round(comm_net)),
+                "open_interest": int(round(oi)),
+                "spec_net_pct_oi": round((cur_net / max(oi, 1.0)) * 100.0, 1),
+                "wow_change": int(round(cur_net - prev_net)),
+                "cot_index_3y": pct_idx,
+                "status": pos_status,
+                "weeks": len(series),
+            })
+
+        return {
+            "status": "LIVE" if markets_out else "OFFLINE",
+            "source": "CFTC Public Reporting Socrata API (Legacy Futures)",
+            "updated_at": ts_now,
+            "report_date": latest_dt,
+            "n_markets": len(markets_out),
+            "crowded_long_count": sum(1 for m in markets_out if m["status"] == "CROWDED_LONG"),
+            "washed_out_count": sum(1 for m in markets_out if m["status"] == "WASHED_OUT_SHORT"),
+            "markets": markets_out,
+        }
+
+    def _fetch_defillama() -> dict[str, Any]:
+        with ThreadPoolExecutor(max_workers=2) as sub:
+            f_st = sub.submit(_gi_http_json, "https://stablecoins.llama.fi/stablecoincharts/all", timeout)
+            f_tvl = sub.submit(_gi_http_json, "https://api.llama.fi/v2/historicalChainTvl", timeout)
+            st_rows = f_st.result() or []
+            tvl_rows = f_tvl.result() or []
+
+        daily_st: list[tuple[str, float]] = []
+        for r in st_rows:
+            usd_val = float((r.get("totalCirculatingUSD") or {}).get("peggedUSD") or 0.0) / 1e9
+            if usd_val <= 0.0:
+                continue
+            dt_s = datetime.fromtimestamp(int(r["date"]), tz=timezone.utc).strftime("%Y-%m-%d")
+            daily_st.append((dt_s, usd_val))
+        daily_st.sort(key=lambda x: x[0])
+
+        now_b = daily_st[-1][1]
+        d30_b = daily_st[-31][1] if len(daily_st) >= 31 else daily_st[0][1]
+        d90_b = daily_st[-91][1] if len(daily_st) >= 91 else daily_st[0][1]
+        chg_30_b = round(now_b - d30_b, 2)
+        chg_30_pct = round(((now_b / max(d30_b, 0.01)) - 1.0) * 100.0, 2)
+        chg_90_b = round(now_b - d90_b, 2)
+        chg_90_pct = round(((now_b / max(d90_b, 0.01)) - 1.0) * 100.0, 2)
+        flow_regime = "MINTING" if chg_30_pct >= 1.0 else ("BURNING" if chg_30_pct <= -0.5 else "FLAT")
+
+        # 3-year weekly chart (~156 pts)
+        tail_st = daily_st[-1095:] if len(daily_st) > 1095 else daily_st
+        chart_d: list[str] = []
+        chart_b: list[float] = []
+        chart_c30: list[float] = []
+        for idx in range(0, len(tail_st), 7):
+            dt_s, val = tail_st[idx]
+            prev = tail_st[max(0, idx - 30)][1]
+            chart_d.append(dt_s)
+            chart_b.append(round(val, 2))
+            chart_c30.append(round(((val / max(prev, 0.01)) - 1.0) * 100.0, 2))
+        if chart_d and chart_d[-1] != tail_st[-1][0]:
+            chart_d.append(tail_st[-1][0])
+            chart_b.append(round(now_b, 2))
+            chart_c30.append(chg_30_pct)
+
+        tvl_b = 0.0
+        tvl_chg_30 = 0.0
+        if tvl_rows:
+            tvl_b = round(float(tvl_rows[-1].get("tvl") or 0.0) / 1e9, 2)
+            t30 = float(tvl_rows[-31].get("tvl") or tvl_b * 1e9) / 1e9 if len(tvl_rows) >= 31 else tvl_b
+            tvl_chg_30 = round(((tvl_b / max(t30, 0.01)) - 1.0) * 100.0, 2)
+
+        res: dict[str, Any] = {
+            "status": "LIVE",
+            "source": "DeFiLlama Stablecoins + DeFi TVL API",
+            "updated_at": ts_now,
+            "as_of_date": daily_st[-1][0],
+            "total_usd_b": round(now_b, 2),
+            "chg_30d_b": chg_30_b,
+            "chg_30d_pct": chg_30_pct,
+            "chg_90d_b": chg_90_b,
+            "chg_90d_pct": chg_90_pct,
+            "flow_regime": flow_regime,
+            "tvl_b": tvl_b,
+            "tvl_chg_30d_pct": tvl_chg_30,
+            "chart": {"dates": chart_d, "supply_b": chart_b, "chg30_pct": chart_c30},
+        }
+        if include_raw_histories:
+            res["_raw_daily"] = [(dt_s, round(v, 3)) for dt_s, v in daily_st[-2200:]]
+        return res
+
+    def _fetch_mempool() -> dict[str, Any]:
+        with ThreadPoolExecutor(max_workers=2) as sub:
+            f_hr = sub.submit(_gi_http_json, "https://mempool.space/api/v1/mining/hashrate/3y", timeout)
+            f_da = sub.submit(_gi_http_json, "https://mempool.space/api/v1/difficulty-adjustment", timeout)
+            hr_json = f_hr.result() or {}
+            da_json = f_da.result() or {}
+
+        rows = hr_json.get("hashrates") or []
+        daily: list[tuple[str, float]] = []
+        for r in rows:
+            dt_s = datetime.fromtimestamp(int(r["timestamp"]), tz=timezone.utc).strftime("%Y-%m-%d")
+            eh = float(r.get("avgHashrate") or 0.0) / 1e18
+            if eh > 0:
+                daily.append((dt_s, eh))
+        daily.sort(key=lambda x: x[0])
+
+        # Compute SMA30 / SMA60
+        vals = [x[1] for x in daily]
+        sma30_list: list[float] = []
+        sma60_list: list[float] = []
+        for i in range(len(vals)):
+            s30 = sum(vals[max(0, i - 29) : i + 1]) / min(30, i + 1)
+            s60 = sum(vals[max(0, i - 59) : i + 1]) / min(60, i + 1)
+            sma30_list.append(s30)
+            sma60_list.append(s60)
+
+        in_cap_now = sma30_list[-1] < sma60_list[-1]
+        was_cap_14 = any(sma30_list[i] < sma60_list[i] for i in range(max(0, len(sma30_list) - 15), len(sma30_list) - 1))
+        if in_cap_now:
+            hr_status = "MINER_CAPITULATION"
+        elif was_cap_14:
+            hr_status = "RECOVERY_BUY"
+        else:
+            hr_status = "HEALTHY_EXPANSION"
+
+        # Count consecutive days in current state
+        days_state = 1
+        for i in range(len(sma30_list) - 2, -1, -1):
+            if (sma30_list[i] < sma60_list[i]) == in_cap_now:
+                days_state += 1
+            else:
+                break
+
+        # Compact 365d chart (every 3 days)
+        start_i = max(0, len(daily) - 365)
+        idxs = list(range(start_i, len(daily), 3))
+        if idxs[-1] != len(daily) - 1:
+            idxs.append(len(daily) - 1)
+        res: dict[str, Any] = {
+            "status": "LIVE",
+            "source": "Mempool.space Public Mining API",
+            "updated_at": ts_now,
+            "as_of_date": daily[-1][0],
+            "current_eh": round(float(hr_json.get("currentHashrate") or vals[-1] * 1e18) / 1e18, 1),
+            "sma30_eh": round(sma30_list[-1], 1),
+            "sma60_eh": round(sma60_list[-1], 1),
+            "spread_pct": round(((sma30_list[-1] / max(sma60_list[-1], 1.0)) - 1.0) * 100.0, 2),
+            "ribbon_status": hr_status,
+            "days_in_state": days_state,
+            "difficulty_progress_pct": round(float(da_json.get("progressPercent") or 0.0), 1),
+            "difficulty_change_pct": round(float(da_json.get("difficultyChange") or 0.0), 2),
+            "previous_retarget_pct": round(float(da_json.get("previousRetarget") or 0.0), 2),
+            "remaining_blocks": int(da_json.get("remainingBlocks") or 0),
+            "chart": {
+                "dates": [daily[i][0] for i in idxs],
+                "hr_eh": [round(daily[i][1], 1) for i in idxs],
+                "sma30": [round(sma30_list[i], 1) for i in idxs],
+                "sma60": [round(sma60_list[i], 1) for i in idxs],
+            },
+        }
+        if include_raw_histories:
+            res["_raw_daily"] = [(daily[i][0], round(sma30_list[i], 2), round(sma60_list[i], 2)) for i in range(len(daily))]
+        return res
+
+    def _fetch_sentiment() -> dict[str, Any]:
+        with ThreadPoolExecutor(max_workers=2) as sub:
+            f_fng = sub.submit(_gi_http_json, "https://api.alternative.me/fng/?limit=2000", timeout)
+            f_cg = sub.submit(_gi_http_json, "https://api.coingecko.com/api/v3/global", timeout)
+            fng_rows = (f_fng.result().get("data") or [])
+            cg_data = (f_cg.result().get("data") or {})
+
+        parsed_fng: list[tuple[str, int, str]] = []
+        for r in fng_rows:
+            dt_s = datetime.fromtimestamp(int(r["timestamp"]), tz=timezone.utc).strftime("%Y-%m-%d")
+            parsed_fng.append((dt_s, int(r["value"]), str(r.get("value_classification") or "")))
+        parsed_fng.sort(key=lambda x: x[0])
+
+        now_val = parsed_fng[-1][1]
+        now_cls = parsed_fng[-1][2]
+        avg_30 = round(sum(x[1] for x in parsed_fng[-30:]) / max(1, min(30, len(parsed_fng))), 1)
+        tail_180 = parsed_fng[-180:]
+        mcap_pct = cg_data.get("market_cap_percentage") or {}
+        tot_mcap_usd = float((cg_data.get("total_market_cap") or {}).get("usd") or 0.0)
+
+        res: dict[str, Any] = {
+            "status": "LIVE",
+            "source": "Alternative.me F&G + CoinGecko Global API",
+            "updated_at": ts_now,
+            "as_of_date": parsed_fng[-1][0],
+            "fng_value": now_val,
+            "fng_class": now_cls,
+            "fng_avg_30d": avg_30,
+            "btc_dom_pct": round(float(mcap_pct.get("btc") or 0.0), 2),
+            "eth_dom_pct": round(float(mcap_pct.get("eth") or 0.0), 2),
+            "mcap_24h_chg_pct": round(float(cg_data.get("market_cap_change_percentage_24h_usd") or 0.0), 2),
+            "total_mcap_t": round(tot_mcap_usd / 1e12, 2) if tot_mcap_usd > 0 else None,
+            "chart": {
+                "dates": [x[0] for x in tail_180[::2]],
+                "values": [x[1] for x in tail_180[::2]],
+            },
+        }
+        if include_raw_histories:
+            res["_raw_daily"] = [(x[0], x[1]) for x in parsed_fng]
+        return res
+
+    def _fetch_binance_crowding() -> dict[str, Any]:
+        rows_out: list[dict[str, Any]] = []
+
+        def _one(sym: str) -> Optional[dict[str, Any]]:
+            try:
+                top_r = _gi_http_json(
+                    f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={sym}&period=1d&limit=30",
+                    timeout=timeout,
+                )
+                glb_r = _gi_http_json(
+                    f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={sym}&period=1d&limit=30",
+                    timeout=timeout,
+                )
+                if not top_r or not glb_r:
+                    return None
+                t_last = top_r[-1]
+                g_last = glb_r[-1]
+                top_long = round(float(t_last.get("longAccount") or 0.0) * 100.0, 1)
+                ret_long = round(float(g_last.get("longAccount") or 0.0) * 100.0, 1)
+                gap = round(top_long - ret_long, 1)
+                if gap <= -7.0:
+                    signal = "RETAIL_CROWDED_LONG"
+                elif gap >= 7.0:
+                    signal = "WHALES_ACCUMULATING"
+                else:
+                    signal = "BALANCED"
+                return {
+                    "symbol": sym,
+                    "top_long_pct": top_long,
+                    "top_ls_ratio": round(float(t_last.get("longShortRatio") or 1.0), 2),
+                    "retail_long_pct": ret_long,
+                    "retail_ls_ratio": round(float(g_last.get("longShortRatio") or 1.0), 2),
+                    "smart_vs_retail_gap_pct": gap,
+                    "signal": signal,
+                }
+            except Exception:
+                return None
+
+        with ThreadPoolExecutor(max_workers=4) as sub:
+            for res in sub.map(_one, _GI_CROWDING_SYMS):
+                if res is not None:
+                    rows_out.append(res)
+
+        return {
+            "status": "LIVE" if rows_out else "OFFLINE",
+            "source": "Binance Perp Futures Positioning API",
+            "updated_at": ts_now,
+            "rows": rows_out,
+        }
+
+    # Execute all 6 groups in parallel
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        f_liq = pool.submit(_fetch_liquidity)
+        f_cot = pool.submit(_fetch_cftc_cot)
+        f_defi = pool.submit(_fetch_defillama)
+        f_mp = pool.submit(_fetch_mempool)
+        f_sent = pool.submit(_fetch_sentiment)
+        f_crowd = pool.submit(_fetch_binance_crowding)
+
+        def _safe(fut: Any, name: str) -> dict[str, Any]:
+            try:
+                return fut.result(timeout=timeout + 8.0)
+            except Exception as exc:
+                return {"status": "OFFLINE", "source": name, "error": str(exc)[:140], "updated_at": ts_now}
+
+        usd_liq = _safe(f_liq, "NY Fed + US Treasury")
+        cftc_cot = _safe(f_cot, "CFTC COT")
+        defi = _safe(f_defi, "DeFiLlama")
+        mempool = _safe(f_mp, "Mempool.space")
+        sentiment = _safe(f_sent, "Alternative.me + CoinGecko")
+        crowding = _safe(f_crowd, "Binance Positioning")
+
+    # Compute deterministic Global Composite Risk-On Score (0-100)
+    score = 50.0
+    drivers: list[str] = []
+    if usd_liq.get("status") == "LIVE":
+        c90 = float(usd_liq.get("chg_90d_pct") or 0.0)
+        if c90 > 0.5:
+            score += 14.0
+            drivers.append(f"USD Net Liq ขยายตัว ({c90:+.2f}% / 90d)")
+        elif c90 < -0.5:
+            score -= 14.0
+            drivers.append(f"USD Net Liq หดตัว ({c90:+.2f}% / 90d)")
+        sp = float(usd_liq.get("sofr_effr_spread_bps") or 0.0)
+        if sp >= 10.0:
+            score -= 8.0
+            drivers.append(f"Funding ตึงตัว (SOFR−EFFR {sp:+.1f} bps)")
+        else:
+            score += 4.0
+
+    if defi.get("status") == "LIVE":
+        sc30 = float(defi.get("chg_30d_pct") or 0.0)
+        if sc30 >= 1.0:
+            score += 10.0
+            drivers.append(f"Stablecoin Dry Powder ไหลเข้า ({sc30:+.2f}% / 30d)")
+        elif sc30 <= -0.5:
+            score -= 7.0
+            drivers.append(f"Stablecoin หดตัว ({sc30:+.2f}% / 30d)")
+
+    if mempool.get("status") == "LIVE":
+        rs = mempool.get("ribbon_status")
+        if rs == "HEALTHY_EXPANSION":
+            score += 7.0
+        elif rs == "RECOVERY_BUY":
+            score += 10.0
+            drivers.append("BTC Hash Ribbons เพิ่งฟื้นตัว (Recovery Buy)")
+        else:
+            score -= 6.0
+            drivers.append(f"BTC Hash Ribbons: Miner Capitulation ({mempool.get('days_in_state', 0)}d)")
+
+    if cftc_cot.get("status") == "LIVE":
+        sp_m = next((m for m in (cftc_cot.get("markets") or []) if m["code"] == "13874A"), None)
+        if sp_m:
+            if sp_m["cot_index_3y"] >= 85:
+                score -= 6.0
+                drivers.append(f"CFTC S&P 500 Crowded Long ({sp_m['cot_index_3y']:.0f}%)")
+            elif sp_m["cot_index_3y"] <= 15:
+                score += 6.0
+                drivers.append(f"CFTC S&P 500 Washed-Out Short ({sp_m['cot_index_3y']:.0f}%)")
+
+    if sentiment.get("status") == "LIVE":
+        fv = int(sentiment.get("fng_value") or 50)
+        if fv <= 20:
+            score -= 4.0
+            drivers.append(f"Crypto Fear & Greed = {fv} (Extreme Fear)")
+        elif fv >= 80:
+            score -= 8.0
+            drivers.append(f"Crypto Fear & Greed = {fv} (Extreme Greed — เสี่ยงปรับฐาน)")
+        elif 45 <= fv <= 70:
+            score += 6.0
+
+    if crowding.get("status") == "LIVE":
+        btc_c = next((r for r in (crowding.get("rows") or []) if r["symbol"] == "BTCUSDT"), None)
+        if btc_c:
+            gap = float(btc_c.get("smart_vs_retail_gap_pct") or 0.0)
+            if gap <= -7.0:
+                score -= 5.0
+                drivers.append(f"BTC รายย่อย Long แน่นกว่ารายใหญ่ ({gap:+.1f}%)")
+            elif gap >= 7.0:
+                score += 6.0
+                drivers.append(f"BTC รายใหญ่สะสม Long เหนือรายย่อย ({gap:+.1f}%)")
+
+    comp_score = int(round(max(0.0, min(100.0, score))))
+    if comp_score >= 62:
+        comp_regime = "RISK_ON"
+    elif comp_score <= 42:
+        comp_regime = "DEFENSIVE_CAUTION"
+    else:
+        comp_regime = "MIXED_SELECTIVE"
+
+    live_cnt = sum(1 for x in (usd_liq, cftc_cot, defi, mempool, sentiment, crowding) if x.get("status") == "LIVE")
+
+    # Asset-class actionable guidance
+    eq_sp = next((m for m in (cftc_cot.get("markets") or []) if m["code"] == "13874A"), {})
+    au_m = next((m for m in (cftc_cot.get("markets") or []) if m["code"] == "088691"), {})
+    btc_cr = next((r for r in (crowding.get("rows") or []) if r["symbol"] == "BTCUSDT"), {})
+    guidance = [
+        {
+            "asset": "Equities (SPY / QQQ)",
+            "bias": "SUPPORTIVE" if usd_liq.get("regime") == "EXPANDING" and (eq_sp.get("cot_index_3y", 50) < 85) else "SELECTIVE",
+            "note_th": (
+                f"USD Net Liquidity {usd_liq.get('chg_90d_pct', 0):+.2f}%/90d ({usd_liq.get('regime', '-')}) • "
+                f"SOFR−EFFR {usd_liq.get('sofr_effr_spread_bps', 0):+.1f} bps • "
+                f"CFTC S&P 500 3Y Index {eq_sp.get('cot_index_3y', '-')}% ({eq_sp.get('status', '-')})"
+            ),
+        },
+        {
+            "asset": "Gold (XAUUSD / GLD)",
+            "bias": "CROWDED_WATCH" if au_m.get("status") == "CROWDED_LONG" else ("ACCUMULATE" if au_m.get("status") == "WASHED_OUT_SHORT" else "BALANCED"),
+            "note_th": (
+                f"CFTC Gold 3Y Index {au_m.get('cot_index_3y', '-')}% ({au_m.get('status', '-')}, "
+                f"Net {au_m.get('spec_net', 0):+,} สัญญา) • หนี้สาธารณะสหรัฐฯ ${usd_liq.get('debt_total_t', '-')}T"
+            ),
+        },
+        {
+            "asset": "Crypto (BTCUSD)",
+            "bias": "CAUTIOUS_DCA" if (mempool.get("ribbon_status") == "MINER_CAPITULATION" or defi.get("flow_regime") == "BURNING") else "CONSTRUCTIVE",
+            "note_th": (
+                f"Stablecoin 30d {defi.get('chg_30d_pct', 0):+.2f}% ({defi.get('flow_regime', '-')}) • "
+                f"Hash Ribbons {mempool.get('ribbon_status', '-')} • F&G {sentiment.get('fng_value', '-')} ({sentiment.get('fng_class', '-')}) • "
+                f"Whale vs Retail Gap {btc_cr.get('smart_vs_retail_gap_pct', 0):+.1f}%"
+            ),
+        },
+    ]
+
+    return {
+        "generated_at": ts_now,
+        "live_count": live_cnt,
+        "total_sources": 6,
+        "composite_score": comp_score,
+        "composite_regime": comp_regime,
+        "drivers_th": drivers,
+        "asset_guidance": guidance,
+        "usd_liquidity": usd_liq,
+        "cftc_cot": cftc_cot,
+        "defillama": defi,
+        "mempool": mempool,
+        "sentiment": sentiment,
+        "crowding": crowding,
+    }
+
+
+def merge_global_intel_live_pure(base_snap: dict[str, Any], live_snap: dict[str, Any]) -> dict[str, Any]:
+    """Merge freshly fetched live telemetry into cached snapshot preserving empirical proofs."""
+    merged = dict(base_snap or {})
+    for k in ("generated_at", "live_count", "total_sources", "composite_score", "composite_regime", "drivers_th", "asset_guidance"):
+        if k in live_snap:
+            merged[k] = live_snap[k]
+    for grp in ("usd_liquidity", "cftc_cot", "defillama", "mempool", "sentiment", "crowding"):
+        lv = live_snap.get(grp) or {}
+        if lv.get("status") == "LIVE":
+            if grp == "usd_liquidity":
+                # Keep pre-aligned SPY/BTC normalized overlay if present and same length/recent
+                old_ch = ((merged.get("usd_liquidity") or {}).get("chart")) or {}
+                new_ch = dict(lv.get("chart") or {})
+                if old_ch.get("spy_norm") and len(old_ch.get("dates") or []) == len(new_ch.get("dates") or []):
+                    new_ch["spy_norm"] = old_ch["spy_norm"]
+                    new_ch["btc_norm"] = old_ch.get("btc_norm")
+                lv_copy = dict(lv)
+                lv_copy["chart"] = new_ch
+                merged[grp] = lv_copy
+            else:
+                merged[grp] = lv
+    merged["refreshed_live"] = True
+    return merged
+
+
+# ==============================================================================
+# System 15: Institutional & Government Flow Fast Live Feeds (Pure Stdlib)
+# ==============================================================================
+_CFTC_DISAGG_COMMODITIES: list[tuple[str, str, str]] = [
+    ("088691", "Gold (XAUUSD)", "Precious Metal"),
+    ("084691", "Silver (XAGUSD)", "Precious Metal"),
+    ("067651", "WTI Crude (USOIL)", "Energy"),
+    ("085692", "Copper (HG)", "Industrial Metal"),
+    ("023651", "Natural Gas (NG)", "Energy"),
+    ("002602", "Corn (ZC)", "Agriculture"),
+    ("005602", "Soybeans (ZS)", "Agriculture"),
+]
+
+
+def _wf_http_text(url: str, timeout: float = 10.0) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "AlphaVaultQuantLab/2.0 (research@alphavault.local)"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _wf_http_json(url: str, timeout: float = 10.0) -> Any:
+    return json.loads(_wf_http_text(url, timeout=timeout))
+
+
+def fetch_whale_fast_feeds_pure(timeout: float = 10.0) -> dict[str, Any]:
+    """Fetch fast-updating official zero-key feeds for Bonds (TIC + Fed SOMA),
+    Commodities (CFTC Disaggregated + US Treasury Gold), and Crypto (CoinGecko Treasuries).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    ts_now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def _fetch_tic() -> dict[str, Any]:
+        txt = _wf_http_text(
+            "https://ticdata.treasury.gov/resource-center/data-chart-center/tic/Documents/slt_table5.txt",
+            timeout=timeout + 2.0,
+        )
+        lines = [ln for ln in txt.splitlines() if ln.strip()]
+        hdr_idx = -1
+        for i, ln in enumerate(lines):
+            if ln.startswith("Country\t"):
+                hdr_idx = i
+                break
+        if hdr_idx < 0:
+            raise RuntimeError("TIC header not found")
+        hdr = [h.strip() for h in lines[hdr_idx].split("\t")]
+        dt_now = hdr[1] if len(hdr) > 1 else ""
+        dt_1m = hdr[2] if len(hdr) > 2 else ""
+        dt_3m = hdr[4] if len(hdr) > 4 else (hdr[-1] if len(hdr) > 1 else "")
+        dt_12m = hdr[13] if len(hdr) > 13 else (hdr[-1] if len(hdr) > 1 else "")
+
+        def _fval(parts: list[str], idx: int) -> Optional[float]:
+            if idx >= len(parts):
+                return None
+            raw = parts[idx].strip().replace(",", "")
+            if not raw or raw in ("-", "--", "n.a.", "*"):
+                return None
+            try:
+                return float(raw)
+            except ValueError:
+                return None
+
+        holders: list[dict[str, Any]] = []
+        grand_total: Optional[dict[str, Any]] = None
+        for ln in lines[hdr_idx + 1 :]:
+            parts = ln.split("\t")
+            country = parts[0].strip()
+            if not country or country.lower().startswith(("note", "of which", "1/", "*")):
+                continue
+            cur = _fval(parts, 1)
+            if cur is None:
+                continue
+            p1 = _fval(parts, 2)
+            p3 = _fval(parts, 4)
+            p12 = _fval(parts, 13)
+            c1 = round(cur - p1, 1) if p1 is not None else 0.0
+            c1_pct = round((c1 / max(p1, 0.1)) * 100.0, 2) if (p1 is not None and p1 > 0) else 0.0
+            c3 = round(cur - p3, 1) if p3 is not None else 0.0
+            c3_pct = round((c3 / max(p3, 0.1)) * 100.0, 2) if (p3 is not None and p3 > 0) else 0.0
+            c12 = round(cur - p12, 1) if p12 is not None else 0.0
+            c12_pct = round((c12 / max(p12, 0.1)) * 100.0, 2) if (p12 is not None and p12 > 0) else 0.0
+            if c12_pct >= 5.0 or c3_pct >= 3.0:
+                act = "ACCUMULATING"
+            elif c12_pct <= -5.0 or c3_pct <= -3.0:
+                act = "DISTRIBUTING"
+            else:
+                act = "HOLDING"
+            rec = {
+                "country": country,
+                "cur_b": round(cur, 1),
+                "chg_1m_b": c1,
+                "chg_1m_pct": c1_pct,
+                "chg_3m_b": c3,
+                "chg_3m_pct": c3_pct,
+                "chg_12m_b": c12,
+                "chg_12m_pct": c12_pct,
+                "action": act,
+            }
+            if country.lower().startswith("grand total"):
+                grand_total = rec
+            else:
+                holders.append(rec)
+
+        return {
+            "status": "LIVE" if holders else "OFFLINE",
+            "source": "US Treasury TIC (slt_table5.txt)",
+            "updated_at": ts_now,
+            "as_of_month": dt_now,
+            "prev_1m_month": dt_1m,
+            "prev_3m_month": dt_3m,
+            "prev_12m_month": dt_12m,
+            "grand_total": grand_total,
+            "n_countries": len(holders),
+            "holders": holders,
+        }
+
+    def _fetch_soma() -> dict[str, Any]:
+        rows = (_wf_http_json("https://markets.newyorkfed.org/api/soma/summary.json", timeout=timeout).get("soma") or {}).get("summary") or []
+        valid = [r for r in rows if r.get("asOfDate") and r.get("total")]
+        valid.sort(key=lambda r: str(r["asOfDate"]))
+        if not valid:
+            raise RuntimeError("Empty Fed SOMA summary")
+        cur = valid[-1]
+        p30 = valid[-5] if len(valid) >= 5 else valid[0]
+        p1y = valid[-53] if len(valid) >= 53 else valid[0]
+
+        def _bv(row: dict[str, Any], key: str) -> float:
+            raw = row.get(key)
+            if raw in (None, ""):
+                return 0.0
+            try:
+                return float(raw) / 1e9
+            except ValueError:
+                return 0.0
+
+        classes = [
+            ("notesbonds", "US Treasury Notes & Bonds"),
+            ("mbs", "Agency MBS"),
+            ("bills", "US Treasury Bills"),
+            ("tips", "TIPS Inflation-Protected"),
+            ("frn", "Floating Rate Notes (FRN)"),
+            ("agencies", "Federal Agencies"),
+            ("total", "Total SOMA Portfolio"),
+        ]
+        out_rows: list[dict[str, Any]] = []
+        for k, lbl in classes:
+            c_b = _bv(cur, k)
+            m_b = _bv(p30, k)
+            y_b = _bv(p1y, k)
+            d30 = round(c_b - m_b, 1)
+            d30_p = round((d30 / max(m_b, 0.1)) * 100.0, 2) if m_b > 0.1 else 0.0
+            d1y = round(c_b - y_b, 1)
+            d1y_p = round((d1y / max(y_b, 0.1)) * 100.0, 2) if y_b > 0.1 else 0.0
+            act = "QE_BUYING" if d30_p >= 1.0 else ("QT_REDUCING" if d30_p <= -1.0 else "FLAT")
+            out_rows.append({
+                "key": k,
+                "label": lbl,
+                "cur_b": round(c_b, 1),
+                "chg_30d_b": d30,
+                "chg_30d_pct": d30_p,
+                "chg_1y_b": d1y,
+                "chg_1y_pct": d1y_p,
+                "action": act,
+            })
+        return {
+            "status": "LIVE",
+            "source": "NY Fed SOMA Holdings Summary API",
+            "updated_at": ts_now,
+            "as_of_date": str(cur["asOfDate"])[:10],
+            "prev_30d_date": str(p30["asOfDate"])[:10],
+            "prev_1y_date": str(p1y["asOfDate"])[:10],
+            "rows": out_rows,
+        }
+
+    def _fetch_cftc_disagg() -> dict[str, Any]:
+        codes_sql = ",".join(f"'{c[0]}'" for c in _CFTC_DISAGG_COMMODITIES)
+        where_q = f"cftc_contract_market_code in ({codes_sql}) AND report_date_as_yyyy_mm_dd >= '2026-06-01'"
+        url = (
+            "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
+            f"?$where={urllib.parse.quote(where_q)}"
+            f"&$order={urllib.parse.quote('report_date_as_yyyy_mm_dd ASC')}"
+            "&$limit=1000"
+        )
+        raw_rows = _wf_http_json(url, timeout=timeout + 3.0)
+        by_code: dict[str, list[dict[str, Any]]] = {}
+        for r in raw_rows:
+            code = str(r.get("cftc_contract_market_code") or "").strip()
+            if code:
+                by_code.setdefault(code, []).append(r)
+
+        def _grp_stats(series: list[dict[str, Any]], l_key: str, s_key: str) -> dict[str, Any]:
+            nets = [float(x.get(l_key) or 0.0) - float(x.get(s_key) or 0.0) for x in series]
+            cur_n = nets[-1]
+            p1_n = nets[-2] if len(nets) >= 2 else cur_n
+            p4_n = nets[-5] if len(nets) >= 5 else nets[0]
+            d1 = cur_n - p1_n
+            d4 = cur_n - p4_n
+            d1_p = round((d1 / max(abs(p1_n), 1.0)) * 100.0, 1)
+            d4_p = round((d4 / max(abs(p4_n), 1.0)) * 100.0, 1)
+            act = "BUYING" if d4 > 0 and abs(d4_p) >= 2.0 else ("SELLING" if d4 < 0 and abs(d4_p) >= 2.0 else "FLAT")
+            return {
+                "net_now": int(round(cur_n)),
+                "chg_1w": int(round(d1)),
+                "chg_1w_pct": d1_p,
+                "chg_4w": int(round(d4)),
+                "chg_4w_pct": d4_p,
+                "action": act,
+            }
+
+        items: list[dict[str, Any]] = []
+        latest_dt = ""
+        for code, lbl, cat in _CFTC_DISAGG_COMMODITIES:
+            ser = by_code.get(code) or []
+            if not ser:
+                continue
+            dt_s = str(ser[-1].get("report_date_as_yyyy_mm_dd") or "")[:10]
+            if dt_s > latest_dt:
+                latest_dt = dt_s
+            oi = int(round(float(ser[-1].get("open_interest_all") or 0.0)))
+            items.append({
+                "code": code,
+                "label": lbl,
+                "category": cat,
+                "report_date": dt_s,
+                "open_interest": oi,
+                "managed_money": _grp_stats(ser, "m_money_positions_long_all", "m_money_positions_short_all"),
+                "swap_dealers": _grp_stats(ser, "swap_positions_long_all", "swap__positions_short_all"),
+                "producers": _grp_stats(ser, "prod_merc_positions_long", "prod_merc_positions_short"),
+            })
+        return {
+            "status": "LIVE" if items else "OFFLINE",
+            "source": "CFTC Disaggregated Futures (72hh-3qpy)",
+            "updated_at": ts_now,
+            "report_date": latest_dt,
+            "n_commodities": len(items),
+            "commodities": items,
+        }
+
+    def _fetch_us_gold() -> dict[str, Any]:
+        d = _wf_http_json(
+            "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/gold_reserve?sort=-record_date&page[size]=25",
+            timeout=timeout,
+        )
+        rows = d.get("data") or []
+        if not rows:
+            raise RuntimeError("Empty US gold reserve data")
+        latest_dt = str(rows[0].get("record_date") or "")[:10]
+        by_loc: dict[str, dict[str, Any]] = {}
+        tot_oz = 0.0
+        tot_book_b = 0.0
+        for r in rows:
+            if str(r.get("record_date") or "")[:10] != latest_dt:
+                continue
+            loc = str(r.get("location_desc") or r.get("facility_desc") or "Unknown").strip()
+            fac = str(r.get("facility_desc") or "").strip()
+            oz = float(r.get("fine_troy_ounce_qty") or 0.0)
+            bk = float(r.get("book_value_amt") or 0.0) / 1e9
+            tot_oz += oz
+            tot_book_b += bk
+            ent = by_loc.setdefault(loc, {"location": loc, "facility": fac, "oz": 0.0, "book_b": 0.0})
+            ent["oz"] += oz
+            ent["book_b"] += bk
+        locs = [
+            {
+                "location": v["location"],
+                "facility": v["facility"],
+                "fine_oz": round(v["oz"], 0),
+                "tonnes": round(v["oz"] / 32150.7466, 1),
+                "book_b": round(v["book_b"], 2),
+            }
+            for v in sorted(by_loc.values(), key=lambda x: -x["oz"])
+        ]
+        return {
+            "status": "LIVE",
+            "source": "US Treasury Gold Reserve API",
+            "updated_at": ts_now,
+            "record_date": latest_dt,
+            "total_fine_oz": round(tot_oz, 0),
+            "total_tonnes": round(tot_oz / 32150.7466, 1),
+            "total_book_b": round(tot_book_b, 2),
+            "vaults": locs,
+        }
+
+    def _fetch_cg_treasury(coin: str) -> dict[str, Any]:
+        d = _wf_http_json(f"https://api.coingecko.com/api/v3/companies/public_treasury/{coin}", timeout=timeout)
+        cos = d.get("companies") or []
+        top_cos = []
+        for c in cos[:15]:
+            entry_v = float(c.get("total_entry_value_usd") or 0.0)
+            cur_v = float(c.get("total_current_value_usd") or 0.0)
+            pnl_p = round(((cur_v / entry_v) - 1.0) * 100.0, 1) if entry_v > 0 else None
+            top_cos.append({
+                "name": str(c.get("name") or ""),
+                "symbol": str(c.get("symbol") or ""),
+                "country": str(c.get("country") or ""),
+                "holdings": round(float(c.get("total_holdings") or 0.0), 1),
+                "entry_m": round(entry_v / 1e6, 1) if entry_v > 0 else None,
+                "current_m": round(cur_v / 1e6, 1) if cur_v > 0 else None,
+                "pnl_pct": pnl_p,
+                "pct_of_supply": round(float(c.get("percentage_of_total_supply") or 0.0), 3),
+            })
+        return {
+            "status": "LIVE",
+            "source": f"CoinGecko Public Treasuries ({coin.upper()})",
+            "updated_at": ts_now,
+            "coin": coin,
+            "total_holdings": round(float(d.get("total_holdings") or 0.0), 1),
+            "total_value_b": round(float(d.get("total_value_usd") or 0.0) / 1e9, 2),
+            "mcap_dominance_pct": round(float(d.get("market_cap_dominance") or 0.0), 2),
+            "n_companies": len(cos),
+            "companies": top_cos,
+        }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        f_tic = pool.submit(_fetch_tic)
+        f_soma = pool.submit(_fetch_soma)
+        f_dis = pool.submit(_fetch_cftc_disagg)
+        f_gold = pool.submit(_fetch_us_gold)
+        f_btc = pool.submit(_fetch_cg_treasury, "bitcoin")
+        f_eth = pool.submit(_fetch_cg_treasury, "ethereum")
+
+        def _safe(fut: Any, label: str) -> dict[str, Any]:
+            try:
+                return fut.result(timeout=timeout + 8.0)
+            except Exception as exc:
+                return {"status": "OFFLINE", "source": label, "error": str(exc)[:140], "updated_at": ts_now}
+
+        return {
+            "updated_at": ts_now,
+            "tic_bonds": _safe(f_tic, "US Treasury TIC"),
+            "fed_soma": _safe(f_soma, "NY Fed SOMA"),
+            "cftc_disagg": _safe(f_dis, "CFTC Disaggregated"),
+            "us_gold": _safe(f_gold, "US Treasury Gold"),
+            "crypto_treasuries": {
+                "bitcoin": _safe(f_btc, "CoinGecko BTC"),
+                "ethereum": _safe(f_eth, "CoinGecko ETH"),
+            },
+        }
+
+
+def merge_whale_flows_live_pure(base_snap: dict[str, Any], fast_live: dict[str, Any]) -> dict[str, Any]:
+    """Merge refreshed Bonds/Commodities/Crypto fast feeds into cached 13F whale snapshot."""
+    merged = dict(base_snap or {})
+    merged["fast_updated_at"] = fast_live.get("updated_at")
+    for k in ("tic_bonds", "fed_soma", "cftc_disagg", "us_gold"):
+        if (fast_live.get(k) or {}).get("status") == "LIVE":
+            merged[k] = fast_live[k]
+    ct_base = dict(merged.get("crypto_treasuries") or {})
+    ct_live = fast_live.get("crypto_treasuries") or {}
+    for coin in ("bitcoin", "ethereum"):
+        if (ct_live.get(coin) or {}).get("status") == "LIVE":
+            ct_base[coin] = ct_live[coin]
+    merged["crypto_treasuries"] = ct_base
+    merged["refreshed_live"] = True
+    return merged
+
+
+# ==============================================================================
+# System 16: Frontier Quant Lab (Pure-Stdlib Engine, Live Feeds & Consensus)
+# ==============================================================================
+# Verified zero-API-key free feeds from Phase 1 empirical audit (#6):
+#   1. CBOE Cross-Asset Implied Vol & Correlation Suite (13 CSV indices)
+#   2. US Treasury Par + TIPS Real Yield Curves (Breakeven Inflation)
+#   3. OFR Financial Stress Index + STFM Repo Monitor
+#   4. Multi-Venue Crypto Basis, Perp DEX & Asia Premium Stack
+#   5. NY Fed Primary Dealer FR 2004 (UST Inventory + Fails-to-Deliver)
+
+_FQ_CBOE_SYMBOLS: tuple[str, ...] = (
+    "VIX9D", "VIX", "VIX3M", "VIX6M", "VIX1Y",
+    "VVIX", "SKEW", "COR1M", "OVX", "GVZ", "VXN", "RVX", "VIX1D",
+)
+
+CONSENSUS_WEIGHTS: dict[str, float] = {
+    "macro_vix": 0.15,
+    "ai_desk": 0.20,
+    "medsoopa": 0.15,
+    "global_intel": 0.15,
+    "whale_flows": 0.15,
+    "frontier_quant": 0.20,
+}
+
+
+def sanitize_finite_json_pure(obj: Any) -> Any:
+    """Recursively replace NaN/Inf floats with None without losing valid float precision."""
+    if obj is None or isinstance(obj, (bool, int, str)):
+        return obj
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {str(k): sanitize_finite_json_pure(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [sanitize_finite_json_pure(v) for v in obj]
+    return obj
+
+
+def _fq_clamp(val: Any, lo: float, hi: float, default: float) -> float:
+    try:
+        x = float(val)
+        if not math.isfinite(x):
+            return default
+        return lo if x < lo else (hi if x > hi else x)
+    except Exception:
+        return default
+
+
+def _fq_safe_float(val: Any, default: Optional[float] = None) -> Optional[float]:
+    if val is None:
+        return default
+    try:
+        s = str(val).strip().replace(",", "").replace("$", "").replace("%", "")
+        if not s or s.lower() in ("n/a", "na", "null", "none", "nan", ".", "-"):
+            return default
+        x = float(s)
+        return x if math.isfinite(x) else default
+    except Exception:
+        return default
+
+
+def _fq_mean(xs: list[float]) -> float:
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def _fq_var(xs: list[float], ddof: int = 1) -> float:
+    n = len(xs)
+    if n <= ddof:
+        return 0.0
+    m = sum(xs) / n
+    return sum((v - m) ** 2 for v in xs) / (n - ddof)
+
+
+def _fq_corr(xs: list[float], ys: list[float]) -> float:
+    n = min(len(xs), len(ys))
+    if n < 3:
+        return 0.0
+    mx = sum(xs[:n]) / n
+    my = sum(ys[:n]) / n
+    sxy = 0.0
+    sxx = 0.0
+    syy = 0.0
+    for i in range(n):
+        dx = xs[i] - mx
+        dy = ys[i] - my
+        sxy += dx * dy
+        sxx += dx * dx
+        syy += dy * dy
+    denom = math.sqrt(sxx * syy)
+    if denom <= 1e-18 or not math.isfinite(denom):
+        return 0.0
+    r = sxy / denom
+    return max(-1.0, min(1.0, r)) if math.isfinite(r) else 0.0
+
+
+def _fq_quantile_sorted(sorted_xs: list[float], q: float) -> float:
+    n = len(sorted_xs)
+    if n == 0:
+        return 0.0
+    qc = 0.0 if q < 0.0 else (1.0 if q > 1.0 else q)
+    pos = qc * (n - 1)
+    lo = int(math.floor(pos))
+    hi = min(n - 1, lo + 1)
+    frac = pos - lo
+    return sorted_xs[lo] * (1.0 - frac) + sorted_xs[hi] * frac
+
+
+def _fq_norm_ppf(p: float) -> float:
+    """Acklam rational approximation to standard normal inverse CDF."""
+    p = max(1e-9, min(1.0 - 1e-9, float(p)))
+    a = (-3.969683028665376e01, 2.209460984245205e02, -2.759285104469687e02,
+         1.383577518672690e02, -3.066479806614716e01, 2.506628277459239e00)
+    b = (-5.447609879822406e01, 1.615858368580409e02, -1.556989798598866e02,
+         6.680131188771972e01, -1.328068155288572e01)
+    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e00,
+         -2.549732539343734e00, 4.374664141464968e00, 2.938163982698783e00)
+    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00,
+         3.754408661907416e00)
+    p_low = 0.02425
+    p_high = 1.0 - p_low
+    if p < p_low:
+        q = math.sqrt(-2.0 * math.log(p))
+        return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
+    if p <= p_high:
+        q = p - 0.5
+        r = q * q
+        return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1.0)
+    q = math.sqrt(-2.0 * math.log(1.0 - p))
+    return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
+
+
+def _fq_mat_inv(mat: list[list[float]]) -> list[list[float]]:
+    """Pure-Python Gauss-Jordan matrix inversion with partial pivoting."""
+    n = len(mat)
+    aug = [list(mat[i]) + [1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+    for col in range(n):
+        piv = col
+        best = abs(aug[col][col])
+        for r in range(col + 1, n):
+            av = abs(aug[r][col])
+            if av > best:
+                best = av
+                piv = r
+        if best <= 1e-18:
+            raise ValueError("Singular matrix in Gauss-Jordan inversion")
+        if piv != col:
+            aug[col], aug[piv] = aug[piv], aug[col]
+        diag = aug[col][col]
+        inv_d = 1.0 / diag
+        row_c = aug[col]
+        for j in range(2 * n):
+            row_c[j] *= inv_d
+        for r in range(n):
+            if r == col:
+                continue
+            factor = aug[r][col]
+            if factor == 0.0:
+                continue
+            row_r = aug[r]
+            for j in range(col, 2 * n):
+                row_r[j] -= factor * row_c[j]
+    return [row[n:] for row in aug]
+
+
+def _fq_adf_from_normal_eq(
+    m: int,
+    sy: float,
+    sd1: float,
+    sdy: float,
+    syy: float,
+    sd1d1: float,
+    syd1: float,
+    sydy: float,
+    sd1dy: float,
+    sdydy: float,
+) -> Optional[float]:
+    """Compute ADF beta t-stat for dy_t = a + b*y_{t-1} + psi*dy_{t-1} + e_t in O(1)."""
+    if m < 8:
+        return None
+    xtx = [
+        [float(m), sy, sd1],
+        [sy, syy, syd1],
+        [sd1, syd1, sd1d1],
+    ]
+    xty = [sdy, sydy, sd1dy]
+    try:
+        inv_xtx = _fq_mat_inv(xtx)
+    except ValueError:
+        return None
+    beta = [sum(inv_xtx[i][j] * xty[j] for j in range(3)) for i in range(3)]
+    rss = sdydy - (beta[0] * xty[0] + beta[1] * xty[1] + beta[2] * xty[2])
+    if rss <= 1e-18 or not math.isfinite(rss):
+        return None
+    s2 = rss / max(1, m - 3)
+    var_b = s2 * inv_xtx[1][1]
+    if var_b <= 1e-24 or not math.isfinite(var_b):
+        return None
+    t_stat = beta[1] / math.sqrt(var_b)
+    return t_stat if math.isfinite(t_stat) else None
+
+
+def _fq_adf_tstat(series: list[float]) -> Optional[float]:
+    """Pure-Python 1-lag ADF t-statistic with intercept."""
+    n = len(series)
+    if n < 12:
+        return None
+    m = 0
+    sy = sd1 = sdy = syy = sd1d1 = syd1 = sydy = sd1dy = sdydy = 0.0
+    for t in range(2, n):
+        yl = series[t - 1]
+        d1 = series[t - 1] - series[t - 2]
+        dy = series[t] - series[t - 1]
+        if not (math.isfinite(yl) and math.isfinite(d1) and math.isfinite(dy)):
+            continue
+        m += 1
+        sy += yl
+        sd1 += d1
+        sdy += dy
+        syy += yl * yl
+        sd1d1 += d1 * d1
+        syd1 += yl * d1
+        sydy += yl * dy
+        sd1dy += d1 * dy
+        sdydy += dy * dy
+    return _fq_adf_from_normal_eq(m, sy, sd1, sdy, syy, sd1d1, syd1, sydy, sd1dy, sdydy)
+
+
+def _fq_downsample_indices(n: int, max_pts: int = 180) -> list[int]:
+    if n <= max_pts:
+        return list(range(n))
+    step = (n - 1) / float(max_pts - 1)
+    idxs = sorted({int(round(i * step)) for i in range(max_pts - 1)} | {n - 1})
+    return idxs
+
+
+def _fq_kupiec_pof(n: int, x: int, p0: float) -> tuple[float, float]:
+    """Return (LR_pof, p_value) for Kupiec Proportion-of-Failures test."""
+    if n <= 0 or p0 <= 0.0 or p0 >= 1.0:
+        return 0.0, 1.0
+    p_hat = x / float(n)
+    if x == 0:
+        lr = -2.0 * (n * math.log(1.0 - p0))
+    elif x == n:
+        lr = -2.0 * (n * math.log(p0))
+    else:
+        lr = -2.0 * (
+            x * math.log(p0 / p_hat) + (n - x) * math.log((1.0 - p0) / (1.0 - p_hat))
+        )
+    lr = max(0.0, lr) if math.isfinite(lr) else 0.0
+    p_val = math.erfc(math.sqrt(lr / 2.0))
+    return lr, max(0.0, min(1.0, p_val))
+
+
+def simulate_aci_conformal_pure(
+    dates: list[str],
+    returns: list[float],
+    asset_label: str = "SPY",
+    alpha: float = 0.05,
+    gamma: float = 0.005,
+    window: int = 250,
+    lam: float = 0.94,
+) -> dict[str, Any]:
+    """Adaptive Conformal Inference (Gibbs & Candes 2021) vs Gaussian EWMA bands (pure stdlib)."""
+    import bisect
+
+    alpha = _fq_clamp(alpha, 0.01, 0.20, 0.05)
+    gamma = _fq_clamp(gamma, 0.002, 0.05, 0.005)
+    window = int(_fq_clamp(window, 100, 500, 250))
+    lam = _fq_clamp(lam, 0.85, 0.99, 0.94)
+
+    pairs = [
+        (str(dates[i]), float(returns[i]))
+        for i in range(min(len(dates), len(returns)))
+        if returns[i] is not None and math.isfinite(float(returns[i]))
+    ]
+    n = len(pairs)
+    if n < window + 30:
+        window = max(60, min(window, n - 30))
+    if n < 80:
+        raise ValueError(f"Insufficient return observations for ACI ({n})")
+
+    ds = [p[0] for p in pairs]
+    rs = [p[1] for p in pairs]
+
+    init_k = min(60, n)
+    init_var = max(_fq_var(rs[:init_k], ddof=1), 1e-10)
+    sigmas: list[float] = [math.sqrt(init_var)]
+    scores: list[float] = [abs(rs[0]) / max(sigmas[0], 1e-6)]
+    var_t = init_var
+    for t in range(1, n):
+        var_t = lam * var_t + (1.0 - lam) * (rs[t - 1] ** 2)
+        sig = max(math.sqrt(max(var_t, 1e-12)), 1e-6)
+        sigmas.append(sig)
+        scores.append(abs(rs[t]) / sig)
+
+    z_gauss = _fq_norm_ppf(1.0 - alpha / 2.0)
+    alpha_t = alpha
+
+    win_deque = list(scores[:window])
+    win_sorted = sorted(win_deque)
+
+    oos_dates: list[str] = []
+    aci_bands_pct: list[float] = []
+    gauss_bands_pct: list[float] = []
+    abs_rets_pct: list[float] = []
+    alpha_series: list[float] = []
+
+    aci_hits = 0
+    gauss_hits = 0
+    covid_n = covid_aci = covid_g = 0
+    bear22_n = bear22_aci = bear22_g = 0
+    sum_aci_w = 0.0
+    sum_g_w = 0.0
+
+    for t in range(window, n):
+        q_level = max(0.0, min(1.0, 1.0 - alpha_t))
+        q_hat = _fq_quantile_sorted(win_sorted, q_level)
+        sig = sigmas[t]
+        aci_hw = q_hat * sig
+        g_hw = z_gauss * sig
+        abs_r = abs(rs[t])
+
+        aci_err = 1.0 if abs_r > aci_hw else 0.0
+        g_err = 1.0 if abs_r > g_hw else 0.0
+        if aci_err == 0.0:
+            aci_hits += 1
+        if g_err == 0.0:
+            gauss_hits += 1
+
+        d_str = ds[t]
+        if "2020-02-15" <= d_str <= "2020-05-15":
+            covid_n += 1
+            covid_aci += int(aci_err == 0.0)
+            covid_g += int(g_err == 0.0)
+        elif "2022-01-01" <= d_str <= "2022-12-31":
+            bear22_n += 1
+            bear22_aci += int(aci_err == 0.0)
+            bear22_g += int(g_err == 0.0)
+
+        sum_aci_w += aci_hw
+        sum_g_w += g_hw
+
+        oos_dates.append(d_str)
+        aci_bands_pct.append(round(aci_hw * 100.0, 3))
+        gauss_bands_pct.append(round(g_hw * 100.0, 3))
+        abs_rets_pct.append(round(abs_r * 100.0, 3))
+        alpha_series.append(round(alpha_t, 5))
+
+        alpha_t = alpha_t + gamma * (alpha - aci_err)
+
+        # Update rolling sorted window in O(log W + W shift)
+        old_s = win_deque.pop(0)
+        old_pos = bisect.bisect_left(win_sorted, old_s)
+        win_sorted.pop(old_pos)
+        new_s = scores[t]
+        win_deque.append(new_s)
+        bisect.insort(win_sorted, new_s)
+
+    oos_n = n - window
+    aci_miss = oos_n - aci_hits
+    gauss_miss = oos_n - gauss_hits
+    aci_lr, aci_p = _fq_kupiec_pof(oos_n, aci_miss, alpha)
+    g_lr, g_p = _fq_kupiec_pof(oos_n, gauss_miss, alpha)
+
+    next_var = lam * var_t + (1.0 - lam) * (rs[-1] ** 2)
+    next_sig = max(math.sqrt(max(next_var, 1e-12)), 1e-6)
+    next_q_level = max(0.0, min(1.0, 1.0 - alpha_t))
+    next_q = _fq_quantile_sorted(win_sorted, next_q_level)
+    next_aci_band_pct = next_q * next_sig * 100.0
+    next_gauss_band_pct = z_gauss * next_sig * 100.0
+
+    idxs = _fq_downsample_indices(oos_n, max_pts=200)
+    return {
+        "calc_type": "aci",
+        "asset": str(asset_label).upper(),
+        "nominal_coverage_pct": round((1.0 - alpha) * 100.0, 2),
+        "alpha": round(alpha, 4),
+        "gamma": round(gamma, 4),
+        "window": window,
+        "lam": round(lam, 3),
+        "oos_days": oos_n,
+        "start_date": oos_dates[0],
+        "end_date": oos_dates[-1],
+        "aci_coverage_pct": round(aci_hits / oos_n * 100.0, 2),
+        "gauss_coverage_pct": round(gauss_hits / oos_n * 100.0, 2),
+        "aci_kupiec_lr": round(aci_lr, 3),
+        "aci_kupiec_p": round(aci_p, 4),
+        "aci_pass": bool(aci_p >= 0.05),
+        "gauss_kupiec_lr": round(g_lr, 3),
+        "gauss_kupiec_p": round(g_p, 4),
+        "gauss_pass": bool(g_p >= 0.05),
+        "avg_aci_band_pct": round(sum_aci_w / oos_n * 100.0, 3),
+        "avg_gauss_band_pct": round(sum_g_w / oos_n * 100.0, 3),
+        "covid_2020_aci_pct": round(covid_aci / covid_n * 100.0, 1) if covid_n > 0 else None,
+        "covid_2020_gauss_pct": round(covid_g / covid_n * 100.0, 1) if covid_n > 0 else None,
+        "bear_2022_aci_pct": round(bear22_aci / bear22_n * 100.0, 1) if bear22_n > 0 else None,
+        "bear_2022_gauss_pct": round(bear22_g / bear22_n * 100.0, 1) if bear22_n > 0 else None,
+        "next_day_alpha_t": round(alpha_t, 5),
+        "next_day_sigma_pct": round(next_sig * 100.0, 3),
+        "next_day_q": round(next_q, 3),
+        "next_day_band_pct": round(next_aci_band_pct, 3),
+        "next_day_gauss_band_pct": round(next_gauss_band_pct, 3),
+        "next_day_width_ratio": round(next_aci_band_pct / max(next_gauss_band_pct, 1e-6), 3),
+        "series": {
+            "dates": [oos_dates[i] for i in idxs],
+            "aci_band_pct": [aci_bands_pct[i] for i in idxs],
+            "gauss_band_pct": [gauss_bands_pct[i] for i in idxs],
+            "abs_ret_pct": [abs_rets_pct[i] for i in idxs],
+            "alpha_t": [alpha_series[i] for i in idxs],
+        },
+    }
+
+
+def compute_psy_bsadf_pure(
+    dates: list[str],
+    prices: list[float],
+    asset_label: str = "SPY",
+    min_w: int = 26,
+    max_w: int = 104,
+    step: int = 4,
+    cv: float = 0.584,
+) -> dict[str, Any]:
+    """PSY (2015/2020) recursive right-tailed BSADF/GSADF using O(1) prefix-sum OLS."""
+    min_w = int(_fq_clamp(min_w, 16, 60, 26))
+    max_w = int(_fq_clamp(max_w, max(min_w + 8, 32), 140, 104))
+    step = int(_fq_clamp(step, 1, 12, 4))
+    cv = _fq_clamp(cv, 0.10, 3.00, 0.584)
+
+    pairs = [
+        (str(dates[i]), float(prices[i]))
+        for i in range(min(len(dates), len(prices)))
+        if prices[i] is not None and math.isfinite(float(prices[i])) and float(prices[i]) > 0.0
+    ]
+    n = len(pairs)
+    if n < min_w + 16:
+        raise ValueError(f"Insufficient positive price bars for BSADF ({n})")
+
+    ds = [p[0] for p in pairs]
+    ps = [p[1] for p in pairs]
+    ys = [math.log(p) for p in ps]
+
+    # Build prefix sums aligned to index t >= 2 (each k in 0..m_tot-1 represents t=k+2)
+    m_tot = n - 2
+    p_y = [0.0] * (m_tot + 1)
+    p_d1 = [0.0] * (m_tot + 1)
+    p_dy = [0.0] * (m_tot + 1)
+    p_yy = [0.0] * (m_tot + 1)
+    p_d1d1 = [0.0] * (m_tot + 1)
+    p_yd1 = [0.0] * (m_tot + 1)
+    p_ydy = [0.0] * (m_tot + 1)
+    p_d1dy = [0.0] * (m_tot + 1)
+    p_dydy = [0.0] * (m_tot + 1)
+    for k in range(m_tot):
+        t = k + 2
+        yl = ys[t - 1]
+        d1 = ys[t - 1] - ys[t - 2]
+        dy = ys[t] - ys[t - 1]
+        p_y[k + 1] = p_y[k] + yl
+        p_d1[k + 1] = p_d1[k] + d1
+        p_dy[k + 1] = p_dy[k] + dy
+        p_yy[k + 1] = p_yy[k] + yl * yl
+        p_d1d1[k + 1] = p_d1d1[k] + d1 * d1
+        p_yd1[k + 1] = p_yd1[k] + yl * d1
+        p_ydy[k + 1] = p_ydy[k] + yl * dy
+        p_d1dy[k + 1] = p_d1dy[k] + d1 * dy
+        p_dydy[k + 1] = p_dydy[k] + dy * dy
+
+    # Precompute 26-bar SMA
+    p_px = [0.0] * (n + 1)
+    for i in range(n):
+        p_px[i + 1] = p_px[i] + ps[i]
+
+    start_t = min(n - 1, min_w + 2)
+    eval_idxs = list(range(start_t, n, step))
+    if not eval_idxs or eval_idxs[-1] != n - 1:
+        eval_idxs.append(n - 1)
+
+    out_dates: list[str] = []
+    out_prices: list[float] = []
+    out_bsadf: list[float] = []
+    out_ma26: list[float] = []
+    out_regimes: list[str] = []
+
+    gsadf = -999.0
+    peak_date = ds[start_t]
+    peak_bsadf = -999.0
+    recent_bubble_bars: list[int] = []
+    episodes = 0
+    prev_explosive = False
+
+    for t in eval_idxs:
+        hi_k = t - 1  # exclusive index into prefix arrays (covers t=2..t)
+        hi_w = min(max_w, t - 2)
+        ws = list(range(min_w, hi_w + 1, step))
+        if hi_w >= min_w and (not ws or ws[-1] != hi_w):
+            ws.append(hi_w)
+        best_t = -999.0
+        for w in ws:
+            lo_k = max(0, hi_k - w)
+            m = hi_k - lo_k
+            if m < 10:
+                continue
+            ts_val = _fq_adf_from_normal_eq(
+                m,
+                p_y[hi_k] - p_y[lo_k],
+                p_d1[hi_k] - p_d1[lo_k],
+                p_dy[hi_k] - p_dy[lo_k],
+                p_yy[hi_k] - p_yy[lo_k],
+                p_d1d1[hi_k] - p_d1d1[lo_k],
+                p_yd1[hi_k] - p_yd1[lo_k],
+                p_ydy[hi_k] - p_ydy[lo_k],
+                p_d1dy[hi_k] - p_d1dy[lo_k],
+                p_dydy[hi_k] - p_dydy[lo_k],
+            )
+            if ts_val is not None and ts_val > best_t:
+                best_t = ts_val
+        if best_t <= -900.0:
+            best_t = 0.0
+
+        w26_lo = max(0, t - 25)
+        ma26 = (p_px[t + 1] - p_px[w26_lo]) / float(t + 1 - w26_lo)
+        mom4 = (ps[t] / ps[max(0, t - 4)] - 1.0) if ps[max(0, t - 4)] > 0 else 0.0
+
+        is_exp = best_t > cv
+        if is_exp and not prev_explosive:
+            episodes += 1
+        prev_explosive = is_exp
+
+        if is_exp and ps[t] >= ma26:
+            reg = "EXPLOSIVE_BUBBLE"
+            recent_bubble_bars.append(t)
+        elif is_exp and ps[t] < ma26:
+            reg = "EXPLOSIVE_CRASH"
+        else:
+            had_recent = any(0 < (t - tb) <= 12 for tb in recent_bubble_bars[-5:])
+            reg = "BUBBLE_EXHAUSTION" if (had_recent and mom4 < 0.0) else "NORMAL"
+
+        if best_t > gsadf:
+            gsadf = best_t
+        if best_t > peak_bsadf:
+            peak_bsadf = best_t
+            peak_date = ds[t]
+
+        out_dates.append(ds[t])
+        out_prices.append(round(ps[t], 4 if ps[t] < 20 else 2))
+        out_bsadf.append(round(best_t, 3))
+        out_ma26.append(round(ma26, 4 if ma26 < 20 else 2))
+        out_regimes.append(reg)
+
+    keep = _fq_downsample_indices(len(out_dates), max_pts=220)
+    return {
+        "calc_type": "bsadf",
+        "asset": str(asset_label).upper(),
+        "min_w": min_w,
+        "max_w": max_w,
+        "step": step,
+        "cv": round(cv, 3),
+        "cv_90": 0.238,
+        "cv_95": 0.584,
+        "cv_99": 1.207,
+        "n_bars": n,
+        "gsadf": round(gsadf if gsadf > -900.0 else 0.0, 3),
+        "latest_bsadf": out_bsadf[-1],
+        "latest_date": out_dates[-1],
+        "latest_price": out_prices[-1],
+        "regime": out_regimes[-1],
+        "peak_date": peak_date,
+        "bubble_episodes_count": episodes,
+        "exceeds_95": bool(out_bsadf[-1] > 0.584),
+        "exceeds_99": bool(out_bsadf[-1] > 1.207),
+        "series": {
+            "dates": [out_dates[i] for i in keep],
+            "prices": [out_prices[i] for i in keep],
+            "bsadf": [out_bsadf[i] for i in keep],
+            "ma26": [out_ma26[i] for i in keep],
+            "regimes": [out_regimes[i] for i in keep],
+        },
+    }
+
+
+def compute_turbulence_cs_pure(
+    dates: list[str],
+    returns_matrix: Any,
+    asset_names: Optional[list[str]] = None,
+    cov_window: int = 252,
+    ridge: float = 0.01,
+) -> dict[str, Any]:
+    """Kritzman-Li (2010) Mahalanobis Turbulence & Kinlaw-Turkington (2013) Correlation Surprise.
+
+    Accepts `returns_matrix` either as dict `{asset: [rets]}` or 2D list `rows[t][j]`.
+    Pure Python Gauss-Jordan matrix inversion (zero numpy/scipy).
+    """
+    cov_window = int(_fq_clamp(cov_window, 60, 504, 252))
+    ridge = _fq_clamp(ridge, 0.0, 0.25, 0.01)
+
+    if isinstance(returns_matrix, dict):
+        names = list(asset_names) if asset_names else list(returns_matrix.keys())
+        t_len = min(len(dates), *(len(returns_matrix[k]) for k in names))
+        rows = [[_fq_clamp(returns_matrix[k][t], -0.99, 5.0, 0.0) for k in names] for t in range(t_len)]
+    else:
+        rows = [[_fq_clamp(v, -0.99, 5.0, 0.0) for v in r] for r in returns_matrix]
+        t_len = min(len(dates), len(rows))
+        rows = rows[:t_len]
+        dim = len(rows[0]) if rows else 0
+        names = list(asset_names) if asset_names else [f"A{i}" for i in range(dim)]
+
+    n_assets = len(names)
+    if t_len <= cov_window or n_assets < 2:
+        raise ValueError(f"Insufficient observations for Turbulence (T={t_len}, W={cov_window}, N={n_assets})")
+
+    ft_vals: list[float] = []
+    ms_vals: list[float] = []
+    cs_vals: list[float] = []
+    out_dates: list[str] = []
+
+    for t in range(cov_window, t_len):
+        win = rows[t - cov_window : t]
+        mu = [sum(win[k][j] for k in range(cov_window)) / cov_window for j in range(n_assets)]
+        cov = [[0.0] * n_assets for _ in range(n_assets)]
+        denom = float(cov_window - 1)
+        for k in range(cov_window):
+            rk = win[k]
+            dvec = [rk[j] - mu[j] for j in range(n_assets)]
+            for i in range(n_assets):
+                di = dvec[i]
+                ci = cov[i]
+                for j in range(i, n_assets):
+                    ci[j] += di * dvec[j]
+        for i in range(n_assets):
+            for j in range(i, n_assets):
+                val = cov[i][j] / denom
+                cov[i][j] = val
+                cov[j][i] = val
+        reg = [[0.0] * n_assets for _ in range(n_assets)]
+        diag_v = [0.0] * n_assets
+        for i in range(n_assets):
+            diag_v[i] = max(cov[i][i], 1e-10)
+            for j in range(n_assets):
+                if i == j:
+                    reg[i][j] = cov[i][j] + 1e-10
+                else:
+                    reg[i][j] = (1.0 - ridge) * cov[i][j]
+        inv_reg = _fq_mat_inv(reg)
+        diff = [rows[t][j] - mu[j] for j in range(n_assets)]
+        quad = 0.0
+        ms_sum = 0.0
+        for i in range(n_assets):
+            di = diff[i]
+            ms_sum += (di * di) / diag_v[i]
+            row_inv = inv_reg[i]
+            quad += di * sum(row_inv[j] * diff[j] for j in range(n_assets))
+        ft = max(0.0, quad / n_assets)
+        ms = max(1e-10, ms_sum / n_assets)
+        cs = ft / ms
+        ft_vals.append(ft)
+        ms_vals.append(ms)
+        cs_vals.append(cs)
+        out_dates.append(str(dates[t]))
+
+    ft5_vals: list[float] = []
+    cs5_vals: list[float] = []
+    for i in range(len(ft_vals)):
+        lo = max(0, i - 4)
+        k = float(i - lo + 1)
+        ft5_vals.append(sum(ft_vals[lo : i + 1]) / k)
+        cs5_vals.append(sum(cs_vals[lo : i + 1]) / k)
+
+    latest_ft5 = ft5_vals[-1]
+    latest_cs5 = cs5_vals[-1]
+    ft5_pct = sum(1 for v in ft5_vals if v <= latest_ft5) / float(len(ft5_vals)) * 100.0
+    if ft5_pct > 80.0 and latest_cs5 <= 1.0:
+        regime = "TURB_SYNC_PANIC"
+    elif ft5_pct > 80.0 and latest_cs5 > 1.0:
+        regime = "TURB_IDIO_SHOCK"
+    elif latest_cs5 > 1.2:
+        regime = "QUIET_DECOUPLED"
+    else:
+        regime = "QUIET_NORMAL"
+
+    idxs = _fq_downsample_indices(len(out_dates), max_pts=200)
+    return {
+        "assets": names,
+        "cov_window": cov_window,
+        "ridge": ridge,
+        "n_obs": len(out_dates),
+        "latest_date": out_dates[-1],
+        "latest_ft": round(ft_vals[-1], 4),
+        "latest_ms": round(ms_vals[-1], 4),
+        "latest_cs": round(cs_vals[-1], 4),
+        "latest_ft5": round(latest_ft5, 4),
+        "latest_cs5": round(latest_cs5, 4),
+        "ft5_pct": round(ft5_pct, 1),
+        "regime": regime,
+        "series": {
+            "dates": [out_dates[i] for i in idxs],
+            "ft": [round(ft_vals[i], 4) for i in idxs],
+            "ft5": [round(ft5_vals[i], 4) for i in idxs],
+            "cs5": [round(cs5_vals[i], 4) for i in idxs],
+        },
+    }
+
+
+def _fq_ac_phi(kappa: float, horizon: float, t_j: float) -> tuple[float, bool]:
+    """Overflow-safe Almgren-Chriss remaining inventory fraction phi(kappa, T, t_j)."""
+    u = kappa * horizon
+    if u < 1e-4:
+        return max(0.0, min(1.0, 1.0 - t_j / max(horizon, 1e-9))), False
+    if u >= 30.0:
+        # Overflow-safe form: exp(-k*t) * (1 - exp(-2*k*(T-t))) / (1 - exp(-2*k*T))
+        term_t = math.exp(-kappa * t_j) if kappa * t_j < 700.0 else 0.0
+        rem = 2.0 * kappa * (horizon - t_j)
+        num = 1.0 - (math.exp(-rem) if rem < 700.0 else 0.0)
+        den = 1.0 - (math.exp(-2.0 * u) if 2.0 * u < 700.0 else 0.0)
+        phi = term_t * (num / max(den, 1e-18))
+        return max(0.0, min(1.0, phi)), True
+    return max(0.0, min(1.0, math.sinh(kappa * (horizon - t_j)) / math.sinh(u))), False
+
+
+def _fq_ac_point(
+    order_usd: float,
+    adv_usd: float,
+    horizon_days: float,
+    n_slices: int,
+    kappa_t: float,
+    spread_bps: float,
+    daily_vol_pct: float,
+    eta_coef: float,
+    gamma_coef: float,
+) -> dict[str, Any]:
+    sigma = daily_vol_pct / 100.0
+    s = spread_bps / 10000.0
+    gamma_p = gamma_coef * sigma / adv_usd
+    eta_t = eta_coef * sigma / adv_usd
+    tau = horizon_days / float(n_slices)
+    kappa = kappa_t / max(horizon_days, 1e-9)
+
+    xs: list[float] = []
+    overflow_safe = False
+    for j in range(n_slices + 1):
+        phi, used_safe = _fq_ac_phi(kappa, horizon_days, j * tau)
+        if used_safe:
+            overflow_safe = True
+        xs.append(order_usd * phi)
+    xs[0] = order_usd
+    xs[-1] = 0.0
+
+    trades = [max(0.0, xs[k - 1] - xs[k]) for k in range(1, n_slices + 1)]
+    half_spread = 0.5 * s
+    perm_imp = 0.5 * gamma_p * order_usd
+    temp_imp = (eta_t / max(tau * order_usd, 1e-12)) * sum(nk * nk for nk in trades)
+    total_is = half_spread + perm_imp + temp_imp
+    risk = (sigma / max(order_usd, 1e-12)) * math.sqrt(tau * sum(xj * xj for xj in xs[1:]))
+    return {
+        "half_spread_bps": half_spread * 10000.0,
+        "perm_impact_bps": perm_imp * 10000.0,
+        "temp_impact_bps": temp_imp * 10000.0,
+        "total_is_bps": total_is * 10000.0,
+        "total_is_usd": total_is * order_usd,
+        "timing_risk_bps": risk * 10000.0,
+        "timing_risk_usd": risk * order_usd,
+        "xs": xs,
+        "trades": trades,
+        "tau": tau,
+        "overflow_safe_branch": overflow_safe,
+    }
+
+
+def simulate_almgren_chriss_pure(
+    instrument: str = "US500",
+    order_usd: float = 1_000_000.0,
+    adv_usd: float = 500_000_000.0,
+    horizon_days: float = 1.0,
+    n_slices: int = 10,
+    kappa_t: float = 2.5,
+    spread_bps: float = 2.0,
+    daily_vol_pct: float = 1.0,
+    eta_coef: float = 0.142,
+    gamma_coef: float = 0.314,
+) -> dict[str, Any]:
+    """Almgren-Chriss (2000/2001) optimal execution trajectory with overflow-safe kappa*T >= 30 guard."""
+    order_usd = _fq_clamp(order_usd, 1_000.0, 1e10, 1_000_000.0)
+    adv_usd = _fq_clamp(adv_usd, 1e5, 1e12, 500_000_000.0)
+    horizon_days = _fq_clamp(horizon_days, 0.05, 30.0, 1.0)
+    n_slices = int(_fq_clamp(n_slices, 2, 50, 10))
+    kappa_t = _fq_clamp(kappa_t, 0.01, 100.0, 2.5)
+    spread_bps = _fq_clamp(spread_bps, 0.0, 200.0, 2.0)
+    daily_vol_pct = _fq_clamp(daily_vol_pct, 0.05, 20.0, 1.0)
+    eta_coef = _fq_clamp(eta_coef, 0.01, 2.0, 0.142)
+    gamma_coef = _fq_clamp(gamma_coef, 0.01, 2.0, 0.314)
+
+    cur = _fq_ac_point(order_usd, adv_usd, horizon_days, n_slices, kappa_t, spread_bps, daily_vol_pct, eta_coef, gamma_coef)
+    twap = _fq_ac_point(order_usd, adv_usd, horizon_days, n_slices, 1e-6, spread_bps, daily_vol_pct, eta_coef, gamma_coef)
+
+    grid = (0.05, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.5, 6.0, 10.0, 15.0, 30.0, 50.0)
+    frontier = []
+    for kt in grid:
+        pt = _fq_ac_point(order_usd, adv_usd, horizon_days, n_slices, kt, spread_bps, daily_vol_pct, eta_coef, gamma_coef)
+        frontier.append({
+            "kappa_t": kt,
+            "is_bps": round(pt["total_is_bps"], 3),
+            "risk_bps": round(pt["timing_risk_bps"], 3),
+            "is_usd": round(pt["total_is_usd"], 2),
+            "risk_usd": round(pt["timing_risk_usd"], 2),
+        })
+
+    schedule = []
+    cum_exec = 0.0
+    tau = cur["tau"]
+    for k in range(n_slices):
+        tr = cur["trades"][k]
+        cum_exec += tr
+        schedule.append({
+            "slice": k + 1,
+            "t_days": round((k + 1) * tau, 3),
+            "trade_usd": round(tr, 2),
+            "trade_pct": round(tr / order_usd * 100.0, 2),
+            "remaining_pct": round(cur["xs"][k + 1] / order_usd * 100.0, 2),
+            "cum_exec_pct": round(cum_exec / order_usd * 100.0, 2),
+        })
+
+    return {
+        "calc_type": "almgren_chriss",
+        "instrument": str(instrument).upper(),
+        "order_usd": round(order_usd, 2),
+        "adv_usd": round(adv_usd, 2),
+        "participation_pct": round(order_usd / adv_usd * 100.0, 3),
+        "horizon_days": round(horizon_days, 3),
+        "n_slices": n_slices,
+        "kappa_t": round(kappa_t, 3),
+        "spread_bps": round(spread_bps, 3),
+        "daily_vol_pct": round(daily_vol_pct, 3),
+        "overflow_safe_branch": cur["overflow_safe_branch"],
+        "half_spread_bps": round(cur["half_spread_bps"], 3),
+        "perm_impact_bps": round(cur["perm_impact_bps"], 3),
+        "temp_impact_bps": round(cur["temp_impact_bps"], 3),
+        "total_is_bps": round(cur["total_is_bps"], 3),
+        "total_is_usd": round(cur["total_is_usd"], 2),
+        "timing_risk_bps": round(cur["timing_risk_bps"], 3),
+        "timing_risk_usd": round(cur["timing_risk_usd"], 2),
+        "twap_is_bps": round(twap["total_is_bps"], 3),
+        "twap_risk_bps": round(twap["timing_risk_bps"], 3),
+        "vs_twap_is_diff_bps": round(cur["total_is_bps"] - twap["total_is_bps"], 3),
+        "vs_twap_risk_diff_bps": round(cur["timing_risk_bps"] - twap["timing_risk_bps"], 3),
+        "schedule": schedule,
+        "frontier": frontier,
+    }
+
+
+def _fq_ffd_weights(d: float, thresh: float = 1e-4, max_k: int = 400) -> list[float]:
+    w = [1.0]
+    k = 1
+    while k < max_k:
+        wk = -w[-1] * (d - k + 1.0) / float(k)
+        if abs(wk) < thresh:
+            break
+        w.append(wk)
+        k += 1
+    return w
+
+
+def _fq_apply_ffd(log_prices: list[float], d: float, thresh: float, max_k: int) -> tuple[list[float], list[float], int]:
+    w = _fq_ffd_weights(d, thresh=thresh, max_k=max_k)
+    width = len(w)
+    out: list[float] = []
+    n = len(log_prices)
+    for t in range(width - 1, n):
+        acc = 0.0
+        for k in range(width):
+            acc += w[k] * log_prices[t - k]
+        out.append(acc)
+    return out, w, width
+
+
+def compute_ffd_dstar_pure(
+    dates: list[str],
+    prices: list[float],
+    asset_label: str = "SPY",
+    d: Optional[float] = None,
+    thresh: float = 1e-4,
+    scan_step: float = 0.05,
+) -> dict[str, Any]:
+    """Fixed-width window Fractional Differentiation (Lopez de Prado 2018 / Hosking 1981)."""
+    thresh = _fq_clamp(thresh, 1e-5, 1e-2, 1e-4)
+    scan_step = _fq_clamp(scan_step, 0.02, 0.20, 0.05)
+
+    pairs = [
+        (str(dates[i]), float(prices[i]))
+        for i in range(min(len(dates), len(prices)))
+        if prices[i] is not None and math.isfinite(float(prices[i])) and float(prices[i]) > 0.0
+    ]
+    n = len(pairs)
+    if n < 120:
+        raise ValueError(f"Insufficient price observations for FFD ({n})")
+
+    ds = [p[0] for p in pairs]
+    lps = [math.log(p[1]) for p in pairs]
+    max_k = min(n // 2, 220)
+    d1_rets = [lps[i] - lps[i - 1] for i in range(1, n)]
+    d1_corr = _fq_corr(lps[1:], d1_rets)
+
+    # Scan d grid to find minimum d* achieving ADF t-stat < -2.86
+    cv_5pct = -2.86
+    scan_curve: list[dict[str, float]] = []
+    d_star: Optional[float] = None
+    grid_vals: list[float] = []
+    cur = 0.0
+    while cur <= 1.0001:
+        grid_vals.append(round(min(1.0, cur), 3))
+        cur += scan_step
+    if grid_vals[-1] < 1.0:
+        grid_vals.append(1.0)
+
+    for gd in grid_vals:
+        vals, _, width = _fq_apply_ffd(lps, gd, thresh, max_k)
+        if len(vals) < 40:
+            continue
+        adf_t = _fq_adf_tstat(vals)
+        corr = _fq_corr(lps[width - 1 :], vals)
+        adf_clean = adf_t if adf_t is not None else 0.0
+        scan_curve.append({
+            "d": gd,
+            "adf_t": round(adf_clean, 3),
+            "corr": round(corr, 4),
+            "width": width,
+        })
+        if d_star is None and adf_t is not None and adf_t < cv_5pct:
+            d_star = gd
+
+    if d_star is None:
+        d_star = 1.0
+
+    selected_d = d_star if d is None else _fq_clamp(d, 0.0, 1.0, d_star)
+    sel_vals, sel_w, sel_width = _fq_apply_ffd(lps, selected_d, thresh, max_k)
+    sel_adf = _fq_adf_tstat(sel_vals)
+    sel_adf_clean = sel_adf if sel_adf is not None else 0.0
+    sel_corr = _fq_corr(lps[sel_width - 1 :], sel_vals)
+
+    m_sel = _fq_mean(sel_vals)
+    sd_sel = max(math.sqrt(_fq_var(sel_vals, ddof=1)), 1e-12)
+    sel_dates = ds[sel_width - 1 :]
+    sel_lps = lps[sel_width - 1 :]
+    idxs = _fq_downsample_indices(len(sel_vals), max_pts=180)
+
+    return {
+        "calc_type": "ffd",
+        "asset": str(asset_label).upper(),
+        "selected_d": round(selected_d, 3),
+        "d_star": round(d_star, 3),
+        "thresh": thresh,
+        "adf_cv_5pct": cv_5pct,
+        "adf_t": round(sel_adf_clean, 3),
+        "is_stationary": bool(sel_adf is not None and sel_adf < cv_5pct),
+        "memory_corr": round(sel_corr, 4),
+        "memory_corr_pct": round(sel_corr * 100.0, 2),
+        "d1_corr": round(d1_corr, 4),
+        "d1_corr_pct": round(d1_corr * 100.0, 2),
+        "weight_count": len(sel_w),
+        "weights_curve": [{"lag": i, "w": round(sel_w[i], 5)} for i in range(min(40, len(sel_w)))],
+        "scan_curve": scan_curve,
+        "series": {
+            "dates": [sel_dates[i] for i in idxs],
+            "log_price": [round(sel_lps[i], 4) for i in idxs],
+            "ffd_val": [round(sel_vals[i], 5) for i in idxs],
+            "zscore": [round((sel_vals[i] - m_sel) / sd_sel, 3) for i in idxs],
+        },
+    }
+
+
+def _fq_http_get(url: str, timeout: float = 5.0, headers: Optional[dict[str, str]] = None) -> str:
+    hdrs = {"User-Agent": "AlphaVaultQuantLab/3.0"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _fq_http_post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> Any:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "User-Agent": "AlphaVaultQuantLab/3.0",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _fq_parse_cboe_csv(text: str) -> Optional[dict[str, Any]]:
+    import csv
+    import io
+
+    rows = list(csv.reader(io.StringIO(text.strip())))
+    if len(rows) < 2:
+        return None
+    valid: list[tuple[str, float]] = []
+    for r in rows[1:]:
+        if len(r) < 2:
+            continue
+        dt_raw = r[0].strip()
+        val = None
+        for cell in reversed(r[1:]):
+            cand = _fq_safe_float(cell)
+            if cand is not None:
+                val = cand
+                break
+        if dt_raw and val is not None:
+            valid.append((dt_raw, val))
+    if not valid:
+        return None
+    last_dt, last_v = valid[-1]
+    prev_v = valid[-2][1] if len(valid) >= 2 else last_v
+    v20 = valid[-21][1] if len(valid) >= 21 else valid[0][1]
+    # Normalize MM/DD/YYYY -> YYYY-MM-DD when applicable
+    if "/" in last_dt and len(last_dt.split("/")) == 3:
+        mm, dd, yyyy = last_dt.split("/")
+        if len(yyyy) == 4:
+            last_dt = f"{yyyy}-{int(mm):02d}-{int(dd):02d}"
+    return {
+        "date": last_dt,
+        "value": round(last_v, 3),
+        "chg_1d": round(last_v - prev_v, 3),
+        "chg_20d": round(last_v - v20, 3),
+    }
+
+
+def _fq_parse_ust_csv_latest(text: str) -> Optional[dict[str, Any]]:
+    import csv
+    import io
+
+    rows = list(csv.DictReader(io.StringIO(text.strip().lstrip("\ufeff"))))
+    if not rows:
+        return None
+
+    def _iso(s: str) -> str:
+        s = (s or "").strip()
+        if "/" in s and len(s.split("/")) == 3:
+            mm, dd, yyyy = s.split("/")
+            if len(yyyy) == 4:
+                return f"{yyyy}-{int(mm):02d}-{int(dd):02d}"
+        return s
+
+    rows.sort(key=lambda r: _iso(r.get("Date") or ""))
+    last = rows[-1]
+    dt = _iso(last.get("Date") or "")
+    out: dict[str, Any] = {"date": dt, "tenors": {}}
+    for k, v in last.items():
+        if not k or k.strip().lower() == "date":
+            continue
+        fv = _fq_safe_float(v)
+        if fv is not None:
+            out["tenors"][k.strip()] = round(fv, 3)
+    return out if out["tenors"] else None
+
+
+def fetch_frontier_live_feeds_pure(timeout: float = 5.0) -> dict[str, Any]:
+    """Fetch top 5 verified zero-API-key macro/vol/plumbing/basis feeds in parallel (pure stdlib)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import timedelta
+    import csv
+    import io
+    import time
+
+    now_utc = datetime.now(timezone.utc)
+    ts_now = now_utc.isoformat(timespec="seconds")
+    latencies_ms: dict[str, int] = {}
+
+    def _fetch_cboe() -> dict[str, Any]:
+        t0 = time.monotonic()
+        def _one(sym: str) -> tuple[str, Optional[dict[str, Any]]]:
+            url = f"https://cdn.cboe.com/api/global/us_indices/daily_prices/{sym}_History.csv"
+            try:
+                txt = _fq_http_get(url, timeout=timeout)
+                return sym, _fq_parse_cboe_csv(txt)
+            except Exception:
+                return sym, None
+
+        indices: dict[str, dict[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=6) as sub:
+            for sym, parsed in sub.map(_one, _FQ_CBOE_SYMBOLS):
+                if parsed is not None:
+                    indices[sym] = parsed
+        latencies_ms["cboe_vol_suite"] = int((time.monotonic() - t0) * 1000)
+        if not indices:
+            return {"status": "OFFLINE", "source": "CBOE Cross-Asset Vol & Corr CSV", "updated_at": ts_now, "indices": {}}
+
+        def _v(k: str) -> Optional[float]:
+            row = indices.get(k)
+            return float(row["value"]) if row else None
+
+        vix, vix9d, vix3m, vix1y, vxn = _v("VIX"), _v("VIX9D"), _v("VIX3M"), _v("VIX1Y"), _v("VXN")
+        ratios = {
+            "vix_vix3m": round(vix / vix3m, 3) if (vix and vix3m and vix3m > 0) else None,
+            "vix9d_vix": round(vix9d / vix, 3) if (vix9d and vix and vix > 0) else None,
+            "vix3m_vix1y": round(vix3m / vix1y, 3) if (vix3m and vix1y and vix1y > 0) else None,
+            "vxn_vix_spread": round(vxn - vix, 2) if (vxn is not None and vix is not None) else None,
+        }
+        latest_dt = max(r["date"] for r in indices.values())
+        return {
+            "status": "LIVE",
+            "source": "CBOE Global Indices Daily CSV",
+            "updated_at": ts_now,
+            "as_of_date": latest_dt,
+            "count": len(indices),
+            "expected": len(_FQ_CBOE_SYMBOLS),
+            "indices": indices,
+            "ratios": ratios,
+            "curve_tenors": [
+                {"tenor": lbl, "symbol": sym, "value": _v(sym)}
+                for lbl, sym in (("1D", "VIX1D"), ("9D", "VIX9D"), ("30D", "VIX"), ("3M", "VIX3M"), ("6M", "VIX6M"), ("1Y", "VIX1Y"))
+                if _v(sym) is not None
+            ],
+        }
+
+    def _fetch_treasury() -> dict[str, Any]:
+        t0 = time.monotonic()
+        par_res = None
+        real_res = None
+        for yr in (now_utc.year, now_utc.year - 1):
+            if par_res is None:
+                try:
+                    u_par = f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yr}/all?type=daily_treasury_yield_curve&field_tdr_date_value={yr}&page&_format=csv"
+                    par_res = _fq_parse_ust_csv_latest(_fq_http_get(u_par, timeout=timeout))
+                except Exception:
+                    pass
+            if real_res is None:
+                try:
+                    u_real = f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yr}/all?type=daily_treasury_real_yield_curve&field_tdr_date_value={yr}&page&_format=csv"
+                    real_res = _fq_parse_ust_csv_latest(_fq_http_get(u_real, timeout=timeout))
+                except Exception:
+                    pass
+            if par_res and real_res:
+                break
+        latencies_ms["treasury_curves"] = int((time.monotonic() - t0) * 1000)
+        if not par_res and not real_res:
+            return {"status": "OFFLINE", "source": "US Treasury Par & TIPS Curves", "updated_at": ts_now}
+        pt = (par_res or {}).get("tenors") or {}
+        rt = (real_res or {}).get("tenors") or {}
+        p3m = pt.get("3 Mo")
+        p2y = pt.get("2 Yr")
+        p5y = pt.get("5 Yr")
+        p10y = pt.get("10 Yr")
+        p30y = pt.get("30 Yr")
+        r5y = rt.get("5 YR") or rt.get("5 Yr")
+        r10y = rt.get("10 YR") or rt.get("10 Yr")
+        r30y = rt.get("30 YR") or rt.get("30 Yr")
+        return {
+            "status": "LIVE",
+            "source": "US Treasury Daily Par & Real Yield Curves CSV",
+            "updated_at": ts_now,
+            "as_of_date": (par_res or real_res or {}).get("date"),
+            "par": {"3M": p3m, "2Y": p2y, "5Y": p5y, "10Y": p10y, "30Y": p30y},
+            "real_tips": {"5Y": r5y, "10Y": r10y, "30Y": r30y},
+            "breakeven": {
+                "5Y": round(p5y - r5y, 3) if (p5y is not None and r5y is not None) else None,
+                "10Y": round(p10y - r10y, 3) if (p10y is not None and r10y is not None) else None,
+                "30Y": round(p30y - r30y, 3) if (p30y is not None and r30y is not None) else None,
+            },
+            "spread_10y_2y": round(p10y - p2y, 3) if (p10y is not None and p2y is not None) else None,
+            "spread_10y_3m": round(p10y - p3m, 3) if (p10y is not None and p3m is not None) else None,
+        }
+
+    def _fetch_ofr() -> dict[str, Any]:
+        t0 = time.monotonic()
+        fsi_data: dict[str, Any] = {}
+        repo_data: dict[str, Any] = {}
+        try:
+            txt = _fq_http_get("https://www.financialresearch.gov/financial-stress-index/data/fsi.csv", timeout=timeout)
+            rows = list(csv.DictReader(io.StringIO(txt.strip())))
+            if rows:
+                last = rows[-1]
+                prev = rows[-6] if len(rows) >= 6 else rows[0]
+                fsi_cur = _fq_safe_float(last.get("OFR FSI"))
+                fsi_prev = _fq_safe_float(prev.get("OFR FSI"))
+                fsi_data = {
+                    "date": (last.get("Date") or "").strip(),
+                    "fsi": round(fsi_cur, 3) if fsi_cur is not None else None,
+                    "chg_5d": round(fsi_cur - fsi_prev, 3) if (fsi_cur is not None and fsi_prev is not None) else None,
+                    "credit": round(_fq_safe_float(last.get("Credit"), 0.0) or 0.0, 3),
+                    "equity_val": round(_fq_safe_float(last.get("Equity valuation"), 0.0) or 0.0, 3),
+                    "safe_assets": round(_fq_safe_float(last.get("Safe assets"), 0.0) or 0.0, 3),
+                    "funding": round(_fq_safe_float(last.get("Funding"), 0.0) or 0.0, 3),
+                    "volatility": round(_fq_safe_float(last.get("Volatility"), 0.0) or 0.0, 3),
+                    "us": round(_fq_safe_float(last.get("United States"), 0.0) or 0.0, 3),
+                    "em": round(_fq_safe_float(last.get("Emerging markets"), 0.0) or 0.0, 3),
+                }
+        except Exception:
+            pass
+        try:
+            start_dt = (now_utc - timedelta(days=18)).strftime("%Y-%m-%d")
+            u_repo = (
+                "https://data.financialresearch.gov/v1/series/multifull"
+                "?mnemonics=REPO-TRI_AR_OO-P,REPO-TRI_TV_OO-P,REPO-GCF_AR_OO-P,REPO-DVP_AR_OO-P"
+                f"&start_date={start_dt}"
+            )
+            js = json.loads(_fq_http_get(u_repo, timeout=timeout))
+            parsed_repo: dict[str, tuple[str, float]] = {}
+            for key, block in (js or {}).items():
+                ts = ((block or {}).get("timeseries") or {}).get("aggregation") or []
+                valid_pts = [(str(p[0]), _fq_safe_float(p[1])) for p in ts if isinstance(p, (list, tuple)) and len(p) >= 2 and _fq_safe_float(p[1]) is not None]
+                if valid_pts:
+                    valid_pts.sort(key=lambda x: x[0])
+                    parsed_repo[key] = (valid_pts[-1][0], float(valid_pts[-1][1]))  # type: ignore[arg-type]
+            tri_r = parsed_repo.get("REPO-TRI_AR_OO-P")
+            tri_v = parsed_repo.get("REPO-TRI_TV_OO-P")
+            gcf_r = parsed_repo.get("REPO-GCF_AR_OO-P")
+            dvp_r = parsed_repo.get("REPO-DVP_AR_OO-P")
+            if parsed_repo:
+                repo_data = {
+                    "date": (tri_r or dvp_r or gcf_r or tri_v)[0],  # type: ignore[index]
+                    "tri_party_rate": round(tri_r[1], 3) if tri_r else None,
+                    "tri_party_vol_t": round(tri_v[1] / 1e12, 3) if tri_v and tri_v[1] > 1e6 else (round(tri_v[1], 3) if tri_v else None),
+                    "gcf_rate": round(gcf_r[1], 3) if gcf_r else None,
+                    "dvp_rate": round(dvp_r[1], 3) if dvp_r else None,
+                    "dvp_tri_spread_bps": round((dvp_r[1] - tri_r[1]) * 100.0, 2) if (dvp_r and tri_r) else None,
+                }
+        except Exception:
+            pass
+        latencies_ms["ofr_stress_repo"] = int((time.monotonic() - t0) * 1000)
+        if not fsi_data and not repo_data:
+            return {"status": "OFFLINE", "source": "OFR FSI + Repo Monitor", "updated_at": ts_now}
+        return {
+            "status": "LIVE",
+            "source": "OFR Financial Stress Index + STFM Repo Monitor",
+            "updated_at": ts_now,
+            "as_of_date": fsi_data.get("date") or repo_data.get("date"),
+            "fsi": fsi_data,
+            "repo": repo_data,
+        }
+
+    def _fetch_crypto_fx() -> dict[str, Any]:
+        t0 = time.monotonic()
+
+        def _get_json(u: str) -> Any:
+            return json.loads(_fq_http_get(u, timeout=timeout))
+
+        def _cb() -> dict[str, Any]:
+            d = _get_json("https://api.exchange.coinbase.com/products/BTC-USD/ticker")
+            return {"spot": _fq_safe_float(d.get("price"))}
+
+        def _bybit() -> dict[str, Any]:
+            d = _get_json("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT")
+            row = (((d or {}).get("result") or {}).get("list") or [{}])[0]
+            return {
+                "mark": _fq_safe_float(row.get("markPrice")),
+                "index": _fq_safe_float(row.get("indexPrice")),
+                "funding_8h": _fq_safe_float(row.get("fundingRate")),
+                "oi_usd": _fq_safe_float(row.get("openInterestValue")),
+            }
+
+        def _okx() -> dict[str, Any]:
+            fr = _get_json("https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP")
+            oi = _get_json("https://www.okx.com/api/v5/public/open-interest?instId=BTC-USDT-SWAP")
+            fr_row = ((fr or {}).get("data") or [{}])[0]
+            oi_row = ((oi or {}).get("data") or [{}])[0]
+            return {
+                "funding_8h": _fq_safe_float(fr_row.get("fundingRate")),
+                "oi_ccy": _fq_safe_float(oi_row.get("oiCcy")),
+            }
+
+        def _hl() -> dict[str, Any]:
+            d = _fq_http_post_json("https://api.hyperliquid.xyz/info", {"type": "metaAndAssetCtxs"}, timeout=timeout)
+            if not isinstance(d, list) or len(d) < 2:
+                return {}
+            univ = (d[0] or {}).get("universe") or []
+            ctxs = d[1] or []
+            btc_idx = next((i for i, u in enumerate(univ) if str(u.get("name") or "").upper() == "BTC"), -1)
+            if btc_idx < 0 or btc_idx >= len(ctxs):
+                return {"perp_count": len(univ)}
+            c = ctxs[btc_idx] or {}
+            mark = _fq_safe_float(c.get("markPx"))
+            oi_coin = _fq_safe_float(c.get("openInterest"))
+            fund_1h = _fq_safe_float(c.get("funding"))
+            return {
+                "perp_count": len(univ),
+                "mark": mark,
+                "oracle": _fq_safe_float(c.get("oraclePx")),
+                "funding_1h": fund_1h,
+                "funding_8h": (fund_1h * 8.0) if fund_1h is not None else None,
+                "oi_btc": oi_coin,
+                "oi_usd": (oi_coin * mark) if (oi_coin is not None and mark is not None) else None,
+            }
+
+        def _upbit() -> dict[str, Any]:
+            d = _get_json("https://api.upbit.com/v1/ticker?markets=KRW-BTC")
+            row = d[0] if isinstance(d, list) and d else {}
+            return {"krw_btc": _fq_safe_float(row.get("trade_price"))}
+
+        def _fx() -> dict[str, Any]:
+            d = _get_json("https://open.er-api.com/v6/latest/USD")
+            rates = (d or {}).get("rates") or {}
+            return {
+                "usd_thb": _fq_safe_float(rates.get("THB")),
+                "usd_krw": _fq_safe_float(rates.get("KRW")),
+                "usd_jpy": _fq_safe_float(rates.get("JPY")),
+                "usd_eur": _fq_safe_float(rates.get("EUR")),
+            }
+
+        res_map: dict[str, dict[str, Any]] = {}
+        tasks = [("coinbase", _cb), ("bybit", _bybit), ("okx", _okx), ("hyperliquid", _hl), ("upbit", _upbit), ("fx", _fx)]
+        with ThreadPoolExecutor(max_workers=6) as sub:
+            futs = {name: sub.submit(fn) for name, fn in tasks}
+            for name, fut in futs.items():
+                try:
+                    res_map[name] = fut.result(timeout=timeout + 2.0)
+                except Exception:
+                    res_map[name] = {}
+
+        latencies_ms["crypto_basis_fx"] = int((time.monotonic() - t0) * 1000)
+        cb_spot = (res_map.get("coinbase") or {}).get("spot")
+        byb = res_map.get("bybit") or {}
+        okx = res_map.get("okx") or {}
+        hl = res_map.get("hyperliquid") or {}
+        upb = res_map.get("upbit") or {}
+        fx = res_map.get("fx") or {}
+
+        ok_cnt = sum(1 for v in res_map.values() if any(x is not None for x in v.values()))
+        if ok_cnt == 0:
+            return {"status": "OFFLINE", "source": "Multi-Venue Crypto Basis & FX", "updated_at": ts_now}
+
+        usd_krw = fx.get("usd_krw")
+        krw_btc = upb.get("krw_btc")
+        kimchi_pct = None
+        if cb_spot and usd_krw and krw_btc and cb_spot > 0 and usd_krw > 0:
+            kimchi_pct = round(((krw_btc / usd_krw) / cb_spot - 1.0) * 100.0, 2)
+
+        byb_basis_bps = None
+        if cb_spot and byb.get("mark") and cb_spot > 0:
+            byb_basis_bps = round((byb["mark"] / cb_spot - 1.0) * 10000.0, 2)
+
+        hl_f8 = hl.get("funding_8h")
+        cex_f8s = [x for x in (byb.get("funding_8h"), okx.get("funding_8h")) if x is not None]
+        cex_avg_f8 = sum(cex_f8s) / len(cex_f8s) if cex_f8s else None
+        hl_cex_diff_bps = round((hl_f8 - cex_avg_f8) * 10000.0, 3) if (hl_f8 is not None and cex_avg_f8 is not None) else None
+        okx_oi_usd = (okx["oi_ccy"] * cb_spot) if (okx.get("oi_ccy") and cb_spot) else None
+
+        return {
+            "status": "LIVE",
+            "source": "Coinbase + Bybit + OKX + Hyperliquid + Upbit + ER-API",
+            "updated_at": ts_now,
+            "venues_live": ok_cnt,
+            "coinbase_spot": round(cb_spot, 2) if cb_spot else None,
+            "bybit_mark": round(byb["mark"], 2) if byb.get("mark") else None,
+            "bybit_basis_bps": byb_basis_bps,
+            "bybit_funding_8h_bps": round(byb["funding_8h"] * 10000.0, 3) if byb.get("funding_8h") is not None else None,
+            "bybit_oi_b": round(byb["oi_usd"] / 1e9, 2) if byb.get("oi_usd") else None,
+            "okx_funding_8h_bps": round(okx["funding_8h"] * 10000.0, 3) if okx.get("funding_8h") is not None else None,
+            "okx_oi_b": round(okx_oi_usd / 1e9, 2) if okx_oi_usd else None,
+            "hl_perp_count": hl.get("perp_count"),
+            "hl_mark": round(hl["mark"], 2) if hl.get("mark") else None,
+            "hl_funding_8h_bps": round(hl_f8 * 10000.0, 3) if hl_f8 is not None else None,
+            "hl_oi_b": round(hl["oi_usd"] / 1e9, 2) if hl.get("oi_usd") else None,
+            "hl_cex_funding_diff_bps": hl_cex_diff_bps,
+            "upbit_krw_btc": round(krw_btc, 0) if krw_btc else None,
+            "kimchi_premium_pct": kimchi_pct,
+            "fx": {
+                "usd_thb": round(fx["usd_thb"], 3) if fx.get("usd_thb") else None,
+                "usd_krw": round(usd_krw, 2) if usd_krw else None,
+                "usd_jpy": round(fx["usd_jpy"], 2) if fx.get("usd_jpy") else None,
+                "eur_usd": round(1.0 / fx["usd_eur"], 4) if fx.get("usd_eur") else None,
+            },
+        }
+
+    def _fetch_nyfed_pd() -> dict[str, Any]:
+        t0 = time.monotonic()
+
+        def _parse_pd(url: str) -> Optional[dict[str, Any]]:
+            d = json.loads(_fq_http_get(url, timeout=timeout))
+            ts = ((d or {}).get("pd") or {}).get("timeseries") or []
+            pts = []
+            for row in ts:
+                dt = str(row.get("asofdate") or "").strip()
+                val = _fq_safe_float(row.get("value"))
+                if dt and val is not None:
+                    pts.append((dt, val))
+            if not pts:
+                return None
+            pts.sort(key=lambda x: x[0])
+            last_dt, last_v = pts[-1]
+            v4w = pts[-5][1] if len(pts) >= 5 else pts[0][1]
+            yr = [v for _, v in pts[-52:]]
+            pct52 = sum(1 for v in yr if v <= last_v) / float(len(yr)) * 100.0
+            return {
+                "date": last_dt,
+                "value_b": round(last_v / 1000.0, 2),  # NY Fed reports in $ millions
+                "chg_4w_b": round((last_v - v4w) / 1000.0, 2),
+                "pct_52w": round(pct52, 1),
+                "n_weeks": len(pts),
+            }
+
+        inv = None
+        fails = None
+        try:
+            inv = _parse_pd("https://markets.newyorkfed.org/api/pd/get/PDPOSGST-TOT.json")
+        except Exception:
+            pass
+        try:
+            fails = _parse_pd("https://markets.newyorkfed.org/api/pd/get/PDFTD-UST.json")
+        except Exception:
+            pass
+        latencies_ms["nyfed_dealers"] = int((time.monotonic() - t0) * 1000)
+        if not inv and not fails:
+            return {"status": "OFFLINE", "source": "NY Fed Primary Dealer FR 2004", "updated_at": ts_now}
+        return {
+            "status": "LIVE",
+            "source": "NY Fed Primary Dealer Statistics (FR 2004)",
+            "updated_at": ts_now,
+            "as_of_date": (inv or fails or {}).get("date"),
+            "ust_inventory": inv,
+            "ust_fails_to_deliver": fails,
+        }
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_cboe = pool.submit(_fetch_cboe)
+        f_ust = pool.submit(_fetch_treasury)
+        f_ofr = pool.submit(_fetch_ofr)
+        f_cr = pool.submit(_fetch_crypto_fx)
+        f_pd = pool.submit(_fetch_nyfed_pd)
+
+        def _safe(fut: Any, label: str) -> dict[str, Any]:
+            try:
+                return fut.result(timeout=timeout + 4.0)
+            except Exception as exc:
+                return {"status": "OFFLINE", "source": label, "error": str(exc)[:120], "updated_at": ts_now}
+
+        cboe = _safe(f_cboe, "CBOE Vol Suite")
+        ust = _safe(f_ust, "US Treasury Curves")
+        ofr = _safe(f_ofr, "OFR FSI + Repo")
+        cr = _safe(f_cr, "Crypto Basis & FX")
+        pd_rep = _safe(f_pd, "NY Fed Primary Dealers")
+
+    groups = {
+        "cboe_vol_suite": cboe,
+        "treasury_curves": ust,
+        "ofr_stress_repo": ofr,
+        "crypto_basis_fx": cr,
+        "nyfed_dealers": pd_rep,
+    }
+    live_count = sum(1 for v in groups.values() if v.get("status") == "LIVE")
+    return {
+        "updated_at": ts_now,
+        "live_count": live_count,
+        "total_groups": len(groups),
+        "latencies_ms": latencies_ms,
+        **groups,
+    }
+
+
+def merge_frontier_quant_live_pure(base_snap: dict[str, Any], live_feeds: dict[str, Any]) -> dict[str, Any]:
+    """Merge refreshed live macro/vol/basis feeds into cached System 16 snapshot with graceful fallback."""
+    merged = dict(base_snap or {})
+    old_feeds = dict(merged.get("live_macro_feeds") or {})
+    new_feeds = {
+        "updated_at": live_feeds.get("updated_at") or old_feeds.get("updated_at"),
+        "total_groups": 5,
+        "latencies_ms": live_feeds.get("latencies_ms") or old_feeds.get("latencies_ms") or {},
+    }
+    for k in ("cboe_vol_suite", "treasury_curves", "ofr_stress_repo", "crypto_basis_fx", "nyfed_dealers"):
+        lv = live_feeds.get(k) or {}
+        if lv.get("status") == "LIVE":
+            new_feeds[k] = lv
+        elif old_feeds.get(k):
+            cached = dict(old_feeds[k])
+            cached["from_cache"] = True
+            new_feeds[k] = cached
+        else:
+            new_feeds[k] = lv or {"status": "OFFLINE"}
+    new_feeds["live_count"] = sum(
+        1 for k in ("cboe_vol_suite", "treasury_curves", "ofr_stress_repo", "crypto_basis_fx", "nyfed_dealers")
+        if (new_feeds.get(k) or {}).get("status") == "LIVE"
+    )
+    merged["live_macro_feeds"] = new_feeds
+    merged["refreshed_live"] = True
+    merged["last_refresh_at"] = live_feeds.get("updated_at")
+
+    # Refresh overlay metrics in headline_kpis and consensus_preview
+    hk = dict(merged.get("headline_kpis") or {})
+    cboe_idx = ((new_feeds.get("cboe_vol_suite") or {}).get("indices")) or {}
+    ofr_fsi = ((new_feeds.get("ofr_stress_repo") or {}).get("fsi")) or {}
+    if cboe_idx.get("COR1M"):
+        hk["live_cor1m"] = cboe_idx["COR1M"].get("value")
+    if cboe_idx.get("SKEW"):
+        hk["live_skew"] = cboe_idx["SKEW"].get("value")
+    if cboe_idx.get("VVIX"):
+        hk["live_vvix"] = cboe_idx["VVIX"].get("value")
+    if ofr_fsi.get("fsi") is not None:
+        hk["live_ofr_fsi"] = ofr_fsi.get("fsi")
+    merged["headline_kpis"] = hk
+    return merged
+
+
+def run_frontier_calc_pure(snap: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """Unified pure-stdlib interactive calculator router for POST /api/cockpit/frontier-calc."""
+    calc_type = str((body or {}).get("calc_type") or "aci").strip().lower()
+    presets = (snap or {}).get("calc_presets") or {}
+    daily_dates = presets.get("daily_dates") or []
+    daily_closes = presets.get("daily_closes") or {}
+    weekly_dates = presets.get("weekly_dates") or []
+    weekly_closes = presets.get("weekly_closes") or {}
+    ac_presets = ((snap or {}).get("microstructure_ac") or {}).get("presets") or {}
+
+    if calc_type == "aci":
+        asset = str(body.get("asset") or "SPY").upper()
+        closes = daily_closes.get(asset)
+        if not closes:
+            raise ValueError(f"Asset '{asset}' not available for ACI calculator")
+        rets: list[float] = []
+        rdates: list[str] = []
+        for i in range(1, min(len(daily_dates), len(closes))):
+            p0, p1 = closes[i - 1], closes[i]
+            if p0 is not None and p1 is not None and p0 > 0 and p1 > 0:
+                rets.append(p1 / p0 - 1.0)
+                rdates.append(daily_dates[i])
+        cov_pct = _fq_clamp(body.get("coverage_pct"), 80.0, 99.0, 95.0)
+        alpha = float(body["alpha"]) if body.get("alpha") is not None else (1.0 - cov_pct / 100.0)
+        return simulate_aci_conformal_pure(
+            dates=rdates,
+            returns=rets,
+            asset_label=asset,
+            alpha=alpha,
+            gamma=_fq_clamp(body.get("gamma"), 0.002, 0.05, 0.005),
+            window=int(_fq_clamp(body.get("window"), 100, 500, 250)),
+            lam=_fq_clamp(body.get("lam"), 0.85, 0.99, 0.94),
+        )
+
+    if calc_type == "bsadf":
+        asset = str(body.get("asset") or "SPY").upper()
+        closes = weekly_closes.get(asset)
+        if not closes:
+            raise ValueError(f"Asset '{asset}' not available for BSADF calculator")
+        return compute_psy_bsadf_pure(
+            dates=weekly_dates,
+            prices=closes,
+            asset_label=asset,
+            min_w=int(_fq_clamp(body.get("min_w"), 16, 60, 26)),
+            max_w=int(_fq_clamp(body.get("max_w"), 32, 140, 104)),
+            step=int(_fq_clamp(body.get("step"), 1, 12, 4)),
+            cv=_fq_clamp(body.get("cv"), 0.10, 3.00, 0.584),
+        )
+
+    if calc_type == "almgren_chriss":
+        inst = str(body.get("instrument") or "US500").upper()
+        p = ac_presets.get(inst) or {}
+        return simulate_almgren_chriss_pure(
+            instrument=inst,
+            order_usd=float(body.get("order_usd") if body.get("order_usd") is not None else (p.get("default_order_usd") or 1_000_000.0)),
+            adv_usd=float(body.get("adv_usd") if body.get("adv_usd") is not None else (p.get("adv_usd") or 500_000_000.0)),
+            horizon_days=float(body.get("horizon_days") if body.get("horizon_days") is not None else 1.0),
+            n_slices=int(body.get("n_slices") if body.get("n_slices") is not None else 10),
+            kappa_t=float(body.get("kappa_t") if body.get("kappa_t") is not None else 2.5),
+            spread_bps=float(body.get("spread_bps") if body.get("spread_bps") is not None else (p.get("spread_bps") or 2.0)),
+            daily_vol_pct=float(body.get("daily_vol_pct") if body.get("daily_vol_pct") is not None else (p.get("daily_vol_pct") or 1.0)),
+        )
+
+    if calc_type == "ffd":
+        asset = str(body.get("asset") or "SPY").upper()
+        closes = daily_closes.get(asset)
+        if not closes:
+            raise ValueError(f"Asset '{asset}' not available for FFD calculator")
+        raw_d = body.get("d")
+        sel_d = None if (raw_d is None or raw_d == "") else _fq_clamp(raw_d, 0.0, 1.0, 0.30)
+        return compute_ffd_dstar_pure(
+            dates=daily_dates,
+            prices=closes,
+            asset_label=asset,
+            d=sel_d,
+            thresh=_fq_clamp(body.get("thresh"), 1e-5, 1e-2, 1e-4),
+            scan_step=_fq_clamp(body.get("scan_step"), 0.02, 0.20, 0.05),
+        )
+
+    raise ValueError(f"Unsupported calc_type '{calc_type}'. Expected one of: aci, bsadf, almgren_chriss, ffd")
+
+
+def compute_cross_system_consensus_pure(
+    event_risk: Optional[dict[str, Any]] = None,
+    cockpit_overview: Optional[dict[str, Any]] = None,
+    ai_desk: Optional[dict[str, Any]] = None,
+    medsoopa: Optional[dict[str, Any]] = None,
+    global_intel: Optional[dict[str, Any]] = None,
+    whale_flows: Optional[dict[str, Any]] = None,
+    frontier_quant: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Unified 6-pillar cross-system consensus (0=Max Risk-Off, 50=Neutral, 100=Max Risk-On).
+
+    Authoritative formula mirrored identically by frontend JS:
+      Weights: macro_vix=0.15, ai_desk=0.20, medsoopa=0.15, global_intel=0.15,
+               whale_flows=0.15, frontier_quant=0.20 (renormalized over available pillars).
+      systemic_risk_score = 100 - consensus_score.
+    """
+    pillars: list[dict[str, Any]] = []
+
+    def _sig(sc: float) -> str:
+        return "BULLISH" if sc >= 60.0 else ("BEARISH" if sc <= 40.0 else "NEUTRAL")
+
+    # Pillar 0: Macro / VIX Term (event_risk_guard / cockpit_overview)
+    vt = (event_risk or {}).get("vix_term") or {}
+    if vt:
+        reg_id = str(vt.get("regime_id") or "").upper()
+        vix_spot = _fq_safe_float(vt.get("vix_spot"))
+        if reg_id == "CONTANGO_CALM":
+            sc = 78.0
+        elif reg_id == "FLAT_CAUTION":
+            sc = 48.0
+        elif reg_id == "BACKWARDATION_STRESS":
+            sc = 22.0
+        elif reg_id == "CRISIS_PANIC":
+            sc = 10.0
+        elif vix_spot is not None:
+            sc = 78.0 if vix_spot <= 15 else (62.0 if vix_spot <= 22 else (38.0 if vix_spot <= 30 else 18.0))
+        else:
+            sc = 50.0
+        hb = _fq_safe_float(vt.get("tail_hedge_budget_pct"), 0.0) or 0.0
+        sc = _fq_clamp(sc - _fq_clamp(hb * 3.0, 0.0, 20.0, 0.0), 0.0, 100.0, 50.0)
+        pillars.append({
+            "id": "macro_vix",
+            "label": "Macro / VIX Term",
+            "system": "Sys 1–3",
+            "weight": CONSENSUS_WEIGHTS["macro_vix"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"{reg_id or 'UNKNOWN'} · VIX {vix_spot if vix_spot is not None else '—'} · Hedge {hb:.1f}%",
+            "as_of": (event_risk or {}).get("as_of_date") or (cockpit_overview or {}).get("as_of_date"),
+        })
+    else:
+        pillars.append({"id": "macro_vix", "label": "Macro / VIX Term", "system": "Sys 1–3", "weight": CONSENSUS_WEIGHTS["macro_vix"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    # Pillar 1: Sys 12 AI Trading Desk
+    assets = (ai_desk or {}).get("assets") or {}
+    if assets:
+        num = 0.0
+        den = 0.0
+        n_long = n_short = 0
+        for a in assets.values():
+            fv = ((a or {}).get("committee") or {}).get("final_verdict") or {}
+            act = str(fv.get("action") or "").upper()
+            w = _fq_clamp(fv.get("setup_score"), 0.0, 100.0, 50.0)
+            if act == "LONG":
+                num += w
+                n_long += 1
+            elif act == "SHORT":
+                num -= w
+                n_short += 1
+            den += w
+        wdir = num / max(den, 1.0)
+        sc = _fq_clamp(50.0 + 50.0 * wdir, 0.0, 100.0, 50.0)
+        pillars.append({
+            "id": "ai_desk",
+            "label": "AI Trading Desk",
+            "system": "Sys 12",
+            "weight": CONSENSUS_WEIGHTS["ai_desk"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"{n_long} LONG vs {n_short} SHORT (score-weighted)",
+            "as_of": (ai_desk or {}).get("generated_at") or (ai_desk or {}).get("as_of_date"),
+        })
+    else:
+        pillars.append({"id": "ai_desk", "label": "AI Trading Desk", "system": "Sys 12", "weight": CONSENSUS_WEIGHTS["ai_desk"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    # Pillar 2: Sys 13 MedSoopa Quant Lab
+    ms_hk = (medsoopa or {}).get("headline_kpis") or {}
+    if ms_hk:
+        sc = 75.0
+        cont = str(ms_hk.get("spy_contagion") or "").upper()
+        if cont == "CONTAGION_ALERT":
+            sc -= 35.0
+        elif "ELEV" in cont or "WARN" in cont:
+            sc -= 15.0
+        br = _fq_safe_float(ms_hk.get("spy_hawkes_br"), 0.35) or 0.35
+        ha = _fq_safe_float(ms_hk.get("spy_hill_alpha"), 3.2) or 3.2
+        sc -= _fq_clamp((br - 0.35) * 40.0, 0.0, 25.0, 0.0)
+        sc -= _fq_clamp((3.2 - ha) * 10.0, 0.0, 15.0, 0.0)
+        sc = _fq_clamp(sc, 0.0, 100.0, 50.0)
+        pillars.append({
+            "id": "medsoopa",
+            "label": "MedSoopa Risk Lab",
+            "system": "Sys 13",
+            "weight": CONSENSUS_WEIGHTS["medsoopa"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"{cont or 'NORMAL'} · Hawkes BR {br:.2f} · Hill α {ha:.2f}",
+            "as_of": (medsoopa or {}).get("generated_at") or (medsoopa or {}).get("as_of_date"),
+        })
+    else:
+        pillars.append({"id": "medsoopa", "label": "MedSoopa Risk Lab", "system": "Sys 13", "weight": CONSENSUS_WEIGHTS["medsoopa"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    # Pillar 3: Sys 14 Global Free-Data Intel
+    gi_comp = _fq_safe_float((global_intel or {}).get("composite_score"))
+    if gi_comp is not None:
+        sc = gi_comp
+        liq_reg = str(((global_intel or {}).get("usd_liquidity") or {}).get("regime") or "").upper()
+        if liq_reg == "EXPANDING":
+            sc += 8.0
+        elif liq_reg == "CONTRACTING":
+            sc -= 10.0
+        rib = str(((global_intel or {}).get("mempool") or {}).get("ribbon_status") or "").upper()
+        if rib == "MINER_CAPITULATION":
+            sc -= 6.0
+        elif rib in ("EXPANSION", "HEALTHY"):
+            sc += 4.0
+        sc = _fq_clamp(sc, 0.0, 100.0, 50.0)
+        fng = ((global_intel or {}).get("sentiment") or {}).get("fng_value")
+        pillars.append({
+            "id": "global_intel",
+            "label": "Global Free Intel",
+            "system": "Sys 14",
+            "weight": CONSENSUS_WEIGHTS["global_intel"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"Score {gi_comp:.0f} · Liq {liq_reg or '—'} · F&G {fng if fng is not None else '—'}",
+            "as_of": (global_intel or {}).get("generated_at"),
+        })
+    else:
+        pillars.append({"id": "global_intel", "label": "Global Free Intel", "system": "Sys 14", "weight": CONSENSUS_WEIGHTS["global_intel"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    # Pillar 4: Sys 15 Whale & Gov Flows
+    tic_gt = ((whale_flows or {}).get("tic_bonds") or {}).get("grand_total") or {}
+    soma_rows = ((whale_flows or {}).get("fed_soma") or {}).get("rows") or []
+    if tic_gt or soma_rows:
+        sc = 50.0
+        tic_12m = _fq_safe_float(tic_gt.get("chg_12m_pct"), 0.0) or 0.0
+        sc += _fq_clamp(tic_12m * 4.0, -15.0, 15.0, 0.0)
+        tot_soma = next((r for r in soma_rows if str(r.get("key") or "").lower() == "total"), {})
+        soma_act = str(tot_soma.get("action") or "FLAT").upper()
+        if soma_act == "QE_BUYING":
+            sc += 12.0
+        elif "QT" in soma_act:
+            sc -= 12.0
+        buys = (whale_flows or {}).get("consensus_buys") or []
+        sells = (whale_flows or {}).get("consensus_sells") or []
+        buy_m = _fq_safe_float((buys[0] if buys else {}).get("net_flow_m"), 0.0) or 0.0
+        sell_m = _fq_safe_float((sells[0] if sells else {}).get("net_flow_m"), 0.0) or 0.0
+        if abs(buy_m) + abs(sell_m) > 0:
+            sc += _fq_clamp((buy_m + sell_m) / (abs(buy_m) + abs(sell_m)) * 15.0, -15.0, 15.0, 0.0)
+        sc = _fq_clamp(sc, 0.0, 100.0, 50.0)
+        pillars.append({
+            "id": "whale_flows",
+            "label": "Whale & Gov Flows",
+            "system": "Sys 15",
+            "weight": CONSENSUS_WEIGHTS["whale_flows"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"TIC {tic_12m:+.2f}% YoY · SOMA {soma_act}",
+            "as_of": (whale_flows or {}).get("fast_updated_at") or (whale_flows or {}).get("generated_at"),
+        })
+    else:
+        pillars.append({"id": "whale_flows", "label": "Whale & Gov Flows", "system": "Sys 15", "weight": CONSENSUS_WEIGHTS["whale_flows"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    # Pillar 5: Sys 16 Frontier Quant Lab
+    fq_hk = (frontier_quant or {}).get("headline_kpis") or {}
+    if fq_hk:
+        sc = 80.0
+        ft5_pct = _fq_safe_float(fq_hk.get("ft5_pct"), 50.0) or 50.0
+        cs5_val = _fq_safe_float(fq_hk.get("cs5_val"), 1.0) or 1.0
+        if ft5_pct > 90.0:
+            sc -= 30.0
+        elif ft5_pct > 80.0:
+            sc -= 18.0
+        elif ft5_pct > 65.0:
+            sc -= 8.0
+        if ft5_pct > 80.0 and cs5_val <= 1.0:
+            sc -= 15.0
+        psy_cnt = int(_fq_clamp(fq_hk.get("psy_bubble_count"), 0, 20, 0))
+        sc -= min(20.0, psy_cnt * 4.0)
+        liq_assets = fq_hk.get("liquidity_stress_assets") or []
+        liq_cnt = len(liq_assets) if isinstance(liq_assets, list) else int(_fq_clamp(liq_assets, 0, 10, 0))
+        sc -= min(15.0, liq_cnt * 3.0)
+
+        # Live feed overlay (CBOE + OFR)
+        lmf = (frontier_quant or {}).get("live_macro_feeds") or {}
+        ofr_fsi_v = _fq_safe_float(((lmf.get("ofr_stress_repo") or {}).get("fsi") or {}).get("fsi"))
+        if ofr_fsi_v is not None:
+            if ofr_fsi_v > 0.0:
+                sc -= 10.0
+            elif ofr_fsi_v < -1.0:
+                sc += 5.0
+        skew_v = _fq_safe_float((((lmf.get("cboe_vol_suite") or {}).get("indices") or {}).get("SKEW") or {}).get("value"))
+        if skew_v is not None and skew_v > 145.0:
+            sc -= 5.0
+        v_ratio = _fq_safe_float(((lmf.get("cboe_vol_suite") or {}).get("ratios") or {}).get("vix_vix3m"))
+        if v_ratio is not None and v_ratio > 1.0:
+            sc -= 10.0
+        sc = _fq_clamp(sc, 0.0, 100.0, 50.0)
+        pillars.append({
+            "id": "frontier_quant",
+            "label": "Frontier Quant Lab",
+            "system": "Sys 16",
+            "weight": CONSENSUS_WEIGHTS["frontier_quant"],
+            "available": True,
+            "score": round(sc, 1),
+            "risk_score": round(100.0 - sc, 1),
+            "signal": _sig(sc),
+            "summary": f"FT5 {ft5_pct:.0f}%ile · CS5 {cs5_val:.2f} · PSY {psy_cnt} · Stress {liq_cnt}",
+            "as_of": (frontier_quant or {}).get("last_refresh_at") or (frontier_quant or {}).get("generated_at"),
+        })
+    else:
+        pillars.append({"id": "frontier_quant", "label": "Frontier Quant Lab", "system": "Sys 16", "weight": CONSENSUS_WEIGHTS["frontier_quant"], "available": False, "score": None, "risk_score": None, "signal": "MISSING", "summary": "Awaiting snapshot", "as_of": None})
+
+    avail = [p for p in pillars if p["available"] and p["score"] is not None]
+    if avail:
+        w_sum = sum(float(p["weight"]) for p in avail)
+        consensus_score = sum(float(p["weight"]) * float(p["score"]) for p in avail) / w_sum
+        scores = [float(p["score"]) for p in avail]
+        spread = max(scores) - min(scores)
+        bullish_n = sum(1 for s in scores if s >= 60.0)
+        bearish_n = sum(1 for s in scores if s <= 40.0)
+        neutral_n = len(scores) - bullish_n - bearish_n
+    else:
+        consensus_score = 50.0
+        spread = 0.0
+        bullish_n = bearish_n = neutral_n = 0
+
+    systemic_risk = 100.0 - consensus_score
+    if consensus_score >= 65.0:
+        regime = "RISK_ON"
+        budget = "85–100%"
+    elif consensus_score >= 50.0:
+        regime = "SELECTIVE_CONSTRUCTIVE"
+        budget = "65–80%"
+    elif consensus_score >= 35.0:
+        regime = "MIXED_CAUTIOUS"
+        budget = "40–60%"
+    else:
+        regime = "DEFENSIVE_RISK_OFF"
+        budget = "15–35%"
+
+    conflict_flag = bool(spread >= 35.0 or (bullish_n >= 1 and bearish_n >= 1))
+    conflict_level = "HIGH" if (spread >= 45.0 or (bullish_n >= 2 and bearish_n >= 2)) else ("MODERATE" if conflict_flag else "LOW")
+
+    fq_pillar = next((p for p in pillars if p["id"] == "frontier_quant"), {})
+    return {
+        "computed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "consensus_score": round(consensus_score, 1),
+        "conviction_score": round(consensus_score, 1),
+        "systemic_risk_score": round(systemic_risk, 1),
+        "frontier_risk_score": fq_pillar.get("risk_score"),
+        "regime": regime,
+        "risk_budget_pct": budget,
+        "conflict_flag": conflict_flag,
+        "conflict_level": conflict_level,
+        "spread": round(spread, 1),
+        "bullish_count": bullish_n,
+        "bearish_count": bearish_n,
+        "neutral_count": neutral_n,
+        "available_count": len(avail),
+        "total_pillars": len(pillars),
+        "pillars": pillars,
+        "formula": {
+            "weights": dict(CONSENSUS_WEIGHTS),
+            "scale": "0=Max Risk-Off, 50=Neutral, 100=Max Risk-On; systemic_risk_score = 100 - consensus_score",
+            "thresholds": {"RISK_ON": 65, "SELECTIVE_CONSTRUCTIVE": 50, "MIXED_CAUTIOUS": 35, "DEFENSIVE_RISK_OFF": 0},
+            "conflict_rule": "spread >= 35 OR (bullish >= 1 AND bearish >= 1); HIGH if spread >= 45 OR (bullish >= 2 AND bearish >= 2)",
+        },
+    }
+
+

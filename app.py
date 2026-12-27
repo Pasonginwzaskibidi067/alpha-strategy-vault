@@ -50,6 +50,9 @@ import all_weather
 import alpha_regen
 import ai_trading_desk
 import medsoopa_quant_lab
+import global_free_intel
+import institutional_flow_tracker
+import frontier_quant_lab
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -114,6 +117,9 @@ _INTRADAY_CACHE: dict[str, Any] = {}
 _SURV_DIGEST_CACHE: dict[str, Any] = {}
 _AI_DESK_CACHE: dict[str, Any] = {}
 _MEDSOOPA_CACHE: dict[str, Any] = {}
+_GLOBAL_INTEL_CACHE: dict[str, Any] = {}
+_WHALE_FLOWS_CACHE: dict[str, Any] = {}
+_FRONTIER_QUANT_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -149,6 +155,9 @@ def _invalidate_report_caches() -> None:
     _SURV_DIGEST_CACHE.clear()
     _AI_DESK_CACHE.clear()
     _MEDSOOPA_CACHE.clear()
+    _GLOBAL_INTEL_CACHE.clear()
+    _WHALE_FLOWS_CACHE.clear()
+    _FRONTIER_QUANT_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -652,7 +661,7 @@ class BaseAPIHandler(tornado.web.RequestHandler):
 
     def write_json(self, payload: Any, status: int = 200) -> None:
         self.set_status(status)
-        self.write(json.dumps(sanitize_json(payload), ensure_ascii=False))
+        self.write(json.dumps(sanitize_json(payload), ensure_ascii=False, allow_nan=False))
 
     def parse_json_body(self) -> dict[str, Any]:
         if not self.request.body:
@@ -1978,6 +1987,133 @@ class MedSoopaCalcHandler(BaseAPIHandler):
                 alpha_pct=float(body.get("alpha_pct") if body.get("alpha_pct") is not None else 5.0),
                 n_trials=int(body.get("n_trials") or 50),
             )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_global_intel_sync(force: bool = False) -> dict[str, Any]:
+    base = _GLOBAL_INTEL_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("global_intel.json")
+        if snap and snap.get("source_audit_rows"):
+            base = snap
+            _GLOBAL_INTEL_CACHE["default"] = base
+        else:
+            disk = global_free_intel.load_cached_global_intel()
+            if disk is not None:
+                base = disk
+                _GLOBAL_INTEL_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and base is not None:
+        live = cockpit_pure.fetch_global_free_intel_pure(timeout=10.0, include_raw_histories=False)
+        if live.get("live_count", 0) > 0:
+            merged = cockpit_pure.merge_global_intel_live_pure(base, live)
+            _GLOBAL_INTEL_CACHE["default"] = merged
+            return merged
+        return {**base, "fallback": True}
+    rep = global_free_intel.build_global_intel_snapshot(prices=get_prices())
+    _GLOBAL_INTEL_CACHE["default"] = rep
+    return rep
+
+
+class GlobalIntelHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR if force else EXECUTOR, lambda: _ensure_global_intel_sync(force=force)))
+
+
+def _ensure_whale_flows_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _WHALE_FLOWS_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("whale_flows.json")
+        if snap and snap.get("entities"):
+            base = snap
+            _WHALE_FLOWS_CACHE["default"] = base
+        else:
+            disk = institutional_flow_tracker.load_cached_whale_flows()
+            if disk is not None:
+                base = disk
+                _WHALE_FLOWS_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        fast = cockpit_pure.fetch_whale_fast_feeds_pure(timeout=10.0)
+        merged = cockpit_pure.merge_whale_flows_live_pure(base, fast)
+        _WHALE_FLOWS_CACHE["default"] = merged
+        return merged
+    rep = institutional_flow_tracker.build_whale_flows_snapshot()
+    _WHALE_FLOWS_CACHE["default"] = rep
+    return rep
+
+
+class WhaleFlowsHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR, lambda: _ensure_whale_flows_sync(force=force, full=full)))
+
+
+def _ensure_frontier_quant_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _FRONTIER_QUANT_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("frontier_quant.json")
+        if snap and snap.get("aci_conformal"):
+            base = snap
+            _FRONTIER_QUANT_CACHE["default"] = base
+        else:
+            disk = frontier_quant_lab.load_cached_frontier_quant()
+            if disk is not None:
+                base = disk
+                _FRONTIER_QUANT_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = cockpit_pure.fetch_frontier_live_feeds_pure(timeout=5.0)
+        merged = cockpit_pure.merge_frontier_quant_live_pure(base, live)
+        merged["consensus_preview"] = cockpit_pure.compute_cross_system_consensus_pure(
+            event_risk=_hydrate_from_snapshot("event_risk_guard.json"),
+            cockpit_overview=_hydrate_from_snapshot("cockpit_overview.json"),
+            ai_desk=_hydrate_from_snapshot("ai_trading_desk.json"),
+            medsoopa=_hydrate_from_snapshot("medsoopa_lab.json"),
+            global_intel=_hydrate_from_snapshot("global_intel.json"),
+            whale_flows=_hydrate_from_snapshot("whale_flows.json"),
+            frontier_quant=merged,
+        )
+        merged.setdefault("headline_kpis", {})["frontier_risk_score"] = merged["consensus_preview"].get("frontier_risk_score")
+        _FRONTIER_QUANT_CACHE["default"] = merged
+        return merged
+    rep = frontier_quant_lab.build_frontier_quant_snapshot(fetch_live=True)
+    _FRONTIER_QUANT_CACHE["default"] = rep
+    return rep
+
+
+class FrontierQuantHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_frontier_quant_sync(force=force, full=full),
+            )
+        )
+
+
+class FrontierCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_frontier_quant_sync(force=False)
+            return cockpit_pure.run_frontier_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -4007,6 +4143,10 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/ai-desk/replay", AiTradingDeskReplayHandler),
             (r"/api/cockpit/medsoopa-lab", MedSoopaLabHandler),
             (r"/api/cockpit/medsoopa-calc", MedSoopaCalcHandler),
+            (r"/api/cockpit/global-intel", GlobalIntelHandler),
+            (r"/api/cockpit/whale-flows", WhaleFlowsHandler),
+            (r"/api/cockpit/frontier-quant", FrontierQuantHandler),
+            (r"/api/cockpit/frontier-calc", FrontierCalcHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

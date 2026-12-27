@@ -87,7 +87,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">13 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">16 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
@@ -3313,7 +3313,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2 style="margin:0;">🎯 ห้องควบคุมการเทรดจริงระดับกองทุน (Live Trading Cockpit)</h2>
-              <p class="panel-sub" style="margin:4px 0 0;">7 ระบบปฏิบัติการจริงครบวงจร: ใบสั่งซื้อ/ขาย • กันชนงบ/FOMC/VIX • Shadow Forward-Test • วิกฤต &amp; Shock • Rule-to-Backtest DSL • ภาษี/ค่าเงินบาท • QuantFinanceToGo Lab</p>
+              <p class="panel-sub" style="margin:4px 0 0;">16 ระบบปฏิบัติการระดับกองทุนครบวงจร: Trade Diff • Macro/VIX Guard • Forward-Test • Crisis/DSL • Thai Tax • Quant Labs (Sys 7–11) • AI Trading Desk • MedSoopa Lab • Global Free Intel • Whale &amp; Gov Flows • Frontier Quant Lab &amp; 6-Pillar Consensus</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
@@ -3334,6 +3334,56 @@
             <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">🛡️ 11. Survivorship Stress &amp; Digest</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-aidesk-panel">🤖 12. AI Trading Desk</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-medsoopa-panel">🧬 13. MedSoopa Quant Lab</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-globalintel-panel">🌐 14. Global Free-Data Intel</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-whaleflow-panel">🐋 15. Whale &amp; Gov Flows</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">🔬 16. Frontier Quant Lab</button>
+          </div>
+        </div>
+
+        <!-- UNIFIED 6-PILLAR CROSS-SYSTEM COMMAND CONSENSUS BANNER -->
+        <div class="panel-card consensus-banner" id="cockpit-consensus-banner">
+          <div class="panel-header-mini" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+            <div class="badge-group">
+              <span class="badge badge-pass" id="cc-mode-badge">COMMAND CONSENSUS</span>
+              <span class="badge badge-branch" id="cc-fresh-summary">กำลังโหลด 6 เสาหลัก...</span>
+            </div>
+            <span style="font-size:10.5px;color:var(--text-muted);" id="cc-meta-line">0 = Max Risk-Off • 50 = Neutral • 100 = Max Risk-On (Zero Extra HTTP)</span>
+          </div>
+          <div class="consensus-top-grid">
+            <div class="consensus-main-score">
+              <span class="consensus-stat-label">Composite Score (0–100)</span>
+              <div style="display:flex;align-items:baseline;gap:8px;">
+                <span class="consensus-score-num" id="cc-score-val">—</span>
+                <span class="badge badge-branch" id="cc-regime-badge" style="font-size:10px;">LOADING</span>
+              </div>
+              <div class="consensus-score-bar"><span class="consensus-score-marker" id="cc-score-marker" style="left:50%;"></span></div>
+            </div>
+            <div class="consensus-meta-grid">
+              <div class="consensus-stat-box">
+                <div class="consensus-stat-label">Suggested Risk Budget</div>
+                <div class="consensus-stat-val text-cyan" id="cc-budget-val">—</div>
+              </div>
+              <div class="consensus-stat-box">
+                <div class="consensus-stat-label">Systemic Risk (100−Score)</div>
+                <div class="consensus-stat-val text-amber" id="cc-sysrisk-val">—</div>
+              </div>
+              <div class="consensus-stat-box">
+                <div class="consensus-stat-label">Conflict Flag / Spread</div>
+                <div class="consensus-stat-val" id="cc-conflict-val">—</div>
+              </div>
+              <div class="consensus-stat-box">
+                <div class="consensus-stat-label">Pillars Vote (B / S / N)</div>
+                <div class="consensus-stat-val" id="cc-votes-val">—</div>
+              </div>
+            </div>
+          </div>
+          <div class="consensus-pillar-grid" id="cc-pillars-grid">
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Macro/VIX</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 12 AI Desk</span><span>20%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 13 MedSoopa</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 14 Global Intel</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 15 Whale Flows</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+            <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 16 Frontier</span><span>20%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
           </div>
         </div>
 
@@ -4222,6 +4272,604 @@
                 <div id="ms-fee-note" class="regen-rec-banner" style="font-size:11.5px;margin-bottom:8px;">-</div>
                 <div id="chart-ms-fee" class="echarts-box" style="height:230px;"></div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 14: Global Free-Data Intel (6 Verified Zero-Key Institutional Feeds + 11-Source Audit) -->
+        <div class="panel-card cockpit-card" id="cockpit-globalintel-panel" style="margin-top:18px;border-color:rgba(16,185,129,0.45);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:6px;">
+                <span class="badge badge-pass">SYSTEM 14 • GLOBAL FREE-DATA INTEL</span>
+                <span class="badge badge-branch" id="gi-status-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🌐 Global Free-Data Intel — USD Net Liquidity, CFTC COT, Stablecoins, BTC Hash Ribbons &amp; Smart-Money Crowding</h3>
+              <p class="panel-sub">สำรวจและทดสอบแหล่งข้อมูลฟรีทั่วโลก <strong>11 แหล่ง (ไม่ต้องใช้ API Key)</strong> คัดเฉพาะ <strong>6 แหล่งที่เข้าถึงได้จริงและพิสูจน์แล้วว่ามีประโยชน์เชิงปริมาณ</strong> (NY Fed + US Treasury, CFTC COT 9 Futures, DeFiLlama, Mempool.space, Alternative.me + CoinGecko และ Binance Top vs Retail Positioning) พร้อมตารางบันทึกอีก 5 แหล่งที่คัดออกอย่างตรงไปตรงมา</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-gi-refresh">🔄 รีเฟรชข้อมูลฟรีทั่วโลกสด</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="gi-top-kpis" style="margin-bottom:12px;"></div>
+
+          <div class="inline-actions" id="gi-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <button type="button" class="topic-chip active" data-gitab="audit">🔬 คัดกรองแหล่งข้อมูล (Audit 11 แหล่ง)</button>
+            <button type="button" class="topic-chip" data-gitab="liquidity">💵 USD Net Liquidity (Fed − TGA − RRP)</button>
+            <button type="button" class="topic-chip" data-gitab="cot">🏛️ CFTC COT Positioning (9 Futures)</button>
+            <button type="button" class="topic-chip" data-gitab="onchain">⛓️ On-Chain, Stablecoins &amp; Crowding</button>
+          </div>
+
+          <!-- Sub-Tab 1: 11-Source Audit Scorecard & Asset-Class Guidance -->
+          <div id="gi-pane-audit">
+            <div id="gi-asset-guidance" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px;"></div>
+            <div class="table-wrap">
+              <table class="data-table compact" id="gi-audit-table"></table>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: USD Net Liquidity (NY Fed SOMA - TGA - RRP) -->
+          <div id="gi-pane-liquidity" class="hidden">
+            <div class="kpi-grid" id="gi-liq-kpis" style="margin-bottom:12px;"></div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>💵 USD Net Liquidity ($T) vs Normalized SPY &amp; BTC (Base 100)</h4>
+                  <span class="gate-summary-chip" id="gi-liq-chip">NY Fed + Treasury</span>
+                </div>
+                <div id="chart-gi-liq" class="echarts-box" style="height:290px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📊 ผลพิสูจน์ย้อนหลัง: ผลตอบแทน 60 วันถัดไป (ขยายตัว vs หดตัว)</h4>
+                  <span class="gate-summary-chip" id="gi-liq-proof-chip">Empirical Edge</span>
+                </div>
+                <div id="chart-gi-liq-proof" class="echarts-box" style="height:290px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: CFTC Commitments of Traders (9 Core Futures) -->
+          <div id="gi-pane-cot" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🎯 3-Year CFTC COT Speculator Percentile (0–100)</h4>
+                  <span class="gate-summary-chip" id="gi-cot-chip">≥85% Crowded Long • ≤15% Washed Out</span>
+                </div>
+                <div id="chart-gi-cot" class="echarts-box" style="height:310px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🏛️ โพซิชันสถาบันจริง (Legacy Futures — Non-Commercial vs Commercial)</h4>
+                  <span class="gate-summary-chip" id="gi-cot-date">-</span>
+                </div>
+                <div class="table-wrap" style="max-height:310px;overflow:auto;">
+                  <table class="data-table compact" id="gi-cot-table"></table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: On-Chain Hash Ribbons, Stablecoin Flow, Fear & Greed & Binance Crowding -->
+          <div id="gi-pane-onchain" class="hidden">
+            <div class="kpi-grid" id="gi-oc-kpis" style="margin-bottom:12px;"></div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>⛏️ Bitcoin Hash Ribbons (30d vs 60d SMA, EH/s)</h4>
+                  <span class="gate-summary-chip" id="gi-hr-chip">Mempool.space</span>
+                </div>
+                <div id="chart-gi-hash" class="echarts-box" style="height:255px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🪙 Global Stablecoin Dry Powder ($B) &amp; 30d Flow (%)</h4>
+                  <span class="gate-summary-chip" id="gi-st-chip">DeFiLlama</span>
+                </div>
+                <div id="chart-gi-stable" class="echarts-box" style="height:255px;"></div>
+              </div>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>😱 Crypto Fear &amp; Greed (180 วันล่าสุด)</h4>
+                  <span class="gate-summary-chip" id="gi-fng-chip">Alternative.me</span>
+                </div>
+                <div id="chart-gi-fng" class="echarts-box" style="height:230px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🐋 Smart-Money (Top Trader) vs Retail Long/Short Ratio</h4>
+                  <span class="gate-summary-chip">Binance Perp Futures</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="gi-crowding-table"></table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 15: Institutional & Government Flow Tracker -->
+        <div class="panel-card cockpit-card" id="cockpit-whaleflow-panel" style="margin-top:18px;border-color:rgba(245,158,11,0.48);">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:6px;">
+                <span class="badge badge-grade">SYSTEM 15 • INSTITUTIONAL &amp; GOVERNMENT FLOW TRACKER</span>
+                <span class="badge badge-pass" id="wf-status-badge">กำลังโหลด...</span>
+              </div>
+              <h3>🐋 ติดตามสถาบัน &amp; รัฐบาลโลกแอบซื้อ/ขายรายตัว (Stocks, Bonds, Commodities, Crypto)</h3>
+              <p class="panel-sub">ระบุตัวผู้เล่นชัดเจนพร้อมมูลค่าเพิ่ม/ลด และ <strong>% เทียบกับของเดิมที่ถืออยู่</strong> จากแหล่งทางการฟรี: <strong>SEC EDGAR 13F-HR (10 กองทุน/ธนาคารกลาง/SWF)</strong>, <strong>US Treasury TIC (รัฐบาลโลกถือพันธบัตรสหรัฐฯ)</strong>, <strong>NY Fed SOMA</strong>, <strong>CFTC Disaggregated (Hedge Funds vs Bullion Banks)</strong>, <strong>คลังทองสหรัฐฯ</strong> และ <strong>CoinGecko Public BTC/ETH Treasuries</strong></p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-wf-refresh">🔄 รีเฟรช Flows สด</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="wf-top-kpis" style="margin-bottom:12px;"></div>
+
+          <div class="inline-actions" id="wf-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <button type="button" class="topic-chip active" data-wftab="consensus">🏆 Consensus หุ้น/ETF (13F)</button>
+            <button type="button" class="topic-chip" data-wftab="entities">🏦 เจาะรายสถาบัน / รัฐบาล (10 แห่ง)</button>
+            <button type="button" class="topic-chip" data-wftab="bonds">📜 พันธบัตร (รัฐบาลโลก TIC + Fed SOMA)</button>
+            <button type="button" class="topic-chip" data-wftab="commodities">🥇 โภคภัณฑ์ (CFTC Disagg + US Gold)</button>
+            <button type="button" class="topic-chip" data-wftab="crypto">₿ คริปโต (13F ETF/Proxy + Public Treasuries)</button>
+          </div>
+
+          <!-- Sub-Tab 1: Cross-Entity Consensus Buys & Sells -->
+          <div id="wf-pane-consensus">
+            <div class="subcard" style="margin-bottom:12px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>📊 Top Net Dollar Flows ข้าม 10 สถาบัน &amp; รัฐบาล (SEC 13F-HR QoQ, $M)</h4>
+                <span class="gate-summary-chip" id="wf-cons-period">-</span>
+              </div>
+              <div id="chart-wf-consensus" class="echarts-box" style="height:260px;"></div>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;"><h4>🟢 หุ้น/ETF ที่สถาบัน &amp; รัฐบาลรุมซื้อเพิ่ม (Top 15)</h4></div>
+                <div class="table-wrap" style="max-height:360px;overflow:auto;">
+                  <table class="data-table compact" id="wf-cons-buys-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;"><h4>🔴 หุ้น/ETF ที่สถาบัน &amp; รัฐบาลรุมขายออก (Top 15)</h4></div>
+                <div class="table-wrap" style="max-height:360px;overflow:auto;">
+                  <table class="data-table compact" id="wf-cons-sells-table"></table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: Entity Inspector + Instant Asset Search -->
+          <div id="wf-pane-entities" class="hidden">
+            <div class="subcard" style="margin-bottom:12px;">
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <strong style="font-size:12px;color:#fcd34d;">🔎 ค้นหารายหุ้น / ETF ข้ามทุกสถาบัน:</strong>
+                <input type="text" id="wf-stock-search" class="select-input" placeholder="พิมพ์ชื่อหุ้น เช่น NVIDIA, APPLE, META, INTEL, MSTR, COIN, SPY, OXY..." style="min-width:290px;flex:1;font-size:12px;" />
+              </div>
+              <div id="wf-search-results" style="margin-top:8px;"></div>
+            </div>
+
+            <div class="inline-actions" id="wf-entity-chips" style="gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+            <div class="regen-rec-banner" id="wf-entity-summary" style="margin-bottom:12px;">-</div>
+            <div class="subcard" style="margin-bottom:12px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;"><h4 id="wf-entity-chart-title">📈 Top Buys / Sells QoQ ($M)</h4></div>
+              <div id="chart-wf-entity" class="echarts-box" style="height:245px;"></div>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;"><h4>🟢 ซื้อเพิ่ม / เปิดไม้ใหม่ (Top 12)</h4></div>
+                <div class="table-wrap" style="max-height:320px;overflow:auto;">
+                  <table class="data-table compact" id="wf-entity-buys-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;"><h4>🔴 ขายลด / ปิดหมด (Top 12)</h4></div>
+                <div class="table-wrap" style="max-height:320px;overflow:auto;">
+                  <table class="data-table compact" id="wf-entity-sells-table"></table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: Bonds (Foreign Governments TIC + Fed SOMA) -->
+          <div id="wf-pane-bonds" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                  <h4>🌍 ประเทศที่ซื้อ/ขายพันธบัตรสหรัฐฯ หนักสุด ($B)</h4>
+                  <div class="inline-actions" style="gap:4px;">
+                    <button type="button" class="btn btn-outline btn-xs" id="btn-wf-tic-1m">1M</button>
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-wf-tic-12m">12M YoY</button>
+                  </div>
+                </div>
+                <div id="chart-wf-tic" class="echarts-box" style="height:290px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🏦 ธนาคารกลางสหรัฐฯ (NY Fed SOMA) แยกประเภทพันธบัตร</h4>
+                  <span class="gate-summary-chip" id="wf-soma-date">-</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="wf-soma-table"></table>
+                </div>
+              </div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>📜 ตารางรัฐบาลต่างชาติถือพันธบัตรสหรัฐฯ (US Treasury TIC)</h4>
+                <span class="gate-summary-chip" id="wf-tic-date">-</span>
+              </div>
+              <div class="table-wrap" style="max-height:340px;overflow:auto;">
+                <table class="data-table compact" id="wf-tic-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Commodities (CFTC Disaggregated + US Gold Vaults + 13F Comm) -->
+          <div id="wf-pane-commodities" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📈 Hedge Funds (Managed Money) vs Bullion Banks (Swap Dealers) — 4W Δ%</h4>
+                  <span class="gate-summary-chip" id="wf-comm-date">-</span>
+                </div>
+                <div id="chart-wf-comm" class="echarts-box" style="height:275px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🏛️ คลังทองคำสำรองรัฐบาลสหรัฐฯ (US Treasury Deep Storage)</h4>
+                  <span class="gate-summary-chip" id="wf-gold-date">-</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="wf-gold-vault-table"></table>
+                </div>
+              </div>
+            </div>
+            <div class="subcard" style="margin-bottom:12px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;"><h4>📦 ใครซื้อ/ขาย Futures โภคภัณฑ์ตัวไหน (Managed Money vs Swap Dealers vs Producers)</h4></div>
+              <div class="table-wrap">
+                <table class="data-table compact" id="wf-comm-table"></table>
+              </div>
+            </div>
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:6px;"><h4>🥇 หุ้น/ETF ทองคำ &amp; พลังงาน ที่กองทุน/รัฐบาล 13F ซื้อ/ขาย</h4></div>
+              <div class="table-wrap" style="max-height:240px;overflow:auto;">
+                <table class="data-table compact" id="wf-comm-13f-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 5: Crypto (13F ETF/Proxy + Public Corporate Treasuries) -->
+          <div id="wf-pane-crypto" class="hidden">
+            <div class="subcard" style="margin-bottom:12px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>🏛️ สถาบัน &amp; รัฐบาล (SEC 13F-HR) ที่ถือ/ซื้อ/ขาย Crypto ETF &amp; Proxy (ARKB, IBIT, MSTR, COIN...)</h4>
+                <span class="gate-summary-chip" id="wf-cr-13f-cnt">-</span>
+              </div>
+              <div class="table-wrap" style="max-height:260px;overflow:auto;">
+                <table class="data-table compact" id="wf-crypto-13f-table"></table>
+              </div>
+            </div>
+            <div class="two-col-grid" style="gap:16px;align-items:start;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                  <h4>🏢 Top Public Companies Holding Crypto (CoinGecko)</h4>
+                  <div class="inline-actions" style="gap:4px;">
+                    <button type="button" class="btn btn-primary btn-xs" id="btn-wf-cr-btc">₿ BTC</button>
+                    <button type="button" class="btn btn-outline btn-xs" id="btn-wf-cr-eth">Ξ ETH</button>
+                  </div>
+                </div>
+                <div id="chart-wf-crypto" class="echarts-box" style="height:280px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4 id="wf-cr-tbl-title">📋 รายชื่อบริษัทมหาชนถือครอง Bitcoin (Top 15)</h4>
+                  <span class="gate-summary-chip" id="wf-cr-tot-chip">-</span>
+                </div>
+                <div class="table-wrap" style="max-height:280px;overflow:auto;">
+                  <table class="data-table compact" id="wf-crypto-treasury-table"></table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 16: Frontier Quant Lab (ACI, PSY BSADF, Turbulence/CS, Microstructure/AC, FFD d*, 5 Live Feeds) -->
+        <div class="panel-card cockpit-card fq-panel" id="cockpit-frontier-panel">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:6px;">
+                <span class="badge badge-grade" style="background:rgba(168,85,247,0.2);color:#d8b4fe;border-color:rgba(168,85,247,0.45);">SYSTEM 16 • FRONTIER QUANT LAB</span>
+                <span class="badge badge-pass" id="fq-status-badge">กำลังโหลด...</span>
+                <span class="badge badge-branch" id="fq-date-badge">as of -</span>
+              </div>
+              <h3>🔬 Frontier Quant Lab — ACI Conformal Tail • PSY Bubble Radar • Turbulence/CS • Almgren-Chriss • FFD (d*)</h3>
+              <p class="panel-sub">รวมงานวิจัย Quant สมัยใหม่ + Top 5 Free Live Macro Feeds (Zero API Key): <strong>CBOE Vol Suite (13)</strong> • <strong>US Treasury Par/TIPS/BEI</strong> • <strong>OFR FSI &amp; Repo Spread</strong> • <strong>Crypto Basis/DEX-vs-CEX/Kimchi/FX</strong> • <strong>NY Fed Primary Dealers</strong> พร้อมเครื่องคิดเลขสด <code>POST /api/cockpit/frontier-calc</code></p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-fq-refresh">🔄 รีเฟรช 5 Live Feeds</button>
+            </div>
+          </div>
+
+          <!-- Compact Live Macro Strip (5 Free Feeds) -->
+          <div class="fq-macro-strip" id="fq-macro-strip"></div>
+
+          <!-- Headline KPI Strip -->
+          <div class="kpi-grid" id="fq-top-kpis" style="margin-bottom:12px;"></div>
+
+          <!-- 6 Clean Sub-Tabs (Lazy-rendered ECharts only when visible) -->
+          <div class="inline-actions" id="fq-subtabs" style="gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <button type="button" class="topic-chip active" data-fqtab="aci">📊 1. ACI Conformal Tail</button>
+            <button type="button" class="topic-chip" data-fqtab="psy">🫧 2. PSY Bubble Radar</button>
+            <button type="button" class="topic-chip" data-fqtab="turb">🌪️ 3. Turbulence &amp; Corr Surprise</button>
+            <button type="button" class="topic-chip" data-fqtab="micro">⚡ 4. OHLC Micro &amp; Almgren-Chriss</button>
+            <button type="button" class="topic-chip" data-fqtab="ffd">🧬 5. FFD (d*) Memory Lab</button>
+            <button type="button" class="topic-chip" data-fqtab="sources">📚 6. Free Sources &amp; Methodology</button>
+          </div>
+
+          <!-- Sub-Tab 1: ACI Conformal Tail -->
+          <div id="fq-pane-aci">
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>✅ 8-Asset 95% Kupiec POF Backtest (ACI vs Gaussian)</h4>
+                  <span class="gate-summary-chip" id="fq-aci-pass-chip">-</span>
+                </div>
+                <div class="table-wrap" style="max-height:310px;overflow:auto;">
+                  <table class="data-table compact" id="fq-aci-kupiec-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>📈 SPY Adaptive Half-Width vs Gaussian (2020–2026)</h4>
+                  <span class="gate-summary-chip">Conformal Band %</span>
+                </div>
+                <div id="chart-fq-aci-band" class="echarts-box" style="height:285px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                <h4>⚖️ Net-of-Cost Tail Sizing Equity Curve (ACI vs Gauss VT vs Buy &amp; Hold)</h4>
+                <div class="inline-actions" style="gap:6px;flex-wrap:wrap;">
+                  <select id="fq-aci-eq-asset" class="select-input" style="font-size:11.5px;padding:4px 8px;">
+                    <option value="SPY">SPY</option>
+                    <option value="QQQ">QQQ</option>
+                    <option value="BTCUSD">BTCUSD</option>
+                  </select>
+                  <button type="button" class="btn btn-outline btn-xs" id="btn-fq-aci-daily">Daily 90% Gross</button>
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-fq-aci-weekly">Weekly 95% Net 10bps</button>
+                </div>
+              </div>
+              <div class="fq-inline-result" id="fq-aci-eq-kpis"></div>
+              <div id="chart-fq-aci-eq" class="echarts-box" style="height:255px;"></div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <h4>🧮 Interactive ACI Conformal Calculator (<code>frontier-calc: aci</code>)</h4>
+                <span class="gate-summary-chip">Live Pure-Stdlib API</span>
+              </div>
+              <div class="fq-calc-grid">
+                <label class="field-box"><span>สินทรัพย์ (Asset)</span><select id="fq-calc-aci-asset" class="select-input"></select></label>
+                <label class="field-box"><span>Coverage (%) [80–99]</span><input type="number" id="fq-calc-aci-cov" value="95" min="80" max="99" step="1" /></label>
+                <label class="field-box"><span>Step Size γ [0.002–0.05]</span><input type="number" id="fq-calc-aci-gamma" value="0.01" min="0.002" max="0.05" step="0.002" /></label>
+                <label class="field-box"><span>Window W [100–500]</span><input type="number" id="fq-calc-aci-window" value="250" min="100" max="500" step="10" /></label>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-fq-calc-aci-run">▶ คำนวณ ACI สด</button>
+              </div>
+              <div class="fq-inline-result" id="fq-calc-aci-result"></div>
+              <div id="chart-fq-aci-calc" class="echarts-box" style="height:245px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: PSY Bubble Radar -->
+          <div id="fq-pane-psy" class="hidden">
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🫧 12-Asset GSADF / BSADF Bubble &amp; Crash Radar</h4>
+                  <span class="gate-summary-chip" id="fq-psy-cv-chip">-</span>
+                </div>
+                <div class="table-wrap" style="max-height:330px;overflow:auto;">
+                  <table class="data-table compact" id="fq-psy-radar-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                  <h4>📈 Historical BSADF Timeline vs 95% / 99% CV</h4>
+                  <div class="inline-actions" id="fq-psy-asset-btns" style="gap:4px;"></div>
+                </div>
+                <div id="chart-fq-psy-timeline" class="echarts-box" style="height:300px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>⚖️ Honest Proof: Buy &amp; Hold vs Immediate Cut (ImmCut) vs Exhaustion Cut (ExhCut)</h4>
+                <span class="gate-summary-chip">No Cherry-Picking</span>
+              </div>
+              <div class="table-wrap" style="max-height:290px;overflow:auto;">
+                <table class="data-table compact" id="fq-psy-compare-table"></table>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:8px;">
+                <h4>🧮 Interactive BSADF Bubble Calculator (<code>frontier-calc: bsadf</code>)</h4>
+                <span class="gate-summary-chip">Live Pure-Stdlib API</span>
+              </div>
+              <div class="fq-calc-grid">
+                <label class="field-box"><span>สินทรัพย์ (12 Assets)</span><select id="fq-calc-psy-asset" class="select-input"></select></label>
+                <label class="field-box"><span>Min W [16–60]</span><input type="number" id="fq-calc-psy-minw" value="26" min="16" max="60" step="1" /></label>
+                <label class="field-box"><span>Max W [32–140]</span><input type="number" id="fq-calc-psy-maxw" value="78" min="32" max="140" step="2" /></label>
+                <label class="field-box"><span>Step [1–12]</span><input type="number" id="fq-calc-psy-step" value="4" min="1" max="12" step="1" /></label>
+                <label class="field-box"><span>CV Threshold</span><input type="number" id="fq-calc-psy-cv" value="0.584" min="0.10" max="3.00" step="0.05" /></label>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-fq-calc-psy-run">▶ คำนวณ BSADF สด</button>
+              </div>
+              <div class="fq-inline-result" id="fq-calc-psy-result"></div>
+              <div id="chart-fq-psy-calc" class="echarts-box" style="height:245px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: Turbulence & Correlation Surprise -->
+          <div id="fq-pane-turb" class="hidden">
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                <h4>🌪️ Mahalanobis Turbulence (FT5) &amp; Correlation Surprise (CS5) — 2009–2026</h4>
+                <span class="gate-summary-chip" id="fq-turb-regime-chip">-</span>
+              </div>
+              <div id="chart-fq-turb-series" class="echarts-box" style="height:295px;"></div>
+            </div>
+
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:8px;">
+                  <h4>🧭 4-Quadrant Regime Matrix (Next-1d Vol &amp; Sharpe)</h4>
+                </div>
+                <div class="fq-quad-grid" id="fq-turb-quads"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:8px;">
+                  <h4>🔗 Live COR1M &amp; OFR FSI Cross-Check</h4>
+                  <span class="gate-summary-chip">Real-Time Stress</span>
+                </div>
+                <div id="fq-turb-crosscheck"></div>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>⚖️ Honest Proof: Trend+Turb Gate vs 100dMA vs Binary Cash-Out (Binary FAILED)</h4>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact" id="fq-turb-proof-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: OHLC Microstructure & Almgren-Chriss -->
+          <div id="fq-pane-micro" class="hidden">
+            <div class="fq-warn-banner" id="fq-micro-fx-warn"></div>
+
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:6px;">
+                <h4>🔬 6 Exchange/Crypto + 4 Yahoo FX Gap Audit (YZ/PK vs CC R²/QLIKE &amp; AR_Z)</h4>
+                <span class="gate-summary-chip">AR_Z &gt; 1.5 = Stress</span>
+              </div>
+              <div class="table-wrap" style="max-height:320px;overflow:auto;">
+                <table class="data-table compact" id="fq-micro-audit-table"></table>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <h4>🧮 Interactive Almgren-Chriss Optimal Execution (<code>frontier-calc: almgren_chriss</code>)</h4>
+                <span class="gate-summary-chip" id="fq-ac-spread-chip">-</span>
+              </div>
+              <div class="fq-calc-grid">
+                <label class="field-box"><span>Instrument Preset</span><select id="fq-calc-ac-inst" class="select-input"></select></label>
+                <label class="field-box"><span>Order Size ($ USD)</span><input type="number" id="fq-calc-ac-order" value="100000000" min="1000" step="1000000" /></label>
+                <label class="field-box"><span>Daily ADV ($ USD)</span><input type="number" id="fq-calc-ac-adv" value="32000000000" min="100000" step="100000000" /></label>
+                <label class="field-box"><span>Horizon T (days)</span><input type="number" id="fq-calc-ac-days" value="1" min="0.05" max="30" step="0.25" /></label>
+                <label class="field-box"><span>Slices N [2–50]</span><input type="number" id="fq-calc-ac-slices" value="10" min="2" max="50" step="1" /></label>
+                <div class="fq-range-wrap">
+                  <label class="field-box" style="margin:0;"><span>Urgency κT: <strong id="fq-calc-ac-kappa-val" class="text-cyan">2.50</strong></span></label>
+                  <input type="range" id="fq-calc-ac-kappa" min="0.05" max="100" step="0.05" value="2.5" />
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-fq-calc-ac-run">▶ คำนวณ AC สด</button>
+              </div>
+              <div class="fq-inline-result" id="fq-calc-ac-result"></div>
+              <div class="two-col-grid" style="gap:16px;align-items:start;">
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#cbd5e1;margin-bottom:4px;">Optimal Execution Schedule vs Remaining Inventory</div>
+                  <div id="chart-fq-ac-sched" class="echarts-box" style="height:255px;"></div>
+                </div>
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#cbd5e1;margin-bottom:4px;">IS Cost vs Timing Risk Efficient Frontier</div>
+                  <div id="chart-fq-ac-frontier" class="echarts-box" style="height:255px;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 5: FFD (d*) Memory Lab -->
+          <div id="fq-pane-ffd" class="hidden">
+            <div class="fq-inline-result" id="fq-ffd-summary" style="margin-bottom:12px;"></div>
+
+            <div class="two-col-grid" style="gap:16px;align-items:start;margin-bottom:14px;">
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>🧬 16-Asset Fractional Differentiation (d*, ADF, Memory Corr)</h4>
+                </div>
+                <div class="table-wrap" style="max-height:330px;overflow:auto;">
+                  <table class="data-table compact" id="fq-ffd-assets-table"></table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini" style="margin-bottom:6px;">
+                  <h4>⚖️ Honest Proof: Purged Ridge OOS vs Naive Trend &amp; XS Factor</h4>
+                </div>
+                <div class="table-wrap" style="margin-bottom:10px;">
+                  <table class="data-table compact" id="fq-ffd-ridge-table"></table>
+                </div>
+                <div class="fq-warn-banner" id="fq-ffd-xs-note" style="margin-bottom:0;"></div>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <h4>🧮 Interactive FFD (d*) Lab Calculator (<code>frontier-calc: ffd</code>)</h4>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-fq-calc-ffd-dstar">🎯 Snap to d*</button>
+              </div>
+              <div class="fq-calc-grid">
+                <label class="field-box"><span>สินทรัพย์ (16 Assets)</span><select id="fq-calc-ffd-asset" class="select-input"></select></label>
+                <div class="fq-range-wrap">
+                  <label class="field-box" style="margin:0;"><span>Order d: <strong id="fq-calc-ffd-d-val" class="text-cyan">0.25</strong></span></label>
+                  <input type="range" id="fq-calc-ffd-d" min="0" max="1" step="0.01" value="0.25" />
+                </div>
+                <label class="field-box"><span>Weight Cutoff τ</span><input type="number" id="fq-calc-ffd-thresh" value="0.0001" min="0.00001" max="0.01" step="0.00005" /></label>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-fq-calc-ffd-run">▶ คำนวณ FFD สด</button>
+              </div>
+              <div class="fq-inline-result" id="fq-calc-ffd-result"></div>
+              <div class="two-col-grid" style="gap:16px;align-items:start;">
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#cbd5e1;margin-bottom:4px;">FFD Binomial Weight Decay (Lag k)</div>
+                  <div id="chart-fq-ffd-weights" class="echarts-box" style="height:245px;"></div>
+                </div>
+                <div>
+                  <div style="font-size:11px;font-weight:700;color:#cbd5e1;margin-bottom:4px;" id="fq-ffd-series-title">ADF t-stat &amp; Memory Correlation vs d (Scan Curve)</div>
+                  <div id="chart-fq-ffd-series" class="echarts-box" style="height:245px;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 6: Free Sources & Methodology -->
+          <div id="fq-pane-sources" class="hidden">
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:8px;">
+                <h4>📡 Live 5-Feed Latency &amp; Status Scorecard (Zero API Key)</h4>
+                <span class="gate-summary-chip" id="fq-feeds-updated-chip">-</span>
+              </div>
+              <div class="fq-feed-status-grid" id="fq-feed-scorecard"></div>
+            </div>
+
+            <div class="subcard" style="margin-bottom:14px;">
+              <div class="panel-header-mini" style="margin-bottom:8px;">
+                <h4>📚 Academic Papers &amp; Primary Citations</h4>
+              </div>
+              <div class="fq-cite-grid" id="fq-citations-grid"></div>
+            </div>
+
+            <div class="subcard">
+              <div class="panel-header-mini" style="margin-bottom:8px;">
+                <h4>🚫 Honest Research Log — Excluded / Failed Methods</h4>
+              </div>
+              <div class="fq-excluded-box" id="fq-excluded-box"></div>
             </div>
           </div>
         </div>

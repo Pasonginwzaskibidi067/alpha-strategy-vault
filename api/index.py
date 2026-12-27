@@ -1650,7 +1650,8 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
-        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        clean = cockpit_pure.sanitize_finite_json_pure(payload)
+        raw = json.dumps(clean, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -1865,6 +1866,71 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/my-portfolio/trades":
             self._send_json({"trades": [], "portfolios": [], "cloud_storage": "localStorage"})
+            return
+
+        if path == "/api/cockpit/whale-flows":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            if not force:
+                raw, gz = _load_snap_bytes("whale_flows.json")
+                if raw is not None:
+                    self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
+                    return
+            base = _load_snap("whale_flows.json") or {}
+            fast = cockpit_pure.fetch_whale_fast_feeds_pure(timeout=8.0)
+            if base.get("entities"):
+                self._send_json(cockpit_pure.merge_whale_flows_live_pure(base, fast))
+                return
+            self._send_json(fast)
+            return
+
+        if path == "/api/cockpit/global-intel":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            if not force:
+                raw, gz = _load_snap_bytes("global_intel.json")
+                if raw is not None:
+                    self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
+                    return
+            base = _load_snap("global_intel.json") or {}
+            live = cockpit_pure.fetch_global_free_intel_pure(timeout=8.0, include_raw_histories=False)
+            if live.get("live_count", 0) > 0:
+                if base.get("source_audit_rows"):
+                    self._send_json(cockpit_pure.merge_global_intel_live_pure(base, live))
+                else:
+                    self._send_json(live)
+                return
+            if base:
+                self._send_json({**base, "fallback": True})
+                return
+            self._send_json({"error": "Global Free-Data Intel unavailable"}, status=503)
+            return
+
+        if path == "/api/cockpit/frontier-quant":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            if not force:
+                raw, gz = _load_snap_bytes("frontier_quant.json")
+                if raw is not None:
+                    self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
+                    return
+            base = _load_snap("frontier_quant.json") or {}
+            live = cockpit_pure.fetch_frontier_live_feeds_pure(timeout=5.0)
+            if base.get("aci_conformal"):
+                merged = cockpit_pure.merge_frontier_quant_live_pure(base, live)
+                merged["consensus_preview"] = cockpit_pure.compute_cross_system_consensus_pure(
+                    event_risk=_load_snap("event_risk_guard.json"),
+                    cockpit_overview=_load_snap("cockpit_overview.json"),
+                    ai_desk=_load_snap("ai_trading_desk.json"),
+                    medsoopa=_load_snap("medsoopa_lab.json"),
+                    global_intel=_load_snap("global_intel.json"),
+                    whale_flows=_load_snap("whale_flows.json"),
+                    frontier_quant=merged,
+                )
+                merged.setdefault("headline_kpis", {})["frontier_risk_score"] = merged["consensus_preview"].get("frontier_risk_score")
+                self._send_json(merged)
+                return
+            if live.get("live_count", 0) > 0:
+                self._send_json({"live_macro_feeds": live, "fallback": True})
+                return
+            self._send_json({"error": "Frontier Quant Lab snapshot unavailable"}, status=503)
             return
 
         if path == "/api/cockpit/ai-desk/options":
@@ -2245,6 +2311,18 @@ class handler(BaseHTTPRequestHandler):
                     n_trials=int(body.get("n_trials") or 50),
                 )
             self._send_json(out)
+            return
+
+        if path == "/api/cockpit/frontier-calc":
+            snap = _load_snap("frontier_quant.json") or {}
+            if not snap.get("calc_presets"):
+                self._send_json({"error": "Frontier Quant Lab snapshot unavailable"}, status=503)
+                return
+            try:
+                out = cockpit_pure.run_frontier_calc_pure(snap, body)
+                self._send_json(out)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
             return
 
         if path == "/api/cockpit/expansion-calc":

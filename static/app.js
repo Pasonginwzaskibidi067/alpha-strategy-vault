@@ -40,6 +40,24 @@ const STATE = {
   aiDesk3dRaf: null,
   cockpitMedsoopa: null,
   msSubTab: "har",
+  cockpitGlobalIntel: null,
+  giSubTab: "audit",
+  cockpitWhaleFlows: null,
+  wfSubTab: "consensus",
+  wfEntityId: "berkshire",
+  wfTicHorizon: "12m",
+  wfCryptoCoin: "bitcoin",
+  cockpitFrontierQuant: null,
+  fqSubTab: "aci",
+  fqRenderedTabs: {},
+  fqAciEqAsset: "SPY",
+  fqAciEqMode: "weekly",
+  fqPsyAsset: "SPY",
+  fqLastAciCalc: null,
+  fqLastPsyCalc: null,
+  fqLastAcCalc: null,
+  fqLastFfdCalc: null,
+  fqErrors: {},
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -306,7 +324,11 @@ function getOrCreateChart(domId) {
 function resizeVisibleCharts() {
   requestAnimationFrame(() => {
     Object.values(STATE.charts).forEach((ch) => {
-      try { ch.resize(); } catch (_) {}
+      try {
+        const dom = ch && ch.getDom ? ch.getDom() : null;
+        if (!dom || dom.offsetParent === null) return;
+        ch.resize();
+      } catch (_) {}
     });
   });
 }
@@ -13280,6 +13302,7 @@ document.querySelectorAll(".cockpit-jump-pill").forEach((pill) => {
 });
 
 let _cockpitLoadedOnce = false;
+let _cockpitConsensusSettled = false;
 async function loadLiveCockpitAll(force = false) {
   if (_cockpitLoadedOnce && !force) {
     resizeVisibleCharts();
@@ -13300,7 +13323,12 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitSurvivorshipDigest(),
     loadCockpitAiDesk(),
     loadCockpitMedsoopa(),
+    loadCockpitGlobalIntel(),
+    loadCockpitWhaleFlows(),
+    loadCockpitFrontierQuant(),
   ]);
+  _cockpitConsensusSettled = true;
+  renderCockpitConsensus();
   resizeVisibleCharts();
 }
 
@@ -13402,8 +13430,13 @@ async function loadCockpitEventRisk() {
   try {
     const rep = await apiFetch("/api/cockpit/event-risk");
     STATE.cockpitEventRisk = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.macro_vix;
     renderCockpitEventRisk(rep);
-  } catch (_) {}
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+  } catch (err) {
+    if (STATE.fqErrors) STATE.fqErrors.macro_vix = err?.message || "Load failed";
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+  }
 }
 
 function renderCockpitEventRisk(rep) {
@@ -14983,9 +15016,14 @@ async function loadCockpitAiDesk(force = false) {
   try {
     const rep = await apiFetch(force ? "/api/cockpit/ai-desk?refresh=1" : "/api/cockpit/ai-desk");
     STATE.cockpitAiDesk = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.ai_desk;
     renderCockpitAiDesk(rep);
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
   } catch (err) {
+    if (STATE.fqErrors) STATE.fqErrors.ai_desk = err?.message || "Load failed";
     if ($("aidesk-status-badge")) $("aidesk-status-badge").textContent = "ERROR";
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    if (force) showToast(`รีเฟรช AI Desk ไม่สำเร็จ: ${err?.message || "Network error"}`);
   }
 }
 
@@ -15936,9 +15974,13 @@ async function loadCockpitMedsoopa() {
   try {
     const rep = await apiFetch("/api/cockpit/medsoopa-lab");
     STATE.cockpitMedsoopa = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.medsoopa;
     renderCockpitMedsoopa(rep);
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
   } catch (err) {
+    if (STATE.fqErrors) STATE.fqErrors.medsoopa = err?.message || "Load failed";
     if ($("ms-status-badge")) $("ms-status-badge").textContent = "ERROR";
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
   }
 }
 
@@ -16267,6 +16309,2103 @@ $("ms-subtabs")?.addEventListener("click", (e) => {
 });
 $("btn-ms-bayes-run")?.addEventListener("click", runMsBayesianLive);
 $("btn-ms-fee-run")?.addEventListener("click", runMsFeeDragLive);
+
+// ===========================================================================
+// System 14: Global Free-Data Intel (6 Verified Zero-Key Institutional Feeds)
+// ===========================================================================
+async function loadCockpitGlobalIntel(force = false) {
+  try {
+    const rep = await apiFetch(force ? "/api/cockpit/global-intel?refresh=1" : "/api/cockpit/global-intel");
+    STATE.cockpitGlobalIntel = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.global_intel;
+    renderCockpitGlobalIntel(rep);
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    return rep;
+  } catch (err) {
+    const msg = err?.message || "Network error";
+    if (STATE.fqErrors) STATE.fqErrors.global_intel = msg;
+    if ($("gi-status-badge")) $("gi-status-badge").textContent = "OFFLINE / ERROR";
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    showToast(`โหลด Global Free Intel ไม่สำเร็จ: ${msg}`, 4200);
+    return null;
+  }
+}
+
+function _syncGlobalIntelSubTabs() {
+  const tab = STATE.giSubTab || "audit";
+  document.querySelectorAll("#gi-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.gitab === tab);
+  });
+  $("gi-pane-audit")?.classList.toggle("hidden", tab !== "audit");
+  $("gi-pane-liquidity")?.classList.toggle("hidden", tab !== "liquidity");
+  $("gi-pane-cot")?.classList.toggle("hidden", tab !== "cot");
+  $("gi-pane-onchain")?.classList.toggle("hidden", tab !== "onchain");
+}
+
+function renderCockpitGlobalIntel(rep) {
+  if (!rep) return;
+  const ul = rep.usd_liquidity || {};
+  const cot = rep.cftc_cot || {};
+  const df = rep.defillama || {};
+  const mp = rep.mempool || {};
+  const st = rep.sentiment || {};
+
+  if ($("gi-status-badge")) {
+    $("gi-status-badge").textContent = `${rep.live_count ?? 0}/${rep.total_sources ?? 6} LIVE • ${rep.adopted_count ?? 6} ADOPTED / ${rep.skipped_count ?? 5} SKIPPED`;
+  }
+  if ($("gi-top-kpis")) {
+    const scCls = (rep.composite_score ?? 50) >= 62 ? "text-emerald" : ((rep.composite_score ?? 50) <= 42 ? "text-rose" : "text-amber");
+    const lqCls = ul.regime === "EXPANDING" ? "text-emerald" : (ul.regime === "CONTRACTING" ? "text-rose" : "text-cyan");
+    const hrCls = mp.ribbon_status === "MINER_CAPITULATION" ? "text-rose" : (mp.ribbon_status === "RECOVERY_BUY" ? "text-emerald" : "text-cyan");
+    $("gi-top-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Global Risk-On Composite</div><div class="kpi-value ${scCls}" style="font-size:17px;">${rep.composite_score ?? "-"}/100 <span style="font-size:11px;">${_escHtml(rep.composite_regime || "-")}</span></div><div class="kpi-sub">${(rep.drivers_th || []).length} สัญญาณขับเคลื่อนหลัก</div></div>
+      <div class="kpi-card"><div class="kpi-label">USD Net Liquidity (Fed−TGA−RRP)</div><div class="kpi-value ${lqCls}" style="font-size:16px;">${ul.net_liq_t != null ? `$${fmtNum(ul.net_liq_t, 3)}T` : "-"} <span style="font-size:11px;">(${fmtSigned(ul.chg_90d_pct, 2, "%")})</span></div><div class="kpi-sub">SOFR ${fmtNum(ul.sofr_pct, 2, "%")} • Spread ${fmtSigned(ul.sofr_effr_spread_bps, 1, " bps")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">CFTC COT Extremes (9 Futures)</div><div class="kpi-value text-amber" style="font-size:16px;">${cot.crowded_long_count ?? 0} Crowded / ${cot.washed_out_count ?? 0} Washed</div><div class="kpi-sub">รายงาน ณ ${_escHtml(cot.report_date || "-")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Crypto F&amp;G / Hash Ribbons</div><div class="kpi-value ${hrCls}" style="font-size:15px;">F&amp;G ${st.fng_value ?? "-"} • ${_escHtml(mp.ribbon_status || "-")}</div><div class="kpi-sub">Stablecoins ${df.total_usd_b != null ? `$${fmtNum(df.total_usd_b, 1)}B` : "-"} (${fmtSigned(df.chg_30d_pct, 2, "%")}/30d)</div></div>
+    `;
+  }
+
+  renderGiAudit(rep);
+  renderGiLiquidity(rep);
+  renderGiCot(rep);
+  renderGiOnchain(rep);
+  _syncGlobalIntelSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderGiAudit(rep) {
+  if ($("gi-asset-guidance")) {
+    $("gi-asset-guidance").innerHTML = (rep.asset_guidance || []).map((g) => {
+      const col = g.bias === "SUPPORTIVE" || g.bias === "CONSTRUCTIVE" || g.bias === "ACCUMULATE"
+        ? "#10b981"
+        : (g.bias === "CROWDED_WATCH" || g.bias === "CAUTIOUS_DCA" ? "#f59e0b" : "#38bdf8");
+      return `
+        <div class="regen-item-card" style="border-left:3px solid ${col};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong>${_escHtml(g.asset)}</strong>
+            <span class="badge badge-branch" style="font-size:9.5px;color:${col};border-color:${col};">${_escHtml(g.bias)}</span>
+          </div>
+          <div style="font-size:11px;color:#cbd5e1;margin-top:4px;line-height:1.45;">${_escHtml(g.note_th)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+  if ($("gi-audit-table")) {
+    const rows = rep.source_audit_rows || [];
+    $("gi-audit-table").innerHTML = `
+      <thead><tr><th>แหล่งข้อมูลฟรีทั่วโลก (Zero API Key)</th><th>หมวด</th><th>ผลคัดกรอง</th><th>เกรด</th><th>สถานะ</th><th>Latency</th><th>ผลพิสูจน์เชิงปริมาณ (Empirical Proof)</th><th>เหตุผล</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr style="${r.decision === "ADOPTED" ? "background:rgba(16,185,129,0.05);" : "opacity:0.78;"}">
+          <td><strong>${_escHtml(r.source)}</strong></td>
+          <td style="font-size:10.5px;">${_escHtml(r.category)}</td>
+          <td><span class="badge ${r.decision === "ADOPTED" ? "badge-pass" : "badge-fail"}" style="font-size:9px;">${_escHtml(r.decision)}</span></td>
+          <td class="num"><strong>${_escHtml(r.grade)}</strong></td>
+          <td style="font-size:10px;font-family:var(--font-mono);">${_escHtml(r.status)}</td>
+          <td class="num" style="font-size:10.5px;">${_escHtml(r.latency)}</td>
+          <td style="font-size:10.5px;color:#e2e8f0;">${_escHtml(r.edge_proof_th)}</td>
+          <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.reason_th)}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+}
+
+function renderGiLiquidity(rep) {
+  const ul = rep.usd_liquidity || {};
+  const lp = (rep.empirical_proofs || {}).liquidity || {};
+  if ($("gi-liq-chip")) $("gi-liq-chip").textContent = `ณ ${ul.as_of_date || "-"} • ${ul.regime || "-"}`;
+  if ($("gi-liq-kpis")) {
+    $("gi-liq-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Fed SOMA Assets</div><div class="kpi-value text-cyan" style="font-size:16px;">${ul.soma_t != null ? `$${fmtNum(ul.soma_t, 3)}T` : "-"}</div><div class="kpi-sub">งบดุลหลักทรัพย์ NY Fed</div></div>
+      <div class="kpi-card"><div class="kpi-label">Treasury TGA / RRP</div><div class="kpi-value text-amber" style="font-size:15px;">$${fmtNum(ul.tga_b, 0)}B / $${fmtNum(ul.rrp_b, 1)}B</div><div class="kpi-sub">เงินพักที่หักออกจากระบบ</div></div>
+      <div class="kpi-card"><div class="kpi-label">Net Liq 30d / 90d Change</div><div class="kpi-value ${(ul.chg_90d_b ?? 0) >= 0 ? "text-emerald" : "text-rose"}" style="font-size:15px;">${fmtSigned(ul.chg_30d_b, 0, "B")} / ${fmtSigned(ul.chg_90d_b, 0, "B")}</div><div class="kpi-sub">90d: ${fmtSigned(ul.chg_90d_pct, 2, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">US Public Debt / EFFR</div><div class="kpi-value" style="font-size:15px;">${ul.debt_total_t != null ? `$${fmtNum(ul.debt_total_t, 2)}T` : "-"}</div><div class="kpi-sub">EFFR ${fmtNum(ul.effr_pct, 2, "%")} • SOFR ${fmtNum(ul.sofr_pct, 2, "%")}</div></div>
+    `;
+  }
+  const ch = ul.chart || {};
+  const chLiq = getOrCreateChart("chart-gi-liq");
+  if (chLiq && (ch.dates || []).length) {
+    const series = [
+      { name: "USD Net Liquidity ($T)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: ch.net_liq_t },
+    ];
+    if (ch.spy_norm) series.push({ name: "SPY (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: ch.spy_norm });
+    if (ch.btc_norm) series.push({ name: "BTC (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.6, type: "dashed" }, data: ch.btc_norm });
+    chLiq.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: series.map((s) => s.name), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 46, right: 48, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: ch.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `$${v}T` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+      ],
+      series,
+    }, true);
+  }
+  const chPf = getOrCreateChart("chart-gi-liq-proof");
+  if (chPf && lp.available) {
+    if ($("gi-liq-proof-chip")) $("gi-liq-proof-chip").textContent = `n=${lp.n_days} วัน (${lp.expanding_n} ขยาย / ${lp.contracting_n} หด)`;
+    chPf.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Liquidity ขยายตัว (>0%/90d)", "Liquidity หดตัว (≤0%/90d)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 44, right: 16, top: 30, bottom: 28 },
+      xAxis: { type: "category", data: ["SPY (60d Fwd)", "BTC (60d Fwd)"], axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Liquidity ขยายตัว (>0%/90d)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_expanding_pct, lp.btc_expanding_pct] },
+        { name: "Liquidity หดตัว (≤0%/90d)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_contracting_pct, lp.btc_contracting_pct] },
+      ],
+    }, true);
+  }
+}
+
+function renderGiCot(rep) {
+  const cot = rep.cftc_cot || {};
+  const ms = cot.markets || [];
+  if ($("gi-cot-date")) $("gi-cot-date").textContent = `CFTC ณ ${cot.report_date || "-"}`;
+  if ($("gi-cot-table")) {
+    $("gi-cot-table").innerHTML = ms.length ? `
+      <thead><tr><th>ตลาด</th><th class="num">Spec Net</th><th class="num">WoW</th><th class="num">% OI</th><th class="num">3Y Idx</th><th>สถานะ</th></tr></thead>
+      <tbody>${ms.map((m) => `
+        <tr>
+          <td><strong>${_escHtml(m.label)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(m.category)} • Comm ${Number(m.comm_net).toLocaleString()}</div></td>
+          <td class="num ${m.spec_net >= 0 ? "text-emerald" : "text-rose"}" style="font-family:var(--font-mono);">${m.spec_net >= 0 ? "+" : ""}${Number(m.spec_net).toLocaleString()}</td>
+          <td class="num ${m.wow_change >= 0 ? "text-cyan" : "text-amber"}" style="font-family:var(--font-mono);font-size:10px;">${m.wow_change >= 0 ? "+" : ""}${Number(m.wow_change).toLocaleString()}</td>
+          <td class="num">${fmtSigned(m.spec_net_pct_oi, 1, "%")}</td>
+          <td class="num"><strong>${fmtNum(m.cot_index_3y, 1)}%</strong></td>
+          <td><span class="badge ${m.status === "CROWDED_LONG" ? "badge-fail" : (m.status === "WASHED_OUT_SHORT" ? "badge-pass" : "badge-branch")}" style="font-size:9px;">${_escHtml(m.status)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    ` : "";
+  }
+  const chCot = getOrCreateChart("chart-gi-cot");
+  if (chCot && ms.length) {
+    const rev = [...ms].reverse();
+    chCot.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 122, right: 20, top: 18, bottom: 26 },
+      xAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "category", data: rev.map((m) => m.label), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      series: [{
+        type: "bar",
+        barMaxWidth: 20,
+        data: rev.map((m) => ({
+          value: m.cot_index_3y,
+          itemStyle: { color: m.cot_index_3y >= 85 ? "#f43f5e" : (m.cot_index_3y <= 15 ? "#10b981" : "#38bdf8"), borderRadius: [0, 4, 4, 0] },
+        })),
+        markLine: {
+          symbol: "none", silent: true,
+          data: [
+            { xAxis: 15, lineStyle: { color: "#10b981", type: "dashed" }, label: { formatter: "15% Low", color: "#34d399", fontSize: 9 } },
+            { xAxis: 85, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "85% High", color: "#fb7185", fontSize: 9 } },
+          ],
+        },
+      }],
+    }, true);
+  }
+}
+
+function renderGiOnchain(rep) {
+  const df = rep.defillama || {};
+  const mp = rep.mempool || {};
+  const st = rep.sentiment || {};
+  const cr = rep.crowding || {};
+  const btcCr = (cr.rows || []).find((x) => x.symbol === "BTCUSDT") || {};
+
+  if ($("gi-oc-kpis")) {
+    const fngCls = (st.fng_value ?? 50) <= 25 ? "text-rose" : ((st.fng_value ?? 50) >= 75 ? "text-amber" : "text-cyan");
+    const hrCls = mp.ribbon_status === "MINER_CAPITULATION" ? "text-rose" : "text-emerald";
+    $("gi-oc-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Stablecoin Dry Powder</div><div class="kpi-value text-emerald" style="font-size:16px;">${df.total_usd_b != null ? `$${fmtNum(df.total_usd_b, 2)}B` : "-"}</div><div class="kpi-sub">30d ${fmtSigned(df.chg_30d_b, 2, "B")} (${fmtSigned(df.chg_30d_pct, 2, "%")}) • TVL $${fmtNum(df.tvl_b, 1)}B</div></div>
+      <div class="kpi-card"><div class="kpi-label">BTC Hashrate &amp; Diff Retarget</div><div class="kpi-value ${hrCls}" style="font-size:15.5px;">${fmtNum(mp.current_eh, 1)} EH/s <span style="font-size:11px;">(${fmtSigned(mp.spread_pct, 1, "%")})</span></div><div class="kpi-sub">${_escHtml(mp.ribbon_status || "-")} • Diff ${fmtSigned(mp.difficulty_change_pct, 2, "%")} (${mp.difficulty_progress_pct}%)</div></div>
+      <div class="kpi-card"><div class="kpi-label">Fear &amp; Greed / Dominance</div><div class="kpi-value ${fngCls}" style="font-size:15.5px;">${st.fng_value ?? "-"} (${_escHtml(st.fng_class || "-")})</div><div class="kpi-sub">BTC Dom ${fmtNum(st.btc_dom_pct, 1, "%")} • ETH ${fmtNum(st.eth_dom_pct, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">BTC Top Trader vs Retail</div><div class="kpi-value ${(btcCr.smart_vs_retail_gap_pct ?? 0) < -5 ? "text-rose" : "text-cyan"}" style="font-size:15.5px;">${btcCr.top_long_pct ?? "-"}% vs ${btcCr.retail_long_pct ?? "-"}%</div><div class="kpi-sub">Gap: ${fmtSigned(btcCr.smart_vs_retail_gap_pct, 1, "%")} • ${_escHtml(btcCr.signal || "-")}</div></div>
+    `;
+  }
+
+  // Hash Ribbons chart
+  const hc = mp.chart || {};
+  const chHr = getOrCreateChart("chart-gi-hash");
+  if (chHr && (hc.dates || []).length) {
+    if ($("gi-hr-chip")) $("gi-hr-chip").textContent = `${mp.ribbon_status} (${mp.days_in_state}d)`;
+    chHr.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Hashrate (EH/s)", "SMA 30d", "SMA 60d"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 14, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Hashrate (EH/s)", type: "line", showSymbol: false, lineStyle: { color: "rgba(148,163,184,0.4)", width: 1 }, data: hc.hr_eh },
+        { name: "SMA 30d", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: hc.sma30 },
+        { name: "SMA 60d", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8, type: "dashed" }, data: hc.sma60 },
+      ],
+    }, true);
+  }
+
+  // Stablecoin supply chart
+  const sc = df.chart || {};
+  const chSt = getOrCreateChart("chart-gi-stable");
+  if (chSt && (sc.dates || []).length) {
+    if ($("gi-st-chip")) $("gi-st-chip").textContent = `${df.flow_regime} (${fmtSigned(df.chg_30d_pct, 2, "%")})`;
+    chSt.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Supply ($B)", "30d Flow (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 42, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: sc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#38bdf8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "Supply ($B)", type: "line", showSymbol: false, areaStyle: { color: "rgba(16,185,129,0.12)" }, lineStyle: { color: "#10b981", width: 2.2 }, data: sc.supply_b },
+        { name: "30d Flow (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: sc.chg30_pct },
+      ],
+    }, true);
+  }
+
+  // Fear & Greed chart
+  const fc = st.chart || {};
+  const chFg = getOrCreateChart("chart-gi-fng");
+  if (chFg && (fc.dates || []).length) {
+    if ($("gi-fng-chip")) $("gi-fng-chip").textContent = `30d Avg: ${st.fng_avg_30d ?? "-"}`;
+    chFg.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 36, right: 16, top: 20, bottom: 24 },
+      xAxis: { type: "category", data: fc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{
+        name: "F&G Index",
+        type: "line",
+        showSymbol: false,
+        smooth: true,
+        lineStyle: { color: "#f59e0b", width: 2.2 },
+        areaStyle: { color: "rgba(245,158,11,0.12)" },
+        data: fc.values,
+        markLine: {
+          symbol: "none", silent: true,
+          data: [
+            { yAxis: 20, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "20 Fear", color: "#fb7185", fontSize: 9 } },
+            { yAxis: 80, lineStyle: { color: "#10b981", type: "dashed" }, label: { formatter: "80 Greed", color: "#34d399", fontSize: 9 } },
+          ],
+        },
+      }],
+    }, true);
+  }
+
+  // Binance crowding table
+  if ($("gi-crowding-table")) {
+    const rows = cr.rows || [];
+    $("gi-crowding-table").innerHTML = rows.length ? `
+      <thead><tr><th>Symbol</th><th class="num">Top Trader Long%</th><th class="num">Retail Long%</th><th class="num">Gap</th><th>สัญญาณ Crowding</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.symbol)}</strong></td>
+          <td class="num text-cyan">${fmtNum(r.top_long_pct, 1, "%")} (${r.top_ls_ratio})</td>
+          <td class="num">${fmtNum(r.retail_long_pct, 1, "%")} (${r.retail_ls_ratio})</td>
+          <td class="num ${r.smart_vs_retail_gap_pct <= -7 ? "text-rose" : (r.smart_vs_retail_gap_pct >= 7 ? "text-emerald" : "")}"><strong>${fmtSigned(r.smart_vs_retail_gap_pct, 1, "%")}</strong></td>
+          <td><span class="badge ${r.signal === "RETAIL_CROWDED_LONG" ? "badge-fail" : (r.signal === "WHALES_ACCUMULATING" ? "badge-pass" : "badge-branch")}" style="font-size:9px;">${_escHtml(r.signal)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    ` : "";
+  }
+}
+
+$("gi-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-gitab]");
+  if (!btn) return;
+  STATE.giSubTab = btn.dataset.gitab;
+  _syncGlobalIntelSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+});
+
+$("btn-gi-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-gi-refresh");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึงข้อมูลฟรีทั่วโลก..."; }
+  const res = await loadCockpitGlobalIntel(true);
+  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรชข้อมูลฟรีทั่วโลกสด"; }
+  if (!res) return;
+  const lc = Number(res.live_count ?? 0);
+  const ts = Number(res.total_sources ?? 6);
+  if (res.fallback || lc === 0) showToast(`⚠ Global Intel ดึงสดไม่สำเร็จ (${lc}/${ts} LIVE) — แสดงข้อมูล Snapshot ล่าสุด`, 4200);
+  else if (lc < ts) showToast(`⚠ อัปเดต Global Intel บางส่วน (${lc}/${ts} LIVE) — แหล่งที่ออฟไลน์ใช้แคชเดิม`, 4000);
+  else showToast(`อัปเดตข้อมูลฟรีทั่วโลกสดสำเร็จ (${lc}/${ts} LIVE)`);
+});
+
+// ===========================================================================
+// System 15: Institutional & Government Flow Tracker
+// ===========================================================================
+async function loadCockpitWhaleFlows(force = false) {
+  try {
+    const rep = await apiFetch(force ? "/api/cockpit/whale-flows?refresh=1" : "/api/cockpit/whale-flows");
+    STATE.cockpitWhaleFlows = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.whale_flows;
+    renderCockpitWhaleFlows(rep);
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    return rep;
+  } catch (err) {
+    const msg = err?.message || "Network error";
+    if (STATE.fqErrors) STATE.fqErrors.whale_flows = msg;
+    if ($("wf-status-badge")) $("wf-status-badge").textContent = "OFFLINE / ERROR";
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    showToast(`โหลด Whale & Gov Flows ไม่สำเร็จ: ${msg}`, 4200);
+    return null;
+  }
+}
+
+function _wfFmtPct(pct, act) {
+  if (act === "NEW_BUY" || pct === null || pct === undefined) return `<span class="badge badge-pass" style="font-size:9px;">NEW</span>`;
+  if (act === "SOLD_OUT" || pct <= -99.9) return `<span class="badge badge-fail" style="font-size:9px;">SOLD -100%</span>`;
+  const cls = pct > 0 ? "text-emerald" : (pct < 0 ? "text-rose" : "");
+  return `<span class="${cls}" style="font-family:var(--font-mono);font-size:10.5px;"><strong>${pct >= 0 ? "+" : ""}${Number(pct).toFixed(1)}%</strong></span>`;
+}
+
+function _wfFmtFlowM(val) {
+  const n = Number(val || 0);
+  const sign = n >= 0 ? "+" : "-";
+  const abs = Math.abs(n);
+  if (abs >= 1000) return `${sign}$${(abs / 1000).toFixed(2)}B`;
+  return `${sign}$${abs.toFixed(1)}M`;
+}
+
+function _syncWhaleFlowsSubTabs() {
+  const tab = STATE.wfSubTab || "consensus";
+  document.querySelectorAll("#wf-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.wftab === tab);
+  });
+  $("wf-pane-consensus")?.classList.toggle("hidden", tab !== "consensus");
+  $("wf-pane-entities")?.classList.toggle("hidden", tab !== "entities");
+  $("wf-pane-bonds")?.classList.toggle("hidden", tab !== "bonds");
+  $("wf-pane-commodities")?.classList.toggle("hidden", tab !== "commodities");
+  $("wf-pane-crypto")?.classList.toggle("hidden", tab !== "crypto");
+}
+
+function renderCockpitWhaleFlows(rep) {
+  if (!rep) return;
+  const ents = rep.entities || [];
+  const tic = rep.tic_bonds || {};
+  const dis = rep.cftc_disagg || {};
+  const btcT = (rep.crypto_treasuries || {}).bitcoin || {};
+
+  if ($("wf-status-badge")) {
+    $("wf-status-badge").textContent = `${rep.n_entities ?? ents.length} สถาบัน/รัฐบาล • 13F งวด ${rep.latest_13f_period || "-"} • TIC ${tic.as_of_month || "-"}`;
+  }
+  if ($("wf-top-kpis")) {
+    const holders = tic.holders || [];
+    const topBuy = [...holders].sort((a, b) => b.chg_12m_b - a.chg_12m_b)[0];
+    const topSell = [...holders].sort((a, b) => a.chg_12m_b - b.chg_12m_b)[0];
+    const comms = dis.commodities || [];
+    const topHf = [...comms].sort((a, b) => Math.abs(b.managed_money.chg_4w_pct) - Math.abs(a.managed_money.chg_4w_pct))[0];
+    $("wf-top-kpis").innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">13F Institutions &amp; Govs</div><div class="kpi-value text-cyan" style="font-size:16px;">${rep.n_entities ?? ents.length} แห่ง • $${fmtNum(rep.total_13f_aum_b, 1)}B</div><div class="kpi-sub">เทียบ ${rep.prev_13f_period || "-"} → ${rep.latest_13f_period || "-"}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Top Gov Bond Buyer / Seller (YoY)</div><div class="kpi-value text-emerald" style="font-size:13.5px;">${topBuy ? `${_escHtml(topBuy.country.slice(0, 12))} +$${topBuy.chg_12m_b}B` : "-"}</div><div class="kpi-sub text-rose">${topSell ? `${_escHtml(topSell.country.slice(0, 16))} ${topSell.chg_12m_b}B (${topSell.chg_12m_pct}%)` : "-"}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Hedge Funds Top Commodity Move</div><div class="kpi-value text-amber" style="font-size:14.5px;">${topHf ? `${_escHtml(topHf.label)}` : "-"}</div><div class="kpi-sub">${topHf ? `4W Δ: ${fmtSigned(topHf.managed_money.chg_4w_pct, 1, "%")} (${topHf.managed_money.chg_4w >= 0 ? "+" : ""}${Number(topHf.managed_money.chg_4w).toLocaleString()} สัญญา)` : "-"}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Public Corporate BTC Treasuries</div><div class="kpi-value text-emerald" style="font-size:15.5px;">${btcT.total_holdings ? `${Number(btcT.total_holdings).toLocaleString(undefined, { maximumFractionDigits: 0 })} BTC` : "-"}</div><div class="kpi-sub">${btcT.n_companies ?? 0} บริษัทมหาชน • $${fmtNum(btcT.total_value_b, 2)}B</div></div>
+    `;
+  }
+
+  renderWfConsensus(rep);
+  if (!ents.some((e) => e.id === STATE.wfEntityId) && ents.length) STATE.wfEntityId = ents[0].id;
+  renderWfEntity(rep, STATE.wfEntityId);
+  renderWfBonds(rep);
+  renderWfCommodities(rep);
+  renderWfCrypto(rep);
+  _syncWhaleFlowsSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderWfConsensus(rep) {
+  if ($("wf-cons-period")) $("wf-cons-period").textContent = `${rep.prev_13f_period || "-"} → ${rep.latest_13f_period || "-"}`;
+  const buys = rep.consensus_buys || [];
+  const sells = rep.consensus_sells || [];
+
+  const renderWho = (arr) => (arr || []).map((p) => {
+    const pctTxt = (p.action === "NEW_BUY" || p.pct_chg === null) ? "NEW" : `${p.pct_chg >= 0 ? "+" : ""}${p.pct_chg}%`;
+    return `<div style="font-size:10px;color:#cbd5e1;white-space:nowrap;">• <strong>${_escHtml(p.entity)}</strong>: ${_wfFmtFlowM(p.flow_m)} (${pctTxt})</div>`;
+  }).join("");
+
+  if ($("wf-cons-buys-table")) {
+    $("wf-cons-buys-table").innerHTML = `
+      <thead><tr><th>หุ้น / ETF</th><th class="num">#ซื้อ</th><th class="num">Net Flow</th><th>สถาบัน/รัฐบาลที่ซื้อเพิ่ม (%Δ)</th></tr></thead>
+      <tbody>${buys.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.issuer)}</strong><div style="font-size:9.5px;color:var(--text-muted);">รวมถือ $${Number(r.total_val_m).toLocaleString()}M</div></td>
+          <td class="num text-emerald"><strong>${r.n_buyers}</strong></td>
+          <td class="num text-emerald" style="font-family:var(--font-mono);"><strong>${_wfFmtFlowM(r.net_flow_m)}</strong></td>
+          <td>${renderWho(r.participants)}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if ($("wf-cons-sells-table")) {
+    $("wf-cons-sells-table").innerHTML = `
+      <thead><tr><th>หุ้น / ETF</th><th class="num">#ขาย</th><th class="num">Net Flow</th><th>สถาบัน/รัฐบาลที่ขายออก (%Δ)</th></tr></thead>
+      <tbody>${sells.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.issuer)}</strong><div style="font-size:9.5px;color:var(--text-muted);">รวมถือ $${Number(r.total_val_m).toLocaleString()}M</div></td>
+          <td class="num text-rose"><strong>${r.n_sellers}</strong></td>
+          <td class="num text-rose" style="font-family:var(--font-mono);"><strong>${_wfFmtFlowM(r.net_flow_m)}</strong></td>
+          <td>${renderWho(r.participants)}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  const ch = getOrCreateChart("chart-wf-consensus");
+  if (ch && (buys.length || sells.length)) {
+    const items = [
+      ...buys.slice(0, 7).map((x) => ({ name: x.issuer.slice(0, 18), val: x.net_flow_m })),
+      ...sells.slice(0, 7).reverse().map((x) => ({ name: x.issuer.slice(0, 18), val: x.net_flow_m })),
+    ];
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 48, right: 16, top: 18, bottom: 48 },
+      xAxis: { type: "category", data: items.map((x) => x.name), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{
+        type: "bar",
+        barMaxWidth: 26,
+        data: items.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
+      }],
+    }, true);
+  }
+}
+
+function renderWfEntity(rep, eid) {
+  const ents = rep.entities || [];
+  if ($("wf-entity-chips")) {
+    $("wf-entity-chips").innerHTML = ents.map((e) => {
+      const icon = e.entity_type.includes("Central") || e.entity_type.includes("Sovereign") || e.entity_type.includes("Gov") ? "🏛️" : "🏦";
+      return `<button type="button" class="topic-chip wf-ent-chip ${e.id === eid ? "active" : ""}" data-wfeid="${_escHtml(e.id)}">${icon} ${_escHtml(e.short_name)}</button>`;
+    }).join("");
+    $("wf-entity-chips").querySelectorAll(".wf-ent-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        STATE.wfEntityId = b.dataset.wfeid;
+        renderWfEntity(STATE.cockpitWhaleFlows, STATE.wfEntityId);
+      });
+    });
+  }
+  const ent = ents.find((e) => e.id === eid);
+  if (!ent) return;
+  if ($("wf-entity-summary")) {
+    $("wf-entity-summary").innerHTML = `<strong>${_escHtml(ent.name)}</strong> (${_escHtml(ent.entity_type)} • ${_escHtml(ent.country)}) — AUM 13F: <strong>$${fmtNum(ent.aum_b, 2)}B</strong> (${ent.n_positions} ตัว) • งวด ${ent.prev_report_date} → ${ent.report_date} (ยื่น ${ent.filing_date}) • ซื้อเพิ่ม <strong>${ent.n_buys}</strong> ตัว / ขายลด <strong>${ent.n_sells}</strong> ตัว`;
+  }
+  if ($("wf-entity-chart-title")) $("wf-entity-chart-title").textContent = `📈 ${ent.short_name} — Top Buys / Sells QoQ ($M)`;
+
+  const rowHtml = (r, isBuy) => `
+    <tr>
+      <td><strong>${_escHtml(r.issuer)}</strong><div style="font-size:9.5px;color:var(--text-muted);">คงเหลือ $${Number(r.val_m).toLocaleString()}M</div></td>
+      <td class="num ${isBuy ? "text-emerald" : "text-rose"}" style="font-family:var(--font-mono);"><strong>${_wfFmtFlowM(r.flow_m)}</strong></td>
+      <td class="num">${_wfFmtPct(r.pct_chg, r.action)}</td>
+    </tr>
+  `;
+  if ($("wf-entity-buys-table")) {
+    $("wf-entity-buys-table").innerHTML = `<thead><tr><th>สินทรัพย์</th><th class="num">มูลค่าซื้อเพิ่ม</th><th class="num">%Δ เทียบของเดิม</th></tr></thead><tbody>${(ent.top_buys || []).map((r) => rowHtml(r, true)).join("") || `<tr><td colspan="3" style="text-align:center;color:var(--text-dim);">ไม่มีรายการซื้อเพิ่มหลัก</td></tr>`}</tbody>`;
+  }
+  if ($("wf-entity-sells-table")) {
+    $("wf-entity-sells-table").innerHTML = `<thead><tr><th>สินทรัพย์</th><th class="num">มูลค่าขายออก</th><th class="num">%Δ เทียบของเดิม</th></tr></thead><tbody>${(ent.top_sells || []).map((r) => rowHtml(r, false)).join("") || `<tr><td colspan="3" style="text-align:center;color:var(--text-dim);">ไม่มีรายการขายออกหลัก</td></tr>`}</tbody>`;
+  }
+  const ch = getOrCreateChart("chart-wf-entity");
+  if (ch) {
+    const pts = [
+      ...(ent.top_buys || []).slice(0, 6).map((x) => ({ name: x.issuer.slice(0, 16), val: x.flow_m })),
+      ...(ent.top_sells || []).slice(0, 6).reverse().map((x) => ({ name: x.issuer.slice(0, 16), val: x.flow_m })),
+    ];
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 48, right: 14, top: 18, bottom: 48 },
+      xAxis: { type: "category", data: pts.map((x) => x.name), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ type: "bar", barMaxWidth: 26, data: pts.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+    }, true);
+  }
+}
+
+function renderWfSearch(q) {
+  const box = $("wf-search-results");
+  if (!box) return;
+  const term = String(q || "").trim().toUpperCase();
+  if (term.length < 2) {
+    box.innerHTML = "";
+    return;
+  }
+  const idx = (STATE.cockpitWhaleFlows?.search_index) || [];
+  const hits = idx.filter((x) => x.issuer.toUpperCase().includes(term) || x.cusip.includes(term)).slice(0, 6);
+  if (!hits.length) {
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-dim);">ไม่พบ "${_escHtml(term)}" ใน Top 220 หลักทรัพย์ของทั้ง 10 สถาบัน</div>`;
+    return;
+  }
+  box.innerHTML = hits.map((h) => `
+    <div style="padding:7px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.25);background:rgba(15,23,42,0.65);margin-bottom:6px;font-size:11px;">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+        <strong>${_escHtml(h.issuer)}</strong>
+        <span style="font-family:var(--font-mono);">รวมถือ $${Number(h.total_val_m).toLocaleString()}M • Net Flow <strong class="${h.net_flow_m >= 0 ? "text-emerald" : "text-rose"}">${_wfFmtFlowM(h.net_flow_m)}</strong> (${h.n_holders} สถาบัน)</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:10.5px;color:#cbd5e1;">
+        ${(h.holders || []).map((hl) => `<span>• <strong>${_escHtml(hl.entity)}</strong>: $${Number(hl.val_m).toLocaleString()}M (${_wfFmtFlowM(hl.flow_m)}, ${(hl.action === "NEW_BUY" || hl.pct_chg === null) ? "NEW" : `${hl.pct_chg >= 0 ? "+" : ""}${hl.pct_chg}%`})</span>`).join("")}
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderWfBonds(rep) {
+  const tic = rep.tic_bonds || {};
+  const soma = rep.fed_soma || {};
+  const hz = STATE.wfTicHorizon || "12m";
+  $("btn-wf-tic-1m")?.classList.toggle("btn-primary", hz === "1m");
+  $("btn-wf-tic-1m")?.classList.toggle("btn-outline", hz !== "1m");
+  $("btn-wf-tic-12m")?.classList.toggle("btn-primary", hz === "12m");
+  $("btn-wf-tic-12m")?.classList.toggle("btn-outline", hz !== "12m");
+
+  if ($("wf-tic-date")) $("wf-tic-date").textContent = `ณ ${tic.as_of_month || "-"} • รวมต่างชาติถือ $${tic.grand_total ? Number(tic.grand_total.cur_b).toLocaleString() : "-"}B`;
+  if ($("wf-soma-date")) $("wf-soma-date").textContent = `ณ ${soma.as_of_date || "-"}`;
+
+  const holders = tic.holders || [];
+  const kB = hz === "1m" ? "chg_1m_b" : "chg_12m_b";
+  const kP = hz === "1m" ? "chg_1m_pct" : "chg_12m_pct";
+  const topBuy = [...holders].sort((a, b) => b[kB] - a[kB]).slice(0, 6);
+  const topSell = [...holders].sort((a, b) => a[kB] - b[kB]).slice(0, 6).reverse();
+  const chTic = getOrCreateChart("chart-wf-tic");
+  if (chTic && holders.length) {
+    const pts = [...topBuy, ...topSell];
+    chTic.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 10.5 },
+        formatter: (params) => {
+          const p = Array.isArray(params) ? params[0] : params;
+          if (!p || !p.data) return "";
+          const v = Number(p.data.value ?? 0);
+          const pct = p.data.pct;
+          const pctTxt = pct !== null && pct !== undefined && Number.isFinite(Number(pct))
+            ? `${Number(pct) >= 0 ? "+" : ""}${Number(pct).toFixed(1)}%`
+            : "-";
+          const hzLbl = hz === "1m" ? "1M Δ" : "12M YoY Δ";
+          return `<strong>${_escHtml(p.name)}</strong><br/>${hzLbl}: <strong>${v >= 0 ? "+" : ""}$${v.toFixed(1)}B (${pctTxt})</strong>`;
+        },
+      },
+      grid: { left: 108, right: 20, top: 18, bottom: 26 },
+      xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "category", data: pts.map((x) => x.country).reverse(), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      series: [{
+        type: "bar",
+        barMaxWidth: 20,
+        data: [...pts].reverse().map((x) => ({
+          value: x[kB],
+          pct: x[kP],
+          itemStyle: { color: x[kB] >= 0 ? "#10b981" : "#f43f5e", borderRadius: x[kB] >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] },
+        })),
+      }],
+    }, true);
+  }
+
+  if ($("wf-soma-table")) {
+    $("wf-soma-table").innerHTML = `
+      <thead><tr><th>ประเภทพันธบัตร (Fed SOMA)</th><th class="num">คงเหลือ ($B)</th><th class="num">30d Δ</th><th class="num">1Y Δ</th><th>สถานะ</th></tr></thead>
+      <tbody>${(soma.rows || []).map((r) => `
+        <tr style="${r.key === "total" ? "background:rgba(56,189,248,0.08);font-weight:700;" : ""}">
+          <td>${_escHtml(r.label)}</td>
+          <td class="num" style="font-family:var(--font-mono);">$${Number(r.cur_b).toLocaleString()}B</td>
+          <td class="num ${r.chg_30d_b >= 0 ? "text-emerald" : "text-rose"}">${r.chg_30d_b >= 0 ? "+" : ""}${r.chg_30d_b}B (${fmtSigned(r.chg_30d_pct, 1, "%")})</td>
+          <td class="num ${r.chg_1y_b >= 0 ? "text-emerald" : "text-rose"}">${r.chg_1y_b >= 0 ? "+" : ""}${r.chg_1y_b}B (${fmtSigned(r.chg_1y_pct, 1, "%")})</td>
+          <td><span class="badge ${r.action === "QE_BUYING" ? "badge-pass" : (r.action === "QT_REDUCING" ? "badge-fail" : "badge-branch")}" style="font-size:9px;">${_escHtml(r.action)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+
+  if ($("wf-tic-table")) {
+    $("wf-tic-table").innerHTML = `
+      <thead><tr><th>ประเทศ / รัฐบาล</th><th class="num">ถือครอง ($B)</th><th class="num">1M Δ ($B / %)</th><th class="num">3M Δ ($B / %)</th><th class="num">12M YoY ($B / %)</th><th>แนวโน้ม</th></tr></thead>
+      <tbody>${holders.map((h) => `
+        <tr>
+          <td><strong>${_escHtml(h.country)}</strong></td>
+          <td class="num" style="font-family:var(--font-mono);">$${Number(h.cur_b).toLocaleString()}B</td>
+          <td class="num ${h.chg_1m_b >= 0 ? "text-emerald" : "text-rose"}">${h.chg_1m_b >= 0 ? "+" : ""}${h.chg_1m_b}B (${fmtSigned(h.chg_1m_pct, 1, "%")})</td>
+          <td class="num ${h.chg_3m_b >= 0 ? "text-emerald" : "text-rose"}">${h.chg_3m_b >= 0 ? "+" : ""}${h.chg_3m_b}B (${fmtSigned(h.chg_3m_pct, 1, "%")})</td>
+          <td class="num ${h.chg_12m_b >= 0 ? "text-emerald" : "text-rose"}"><strong>${h.chg_12m_b >= 0 ? "+" : ""}${h.chg_12m_b}B (${fmtSigned(h.chg_12m_pct, 1, "%")})</strong></td>
+          <td><span class="badge ${h.action === "ACCUMULATING" ? "badge-pass" : (h.action === "DISTRIBUTING" ? "badge-fail" : "badge-branch")}" style="font-size:9px;">${_escHtml(h.action)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+}
+
+function renderWfCommodities(rep) {
+  const dis = rep.cftc_disagg || {};
+  const gld = rep.us_gold || {};
+  const cs = dis.commodities || [];
+  if ($("wf-comm-date")) $("wf-comm-date").textContent = `CFTC ณ ${dis.report_date || "-"}`;
+  if ($("wf-gold-date")) $("wf-gold-date").textContent = `ณ ${gld.record_date || "-"} • รวม ${gld.total_tonnes ? Number(gld.total_tonnes).toLocaleString() : "-"} ตัน`;
+
+  const ch = getOrCreateChart("chart-wf-comm");
+  if (ch && cs.length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Hedge Funds (4W Δ%)", "Bullion/Swap Banks (4W Δ%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 16, top: 30, bottom: 32 },
+      xAxis: { type: "category", data: cs.map((c) => c.label), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 18 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Hedge Funds (4W Δ%)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.managed_money.chg_4w_pct))) },
+        { name: "Bullion/Swap Banks (4W Δ%)", type: "bar", itemStyle: { color: "#f59e0b", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.swap_dealers.chg_4w_pct))) },
+      ],
+    }, true);
+  }
+  if ($("wf-comm-table")) {
+    const fmtG = (g) => `<span class="${g.chg_4w >= 0 ? "text-emerald" : "text-rose"}" style="font-family:var(--font-mono);font-size:10.5px;">${g.net_now >= 0 ? "+" : ""}${Number(g.net_now).toLocaleString()}</span><div style="font-size:9.5px;color:var(--text-muted);">1W: ${g.chg_1w >= 0 ? "+" : ""}${Number(g.chg_1w).toLocaleString()} | 4W: ${fmtSigned(g.chg_4w_pct, 1, "%")}</div>`;
+    $("wf-comm-table").innerHTML = `
+      <thead><tr><th>สินค้าโภคภัณฑ์</th><th>Hedge Funds (Managed Money)</th><th>Bullion/Investment Banks (Swap Dealers)</th><th>Producers / Merchants</th><th class="num">Open Interest</th></tr></thead>
+      <tbody>${cs.map((c) => `
+        <tr>
+          <td><strong>${_escHtml(c.label)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(c.category)}</div></td>
+          <td>${fmtG(c.managed_money)}</td>
+          <td>${fmtG(c.swap_dealers)}</td>
+          <td>${fmtG(c.producers)}</td>
+          <td class="num" style="font-family:var(--font-mono);">${Number(c.open_interest).toLocaleString()}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if ($("wf-gold-vault-table")) {
+    $("wf-gold-vault-table").innerHTML = `
+      <thead><tr><th>สถานที่เก็บทองรัฐบาลสหรัฐฯ</th><th class="num">น้ำหนัก (ตัน)</th><th class="num">Fine Oz</th><th class="num">Book ($B)</th></tr></thead>
+      <tbody>${(gld.vaults || []).map((v) => `
+        <tr>
+          <td><strong>${_escHtml(v.location)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(v.facility)}</div></td>
+          <td class="num text-amber"><strong>${Number(v.tonnes).toLocaleString()} t</strong></td>
+          <td class="num" style="font-family:var(--font-mono);font-size:10px;">${Number(v.fine_oz).toLocaleString()}</td>
+          <td class="num">$${fmtNum(v.book_b, 2)}B</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if ($("wf-comm-13f-table")) {
+    const rows = rep.commodity_13f_moves || [];
+    $("wf-comm-13f-table").innerHTML = rows.length ? `
+      <thead><tr><th>สถาบัน/รัฐบาล</th><th>หุ้น/ETF ทอง &amp; พลังงาน</th><th class="num">ถือครอง ($M)</th><th class="num">ซื้อ/ขาย QoQ</th><th class="num">%Δ</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.entity)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(r.entity_type)}</div></td>
+          <td>${_escHtml(r.issuer)}</td>
+          <td class="num">$${Number(r.val_m).toLocaleString()}M</td>
+          <td class="num ${r.flow_m >= 0 ? "text-emerald" : "text-rose"}" style="font-family:var(--font-mono);"><strong>${_wfFmtFlowM(r.flow_m)}</strong></td>
+          <td class="num">${_wfFmtPct(r.pct_chg, r.action)}</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:12px;">ไม่พบรายการถือหุ้น/ETF โภคภัณฑ์ใน 13F รอบนี้</td></tr></tbody>`;
+  }
+}
+
+function renderWfCrypto(rep) {
+  const rows13 = rep.crypto_13f_moves || [];
+  if ($("wf-cr-13f-cnt")) $("wf-cr-13f-cnt").textContent = `${rows13.length} รายการ (งวด ${rep.latest_13f_period || "-"})`;
+  if ($("wf-crypto-13f-table")) {
+    $("wf-crypto-13f-table").innerHTML = rows13.length ? `
+      <thead><tr><th>สถาบัน / รัฐบาล</th><th>ประเภท</th><th>Crypto ETF / Proxy</th><th class="num">ถือครอง ($M)</th><th class="num">ซื้อ/ขาย QoQ</th><th class="num">%Δ เทียบของเดิม</th></tr></thead>
+      <tbody>${rows13.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.entity)}</strong></td>
+          <td style="font-size:10px;color:var(--text-muted);">${_escHtml(r.entity_type)}</td>
+          <td><strong>${_escHtml(r.issuer)}</strong></td>
+          <td class="num" style="font-family:var(--font-mono);">$${Number(r.val_m).toLocaleString()}M</td>
+          <td class="num ${r.flow_m >= 0 ? "text-emerald" : "text-rose"}" style="font-family:var(--font-mono);"><strong>${_wfFmtFlowM(r.flow_m)}</strong></td>
+          <td class="num">${_wfFmtPct(r.pct_chg, r.action)}</td>
+        </tr>
+      `).join("")}</tbody>
+    ` : `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:12px;">ไม่พบรายการ Crypto ใน 13F รอบนี้</td></tr></tbody>`;
+  }
+
+  const coin = STATE.wfCryptoCoin || "bitcoin";
+  $("btn-wf-cr-btc")?.classList.toggle("btn-primary", coin === "bitcoin");
+  $("btn-wf-cr-btc")?.classList.toggle("btn-outline", coin !== "bitcoin");
+  $("btn-wf-cr-eth")?.classList.toggle("btn-primary", coin === "ethereum");
+  $("btn-wf-cr-eth")?.classList.toggle("btn-outline", coin !== "ethereum");
+
+  const ct = (rep.crypto_treasuries || {})[coin] || {};
+  const unit = coin === "bitcoin" ? "BTC" : "ETH";
+  if ($("wf-cr-tbl-title")) $("wf-cr-tbl-title").textContent = `📋 รายชื่อบริษัทมหาชนถือครอง ${coin === "bitcoin" ? "Bitcoin" : "Ethereum"} (Top 15)`;
+  if ($("wf-cr-tot-chip")) $("wf-cr-tot-chip").textContent = `${ct.n_companies ?? 0} บริษัท • ${ct.total_holdings ? Number(ct.total_holdings).toLocaleString(undefined, { maximumFractionDigits: 0 }) : "-"} ${unit} ($${fmtNum(ct.total_value_b, 2)}B)`;
+
+  const cos = ct.companies || [];
+  const ch = getOrCreateChart("chart-wf-crypto");
+  if (ch && cos.length) {
+    const top8 = cos.slice(0, 8).reverse();
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 118, right: 20, top: 18, bottom: 26 },
+      xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "category", data: top8.map((c) => c.name.slice(0, 18)), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      series: [{ type: "bar", barMaxWidth: 20, itemStyle: { color: coin === "bitcoin" ? "#f59e0b" : "#38bdf8", borderRadius: [0, 4, 4, 0] }, data: top8.map((c) => c.holdings) }],
+    }, true);
+  }
+  if ($("wf-crypto-treasury-table")) {
+    $("wf-crypto-treasury-table").innerHTML = `
+      <thead><tr><th>บริษัทมหาชน</th><th class="num">จำนวน (${unit})</th><th class="num">มูลค่า ($M)</th><th class="num">PnL %</th><th class="num">% Supply</th></tr></thead>
+      <tbody>${cos.map((c) => `
+        <tr>
+          <td><strong>${_escHtml(c.name)}</strong><div style="font-size:9.5px;color:var(--text-muted);">${_escHtml(c.symbol)} • ${_escHtml(c.country)}</div></td>
+          <td class="num" style="font-family:var(--font-mono);">${Number(c.holdings).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+          <td class="num">${c.current_m != null ? `$${Number(c.current_m).toLocaleString()}M` : "-"}</td>
+          <td class="num ${(c.pnl_pct ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${c.pnl_pct != null ? fmtSigned(c.pnl_pct, 1, "%") : "-"}</td>
+          <td class="num">${fmtNum(c.pct_of_supply, 2, "%")}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+}
+
+$("wf-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-wftab]");
+  if (!btn) return;
+  STATE.wfSubTab = btn.dataset.wftab;
+  _syncWhaleFlowsSubTabs();
+  requestAnimationFrame(() => resizeVisibleCharts());
+});
+$("wf-stock-search")?.addEventListener("input", (e) => renderWfSearch(e.target.value));
+$("btn-wf-tic-1m")?.addEventListener("click", () => { STATE.wfTicHorizon = "1m"; renderWfBonds(STATE.cockpitWhaleFlows || {}); });
+$("btn-wf-tic-12m")?.addEventListener("click", () => { STATE.wfTicHorizon = "12m"; renderWfBonds(STATE.cockpitWhaleFlows || {}); });
+$("btn-wf-cr-btc")?.addEventListener("click", () => { STATE.wfCryptoCoin = "bitcoin"; renderWfCrypto(STATE.cockpitWhaleFlows || {}); });
+$("btn-wf-cr-eth")?.addEventListener("click", () => { STATE.wfCryptoCoin = "ethereum"; renderWfCrypto(STATE.cockpitWhaleFlows || {}); });
+$("btn-wf-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-wf-refresh");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังอัปเดต Flows สด..."; }
+  const res = await loadCockpitWhaleFlows(true);
+  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Flows สด"; }
+  if (!res) return;
+  const offlineFeeds = ["tic_bonds", "fed_soma", "cftc_disagg", "us_gold", "crypto_treasuries"]
+    .filter((k) => {
+      const s = String(res[k]?.status || "").toUpperCase();
+      return s === "OFFLINE" || s === "ERROR";
+    });
+  if (res.fallback || offlineFeeds.length >= 3) {
+    showToast(`⚠ Whale Flows ดึงสดไม่สำเร็จ (${offlineFeeds.length}/5 OFFLINE) — แสดงข้อมูล Snapshot/Cache ล่าสุด`, 4200);
+  } else if (offlineFeeds.length > 0) {
+    showToast(`⚠ อัปเดต Whale Flows บางส่วน — OFFLINE: ${offlineFeeds.join(", ")}`, 4000);
+  } else {
+    showToast("อัปเดตข้อมูล Bonds (TIC/SOMA), Commodities (CFTC/Gold) & Crypto Treasuries สดเรียบร้อย");
+  }
+});
+
+// ===========================================================================
+// Unified 6-Pillar Cross-System Command Consensus (Matches cockpit_pure.py)
+// ===========================================================================
+const FQ_CONSENSUS_WEIGHTS = {
+  macro_vix: 0.15,
+  ai_desk: 0.20,
+  medsoopa: 0.15,
+  global_intel: 0.15,
+  whale_flows: 0.15,
+  frontier_quant: 0.20,
+};
+
+function _fqClamp(v, lo, hi, fallback = 0) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function _fqSafeNum(v, fallback = null) {
+  if (v === null || v === undefined || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function _fqShortAsOf(ts) {
+  if (!ts) return "-";
+  const s = String(ts);
+  if (s.length >= 16 && s.includes("T")) return `${s.slice(0, 10)} ${s.slice(11, 16)}Z`;
+  return s.slice(0, 10);
+}
+
+function _fqSafeUrl(url) {
+  const s = String(url || "").trim();
+  return /^https?:\/\//i.test(s) ? s : "#";
+}
+
+function _fqFreshnessTag(hasErr, asOf, isLive = false, fromCache = false) {
+  if (hasErr) return { cls: "fq-badge-offline", label: "OFFLINE" };
+  if (fromCache) return { cls: "fq-badge-cached", label: "CACHED" };
+  if (isLive) return { cls: "fq-badge-live", label: "LIVE" };
+  if (!asOf) return { cls: "fq-badge-offline", label: "OFFLINE" };
+  const dt = Date.parse(String(asOf));
+  if (Number.isFinite(dt)) {
+    const ageHours = (Date.now() - dt) / 3600000;
+    if (ageHours <= 36) return { cls: "fq-badge-live", label: "LIVE" };
+  }
+  return { cls: "fq-badge-cached", label: "CACHED" };
+}
+
+function computeCrossSystemConsensusJS() {
+  const errs = STATE.fqErrors || {};
+  const pillars = [];
+  const sigOf = (sc) => (sc >= 60 ? "BULLISH" : (sc <= 40 ? "BEARISH" : "NEUTRAL"));
+
+  // Pillar 0: Macro / VIX Term
+  const ev = STATE.cockpitEventRisk;
+  const ov = STATE.cockpitOverview;
+  const vt = ev?.vix_term || null;
+  if (vt && Object.keys(vt).length) {
+    const regId = String(vt.regime_id || "").toUpperCase();
+    const vixSpot = _fqSafeNum(vt.vix_spot);
+    let sc = 50;
+    if (regId === "CONTANGO_CALM") sc = 78;
+    else if (regId === "FLAT_CAUTION") sc = 48;
+    else if (regId === "BACKWARDATION_STRESS") sc = 22;
+    else if (regId === "CRISIS_PANIC") sc = 10;
+    else if (vixSpot !== null) sc = vixSpot <= 15 ? 78 : (vixSpot <= 22 ? 62 : (vixSpot <= 30 ? 38 : 18));
+    const hb = _fqSafeNum(vt.tail_hedge_budget_pct, 0);
+    sc = _fqClamp(sc - _fqClamp(hb * 3, 0, 20, 0), 0, 100, 50);
+    const asOf = ev?.as_of_date || ov?.as_of_date || null;
+    pillars.push({
+      id: "macro_vix", label: "Macro/VIX", system: "Sys 1–3", weight: FQ_CONSENSUS_WEIGHTS.macro_vix,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `${regId || "UNKNOWN"} · VIX ${vixSpot !== null ? vixSpot : "—"} · Hedge ${hb.toFixed(1)}%`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.macro_vix), asOf, false, false),
+    });
+  } else {
+    pillars.push({
+      id: "macro_vix", label: "Macro/VIX", system: "Sys 1–3", weight: FQ_CONSENSUS_WEIGHTS.macro_vix,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.macro_vix ? `Error: ${errs.macro_vix}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.macro_vix), null),
+    });
+  }
+
+  // Pillar 1: Sys 12 AI Trading Desk
+  const ad = STATE.cockpitAiDesk;
+  const adAssets = ad?.assets || null;
+  if (adAssets && Object.keys(adAssets).length) {
+    let num = 0, den = 0, nLong = 0, nShort = 0;
+    Object.values(adAssets).forEach((a) => {
+      const fv = a?.committee?.final_verdict || {};
+      const act = String(fv.action || "").toUpperCase();
+      const w = _fqClamp(fv.setup_score, 0, 100, 50);
+      if (act === "LONG") { num += w; nLong += 1; }
+      else if (act === "SHORT") { num -= w; nShort += 1; }
+      den += w;
+    });
+    const sc = _fqClamp(50 + 50 * (num / Math.max(den, 1)), 0, 100, 50);
+    const asOf = ad?.generated_at || ad?.as_of_date || null;
+    pillars.push({
+      id: "ai_desk", label: "Sys 12 AI Desk", system: "Sys 12", weight: FQ_CONSENSUS_WEIGHTS.ai_desk,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `${nLong} LONG vs ${nShort} SHORT (score-wt)`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.ai_desk), asOf, false, Boolean(ad?.fallback)),
+    });
+  } else {
+    pillars.push({
+      id: "ai_desk", label: "Sys 12 AI Desk", system: "Sys 12", weight: FQ_CONSENSUS_WEIGHTS.ai_desk,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.ai_desk ? `Error: ${errs.ai_desk}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.ai_desk), null),
+    });
+  }
+
+  // Pillar 2: Sys 13 MedSoopa
+  const ms = STATE.cockpitMedsoopa;
+  const msHk = ms?.headline_kpis || null;
+  if (msHk && Object.keys(msHk).length) {
+    let sc = 75;
+    const cont = String(msHk.spy_contagion || "").toUpperCase();
+    if (cont === "CONTAGION_ALERT") sc -= 35;
+    else if (cont.includes("ELEV") || cont.includes("WARN")) sc -= 15;
+    const br = _fqSafeNum(msHk.spy_hawkes_br, 0.35);
+    const ha = _fqSafeNum(msHk.spy_hill_alpha, 3.2);
+    sc -= _fqClamp((br - 0.35) * 40, 0, 25, 0);
+    sc -= _fqClamp((3.2 - ha) * 10, 0, 15, 0);
+    sc = _fqClamp(sc, 0, 100, 50);
+    const asOf = ms?.generated_at || ms?.as_of_date || null;
+    pillars.push({
+      id: "medsoopa", label: "Sys 13 MedSoopa", system: "Sys 13", weight: FQ_CONSENSUS_WEIGHTS.medsoopa,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `${cont || "NORMAL"} · BR ${br.toFixed(2)} · α ${ha.toFixed(2)}`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.medsoopa), asOf, false, false),
+    });
+  } else {
+    pillars.push({
+      id: "medsoopa", label: "Sys 13 MedSoopa", system: "Sys 13", weight: FQ_CONSENSUS_WEIGHTS.medsoopa,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.medsoopa ? `Error: ${errs.medsoopa}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.medsoopa), null),
+    });
+  }
+
+  // Pillar 3: Sys 14 Global Free Intel
+  const gi = STATE.cockpitGlobalIntel;
+  const giComp = _fqSafeNum(gi?.composite_score, null);
+  if (giComp !== null) {
+    let sc = giComp;
+    const liqReg = String(gi?.usd_liquidity?.regime || "").toUpperCase();
+    if (liqReg === "EXPANDING") sc += 8;
+    else if (liqReg === "CONTRACTING") sc -= 10;
+    const rib = String(gi?.mempool?.ribbon_status || "").toUpperCase();
+    if (rib === "MINER_CAPITULATION") sc -= 6;
+    else if (rib === "EXPANSION" || rib === "HEALTHY") sc += 4;
+    sc = _fqClamp(sc, 0, 100, 50);
+    const fng = gi?.sentiment?.fng_value;
+    const asOf = gi?.generated_at || null;
+    const isGiLive = Number(gi?.live_count ?? 0) > 0 && !gi?.fallback;
+    pillars.push({
+      id: "global_intel", label: "Sys 14 Global Intel", system: "Sys 14", weight: FQ_CONSENSUS_WEIGHTS.global_intel,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `Score ${giComp.toFixed(0)} · Liq ${liqReg || "—"} · F&G ${fng ?? "—"}`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.global_intel), asOf, isGiLive, Boolean(gi?.fallback)),
+    });
+  } else {
+    pillars.push({
+      id: "global_intel", label: "Sys 14 Global Intel", system: "Sys 14", weight: FQ_CONSENSUS_WEIGHTS.global_intel,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.global_intel ? `Error: ${errs.global_intel}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.global_intel), null),
+    });
+  }
+
+  // Pillar 4: Sys 15 Whale & Gov Flows
+  const wf = STATE.cockpitWhaleFlows;
+  const ticGt = wf?.tic_bonds?.grand_total || null;
+  const somaRows = wf?.fed_soma?.rows || [];
+  if ((ticGt && Object.keys(ticGt).length) || somaRows.length) {
+    let sc = 50;
+    const tic12m = _fqSafeNum(ticGt?.chg_12m_pct, 0);
+    sc += _fqClamp(tic12m * 4, -15, 15, 0);
+    const totSoma = somaRows.find((r) => String(r?.key || "").toLowerCase() === "total") || {};
+    const somaAct = String(totSoma.action || "FLAT").toUpperCase();
+    if (somaAct === "QE_BUYING") sc += 12;
+    else if (somaAct.includes("QT")) sc -= 12;
+    const buyM = _fqSafeNum(wf?.consensus_buys?.[0]?.net_flow_m, 0);
+    const sellM = _fqSafeNum(wf?.consensus_sells?.[0]?.net_flow_m, 0);
+    if (Math.abs(buyM) + Math.abs(sellM) > 0) {
+      sc += _fqClamp((buyM + sellM) / (Math.abs(buyM) + Math.abs(sellM)) * 15, -15, 15, 0);
+    }
+    sc = _fqClamp(sc, 0, 100, 50);
+    const asOf = wf?.fast_updated_at || wf?.generated_at || null;
+    pillars.push({
+      id: "whale_flows", label: "Sys 15 Whale Flows", system: "Sys 15", weight: FQ_CONSENSUS_WEIGHTS.whale_flows,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `TIC ${tic12m >= 0 ? "+" : ""}${tic12m.toFixed(2)}% YoY · SOMA ${somaAct}`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.whale_flows), asOf, false, Boolean(wf?.fallback)),
+    });
+  } else {
+    pillars.push({
+      id: "whale_flows", label: "Sys 15 Whale Flows", system: "Sys 15", weight: FQ_CONSENSUS_WEIGHTS.whale_flows,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.whale_flows ? `Error: ${errs.whale_flows}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.whale_flows), null),
+    });
+  }
+
+  // Pillar 5: Sys 16 Frontier Quant Lab
+  const fq = STATE.cockpitFrontierQuant;
+  const fqHk = fq?.headline_kpis || null;
+  if (fqHk && Object.keys(fqHk).length) {
+    let sc = 80;
+    const ft5Pct = _fqSafeNum(fqHk.ft5_pct, 50);
+    const cs5Val = _fqSafeNum(fqHk.cs5_val, 1);
+    if (ft5Pct > 90) sc -= 30;
+    else if (ft5Pct > 80) sc -= 18;
+    else if (ft5Pct > 65) sc -= 8;
+    if (ft5Pct > 80 && cs5Val <= 1) sc -= 15;
+    const psyCnt = Math.trunc(_fqClamp(fqHk.psy_bubble_count, 0, 20, 0));
+    sc -= Math.min(20, psyCnt * 4);
+    const liqAssets = fqHk.liquidity_stress_assets || [];
+    const liqCnt = Array.isArray(liqAssets) ? liqAssets.length : Math.trunc(_fqClamp(liqAssets, 0, 10, 0));
+    sc -= Math.min(15, liqCnt * 3);
+
+    const lmf = fq?.live_macro_feeds || {};
+    const ofrFsiV = _fqSafeNum(lmf?.ofr_stress_repo?.fsi?.fsi, null);
+    if (ofrFsiV !== null) {
+      if (ofrFsiV > 0) sc -= 10;
+      else if (ofrFsiV < -1) sc += 5;
+    }
+    const skewV = _fqSafeNum(lmf?.cboe_vol_suite?.indices?.SKEW?.value, null);
+    if (skewV !== null && skewV > 145) sc -= 5;
+    const vRatio = _fqSafeNum(lmf?.cboe_vol_suite?.ratios?.vix_vix3m, null);
+    if (vRatio !== null && vRatio > 1) sc -= 10;
+    sc = _fqClamp(sc, 0, 100, 50);
+
+    const asOf = fq?.last_refresh_at || fq?.live_macro_feeds?.updated_at || fq?.generated_at || null;
+    const liveCnt = Number(lmf.live_count ?? 0);
+    const totGrp = Number(lmf.total_groups ?? 5);
+    pillars.push({
+      id: "frontier_quant", label: "Sys 16 Frontier", system: "Sys 16", weight: FQ_CONSENSUS_WEIGHTS.frontier_quant,
+      available: true, score: Number(sc.toFixed(1)), risk_score: Number((100 - sc).toFixed(1)),
+      signal: sigOf(sc), summary: `FT5 ${ft5Pct.toFixed(0)}%ile · CS5 ${cs5Val.toFixed(2)} · PSY ${psyCnt} · Stress ${liqCnt}`,
+      as_of: asOf, fresh: _fqFreshnessTag(Boolean(errs.frontier_quant) || liveCnt === 0, asOf, liveCnt === totGrp && totGrp > 0, liveCnt > 0 && liveCnt < totGrp),
+    });
+  } else {
+    pillars.push({
+      id: "frontier_quant", label: "Sys 16 Frontier", system: "Sys 16", weight: FQ_CONSENSUS_WEIGHTS.frontier_quant,
+      available: false, score: null, risk_score: null, signal: "MISSING",
+      summary: errs.frontier_quant ? `Error: ${errs.frontier_quant}` : "Awaiting snapshot",
+      as_of: null, fresh: _fqFreshnessTag(Boolean(errs.frontier_quant), null),
+    });
+  }
+
+  const avail = pillars.filter((p) => p.available && p.score !== null);
+  let consensusScore = 50, spread = 0, bullN = 0, bearN = 0, neutN = 0;
+  if (avail.length) {
+    const wSum = avail.reduce((s, p) => s + p.weight, 0);
+    consensusScore = avail.reduce((s, p) => s + p.weight * p.score, 0) / wSum;
+    const scores = avail.map((p) => p.score);
+    spread = Math.max(...scores) - Math.min(...scores);
+    bullN = scores.filter((s) => s >= 60).length;
+    bearN = scores.filter((s) => s <= 40).length;
+    neutN = scores.length - bullN - bearN;
+  }
+  const systemicRisk = 100 - consensusScore;
+  let regime = "DEFENSIVE_RISK_OFF", budget = "15–35%";
+  if (consensusScore >= 65) { regime = "RISK_ON"; budget = "85–100%"; }
+  else if (consensusScore >= 50) { regime = "SELECTIVE_CONSTRUCTIVE"; budget = "65–80%"; }
+  else if (consensusScore >= 35) { regime = "MIXED_CAUTIOUS"; budget = "40–60%"; }
+
+  const conflictFlag = spread >= 35 || (bullN >= 1 && bearN >= 1);
+  const conflictLevel = (spread >= 45 || (bullN >= 2 && bearN >= 2)) ? "HIGH" : (conflictFlag ? "MODERATE" : "LOW");
+
+  return {
+    source_mode: "LIVE_CLIENT",
+    consensus_score: Number(consensusScore.toFixed(1)),
+    systemic_risk_score: Number(systemicRisk.toFixed(1)),
+    regime,
+    risk_budget_pct: budget,
+    conflict_flag: conflictFlag,
+    conflict_level: conflictLevel,
+    spread: Number(spread.toFixed(1)),
+    bullish_count: bullN,
+    bearish_count: bearN,
+    neutral_count: neutN,
+    available_count: avail.length,
+    total_pillars: pillars.length,
+    pillars,
+  };
+}
+
+function renderCockpitConsensus() {
+  const banner = $("cockpit-consensus-banner");
+  if (!banner) return;
+
+  const preview = STATE.cockpitFrontierQuant?.consensus_preview || null;
+  let data;
+  if (!_cockpitConsensusSettled && preview && (preview.pillars || []).length) {
+    data = {
+      ...preview,
+      source_mode: "SEEDED_PREVIEW",
+      pillars: (preview.pillars || []).map((p) => ({
+        ...p,
+        fresh: p.available ? _fqFreshnessTag(false, p.as_of, false, true) : _fqFreshnessTag(true, null),
+      })),
+    };
+  } else {
+    data = computeCrossSystemConsensusJS();
+  }
+
+  const sc = Number(data.consensus_score ?? 50);
+  const reg = String(data.regime || "MIXED_CAUTIOUS");
+  banner.classList.remove("is-risk-on", "is-constructive", "is-cautious", "is-risk-off");
+  banner.classList.add(
+    reg === "RISK_ON" ? "is-risk-on" :
+    (reg === "SELECTIVE_CONSTRUCTIVE" ? "is-constructive" :
+    (reg === "MIXED_CAUTIOUS" ? "is-cautious" : "is-risk-off"))
+  );
+
+  const scCls = sc >= 65 ? "text-emerald" : (sc >= 50 ? "text-cyan" : (sc >= 35 ? "text-amber" : "text-rose"));
+  if ($("cc-score-val")) {
+    $("cc-score-val").className = `consensus-score-num ${scCls}`;
+    $("cc-score-val").textContent = sc.toFixed(1);
+  }
+  if ($("cc-score-marker")) $("cc-score-marker").style.left = `${_fqClamp(sc, 2, 98, 50)}%`;
+  if ($("cc-regime-badge")) {
+    $("cc-regime-badge").textContent = reg;
+    $("cc-regime-badge").className = `badge ${sc >= 50 ? "badge-pass" : (sc >= 35 ? "badge-rescue" : "badge-fail")}`;
+  }
+  if ($("cc-budget-val")) $("cc-budget-val").textContent = data.risk_budget_pct || "—";
+  if ($("cc-sysrisk-val")) {
+    const sr = Number(data.systemic_risk_score ?? (100 - sc));
+    $("cc-sysrisk-val").className = `consensus-stat-val ${sr >= 60 ? "text-rose" : (sr >= 45 ? "text-amber" : "text-emerald")}`;
+    $("cc-sysrisk-val").textContent = `${sr.toFixed(1)} / 100`;
+  }
+  if ($("cc-conflict-val")) {
+    const lvl = String(data.conflict_level || "LOW").toUpperCase();
+    const cLabel = lvl === "HIGH" ? "HIGH" : (lvl === "MODERATE" ? "MODERATE" : "ALIGNED");
+    const cCls = lvl === "HIGH" ? "fq-badge-fail" : (lvl === "MODERATE" ? "fq-badge-warn" : "fq-badge-pass");
+    $("cc-conflict-val").innerHTML = `<span class="${cCls}" style="font-size:10px;">${cLabel}</span> <span style="font-family:var(--font-mono);font-size:12px;">Δ ${Number(data.spread ?? 0).toFixed(1)}</span>`;
+  }
+  if ($("cc-votes-val")) {
+    $("cc-votes-val").innerHTML = `<span class="text-emerald">${data.bullish_count ?? 0}B</span> / <span class="text-rose">${data.bearish_count ?? 0}S</span> / <span class="text-amber">${data.neutral_count ?? 0}N</span>`;
+  }
+  if ($("cc-mode-badge")) {
+    $("cc-mode-badge").textContent = data.source_mode === "SEEDED_PREVIEW" ? "CONSENSUS (PREVIEW)" : "COMMAND CONSENSUS";
+  }
+  if ($("cc-fresh-summary")) {
+    $("cc-fresh-summary").textContent = `${data.available_count ?? 0}/${data.total_pillars ?? 6} Pillars Active`;
+  }
+
+  const labelShort = {
+    macro_vix: "Macro/VIX",
+    ai_desk: "Sys 12 AI Desk",
+    medsoopa: "Sys 13 MedSoopa",
+    global_intel: "Sys 14 Global Intel",
+    whale_flows: "Sys 15 Whale Flows",
+    frontier_quant: "Sys 16 Frontier",
+  };
+  if ($("cc-pillars-grid")) {
+    $("cc-pillars-grid").innerHTML = (data.pillars || []).map((p) => {
+      const sig = String(p.signal || "MISSING").toUpperCase();
+      const sCls = sig === "BULLISH" ? "fq-badge-pass" : (sig === "BEARISH" ? "fq-badge-fail" : (sig === "NEUTRAL" ? "fq-badge-warn" : "fq-badge-offline"));
+      const fresh = p.fresh || _fqFreshnessTag(!p.available, p.as_of);
+      const wtPct = `${Math.round(Number(p.weight || 0) * 100)}%`;
+      return `
+        <div class="consensus-pillar-card sig-${_escHtml(sig)}" title="${_escHtml(p.summary || "")}">
+          <div class="consensus-pillar-head">
+            <span>${_escHtml(labelShort[p.id] || p.label)}</span>
+            <span style="font-family:var(--font-mono);color:var(--text-muted);">${wtPct}</span>
+          </div>
+          <div class="consensus-pillar-score">
+            <strong class="${p.score == null ? "" : (p.score >= 60 ? "text-emerald" : (p.score <= 40 ? "text-rose" : "text-amber"))}">${p.score != null ? Number(p.score).toFixed(1) : "—"}</strong>
+            <span class="${sCls}">${_escHtml(sig)}</span>
+          </div>
+          <div class="consensus-pillar-sum">${_escHtml(p.summary || "-")}</div>
+          <div class="consensus-pillar-foot">
+            <span class="${fresh.cls}">${_escHtml(fresh.label)}</span>
+            <span style="font-family:var(--font-mono);">${_escHtml(_fqShortAsOf(p.as_of))}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+// ===========================================================================
+// System 16: Frontier Quant Lab (Lazy Sub-Tab ECharts + Interactive Calcs)
+// ===========================================================================
+async function loadCockpitFrontierQuant(force = false) {
+  try {
+    const rep = await apiFetch(force ? "/api/cockpit/frontier-quant?refresh=1" : "/api/cockpit/frontier-quant");
+    STATE.cockpitFrontierQuant = rep;
+    if (STATE.fqErrors) delete STATE.fqErrors.frontier_quant;
+    renderCockpitFrontierQuant(rep);
+    renderCockpitConsensus();
+    return rep;
+  } catch (err) {
+    const msg = err?.message || "Network error";
+    if (STATE.fqErrors) STATE.fqErrors.frontier_quant = msg;
+    if ($("fq-status-badge")) {
+      $("fq-status-badge").textContent = "OFFLINE / ERROR";
+      $("fq-status-badge").className = "badge badge-fail";
+    }
+    if (_cockpitConsensusSettled) renderCockpitConsensus();
+    showToast(`โหลด Frontier Quant Lab ไม่สำเร็จ: ${msg}`, 4200);
+    return null;
+  }
+}
+
+function _fqStatusBadgeHtml(feedObj) {
+  if (!feedObj) return `<span class="fq-badge-offline">OFFLINE</span>`;
+  const st = String(feedObj.status || "").toUpperCase();
+  if (feedObj.from_cache) return `<span class="fq-badge-cached">CACHED</span>`;
+  if (st === "LIVE") return `<span class="fq-badge-live">LIVE</span>`;
+  if (st === "CACHED" || st === "STALE") return `<span class="fq-badge-cached">${_escHtml(st)}</span>`;
+  return `<span class="fq-badge-offline">${_escHtml(st || "OFFLINE")}</span>`;
+}
+
+function _fqInitSelectOptions(rep) {
+  const cp = rep.calc_presets || {};
+  const fill = (id, arr, defVal) => {
+    const el = $(id);
+    if (!el || !arr?.length) return;
+    const prev = el.value;
+    el.innerHTML = arr.map((a) => `<option value="${_escHtml(a)}">${_escHtml(a)}</option>`).join("");
+    el.value = arr.includes(prev) ? prev : (arr.includes(defVal) ? defVal : arr[0]);
+  };
+  fill("fq-calc-aci-asset", cp.aci_assets || [], "SPY");
+  fill("fq-calc-psy-asset", cp.bsadf_assets || [], "SPY");
+  fill("fq-calc-ac-inst", cp.ac_instruments || [], "US500");
+  fill("fq-calc-ffd-asset", cp.ffd_assets || [], "SPY");
+}
+
+function _renderFqActiveTabOnly(tab) {
+  const rep = STATE.cockpitFrontierQuant;
+  if (!rep) return;
+  if (!STATE.fqRenderedTabs) STATE.fqRenderedTabs = {};
+  if (tab === "aci") renderFqAci(rep);
+  else if (tab === "psy") renderFqPsy(rep);
+  else if (tab === "turb") renderFqTurb(rep);
+  else if (tab === "micro") renderFqMicro(rep);
+  else if (tab === "ffd") renderFqFfd(rep);
+  else if (tab === "sources") renderFqSources(rep);
+  STATE.fqRenderedTabs[tab] = true;
+}
+
+function _syncFqSubTabs() {
+  const tab = STATE.fqSubTab || "aci";
+  document.querySelectorAll("#fq-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.fqtab === tab);
+  });
+  ["aci", "psy", "turb", "micro", "ffd", "sources"].forEach((k) => {
+    $(`fq-pane-${k}`)?.classList.toggle("hidden", k !== tab);
+  });
+  if (STATE.cockpitFrontierQuant && !STATE.fqRenderedTabs?.[tab]) {
+    _renderFqActiveTabOnly(tab);
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderCockpitFrontierQuant(rep) {
+  if (!rep) return;
+  const lmf = rep.live_macro_feeds || {};
+  const liveCnt = Number(lmf.live_count ?? 0);
+  const totGrp = Number(lmf.total_groups ?? 5);
+  if ($("fq-status-badge")) {
+    $("fq-status-badge").textContent = `${liveCnt}/${totGrp} LIVE`;
+    $("fq-status-badge").className = `badge ${liveCnt === totGrp ? "badge-pass" : (liveCnt > 0 ? "badge-rescue" : "badge-fail")}`;
+  }
+  if ($("fq-date-badge")) $("fq-date-badge").textContent = `ณ ${rep.as_of_date || "-"}`;
+
+  _fqInitSelectOptions(rep);
+  renderFqMacroStrip(rep);
+  renderFqTopKpis(rep);
+
+  // Lazy ECharts rendering: reset cache and render ONLY the currently visible sub-tab
+  STATE.fqRenderedTabs = {};
+  const activeTab = STATE.fqSubTab || "aci";
+  ["aci", "psy", "turb", "micro", "ffd", "sources"].forEach((k) => {
+    $(`fq-pane-${k}`)?.classList.toggle("hidden", k !== activeTab);
+  });
+  document.querySelectorAll("#fq-subtabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.fqtab === activeTab);
+  });
+  _renderFqActiveTabOnly(activeTab);
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderFqMacroStrip(rep) {
+  const box = $("fq-macro-strip");
+  if (!box) return;
+  const lmf = rep.live_macro_feeds || {};
+  const cboe = lmf.cboe_vol_suite || {};
+  const idx = cboe.indices || {};
+  const tr = lmf.treasury_curves || {};
+  const ofr = lmf.ofr_stress_repo || {};
+  const cr = lmf.crypto_basis_fx || {};
+  const ny = lmf.nyfed_dealers || {};
+  const v = (obj, k, d = 2) => (obj?.[k]?.value != null ? fmtNum(obj[k].value, d) : "-");
+
+  box.innerHTML = `
+    <div class="fq-macro-card">
+      <div class="fq-macro-head"><span>CBOE Vol Suite (${cboe.count ?? 0}/${cboe.expected ?? 13})</span>${_fqStatusBadgeHtml(cboe)}</div>
+      <div class="fq-macro-main">VIX ${v(idx, "VIX")} · 9D ${v(idx, "VIX9D")} · 3M ${v(idx, "VIX3M")}</div>
+      <div class="fq-macro-sub">VVIX ${v(idx, "VVIX", 1)} • SKEW ${v(idx, "SKEW", 1)} • COR1M ${v(idx, "COR1M", 2)}<br/>OVX ${v(idx, "OVX", 1)} • GVZ ${v(idx, "GVZ", 1)}</div>
+    </div>
+    <div class="fq-macro-card">
+      <div class="fq-macro-head"><span>US Treasury Curves</span>${_fqStatusBadgeHtml(tr)}</div>
+      <div class="fq-macro-main">10Y-2Y ${fmtSigned(tr.spread_10y_2y, 2, "%")} · 10Y-3M ${fmtSigned(tr.spread_10y_3m, 2, "%")}</div>
+      <div class="fq-macro-sub">10Y Real TIPS ${fmtNum(tr.real_tips?.["10Y"], 2, "%")} • 10Y BEI ${fmtNum(tr.breakeven?.["10Y"], 2, "%")}<br/>Par 10Y ${fmtNum(tr.par?.["10Y"], 2, "%")} • 30Y ${fmtNum(tr.par?.["30Y"], 2, "%")}</div>
+    </div>
+    <div class="fq-macro-card">
+      <div class="fq-macro-head"><span>OFR Stress &amp; Repo</span>${_fqStatusBadgeHtml(ofr)}</div>
+      <div class="fq-macro-main">FSI ${fmtSigned(ofr.fsi?.fsi, 3)} <span style="font-size:10px;color:#94a3b8;">(5d ${fmtSigned(ofr.fsi?.chg_5d, 2)})</span></div>
+      <div class="fq-macro-sub">DVP−TriParty ${fmtSigned(ofr.repo?.dvp_tri_spread_bps, 1, " bps")}<br/>TriP ${fmtNum(ofr.repo?.tri_party_rate, 2, "%")} ($${fmtNum(ofr.repo?.tri_party_vol_t, 2)}T) • DVP ${fmtNum(ofr.repo?.dvp_rate, 2, "%")}</div>
+    </div>
+    <div class="fq-macro-card">
+      <div class="fq-macro-head"><span>Crypto Basis &amp; FX</span>${_fqStatusBadgeHtml(cr)}</div>
+      <div class="fq-macro-main">Kimchi ${fmtSigned(cr.kimchi_premium_pct, 2, "%")} · THB ${fmtNum(cr.fx?.usd_thb, 2)}</div>
+      <div class="fq-macro-sub">HL−CEX Fund ${fmtSigned(cr.hl_cex_funding_diff_bps, 2, " bps")} (HL ${fmtNum(cr.hl_funding_8h_bps, 2)})<br/>Bybit OI $${fmtNum(cr.bybit_oi_b, 2)}B • OKX $${fmtNum(cr.okx_oi_b, 2)}B • HL $${fmtNum(cr.hl_oi_b, 2)}B</div>
+    </div>
+    <div class="fq-macro-card">
+      <div class="fq-macro-head"><span>NY Fed Dealers</span>${_fqStatusBadgeHtml(ny)}</div>
+      <div class="fq-macro-main">UST Inv $${fmtNum(ny.ust_inventory?.value_b, 1)}B</div>
+      <div class="fq-macro-sub">4W Δ ${fmtSigned(ny.ust_inventory?.chg_4w_b, 1, "B")} (${fmtNum(ny.ust_inventory?.pct_52w, 0, "%ile")})<br/>FTD $${fmtNum(ny.ust_fails_to_deliver?.value_b, 2)}B (${fmtSigned(ny.ust_fails_to_deliver?.chg_4w_b, 2, "B")})</div>
+    </div>
+  `;
+}
+
+function renderFqTopKpis(rep) {
+  const box = $("fq-top-kpis");
+  if (!box) return;
+  const hk = rep.headline_kpis || {};
+  const liqArr = hk.liquidity_stress_assets || [];
+  const turbCls = Number(hk.ft5_pct ?? 50) > 80 ? "text-rose" : (Number(hk.ft5_pct ?? 50) > 65 ? "text-amber" : "text-emerald");
+  const riskCls = Number(hk.frontier_risk_score ?? 50) >= 60 ? "text-rose" : (Number(hk.frontier_risk_score ?? 50) >= 40 ? "text-amber" : "text-emerald");
+  box.innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">ACI 95% Kupiec (SPY)</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtNum(hk.aci_spy_cov_95, 2, "%")} <span style="font-size:11px;color:#94a3b8;">(${hk.aci_pass_count ?? 0}/8 PASS)</span></div><div class="kpi-sub">Next-day Band ±${fmtNum(hk.aci_spy_width_pct, 2, "%")}</div></div>
+    <div class="kpi-card"><div class="kpi-label">PSY Bubble Alerts</div><div class="kpi-value ${(hk.psy_bubble_count ?? 0) > 0 ? "text-rose" : "text-emerald"}" style="font-size:16px;">${hk.psy_bubble_count ?? 0} Active</div><div class="kpi-sub">Top: ${_escHtml(hk.psy_top_alert || "-")}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Turbulence FT5 / CS5</div><div class="kpi-value ${turbCls}" style="font-size:15px;">${fmtNum(hk.ft5_pct, 0, "%ile")} · CS ${fmtNum(hk.cs5_val, 2)}</div><div class="kpi-sub">${_escHtml(hk.turb_regime || "-")} • COR1M ${fmtNum(hk.live_cor1m, 2)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Frontier Risk / FFD d*</div><div class="kpi-value ${riskCls}" style="font-size:15.5px;">Risk ${fmtNum(hk.frontier_risk_score, 1)} <span style="font-size:11px;color:#38bdf8;">• d* ${fmtNum(hk.ffd_median_dstar, 2)}</span></div><div class="kpi-sub">Stress: ${_escHtml(liqArr.length ? liqArr.join(", ") : "None")} • OFR ${fmtSigned(hk.live_ofr_fsi, 2)}</div></div>
+  `;
+}
+
+// --- Sub-Tab 1: ACI Conformal Tail ---
+function renderFqAci(rep) {
+  const aci = rep.aci_conformal || {};
+  const rows = aci.kupiec_95 || [];
+  if ($("fq-aci-pass-chip")) {
+    $("fq-aci-pass-chip").textContent = `ACI ${aci.aci_pass_count ?? 0}/${aci.total_assets ?? rows.length} PASS vs Gauss ${aci.gauss_pass_count ?? 0}/${aci.total_assets ?? rows.length}`;
+  }
+  if ($("fq-aci-kupiec-table")) {
+    $("fq-aci-kupiec-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">ACI Cov%</th><th class="num">p-val</th><th>ACI</th><th class="num">Gauss%</th><th>Gauss</th><th class="num">COVID A/G</th><th class="num">Next Band</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.asset)}</strong><div style="font-size:9px;color:var(--text-muted);">${r.oos_days}d</div></td>
+          <td class="num text-emerald"><strong>${fmtNum(r.aci_cov_pct, 2, "%")}</strong></td>
+          <td class="num" style="font-family:var(--font-mono);font-size:10px;">${fmtNum(r.aci_p, 3)}</td>
+          <td><span class="${r.aci_pass ? "fq-badge-pass" : "fq-badge-fail"}">${r.aci_pass ? "PASS" : "FAIL"}</span></td>
+          <td class="num">${fmtNum(r.gauss_cov_pct, 2, "%")}</td>
+          <td><span class="${r.gauss_pass ? "fq-badge-pass" : "fq-badge-fail"}">${r.gauss_pass ? "PASS" : "FAIL"}</span></td>
+          <td class="num" style="font-size:10px;">${fmtNum(r.covid_aci_pct, 1)} / ${fmtNum(r.covid_gauss_pct, 1)}</td>
+          <td class="num text-cyan" style="font-family:var(--font-mono);">±${fmtNum(r.next_band_pct, 2, "%")}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  const bc = aci.spy_band_chart || {};
+  const chBand = getOrCreateChart("chart-fq-aci-band");
+  if (chBand && (bc.dates || []).length) {
+    chBand.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["ACI Band %", "Gaussian Band %", "|Daily Ret| %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 14, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: bc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "|Daily Ret| %", type: "bar", itemStyle: { color: "rgba(148,163,184,0.32)" }, data: bc.abs_ret_pct },
+        { name: "ACI Band %", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.2 }, data: bc.aci_band_pct },
+        { name: "Gaussian Band %", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.6, type: "dashed" }, data: bc.gauss_band_pct },
+      ],
+    }, true);
+  }
+  renderFqAciEq(rep);
+  if (STATE.fqLastAciCalc) renderFqAciCalc(STATE.fqLastAciCalc);
+  else if ($("fq-calc-aci-result")) {
+    $("fq-calc-aci-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">ปรับพารามิเตอร์แล้วกด <strong>▶ คำนวณ ACI สด</strong> เพื่อคำนวณ Next-day Conformal VaR band &amp; Kupiec POF</div>`;
+  }
+}
+
+function renderFqAciEq(rep) {
+  const tsMap = rep?.aci_conformal?.tail_sizing || {};
+  const asset = STATE.fqAciEqAsset || "SPY";
+  const mode = STATE.fqAciEqMode || "weekly";
+  const ts = tsMap[asset] || tsMap.SPY || {};
+  if ($("fq-aci-eq-asset")) $("fq-aci-eq-asset").value = asset;
+  $("btn-fq-aci-daily")?.classList.toggle("btn-primary", mode === "daily");
+  $("btn-fq-aci-daily")?.classList.toggle("btn-outline", mode !== "daily");
+  $("btn-fq-aci-weekly")?.classList.toggle("btn-primary", mode === "weekly");
+  $("btn-fq-aci-weekly")?.classList.toggle("btn-outline", mode !== "weekly");
+
+  const stats = mode === "daily" ? (ts.daily_90_gross || {}) : (ts.weekly_95_net10bps || {});
+  const fmtCard = (lbl, o, cls) => `<div class="fq-res-item"><span>${lbl} (${asset})</span><strong class="${cls}">Sh ${fmtNum(o?.sharpe, 2)} · MDD ${fmtNum(o?.mdd_pct, 1, "%")}</strong><span style="margin-top:2px;">CAGR ${fmtNum(o?.cagr_pct, 1, "%")} · Cal ${fmtNum(o?.calmar, 2)}</span></div>`;
+  if ($("fq-aci-eq-kpis")) {
+    $("fq-aci-eq-kpis").innerHTML =
+      fmtCard("ACI Tail-Sized", stats.aci, "text-emerald") +
+      fmtCard("Gaussian Vol-Target", stats.gauss_vt, "text-amber") +
+      fmtCard("Buy &amp; Hold", stats.buy_hold, "text-cyan");
+  }
+  const ch = getOrCreateChart("chart-fq-aci-eq");
+  const c = ts.chart || {};
+  if (ch && (c.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["ACI Tail-Sized", "Gaussian VT", "Buy & Hold"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 14, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "ACI Tail-Sized", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: c.aci_eq },
+        { name: "Gaussian VT", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.7, type: "dashed" }, data: c.gauss_eq },
+        { name: "Buy & Hold", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: c.bh_eq },
+      ],
+    }, true);
+  }
+}
+
+function renderFqAciCalc(res) {
+  if (!res) return;
+  if ($("fq-calc-aci-result")) {
+    $("fq-calc-aci-result").innerHTML = `
+      <div class="fq-res-item"><span>Next-day ACI Band</span><strong class="text-cyan">±${fmtNum(res.next_day_band_pct, 2, "%")}</strong></div>
+      <div class="fq-res-item"><span>vs Gaussian Band</span><strong class="text-amber">±${fmtNum(res.next_day_gauss_band_pct, 2, "%")} (${fmtNum(res.next_day_width_ratio, 2)}×)</strong></div>
+      <div class="fq-res-item"><span>OOS Coverage / Nom</span><strong class="${res.aci_pass ? "text-emerald" : "text-rose"}">${fmtNum(res.aci_coverage_pct, 2, "%")} / ${fmtNum(res.nominal_coverage_pct, 0, "%")}</strong></div>
+      <div class="fq-res-item"><span>Kupiec p-value</span><strong>${fmtNum(res.aci_kupiec_p, 4)} <span class="${res.aci_pass ? "fq-badge-pass" : "fq-badge-fail"}">${res.aci_pass ? "PASS" : "FAIL"}</span></strong></div>
+      <div class="fq-res-item"><span>Gauss Coverage</span><strong class="${res.gauss_pass ? "text-emerald" : "text-rose"}">${fmtNum(res.gauss_coverage_pct, 2, "%")} (${res.gauss_pass ? "PASS" : "FAIL"})</strong></div>
+      <div class="fq-res-item"><span>Next α<sub>t</sub></span><strong>${fmtNum(res.next_day_alpha_t, 4)}</strong></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-fq-aci-calc");
+  const s = res.series || {};
+  if (ch && (s.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["ACI Band %", "Gauss Band %", "|Ret| %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 14, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "|Ret| %", type: "bar", itemStyle: { color: "rgba(148,163,184,0.3)" }, data: s.abs_ret_pct },
+        { name: "ACI Band %", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.1 }, data: s.aci_band_pct },
+        { name: "Gauss Band %", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.5, type: "dashed" }, data: s.gauss_band_pct },
+      ],
+    }, true);
+  }
+}
+
+// --- Sub-Tab 2: PSY Bubble Radar ---
+function _fqRegimeBadge(reg) {
+  const r = String(reg || "NORMAL").toUpperCase();
+  if (r.includes("BUBBLE") && !r.includes("EXHAUST")) return `<span class="fq-badge-fail">${_escHtml(r)}</span>`;
+  if (r.includes("CRASH")) return `<span class="fq-badge-fail">${_escHtml(r)}</span>`;
+  if (r.includes("EXHAUST")) return `<span class="fq-badge-warn">${_escHtml(r)}</span>`;
+  return `<span class="fq-badge-pass">${_escHtml(r)}</span>`;
+}
+
+function renderFqPsy(rep) {
+  const psy = rep.psy_bsadf || {};
+  if ($("fq-psy-cv-chip")) $("fq-psy-cv-chip").textContent = `CV 90/95/99: ${fmtNum(psy.cv_90, 2)} / ${fmtNum(psy.cv_95, 2)} / ${fmtNum(psy.cv_99, 2)} • ${psy.active_alert_count ?? 0} Active`;
+  if ($("fq-psy-radar-table")) {
+    $("fq-psy-radar-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">GSADF</th><th class="num">BSADF Now</th><th class="num">Episodes</th><th>Peak Date</th><th>Regime</th></tr></thead>
+      <tbody>${(psy.radar || []).map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.asset)}</strong></td>
+          <td class="num text-amber"><strong>${fmtNum(r.gsadf, 2)}</strong></td>
+          <td class="num ${r.exceeds_99 ? "text-rose" : (r.exceeds_95 ? "text-amber" : "text-cyan")}" style="font-family:var(--font-mono);"><strong>${fmtSigned(r.latest_bsadf, 2)}</strong></td>
+          <td class="num">${r.episodes ?? 0}</td>
+          <td style="font-size:10px;font-family:var(--font-mono);">${_escHtml(r.peak_date || "-")}</td>
+          <td>${_fqRegimeBadge(r.regime)}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  const tlKeys = Object.keys(psy.timelines || {});
+  if (!tlKeys.includes(STATE.fqPsyAsset) && tlKeys.length) STATE.fqPsyAsset = tlKeys[0];
+  if ($("fq-psy-asset-btns")) {
+    $("fq-psy-asset-btns").innerHTML = tlKeys.map((k) =>
+      `<button type="button" class="btn ${k === STATE.fqPsyAsset ? "btn-primary" : "btn-outline"} btn-xs fq-psy-tl-btn" data-psytl="${_escHtml(k)}">${_escHtml(k)}</button>`
+    ).join("");
+  }
+  renderFqPsyTimeline(rep);
+
+  if ($("fq-psy-compare-table")) {
+    $("fq-psy-compare-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">B&amp;H Sh / MDD</th><th class="num">ImmCut Sh / MDD</th><th class="num">ExhCut Sh / MDD</th><th>Winner</th><th class="num">Fwd 12w Bub vs Norm</th></tr></thead>
+      <tbody>${(psy.compare_table || []).map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.asset)}</strong></td>
+          <td class="num">${fmtNum(r.bh_sharpe, 2)} / ${fmtNum(r.bh_mdd_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.imm_sharpe, 2)} / ${fmtNum(r.imm_mdd_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.exh_sharpe, 2)} / ${fmtNum(r.exh_mdd_pct, 1, "%")}</td>
+          <td><span class="${r.winner === "B&H" ? "fq-badge-warn" : "fq-badge-pass"}">${_escHtml(r.winner)}</span></td>
+          <td class="num" style="font-size:10px;"><span class="${(r.fwd12_bubble_pct ?? 0) < 0 ? "text-rose" : "text-emerald"}">${fmtSigned(r.fwd12_bubble_pct, 1, "%")}</span> vs ${fmtSigned(r.fwd12_normal_pct, 1, "%")}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if (STATE.fqLastPsyCalc) renderFqPsyCalc(STATE.fqLastPsyCalc);
+  else if ($("fq-calc-psy-result")) {
+    $("fq-calc-psy-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">เลือกสินทรัพย์และหน้าต่าง min/max แล้วกด <strong>▶ คำนวณ BSADF สด</strong></div>`;
+  }
+}
+
+function renderFqPsyTimeline(rep) {
+  const psy = rep?.psy_bsadf || {};
+  const asset = STATE.fqPsyAsset || "SPY";
+  const tl = psy.timelines?.[asset] || {};
+  document.querySelectorAll(".fq-psy-tl-btn").forEach((b) => {
+    b.classList.toggle("btn-primary", b.dataset.psytl === asset);
+    b.classList.toggle("btn-outline", b.dataset.psytl !== asset);
+  });
+  const ch = getOrCreateChart("chart-fq-psy-timeline");
+  if (ch && (tl.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: [`${asset} BSADF`, "Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 48, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: tl.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+      ],
+      series: [
+        {
+          name: `${asset} BSADF`, type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.1 }, data: tl.bsadf,
+          markLine: {
+            symbol: "none", silent: true,
+            data: [
+              { yAxis: psy.cv_95 ?? 0.584, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "95% CV", color: "#fcd34d", fontSize: 9 } },
+              { yAxis: psy.cv_99 ?? 1.207, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "99% CV", color: "#fb7185", fontSize: 9 } },
+            ],
+          },
+        },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.4 }, data: tl.prices },
+      ],
+    }, true);
+  }
+}
+
+function renderFqPsyCalc(res) {
+  if (!res) return;
+  if ($("fq-calc-psy-result")) {
+    $("fq-calc-psy-result").innerHTML = `
+      <div class="fq-res-item"><span>GSADF Peak</span><strong class="text-amber">${fmtNum(res.gsadf, 3)}</strong></div>
+      <div class="fq-res-item"><span>Latest BSADF</span><strong class="${res.exceeds_95 ? "text-rose" : "text-cyan"}">${fmtSigned(res.latest_bsadf, 3)}</strong></div>
+      <div class="fq-res-item"><span>Regime</span><div>${_fqRegimeBadge(res.regime)}</div></div>
+      <div class="fq-res-item"><span>Episodes (&gt;95%)</span><strong>${res.bubble_episodes_count ?? 0}</strong></div>
+      <div class="fq-res-item"><span>Peak Date</span><strong style="font-size:11.5px;">${_escHtml(res.peak_date || "-")}</strong></div>
+      <div class="fq-res-item"><span>Latest Price</span><strong>${fmtNum(res.latest_price, 2)}</strong></div>
+    `;
+  }
+  const ch = getOrCreateChart("chart-fq-psy-calc");
+  const s = res.series || {};
+  if (ch && (s.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["BSADF", "Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 48, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+      ],
+      series: [
+        {
+          name: "BSADF", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.1 }, data: s.bsadf,
+          markLine: { symbol: "none", silent: true, data: [{ yAxis: res.cv ?? 0.584, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `CV ${fmtNum(res.cv, 2)}`, color: "#fb7185", fontSize: 9 } }] },
+        },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.4 }, data: s.prices },
+      ],
+    }, true);
+  }
+}
+
+// --- Sub-Tab 3: Turbulence & Correlation Surprise ---
+function renderFqTurb(rep) {
+  const tb = rep.turbulence_cs || {};
+  const s = tb.series || {};
+  const lmf = rep.live_macro_feeds || {};
+  if ($("fq-turb-regime-chip")) {
+    $("fq-turb-regime-chip").textContent = `${tb.regime || "-"} • FT5 ${fmtNum(tb.latest_ft5, 2)} (${fmtNum(tb.ft5_pct, 0, "%ile")}) • CS5 ${fmtNum(tb.latest_cs5, 2)}`;
+  }
+  const ch = getOrCreateChart("chart-fq-turb-series");
+  if (ch && (s.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["FT5 Turbulence", "CS5 Corr Surprise"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 42, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#f43f5e", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "FT5 Turbulence", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.0 }, areaStyle: { color: "rgba(244,63,94,0.1)" }, data: s.ft5 },
+        {
+          name: "CS5 Corr Surprise", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: s.cs5,
+          markLine: { symbol: "none", silent: true, data: [{ yAxis: 1.0, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "CS=1.0", color: "#fcd34d", fontSize: 9 } }] },
+        },
+      ],
+    }, true);
+  }
+  if ($("fq-turb-quads")) {
+    const qCls = (q) => (q.includes("Panic") ? "is-panic" : (q.includes("Idio") ? "is-idio" : (q.includes("Decoupled") ? "is-calm" : "is-normal")));
+    $("fq-turb-quads").innerHTML = (tb.quadrants || []).map((q) => `
+      <div class="fq-quad-card ${qCls(String(q.quadrant || ""))}">
+        <div style="font-size:11.5px;font-weight:700;color:#f1f5f9;">${_escHtml(q.quadrant)}</div>
+        <div style="font-size:10px;color:var(--text-muted);margin:2px 0 6px;">${q.days} วัน (${fmtNum(q.pct_time, 1, "%")})</div>
+        <div style="font-family:var(--font-mono);font-size:11px;">Vol 1d: <strong>${fmtNum(q.next_1d_vol_pct, 1, "%")}</strong> • Sh: <strong class="${(q.next_1d_sharpe ?? 0) >= 0.8 ? "text-emerald" : "text-rose"}">${fmtNum(q.next_1d_sharpe, 2)}</strong></div>
+        <div style="font-size:10px;color:#cbd5e1;">Ann Ret: ${fmtSigned(q.ann_ret_pct, 1, "%")}</div>
+      </div>
+    `).join("");
+  }
+  if ($("fq-turb-crosscheck")) {
+    const cor1m = lmf?.cboe_vol_suite?.indices?.COR1M?.value;
+    const skew = lmf?.cboe_vol_suite?.indices?.SKEW?.value;
+    const fsi = lmf?.ofr_stress_repo?.fsi?.fsi;
+    const fsi5d = lmf?.ofr_stress_repo?.fsi?.chg_5d;
+    const dvp = lmf?.ofr_stress_repo?.repo?.dvp_tri_spread_bps;
+    const corCls = cor1m > 30 ? "text-rose" : (cor1m > 20 ? "text-amber" : "text-emerald");
+    const fsiCls = fsi > 0 ? "text-rose" : (fsi < -1 ? "text-emerald" : "text-amber");
+    $("fq-turb-crosscheck").innerHTML = `
+      <div class="fq-inline-result" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px;">
+        <div class="fq-res-item"><span>CBOE COR1M (Implied Corr)</span><strong class="${corCls}">${fmtNum(cor1m, 2)}</strong></div>
+        <div class="fq-res-item"><span>OFR Financial Stress Index</span><strong class="${fsiCls}">${fmtSigned(fsi, 3)} (5d ${fmtSigned(fsi5d, 2)})</strong></div>
+        <div class="fq-res-item"><span>CBOE SKEW</span><strong class="${skew > 145 ? "text-amber" : "text-cyan"}">${fmtNum(skew, 2)}</strong></div>
+        <div class="fq-res-item"><span>DVP − TriParty Repo</span><strong>${fmtSigned(dvp, 1, " bps")}</strong></div>
+      </div>
+      <div style="font-size:11px;color:#cbd5e1;line-height:1.45;">
+        • Historical Peak: <strong>${fmtNum(tb.peak_ft, 2)}</strong> (${_escHtml(tb.peak_date || "-")}) • Lag-1 Autocorr: <strong>${fmtNum(tb.lag1_autocorr, 3)}</strong><br/>
+        • Basket (${(tb.basket || []).length}): ${_escHtml((tb.basket || []).join(", "))}<br/>
+        • ถ้า COR1M พุ่งควบคู่ OFR FSI &gt; 0 และ FT5 &gt; 80%ile = Synchronous Systemic Panic (ลด leverage ทันที)
+      </div>
+    `;
+  }
+  if ($("fq-turb-proof-table")) {
+    $("fq-turb-proof-table").innerHTML = `
+      <thead><tr><th>Strategy</th><th>Verdict</th><th class="num">CAGR</th><th class="num">Sharpe</th><th class="num">MaxDD</th><th class="num">Vol</th><th class="num">Calmar</th></tr></thead>
+      <tbody>${(tb.proof_table || []).map((r) => {
+        const v = String(r.verdict || "");
+        const bCls = v.includes("PASS") ? "fq-badge-pass" : (v.includes("FAIL") ? "fq-badge-fail" : "fq-badge-warn");
+        return `
+          <tr>
+            <td><strong>${_escHtml(r.strategy)}</strong></td>
+            <td><span class="${bCls}">${_escHtml(v)}</span></td>
+            <td class="num">${fmtNum(r.cagr_pct, 2, "%")}</td>
+            <td class="num"><strong>${fmtNum(r.sharpe, 3)}</strong></td>
+            <td class="num text-rose">${fmtNum(r.mdd_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(r.vol_pct, 2, "%")}</td>
+            <td class="num">${fmtNum(r.calmar, 3)}</td>
+          </tr>
+        `;
+      }).join("")}</tbody>
+    `;
+  }
+}
+
+// --- Sub-Tab 4: OHLC Microstructure & Almgren-Chriss ---
+function renderFqMicro(rep) {
+  const mc = rep.microstructure_ac || {};
+  if ($("fq-micro-fx-warn")) {
+    $("fq-micro-fx-warn").innerHTML = `⚠️ <strong>FX Data-Quality Disclaimer:</strong> ${_escHtml(mc.fx_warning || "Yahoo FX daily OHLC contains artificial open-vs-prevClose gaps; Close-to-Close fallback is auto-selected for FX presets.")}`;
+  }
+  if ($("fq-micro-audit-table")) {
+    $("fq-micro-audit-table").innerHTML = `
+      <thead><tr><th>Asset</th><th>Venue / Status</th><th class="num">YZ R²</th><th class="num">PK R²</th><th class="num">CC R²</th><th class="num">YZ/CC QLIKE</th><th class="num">CHL bps</th><th class="num">AR_Z</th><th class="num">O==C%</th><th class="num">Stress Vol</th></tr></thead>
+      <tbody>${(mc.audit_table || []).map((r) => {
+        const isFx = String(r.status || "").includes("FX");
+        const stressZ = Number(r.ar_z ?? 0) > 1.5;
+        return `
+          <tr style="${isFx ? "background:rgba(245,158,11,0.06);" : ""}">
+            <td><strong>${_escHtml(r.asset)}</strong></td>
+            <td><span class="${isFx ? "fq-badge-warn" : "fq-badge-pass"}">${_escHtml(r.status)}</span></td>
+            <td class="num">${fmtNum(r.yz_r2, 3)}</td>
+            <td class="num">${fmtNum(r.pk_r2, 3)}</td>
+            <td class="num">${fmtNum(r.cc_r2, 3)}</td>
+            <td class="num" style="font-size:10px;">${fmtNum(r.yz_qlike, 3)} / ${fmtNum(r.cc_qlike, 3)}</td>
+            <td class="num">${fmtNum(r.ar_spread_bps, 1)}</td>
+            <td class="num ${stressZ ? "text-rose" : ""}"><strong>${fmtSigned(r.ar_z, 2)}</strong>${stressZ ? ` <span class="fq-badge-fail" style="margin-left:3px;">STRESS</span>` : ""}</td>
+            <td class="num ${Number(r.o_eq_c_pct ?? 0) >= 15 ? "text-amber" : ""}">${fmtNum(r.o_eq_c_pct, 1, "%")}</td>
+            <td class="num" style="font-size:10px;">${fmtNum(r.stress_fwd_vol_pct, 1)}% vs ${fmtNum(r.normal_fwd_vol_pct, 1)}%</td>
+          </tr>
+        `;
+      }).join("")}</tbody>
+    `;
+  }
+  const inst = $("fq-calc-ac-inst")?.value || "US500";
+  _fqSyncAcPresetFields(inst, false);
+  renderFqAcCalc(STATE.fqLastAcCalc || mc.default_almgren_chriss);
+}
+
+function _fqSyncAcPresetFields(inst, overwriteInputs = true) {
+  const p = STATE.cockpitFrontierQuant?.microstructure_ac?.presets?.[inst];
+  if (!p) return;
+  if (overwriteInputs) {
+    if ($("fq-calc-ac-order")) $("fq-calc-ac-order").value = p.default_order_usd ?? 100000000;
+    if ($("fq-calc-ac-adv")) $("fq-calc-ac-adv").value = p.adv_usd ?? 32000000000;
+  }
+  if ($("fq-ac-spread-chip")) {
+    $("fq-ac-spread-chip").textContent = `${inst} Spread ${fmtNum(p.spread_bps, 2)} bps (Base ${fmtNum(p.base_spread_bps, 2)} • CHL Proxy ${fmtNum(p.ar_chl_proxy_bps, 1)})${p.use_cc_fallback ? " • CC Vol Fallback" : ""}`;
+  }
+}
+
+function renderFqAcCalc(res) {
+  if (!res) return;
+  if ($("fq-calc-ac-result")) {
+    const safeTag = res.overflow_safe_branch ? ` <span class="fq-badge-warn">SAFE-EXP</span>` : "";
+    $("fq-calc-ac-result").innerHTML = `
+      <div class="fq-res-item"><span>Total IS Cost${safeTag}</span><strong class="text-amber">${fmtNum(res.total_is_bps, 3, " bps")} ($${Number(res.total_is_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})</strong></div>
+      <div class="fq-res-item"><span>Timing Risk (1σ)</span><strong class="text-rose">${fmtNum(res.timing_risk_bps, 2, " bps")} ($${Number(res.timing_risk_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })})</strong></div>
+      <div class="fq-res-item"><span>Cost Breakdown (bps)</span><strong style="font-size:11px;">HS ${fmtNum(res.half_spread_bps, 3)} · Perm ${fmtNum(res.perm_impact_bps, 3)} · Temp ${fmtNum(res.temp_impact_bps, 3)}</strong></div>
+      <div class="fq-res-item"><span>vs TWAP (IS / Risk)</span><strong class="text-cyan" style="font-size:11px;">${fmtSigned(res.vs_twap_is_diff_bps, 3)} / ${fmtSigned(res.vs_twap_risk_diff_bps, 2)} bps</strong></div>
+      <div class="fq-res-item"><span>Participation</span><strong>${fmtNum(res.participation_pct, 3, "% ADV")}</strong></div>
+      <div class="fq-res-item"><span>Spread / Daily Vol</span><strong>${fmtNum(res.spread_bps, 2)} bps / ${fmtNum(res.daily_vol_pct, 2, "%")}</strong></div>
+    `;
+  }
+  const sched = res.schedule || [];
+  const chS = getOrCreateChart("chart-fq-ac-sched");
+  if (chS && sched.length) {
+    chS.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["Trade %", "Remaining %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 42, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: sched.map((s) => `S${s.slice}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", axisLabel: { color: "#a855f7", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", min: 0, max: 100, axisLabel: { color: "#38bdf8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "Trade %", type: "bar", itemStyle: { color: "#a855f7", borderRadius: [3, 3, 0, 0] }, data: sched.map((s) => s.trade_pct) },
+        { name: "Remaining %", type: "line", yAxisIndex: 1, smooth: true, lineStyle: { color: "#38bdf8", width: 2.1 }, data: sched.map((s) => s.remaining_pct) },
+      ],
+    }, true);
+  }
+  const fr = res.frontier || [];
+  const chF = getOrCreateChart("chart-fq-ac-frontier");
+  if (chF && fr.length) {
+    chF.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "item",
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 10.5 },
+        formatter: (p) => {
+          const d = p.data?.meta;
+          if (!d) return `${p.seriesName}: Risk ${p.value[0]} bps, IS ${p.value[1]} bps`;
+          return `κT = <strong>${d.kappa_t}</strong><br/>IS Cost: <strong>${fmtNum(d.is_bps, 3)} bps</strong><br/>Timing Risk: <strong>${fmtNum(d.risk_bps, 2)} bps</strong>`;
+        },
+      },
+      legend: { data: ["Frontier", "Selected κT", "TWAP"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 48, right: 16, top: 28, bottom: 32 },
+      xAxis: { type: "value", name: "Risk (bps)", nameLocation: "middle", nameGap: 20, nameTextStyle: { color: "#94a3b8", fontSize: 9.5 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      yAxis: { type: "value", name: "IS (bps)", scale: true, nameTextStyle: { color: "#94a3b8", fontSize: 9.5 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Frontier", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2 }, itemStyle: { color: "#10b981" }, symbolSize: 6, data: fr.map((f) => ({ value: [f.risk_bps, f.is_bps], meta: f })) },
+        { name: "Selected κT", type: "scatter", symbolSize: 12, itemStyle: { color: "#a855f7", borderColor: "#f8fafc", borderWidth: 1.5 }, data: [[res.timing_risk_bps, res.total_is_bps]] },
+        { name: "TWAP", type: "scatter", symbol: "diamond", symbolSize: 11, itemStyle: { color: "#f59e0b" }, data: [[res.twap_risk_bps, res.twap_is_bps]] },
+      ],
+    }, true);
+  }
+}
+
+// --- Sub-Tab 5: FFD (d*) Memory Lab ---
+function renderFqFfd(rep) {
+  const ffd = rep.ffd_memory || {};
+  const sm = ffd.summary || {};
+  if ($("fq-ffd-summary")) {
+    $("fq-ffd-summary").innerHTML = `
+      <div class="fq-res-item"><span>Median d*</span><strong class="text-cyan">${fmtNum(sm.median_d_star, 2)}</strong></div>
+      <div class="fq-res-item"><span>Mean Memory Corr (d*)</span><strong class="text-emerald">${fmtNum(sm.mean_memory_corr_pct, 2, "%")}</strong></div>
+      <div class="fq-res-item"><span>vs d=1 Returns Corr</span><strong class="text-rose">${fmtNum(sm.mean_d1_corr_pct, 2, "%")}</strong></div>
+      <div class="fq-res-item"><span>Assets Audited</span><strong>${sm.n_assets ?? 0}</strong></div>
+    `;
+  }
+  if ($("fq-ffd-assets-table")) {
+    $("fq-ffd-assets-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">d*</th><th class="num">ADF t</th><th>Stat?</th><th class="num">Mem Corr</th><th class="num">d=1 Corr</th><th class="num">Weights</th></tr></thead>
+      <tbody>${(ffd.assets_table || []).map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.asset)}</strong></td>
+          <td class="num text-cyan"><strong>${fmtNum(r.d_star, 2)}</strong></td>
+          <td class="num" style="font-family:var(--font-mono);">${fmtNum(r.adf_t, 2)}</td>
+          <td><span class="${r.is_stationary ? "fq-badge-pass" : "fq-badge-fail"}">${r.is_stationary ? "YES" : "NO"}</span></td>
+          <td class="num text-emerald"><strong>${fmtNum(r.memory_corr_pct, 1, "%")}</strong></td>
+          <td class="num text-rose">${fmtNum(r.d1_corr_pct, 1, "%")}</td>
+          <td class="num">${r.weight_count ?? "-"}</td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if ($("fq-ffd-ridge-table")) {
+    $("fq-ffd-ridge-table").innerHTML = `
+      <thead><tr><th>Asset</th><th class="num">FFD Ridge OOS r</th><th class="num">d=1 Ridge r</th><th class="num">20d Naive IC</th><th>Verdict</th></tr></thead>
+      <tbody>${(ffd.ridge_proof || []).map((r) => `
+        <tr>
+          <td><strong>${_escHtml(r.asset)}</strong></td>
+          <td class="num ${(r.ffd_ridge_oos_r ?? 0) > 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.ffd_ridge_oos_r, 3)}</strong></td>
+          <td class="num">${fmtSigned(r.d1_ridge_oos_r, 3)}</td>
+          <td class="num">${fmtSigned(r.ffd_20d_ic, 3)}</td>
+          <td><span class="${r.verdict === "PASSED" ? "fq-badge-pass" : "fq-badge-warn"}">${_escHtml(r.verdict)}</span></td>
+        </tr>
+      `).join("")}</tbody>
+    `;
+  }
+  if ($("fq-ffd-xs-note")) {
+    const xs = ffd.xs_factor_check || {};
+    $("fq-ffd-xs-note").innerHTML = `<strong>Standalone XS Factor Check (${xs.n_stocks ?? 0} stocks):</strong> FFD IC <code>${fmtSigned(xs.ffd_mean_ic, 4)}</code> (t=${fmtSigned(xs.ffd_ic_t, 2)}, L-S Sh=${fmtNum(xs.ffd_ls_sharpe, 2)}) vs Mom IC <code>${fmtSigned(xs.mom_mean_ic, 4)}</code> (t=${fmtSigned(xs.mom_ic_t, 2)}).<br/>${_escHtml(xs.note || "")}`;
+  }
+  if (STATE.fqLastFfdCalc) {
+    renderFqFfdCalc(STATE.fqLastFfdCalc);
+  } else {
+    if ($("fq-calc-ffd-result")) {
+      $("fq-calc-ffd-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">กำลังแสดงค่า SPY default weights &amp; scan curve — เลือกสินทรัพย์/เลื่อน <strong>d</strong> แล้วกด <strong>▶ คำนวณ FFD สด</strong> เพื่อดู Transformed Series</div>`;
+    }
+    const chW = getOrCreateChart("chart-fq-ffd-weights");
+    const dw = ffd.default_spy_weights || [];
+    if (chW && dw.length) {
+      chW.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+        grid: { left: 46, right: 14, top: 20, bottom: 26 },
+        xAxis: { type: "category", data: dw.map((x) => `L${x.lag}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [{ name: "Weight w_k", type: "bar", itemStyle: { color: "#a855f7" }, data: dw.map((x) => x.w) }],
+      }, true);
+    }
+    if ($("fq-ffd-series-title")) $("fq-ffd-series-title").textContent = "ADF t-stat & Memory Correlation vs d (SPY Scan Curve)";
+    const chSc = getOrCreateChart("chart-fq-ffd-series");
+    const sc = ffd.default_spy_scan || [];
+    if (chSc && sc.length) {
+      chSc.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+        legend: { data: ["ADF t-stat", "Memory Corr %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+        grid: { left: 42, right: 42, top: 28, bottom: 26 },
+        xAxis: { type: "category", data: sc.map((x) => Number(x.d).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+        yAxis: [
+          { type: "value", axisLabel: { color: "#f43f5e", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+          { type: "value", min: 0, max: 100, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+        ],
+        series: [
+          {
+            name: "ADF t-stat", type: "line", lineStyle: { color: "#f43f5e", width: 2 }, data: sc.map((x) => x.adf_t),
+            markLine: { symbol: "none", silent: true, data: [{ yAxis: -2.86, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "5% CV -2.86", color: "#fcd34d", fontSize: 9 } }] },
+          },
+          { name: "Memory Corr %", type: "line", yAxisIndex: 1, lineStyle: { color: "#10b981", width: 2 }, data: sc.map((x) => Number(((x.corr ?? 0) * 100).toFixed(1))) },
+        ],
+      }, true);
+    }
+  }
+}
+
+function renderFqFfdCalc(res) {
+  if (!res) return;
+  if ($("fq-calc-ffd-result")) {
+    $("fq-calc-ffd-result").innerHTML = `
+      <div class="fq-res-item"><span>${_escHtml(res.asset)} d / d*</span><strong class="text-cyan">${fmtNum(res.selected_d, 2)} / ${fmtNum(res.d_star, 2)}</strong></div>
+      <div class="fq-res-item"><span>ADF t-stat (CV ${fmtNum(res.adf_cv_5pct, 2)})</span><strong class="${res.is_stationary ? "text-emerald" : "text-rose"}">${fmtNum(res.adf_t, 3)} <span class="${res.is_stationary ? "fq-badge-pass" : "fq-badge-fail"}">${res.is_stationary ? "STATIONARY" : "NON-STAT"}</span></strong></div>
+      <div class="fq-res-item"><span>Memory Corr %</span><strong class="text-emerald">${fmtNum(res.memory_corr_pct, 2, "%")}</strong></div>
+      <div class="fq-res-item"><span>d=1 Corr %</span><strong class="text-rose">${fmtNum(res.d1_corr_pct, 2, "%")}</strong></div>
+      <div class="fq-res-item"><span>Weight Window</span><strong>${res.weight_count ?? 0} lags</strong></div>
+    `;
+  }
+  const chW = getOrCreateChart("chart-fq-ffd-weights");
+  const wc = res.weights_curve || [];
+  if (chW && wc.length) {
+    chW.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      grid: { left: 46, right: 14, top: 20, bottom: 26 },
+      xAxis: { type: "category", data: wc.map((x) => `L${x.lag}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Weight w_k", type: "bar", itemStyle: { color: "#a855f7" }, data: wc.map((x) => x.w) }],
+    }, true);
+  }
+  if ($("fq-ffd-series-title")) $("fq-ffd-series-title").textContent = `${res.asset} Transformed FFD(d=${fmtNum(res.selected_d, 2)}) vs Log Price`;
+  const chS = getOrCreateChart("chart-fq-ffd-series");
+  const s = res.series || {};
+  if (chS && (s.dates || []).length) {
+    chS.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      legend: { data: ["FFD Z-Score", "Log Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      grid: { left: 42, right: 42, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: [
+        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "FFD Z-Score", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, data: s.zscore },
+        { name: "Log Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.5 }, data: s.log_price },
+      ],
+    }, true);
+  }
+}
+
+// --- Sub-Tab 6: Free Sources & Methodology ---
+function renderFqSources(rep) {
+  const lmf = rep.live_macro_feeds || {};
+  const lats = lmf.latencies_ms || {};
+  if ($("fq-feeds-updated-chip")) $("fq-feeds-updated-chip").textContent = `${lmf.live_count ?? 0}/${lmf.total_groups ?? 5} LIVE • ${_fqShortAsOf(lmf.updated_at)}`;
+
+  const groups = [
+    ["cboe_vol_suite", "CBOE Global Indices Vol Suite"],
+    ["treasury_curves", "US Treasury Par/TIPS/BEI"],
+    ["ofr_stress_repo", "OFR FSI & Repo Spreads"],
+    ["crypto_basis_fx", "Crypto Basis / DEX / Kimchi / FX"],
+    ["nyfed_dealers", "NY Fed Primary Dealers (FR 2004)"],
+  ];
+  if ($("fq-feed-scorecard")) {
+    $("fq-feed-scorecard").innerHTML = groups.map(([k, title]) => {
+      const g = lmf[k] || {};
+      const ms = lats[k];
+      return `
+        <div class="fq-feed-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+            <strong>${_escHtml(title)}</strong>
+            ${_fqStatusBadgeHtml(g)}
+          </div>
+          <div style="font-size:10px;color:var(--text-muted);">${_escHtml(g.source || "-")}</div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:#cbd5e1;margin-top:6px;">
+            <span>as of ${_escHtml(g.as_of_date || _fqShortAsOf(g.updated_at))}</span>
+            <span class="text-cyan">${ms != null ? `${ms} ms` : "-"}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+  if ($("fq-citations-grid")) {
+    $("fq-citations-grid").innerHTML = (rep.source_citations || []).map((c) => {
+      const isEx = String(c.status || "").toUpperCase().includes("EXCLUDED");
+      return `
+        <div class="fq-cite-card" style="${isEx ? "border-color:rgba(244,63,94,0.38);" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+            <strong style="font-size:12px;">${_escHtml(c.method)}</strong>
+            <span class="${isEx ? "fq-badge-fail" : "fq-badge-pass"}">${isEx ? "EXCLUDED" : "PASSED"}</span>
+          </div>
+          <div style="font-size:10.5px;color:var(--text-muted);">${_escHtml(c.authors)}</div>
+          <div style="font-size:11px;color:#e2e8f0;line-height:1.38;">${_escHtml(c.title)}</div>
+          <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">${_escHtml(c.status)}</div>
+          <a href="${_escHtml(_fqSafeUrl(c.url))}" target="_blank" rel="noopener">↗ Read Primary Paper</a>
+        </div>
+      `;
+    }).join("");
+  }
+  if ($("fq-excluded-box")) {
+    const ex = rep.excluded_methods || [];
+    $("fq-excluded-box").innerHTML = ex.length
+      ? `<strong>Excluded from AlphaVault Production (Failed Empirical Screening):</strong><ul style="margin:6px 0 0 18px;padding:0;">${ex.map((x) => `<li>${_escHtml(x)}</li>`).join("")}</ul>`
+      : `ไม่มีวิธีการที่ถูกตัดออก`;
+  }
+}
+
+// --- Interactive Frontier Calc Calls (POST /api/cockpit/frontier-calc) ---
+async function runFqCalc(calcType, payload, btnId, idleTxt, onSuccess) {
+  const btn = $(btnId);
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ คำนวณ..."; }
+  try {
+    const res = await apiFetch("/api/cockpit/frontier-calc", {
+      method: "POST",
+      body: JSON.stringify({ calc_type: calcType, ...payload }),
+    });
+    if (res?.error) throw new Error(res.error);
+    onSuccess(res);
+  } catch (err) {
+    showToast(`คำนวณ ${calcType.toUpperCase()} ไม่สำเร็จ: ${err?.message || "API error"}`, 4200);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = idleTxt; }
+  }
+}
+
+// --- System 16 Event Listeners ---
+$("fq-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-fqtab]");
+  if (!btn) return;
+  STATE.fqSubTab = btn.dataset.fqtab;
+  _syncFqSubTabs();
+});
+
+$("btn-fq-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-fq-refresh");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึง 5 Live Feeds..."; }
+  const res = await loadCockpitFrontierQuant(true);
+  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช 5 Live Feeds"; }
+  if (!res) return;
+  const lmf = res.live_macro_feeds || {};
+  const lc = Number(lmf.live_count ?? 0);
+  const tg = Number(lmf.total_groups ?? 5);
+  const offline = ["cboe_vol_suite", "treasury_curves", "ofr_stress_repo", "crypto_basis_fx", "nyfed_dealers"]
+    .filter((k) => String(lmf[k]?.status || "").toUpperCase() === "OFFLINE" || lmf[k]?.from_cache);
+  if (lc === 0) showToast(`⚠ Frontier Feeds ออฟไลน์ทั้งหมด (0/${tg}) — ใช้ข้อมูลแคชล่าสุด`, 4400);
+  else if (lc < tg || offline.length) showToast(`⚠ อัปเดต Frontier Quant บางส่วน (${lc}/${tg} LIVE) • Fallback: ${offline.join(", ")}`, 4200);
+  else showToast(`อัปเดต Frontier Quant & 5 Free Live Feeds สำเร็จ (${lc}/${tg} LIVE)`);
+});
+
+$("fq-aci-eq-asset")?.addEventListener("change", (e) => {
+  STATE.fqAciEqAsset = e.target.value;
+  renderFqAciEq(STATE.cockpitFrontierQuant);
+});
+$("btn-fq-aci-daily")?.addEventListener("click", () => {
+  STATE.fqAciEqMode = "daily";
+  renderFqAciEq(STATE.cockpitFrontierQuant);
+});
+$("btn-fq-aci-weekly")?.addEventListener("click", () => {
+  STATE.fqAciEqMode = "weekly";
+  renderFqAciEq(STATE.cockpitFrontierQuant);
+});
+
+$("fq-psy-asset-btns")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-psytl]");
+  if (!btn) return;
+  STATE.fqPsyAsset = btn.dataset.psytl;
+  renderFqPsyTimeline(STATE.cockpitFrontierQuant);
+});
+
+$("fq-calc-ac-inst")?.addEventListener("change", (e) => {
+  _fqSyncAcPresetFields(e.target.value, true);
+});
+$("fq-calc-ac-kappa")?.addEventListener("input", (e) => {
+  if ($("fq-calc-ac-kappa-val")) $("fq-calc-ac-kappa-val").textContent = Number(e.target.value).toFixed(2);
+});
+$("fq-calc-ffd-d")?.addEventListener("input", (e) => {
+  if ($("fq-calc-ffd-d-val")) $("fq-calc-ffd-d-val").textContent = Number(e.target.value).toFixed(2);
+});
+
+$("btn-fq-calc-aci-run")?.addEventListener("click", () => {
+  runFqCalc("aci", {
+    asset: $("fq-calc-aci-asset")?.value || "SPY",
+    coverage_pct: Number($("fq-calc-aci-cov")?.value || 95),
+    gamma: Number($("fq-calc-aci-gamma")?.value || 0.01),
+    window: Number($("fq-calc-aci-window")?.value || 250),
+  }, "btn-fq-calc-aci-run", "▶ คำนวณ ACI สด", (res) => {
+    STATE.fqLastAciCalc = res;
+    renderFqAciCalc(res);
+  });
+});
+
+$("btn-fq-calc-psy-run")?.addEventListener("click", () => {
+  runFqCalc("bsadf", {
+    asset: $("fq-calc-psy-asset")?.value || "SPY",
+    min_w: Number($("fq-calc-psy-minw")?.value || 26),
+    max_w: Number($("fq-calc-psy-maxw")?.value || 78),
+    step: Number($("fq-calc-psy-step")?.value || 4),
+    cv: Number($("fq-calc-psy-cv")?.value || 0.584),
+  }, "btn-fq-calc-psy-run", "▶ คำนวณ BSADF สด", (res) => {
+    STATE.fqLastPsyCalc = res;
+    renderFqPsyCalc(res);
+  });
+});
+
+$("btn-fq-calc-ac-run")?.addEventListener("click", () => {
+  runFqCalc("almgren_chriss", {
+    instrument: $("fq-calc-ac-inst")?.value || "US500",
+    order_usd: Number($("fq-calc-ac-order")?.value || 100000000),
+    adv_usd: Number($("fq-calc-ac-adv")?.value || 32000000000),
+    horizon_days: Number($("fq-calc-ac-days")?.value || 1),
+    n_slices: Number($("fq-calc-ac-slices")?.value || 10),
+    kappa_t: Number($("fq-calc-ac-kappa")?.value || 2.5),
+  }, "btn-fq-calc-ac-run", "▶ คำนวณ AC สด", (res) => {
+    STATE.fqLastAcCalc = res;
+    renderFqAcCalc(res);
+  });
+});
+
+$("btn-fq-calc-ffd-dstar")?.addEventListener("click", () => {
+  const asset = $("fq-calc-ffd-asset")?.value || "SPY";
+  const row = (STATE.cockpitFrontierQuant?.ffd_memory?.assets_table || []).find((r) => r.asset === asset);
+  const dStar = row?.d_star ?? 0.25;
+  if ($("fq-calc-ffd-d")) $("fq-calc-ffd-d").value = dStar;
+  if ($("fq-calc-ffd-d-val")) $("fq-calc-ffd-d-val").textContent = Number(dStar).toFixed(2);
+  $("btn-fq-calc-ffd-run")?.click();
+});
+
+$("btn-fq-calc-ffd-run")?.addEventListener("click", () => {
+  runFqCalc("ffd", {
+    asset: $("fq-calc-ffd-asset")?.value || "SPY",
+    d: Number($("fq-calc-ffd-d")?.value ?? 0.25),
+    thresh: Number($("fq-calc-ffd-thresh")?.value || 0.0001),
+  }, "btn-fq-calc-ffd-run", "▶ คำนวณ FFD สด", (res) => {
+    STATE.fqLastFfdCalc = res;
+    renderFqFfdCalc(res);
+  });
+});
 
 // ===========================================================================
 // Quantpedia-Style Screener Controls & Empirical Anomaly Lab
