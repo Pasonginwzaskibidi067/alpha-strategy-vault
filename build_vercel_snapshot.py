@@ -15,6 +15,7 @@ import medsoopa_quant_lab
 import global_free_intel
 import institutional_flow_tracker
 import frontier_quant_lab
+import quantleak_desk_lab
 import app as web_app
 import clenow_adaptive
 import crisis_and_thai_lab
@@ -417,6 +418,9 @@ def build_all_snapshots() -> dict[str, Any]:
     print("[Snapshot] Building System 16 Frontier Quant Lab snapshot (ACI, PSY BSADF, Turbulence+CS, OHLC/Almgren-Chriss, FFD d*, 5 Live Feeds)...")
     fq_snap = frontier_quant_lab.build_frontier_quant_snapshot(fetch_live=True)
     _write_json(SNAP_DIR / "frontier_quant.json", fq_snap)
+    print("[Snapshot] Building System 17 QuantLeak Institutional Desk snapshot (DIX/GEX, Rough Vol RFSV, CSCV PBO, Ken French FF5+MOM, VPIN, Avellaneda-Stoikov)...")
+    ql_snap = quantleak_desk_lab.build_quantleak_desk_snapshot(fetch_live=True)
+    _write_json(SNAP_DIR / "quantleak_desk.json", ql_snap)
     for sid in STRATEGIES.keys():
         meta = web_app.get_strategy_metadata(sid)
         bt = saved.get(sid)

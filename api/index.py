@@ -1933,6 +1933,25 @@ class handler(BaseHTTPRequestHandler):
             self._send_json({"error": "Frontier Quant Lab snapshot unavailable"}, status=503)
             return
 
+        if path == "/api/cockpit/quantleak-desk":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            if not force:
+                raw, gz = _load_snap_bytes("quantleak_desk.json")
+                if raw is not None:
+                    self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
+                    return
+            base = _load_snap("quantleak_desk.json") or {}
+            live = cockpit_pure.fetch_quantleak_live_feeds_pure(timeout=6.0)
+            if base.get("dix_gex_vrp"):
+                merged = cockpit_pure.merge_quantleak_desk_live_pure(base, live)
+                self._send_json(merged)
+                return
+            if live.get("live_count", 0) > 0:
+                self._send_json({"live_status": live, "fallback": True})
+                return
+            self._send_json({"error": "QuantLeak Institutional Desk snapshot unavailable"}, status=503)
+            return
+
         if path == "/api/cockpit/ai-desk/options":
             force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
             desk = _load_snap("ai_trading_desk.json") or {}
@@ -2320,6 +2339,18 @@ class handler(BaseHTTPRequestHandler):
                 return
             try:
                 out = cockpit_pure.run_frontier_calc_pure(snap, body)
+                self._send_json(out)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/cockpit/quantleak-calc":
+            snap = _load_snap("quantleak_desk.json") or {}
+            if not snap.get("calc_presets"):
+                self._send_json({"error": "QuantLeak Institutional Desk snapshot unavailable"}, status=503)
+                return
+            try:
+                out = cockpit_pure.run_quantleak_calc_pure(snap, body)
                 self._send_json(out)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)

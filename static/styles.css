@@ -5220,3 +5220,58 @@ button.is-loading::before {
     scroll-behavior: auto !important;
   }
 }
+
+/* System 17: QuantLeak Institutional Desk (flat graphite-slate, zero gradients) */
+.ql-panel { border-color: rgba(56, 189, 248, 0.28); }
+.ql-card-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.ql-mini-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.ql-mini-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 2px 0;
+}
+.ql-split-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ql-calc-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ql-calc-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.ql-calc-form input[type="number"] {
+  width: 92px;
+}
+.ql-calc-out {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+@media (max-width: 960px) {
+  .ql-split-2 { grid-template-columns: 1fr; }
+}

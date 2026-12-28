@@ -107,7 +107,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">Live Cockpit</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.16);color:#fdba74;">16 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.16);color:#fdba74;">17 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;"></span>
@@ -3319,7 +3319,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2 style="margin:0;">Live Trading Cockpit</h2>
-              <p class="panel-sub" style="margin:3px 0 0;">16 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–16) • 6-Pillar Consensus</p>
+              <p class="panel-sub" style="margin:3px 0 0;">17 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–17) • 6-Pillar Consensus</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
@@ -3379,10 +3379,10 @@
         <div class="cockpit-desk-dock" id="cockpit-desk-dock" role="region" aria-label="Cockpit desk navigation">
           <div class="cockpit-desk-top">
             <div class="cockpit-desk-tabs" id="cockpit-desk-tabs">
-              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (16)</button>
+              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (17)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="exec">Execution &amp; Risk (1–6)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="quant">Quant Labs (7–11)</button>
-              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–16)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–17)</button>
             </div>
             <button type="button" class="cockpit-focus-btn" id="btn-cockpit-focus" aria-pressed="false" title="แสดงทีละ 1 ระบบเพื่อให้โฟกัสและเลื่อนน้อยลง">โหมดโฟกัสทีละระบบ: ปิด</button>
           </div>
@@ -3403,6 +3403,7 @@
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-globalintel-panel">14. Global Free Intel</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-whaleflow-panel">15. Whale &amp; Gov Flows</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">16. Frontier Quant Lab</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-quantleak-panel">17. QuantLeak Desk</button>
           </div>
         </div>
 
@@ -4889,6 +4890,283 @@
                 <h4>🚫 Honest Research Log — Excluded / Failed Methods</h4>
               </div>
               <div class="fq-excluded-box" id="fq-excluded-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 17: QUANTLEAK INSTITUTIONAL DESK -->
+        <div class="panel-card cockpit-card ql-panel" id="cockpit-quantleak-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 17 • QUANTLEAK INSTITUTIONAL DESK</span>
+                <span class="badge badge-branch" id="ql-live-badge">กำลังโหลด...</span>
+                <span class="badge badge-branch" id="ql-date-badge">as of -</span>
+              </div>
+              <h3>QuantLeak Institutional Desk — DIX/GEX, Rough Vol, CSCV PBO, FF5 α, VPIN &amp; Avellaneda-Stoikov</h3>
+              <p class="panel-sub">คัดกรองและพิสูจน์เชิงประจักษ์จาก quantleak.zip (5 โมเดลใหม่ไม่ซ้ำ System 1–16 + 4 Free Public Feeds ที่อัปเดตสด)</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-ql-refresh">🔄 รีเฟรช Live Feeds</button>
+            </div>
+          </div>
+
+          <div class="fq-kpi-grid" id="ql-headline-kpis">
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Dark Pool DIX / Dealer GEX</div>
+              <div class="fq-kpi-val num" id="ql-kpi-dix">—</div>
+              <div class="fq-kpi-sub" id="ql-kpi-gex-sub">กำลังโหลด...</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Rough Vol H (US500)</div>
+              <div class="fq-kpi-val num text-cyan" id="ql-kpi-h">—</div>
+              <div class="fq-kpi-sub" id="ql-kpi-rfsv-sub">RFSV vs HAR-RV OOS</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">CSCV PBO / FF5 True α</div>
+              <div class="fq-kpi-val num text-amber" id="ql-kpi-pbo">—</div>
+              <div class="fq-kpi-sub" id="ql-kpi-ff-sub">34 Passed Vault Strategies</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Live Max VPIN Toxicity</div>
+              <div class="fq-kpi-val num" id="ql-kpi-vpin">—</div>
+              <div class="fq-kpi-sub" id="ql-kpi-vpin-sub">Binance 5m Volume-Clock</div>
+            </div>
+          </div>
+
+          <div class="fq-subtabs" id="ql-subtabs" role="tablist" aria-label="QuantLeak Desk Tabs">
+            <button type="button" class="fq-tab-btn active" data-qltab="dix" role="tab">1. Dark Pool DIX / GEX &amp; VRP</button>
+            <button type="button" class="fq-tab-btn" data-qltab="rough" role="tab">2. Rough Volatility (H ≈ 0.1)</button>
+            <button type="button" class="fq-tab-btn" data-qltab="pbo" role="tab">3. CSCV PBO &amp; Ken French FF5+MOM</button>
+            <button type="button" class="fq-tab-btn" data-qltab="vpin" role="tab">4. VPIN &amp; Avellaneda-Stoikov</button>
+            <button type="button" class="fq-tab-btn" data-qltab="audit" role="tab">5. QuantLeak Guardrails &amp; Audit</button>
+          </div>
+
+          <!-- Sub-Tab 1: DIX / GEX & CBOE BXM/PUT -->
+          <div id="ql-pane-dix" class="ql-pane">
+            <div class="ql-card-row" id="ql-dix-cards"></div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>SqueezeMetrics DIX (%) &amp; Dealer GEX ($B) — 2020–ปัจจุบัน</h4>
+                <span class="badge badge-branch" id="ql-dix-range-badge">Daily</span>
+              </div>
+              <div class="echarts-box" id="chart-ql-dix-gex" style="height:295px;"></div>
+            </div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Causal Forward Proof: Regime → Next-5d Vol &amp; Next-20d SPX Return (2011–ปัจจุบัน)</h4>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact" id="ql-dix-proof-table">
+                  <thead>
+                    <tr>
+                      <th>Regime Bucket</th>
+                      <th class="num">Days (n)</th>
+                      <th class="num">Fwd 5d Vol</th>
+                      <th class="num">Fwd 20d Ret</th>
+                      <th class="num">20d Win Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: Rough Volatility -->
+          <div id="ql-pane-rough" class="ql-pane hidden">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>Empirical Rough Volatility (H &lt; 0.5) &amp; Causal 5d-Ahead OOS R²: 1-Param RFSV vs 3-Param HAR-RV vs EWMA</h4>
+                <span class="badge badge-branch">Gatheral-Jaisson-Rosenbaum 2018</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact" id="ql-rough-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th class="num">Bars</th>
+                      <th class="num">H_vol</th>
+                      <th class="num">Scaling R²</th>
+                      <th class="num">RFSV OOS R²</th>
+                      <th class="num">HAR OOS R²</th>
+                      <th class="num">EWMA OOS R²</th>
+                      <th class="num">Δ vs HAR</th>
+                      <th>Winner</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="ql-split-2" style="margin-top:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>RFSV Live Forecast vs Realized Vol (Ann. %)</h4>
+                  <span class="badge badge-branch" id="ql-rv-res-badge">US500</span>
+                </div>
+                <div class="ql-calc-form">
+                  <label>Asset
+                    <select id="ql-rv-asset" class="select-input select-xs">
+                      <option value="US500">US500</option>
+                      <option value="USTEC">USTEC</option>
+                      <option value="XAUUSD">XAUUSD</option>
+                      <option value="XAGUSD">XAGUSD</option>
+                      <option value="USOIL">USOIL</option>
+                      <option value="BTCUSD">BTCUSD</option>
+                    </select>
+                  </label>
+                  <label>Hurst H (blank=auto)
+                    <input type="number" id="ql-rv-h" class="select-input select-xs" step="0.01" min="0.02" max="0.49" placeholder="auto" />
+                  </label>
+                  <label>Horizon (d)
+                    <input type="number" id="ql-rv-hor" class="select-input select-xs" min="1" max="30" value="5" />
+                  </label>
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-ql-rv-calc">คำนวณ RFSV</button>
+                </div>
+                <div id="ql-rv-summary" class="ql-calc-out"></div>
+                <div class="echarts-box" id="chart-ql-rough" style="height:265px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Log-Log Variogram Scaling (q=2) — หลักฐาน H ≈ 0.1</h4>
+                </div>
+                <p class="panel-sub" id="ql-rv-note" style="margin-bottom:8px;">ถ้าความผันผวนเป็น Brownian ปกติ slope จะเท่ากับ 1.0 (H=0.5) แต่ข้อมูลจริงได้ slope ~0.2 (H≈0.1) ยืนยันว่าความผันผวน "ขรุขระ" (rough)</p>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="ql-rv-vario-table">
+                    <thead><tr><th class="num">Lag Δ (d)</th><th class="num">log Δ</th><th class="num">log m(2,Δ)</th><th class="num">Linear Fit</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: CSCV PBO & Ken French FF5+MOM -->
+          <div id="ql-pane-pbo" class="ql-pane hidden">
+            <div class="ql-card-row" id="ql-pbo-cohorts"></div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Interactive CSCV PBO Calculator (Pure-Stdlib 924 Splits บน Vault จริง)</h4>
+                <div class="ql-calc-form" style="margin:0;">
+                  <select id="ql-pbo-cohort" class="select-input select-xs">
+                    <option value="passed">PASSED Stock Only (34)</option>
+                    <option value="all">ALL Vault Strategies (69)</option>
+                    <option value="failed">FAILED Lab Only (35)</option>
+                  </select>
+                  <select id="ql-pbo-blocks" class="select-input select-xs">
+                    <option value="12">S = 12 (924 splits)</option>
+                    <option value="10">S = 10 (252 splits)</option>
+                    <option value="8">S = 8 (70 splits)</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-ql-pbo-calc">รัน CSCV</button>
+                </div>
+              </div>
+              <p class="panel-sub" id="ql-pbo-interp" style="margin-bottom:8px;"></p>
+              <div class="echarts-box" id="chart-ql-pbo" style="height:260px;"></div>
+            </div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Ken French Official FF5 + Momentum True Alpha Attribution (34 Passed Strategies)</h4>
+                <div class="inline-actions">
+                  <button type="button" class="btn btn-ghost btn-xs active" id="btn-ql-ff-all">ทั้งหมด (34)</button>
+                  <button type="button" class="btn btn-outline btn-xs" id="btn-ql-ff-alpha">เฉพาะ True α (t ≥ 2.0)</button>
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:420px;">
+                <table class="data-table compact" id="ql-ff-table">
+                  <thead>
+                    <tr>
+                      <th>Strategy</th>
+                      <th class="num">α Ann%</th>
+                      <th class="num">t(α)</th>
+                      <th class="num">R²</th>
+                      <th class="num">Mkt</th>
+                      <th class="num">SMB</th>
+                      <th class="num">HML</th>
+                      <th class="num">RMW</th>
+                      <th class="num">CMA</th>
+                      <th class="num">MOM</th>
+                      <th>Verdict</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Live VPIN & Avellaneda-Stoikov -->
+          <div id="ql-pane-vpin" class="ql-pane hidden">
+            <div class="ql-card-row" id="ql-vpin-cards"></div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Binance 5m Exact Volume-Clock VPIN Trajectory (n=50 Buckets)</h4>
+                <select id="ql-vpin-sym" class="select-input select-xs">
+                  <option value="BTCUSDT">BTCUSDT</option>
+                  <option value="ETHUSDT">ETHUSDT</option>
+                  <option value="SOLUSDT">SOLUSDT</option>
+                  <option value="PAXGUSDT">PAXGUSDT</option>
+                </select>
+              </div>
+              <div class="echarts-box" id="chart-ql-vpin" style="height:260px;"></div>
+            </div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Avellaneda-Stoikov (2008) &amp; GLFT (2011) Market-Making Simulator</h4>
+                <span class="badge badge-branch">Deterministic Seeded MC</span>
+              </div>
+              <div class="ql-calc-form">
+                <label>Mid Price ($) <input type="number" id="ql-as-mid" class="select-input select-xs" value="100" step="1" /></label>
+                <label>Vol σ (%) <input type="number" id="ql-as-sig" class="select-input select-xs" value="2.0" step="0.2" min="0.1" max="50" /></label>
+                <label>Risk γ <input type="number" id="ql-as-gam" class="select-input select-xs" value="0.10" step="0.05" min="0.01" max="5" /></label>
+                <label>Fill Decay κ <input type="number" id="ql-as-kap" class="select-input select-xs" value="1.5" step="0.2" min="0.1" max="20" /></label>
+                <label>Horizon (h) <input type="number" id="ql-as-t" class="select-input select-xs" value="1.0" step="0.5" min="0.1" max="24" /></label>
+                <label>Inv q <input type="number" id="ql-as-q" class="select-input select-xs" value="0" step="1" min="-10" max="10" /></label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-ql-as-calc">จำลอง Quotes</button>
+              </div>
+              <div id="ql-as-summary" class="ql-calc-out"></div>
+              <div class="echarts-box" id="chart-ql-as" style="height:270px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 5: QuantLeak Guardrails & Feed Audit -->
+          <div id="ql-pane-audit" class="ql-pane hidden">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>Loss-Budget Position Sizer + 2× Cost &amp; Borrow Stress Audit (QuantLeak /prompts)</h4>
+                <span class="badge badge-branch" id="ql-ra-verdict">—</span>
+              </div>
+              <div class="ql-calc-form">
+                <label>Equity ($) <input type="number" id="ql-ra-eq" class="select-input select-xs" value="100000" step="1000" /></label>
+                <label>Risk % <input type="number" id="ql-ra-rp" class="select-input select-xs" value="1.0" step="0.25" min="0.1" max="10" /></label>
+                <label>Entry ($) <input type="number" id="ql-ra-ep" class="select-input select-xs" value="100" step="1" /></label>
+                <label>Stop ($) <input type="number" id="ql-ra-sp" class="select-input select-xs" value="95" step="1" /></label>
+                <label>Gap Mult <input type="number" id="ql-ra-gm" class="select-input select-xs" value="1.5" step="0.25" min="1" max="5" /></label>
+                <label>Base SR <input type="number" id="ql-ra-sr" class="select-input select-xs" value="1.10" step="0.05" /></label>
+                <label>Vol % <input type="number" id="ql-ra-vol" class="select-input select-xs" value="14" step="1" /></label>
+                <label>Turnover (x) <input type="number" id="ql-ra-turn" class="select-input select-xs" value="4" step="1" /></label>
+                <label>Cost bps <input type="number" id="ql-ra-cbps" class="select-input select-xs" value="10" step="1" /></label>
+                <label>Short Wt % <input type="number" id="ql-ra-sh" class="select-input select-xs" value="25" step="5" /></label>
+                <label>Borrow APR % <input type="number" id="ql-ra-br" class="select-input select-xs" value="3.0" step="0.5" /></label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-ql-ra-calc">ตรวจ Kill Gate</button>
+              </div>
+              <div id="ql-ra-summary" class="ql-calc-out"></div>
+            </div>
+            <div class="ql-split-2" style="margin-top:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini"><h4>Feed Verification Scorecard (Adopted vs Skipped)</h4></div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="ql-feed-audit-table">
+                    <thead><tr><th>Feed</th><th>Status</th><th>Cadence</th><th>Verdict Reason</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini"><h4>Primary Sources &amp; quantleak.zip Citations</h4></div>
+                <div class="fq-cite-grid" id="ql-citations-grid"></div>
+              </div>
             </div>
           </div>
         </div>

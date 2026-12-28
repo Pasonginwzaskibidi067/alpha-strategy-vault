@@ -53,6 +53,7 @@ import medsoopa_quant_lab
 import global_free_intel
 import institutional_flow_tracker
 import frontier_quant_lab
+import quantleak_desk_lab
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -120,6 +121,7 @@ _MEDSOOPA_CACHE: dict[str, Any] = {}
 _GLOBAL_INTEL_CACHE: dict[str, Any] = {}
 _WHALE_FLOWS_CACHE: dict[str, Any] = {}
 _FRONTIER_QUANT_CACHE: dict[str, Any] = {}
+_QUANTLEAK_DESK_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -158,6 +160,7 @@ def _invalidate_report_caches() -> None:
     _GLOBAL_INTEL_CACHE.clear()
     _WHALE_FLOWS_CACHE.clear()
     _FRONTIER_QUANT_CACHE.clear()
+    _QUANTLEAK_DESK_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -2114,6 +2117,58 @@ class FrontierCalcHandler(BaseAPIHandler):
         def _work() -> dict[str, Any]:
             snap = _ensure_frontier_quant_sync(force=False)
             return cockpit_pure.run_frontier_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_quantleak_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _QUANTLEAK_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("quantleak_desk.json")
+        if snap and snap.get("dix_gex_vrp"):
+            base = snap
+            _QUANTLEAK_DESK_CACHE["default"] = base
+        else:
+            disk = quantleak_desk_lab.load_cached_quantleak_desk()
+            if disk is not None:
+                base = disk
+                _QUANTLEAK_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = cockpit_pure.fetch_quantleak_live_feeds_pure(timeout=6.0)
+        merged = cockpit_pure.merge_quantleak_desk_live_pure(base, live)
+        _QUANTLEAK_DESK_CACHE["default"] = merged
+        return merged
+    rep = quantleak_desk_lab.build_quantleak_desk_snapshot(fetch_live=True)
+    _QUANTLEAK_DESK_CACHE["default"] = rep
+    return rep
+
+
+class QuantLeakDeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_quantleak_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class QuantLeakCalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_quantleak_desk_sync(force=False)
+            return cockpit_pure.run_quantleak_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -4147,6 +4202,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/whale-flows", WhaleFlowsHandler),
             (r"/api/cockpit/frontier-quant", FrontierQuantHandler),
             (r"/api/cockpit/frontier-calc", FrontierCalcHandler),
+            (r"/api/cockpit/quantleak-desk", QuantLeakDeskHandler),
+            (r"/api/cockpit/quantleak-calc", QuantLeakCalcHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

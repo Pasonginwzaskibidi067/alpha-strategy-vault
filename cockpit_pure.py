@@ -10,11 +10,14 @@ Covers:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import itertools
 import json
 import math
 import random
 import re
+import time
 from typing import Any, Optional
 import urllib.parse
 import urllib.request
@@ -7808,5 +7811,819 @@ def compute_cross_system_consensus_pure(
             "conflict_rule": "spread >= 35 OR (bullish >= 1 AND bearish >= 1); HIGH if spread >= 45 OR (bullish >= 2 AND bearish >= 2)",
         },
     }
+
+
+# ===========================================================================
+# System 17: QuantLeak Institutional Desk (Pure Python Stdlib, Zero Heavy Deps)
+# Models: SqueezeMetrics DIX/GEX + CBOE BXM/PUT, Rough Volatility (H ~ 0.1 RFSV),
+#         True CSCV PBO (Bailey-Borwein-Lopez de Prado 2014), Binance Volume-Clock VPIN,
+#         Avellaneda-Stoikov (2008) / GLFT (2011) Quotes, Loss-Budget & 2x Cost Audit.
+# ===========================================================================
+
+_QL_UA = "AlphaVault-QuantLab/1.0 (+https://alpha-strategy-vault.vercel.app)"
+
+
+def _ql_http_bytes(url: str, timeout: float = 6.0) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": _QL_UA})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _ql_compute_vpin_from_klines(arr: list[Any], n_target_buckets: int = 100, vpin_win: int = 50) -> dict[str, Any]:
+    vols: list[float] = []
+    buys: list[float] = []
+    closes: list[float] = []
+    ts_list: list[int] = []
+    for k in arr:
+        try:
+            v = float(k[5])
+            b = float(k[9])
+            c = float(k[4])
+            if v >= 0.0 and c > 0.0:
+                vols.append(v)
+                buys.append(min(max(b, 0.0), v))
+                closes.append(c)
+                ts_list.append(int(k[0]))
+        except Exception:
+            continue
+    total_v = sum(vols)
+    if total_v <= 0.0 or len(vols) < 60:
+        return {"ok": False, "error": "insufficient_klines"}
+    V = total_v / float(n_target_buckets)
+    buckets: list[tuple[float, float, float, int]] = []
+    cur_v = 0.0
+    cur_b = 0.0
+    cur_s = 0.0
+    for v, b, c, ts in zip(vols, buys, closes, ts_list):
+        s_vol = max(v - b, 0.0)
+        rem_v, rem_b, rem_s = v, b, s_vol
+        while rem_v > 1e-12:
+            need = V - cur_v
+            if rem_v >= need:
+                frac = need / rem_v
+                cur_b += rem_b * frac
+                cur_s += rem_s * frac
+                buckets.append((abs(cur_b - cur_s) / V, (cur_b - cur_s) / V, c, ts))
+                rem_v -= need
+                rem_b *= (1.0 - frac)
+                rem_s *= (1.0 - frac)
+                cur_v = cur_b = cur_s = 0.0
+            else:
+                cur_v += rem_v
+                cur_b += rem_b
+                cur_s += rem_s
+                break
+    if len(buckets) < vpin_win:
+        return {"ok": False, "error": "insufficient_buckets"}
+    imbs = [b[0] for b in buckets]
+    vpins: list[float] = []
+    prices_out: list[float] = []
+    times_out: list[str] = []
+    for i in range(vpin_win, len(imbs) + 1):
+        vpins.append(sum(imbs[i - vpin_win : i]) / float(vpin_win))
+        prices_out.append(round(buckets[i - 1][2], 4))
+        dt = datetime.fromtimestamp(buckets[i - 1][3] / 1000.0, tz=timezone.utc)
+        times_out.append(dt.strftime("%m-%d %H:%M"))
+    cur_vpin = vpins[-1]
+    pct_rank = sum(1 for x in vpins if x <= cur_vpin) / float(len(vpins)) * 100.0
+    tail10 = buckets[-10:]
+    net_buy_10 = sum(b[1] for b in tail10) / float(len(tail10)) * 100.0
+    if pct_rank >= 85.0:
+        regime = "TOXIC_ALERT"
+    elif pct_rank >= 65.0:
+        regime = "ELEVATED"
+    else:
+        regime = "NORMAL"
+    return {
+        "ok": True,
+        "buckets": len(buckets),
+        "latest_price": round(closes[-1], 4),
+        "latest_vpin": round(cur_vpin, 4),
+        "pct_rank": round(pct_rank, 1),
+        "min_vpin": round(min(vpins), 4),
+        "max_vpin": round(max(vpins), 4),
+        "net_buy_10bkt_pct": round(net_buy_10, 2),
+        "toxicity_regime": regime,
+        "series": {
+            "times": times_out[-50:],
+            "vpin": [round(x, 4) for x in vpins[-50:]],
+            "price": prices_out[-50:],
+        },
+    }
+
+
+def _ql_parse_cboe_close_csv(text: str) -> list[tuple[str, float]]:
+    rows: list[tuple[str, float]] = []
+    for i, raw in enumerate(text.splitlines()):
+        ln = raw.strip()
+        if not ln or i == 0:
+            continue
+        parts = ln.split(",")
+        if len(parts) < 2:
+            continue
+        ds = parts[0].strip()
+        try:
+            if "/" in ds:
+                m, d, y = ds.split("/")
+                iso = f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+            else:
+                iso = ds[:10]
+            val = float(parts[-1].strip())
+            if math.isfinite(val) and val > 0:
+                rows.append((iso, val))
+        except Exception:
+            continue
+    rows.sort(key=lambda x: x[0])
+    return rows
+
+
+def _ql_cboe_stats(rows: list[tuple[str, float]]) -> dict[str, Any]:
+    if len(rows) < 20:
+        return {}
+    last_date, last_val = rows[-1]
+    prev_1y = rows[-253][1] if len(rows) >= 253 else rows[0][1]
+    year = last_date[:4]
+    ytd_base = next((v for d, v in rows if d[:4] == year), rows[0][1])
+    ret_1y = (last_val / prev_1y - 1.0) * 100.0 if prev_1y > 0 else 0.0
+    ret_ytd = (last_val / ytd_base - 1.0) * 100.0 if ytd_base > 0 else 0.0
+    tail = rows[-253:]
+    rets = [math.log(tail[i][1] / tail[i - 1][1]) for i in range(1, len(tail)) if tail[i - 1][1] > 0]
+    mu = sum(rets) / len(rets) if rets else 0.0
+    var = sum((r - mu) ** 2 for r in rets) / max(len(rets) - 1, 1)
+    vol_ann = math.sqrt(max(var, 0.0)) * math.sqrt(252.0) * 100.0
+    return {
+        "as_of_date": last_date,
+        "last": round(last_val, 2),
+        "ret_1y_pct": round(ret_1y, 2),
+        "ret_ytd_pct": round(ret_ytd, 2),
+        "vol_1y_pct": round(vol_ann, 2),
+    }
+
+
+def _ql_dix_regime(dix_pct: float, gex_b: float) -> tuple[str, str]:
+    if gex_b < 0.0:
+        g_reg = "NEGATIVE_GAMMA_VOL_EXPANSION"
+    elif gex_b >= 5.0:
+        g_reg = "POSITIVE_GAMMA_PINNING"
+    else:
+        g_reg = "NEUTRAL_GAMMA"
+    if dix_pct >= 45.0:
+        d_reg = "DARK_POOL_ACCUM"
+    elif dix_pct < 40.0:
+        d_reg = "DISTRIBUTION"
+    else:
+        d_reg = "NEUTRAL"
+    return g_reg, d_reg
+
+
+def fetch_quantleak_live_feeds_pure(timeout: float = 6.0) -> dict[str, Any]:
+    """Fetch 4 fast zero-key QuantLeak feeds in parallel using pure Python stdlib."""
+    t_start = time.time()
+    latencies: dict[str, int] = {}
+
+    def _get_dix() -> dict[str, Any]:
+        t0 = time.time()
+        try:
+            txt = _ql_http_bytes("https://squeezemetrics.com/monitor/static/DIX.csv", timeout=timeout).decode("utf-8", errors="replace")
+            rows: list[tuple[str, float, float, float]] = []
+            for i, ln in enumerate(txt.splitlines()):
+                if i == 0 or not ln.strip():
+                    continue
+                p = ln.split(",")
+                if len(p) < 4:
+                    continue
+                try:
+                    dt = p[0].strip()
+                    px = float(p[1])
+                    dx = float(p[2]) * 100.0
+                    gx = float(p[3]) / 1e9
+                    if math.isfinite(px) and math.isfinite(dx) and math.isfinite(gx):
+                        rows.append((dt, px, dx, gx))
+                except Exception:
+                    continue
+            latencies["dix_gex"] = int((time.time() - t0) * 1000)
+            if len(rows) < 60:
+                return {"status": "OFFLINE", "error": "few_rows"}
+            rows.sort(key=lambda x: x[0])
+            last_dt, last_px, last_dx, last_gx = rows[-1]
+            # 252d percentile + 20d z-score
+            win252 = rows[-252:]
+            dx_pctile = sum(1 for r in win252 if r[2] <= last_dx) / float(len(win252)) * 100.0
+            gx_pctile = sum(1 for r in win252 if r[3] <= last_gx) / float(len(win252)) * 100.0
+            win20 = rows[-20:]
+            dx_m20 = sum(r[2] for r in win20) / float(len(win20))
+            dx_sd20 = math.sqrt(max(sum((r[2] - dx_m20) ** 2 for r in win20) / float(len(win20)), 1e-9))
+            dx_z20 = (last_dx - dx_m20) / dx_sd20
+            gx_reg, dx_reg = _ql_dix_regime(last_dx, last_gx)
+            # Downsample 2020..latest to ~350 points for lean JSON
+            modern = [r for r in rows if r[0] >= "2020-01-01"]
+            step = max(1, len(modern) // 350)
+            sampled = modern[::step]
+            if sampled[-1][0] != modern[-1][0]:
+                sampled.append(modern[-1])
+            return {
+                "status": "LIVE",
+                "as_of_date": last_dt,
+                "n_rows": len(rows),
+                "start_date": rows[0][0],
+                "latest_price": round(last_px, 2),
+                "dix_pct": round(last_dx, 2),
+                "dix_pctile_1y": round(dx_pctile, 1),
+                "dix_z20": round(dx_z20, 2),
+                "dix_regime": dx_reg,
+                "gex_b": round(last_gx, 2),
+                "gex_pctile_1y": round(gx_pctile, 1),
+                "gex_regime": gx_reg,
+                "series": {
+                    "dates": [r[0] for r in sampled],
+                    "price": [round(r[1], 2) for r in sampled],
+                    "dix_pct": [round(r[2], 2) for r in sampled],
+                    "gex_b": [round(r[3], 2) for r in sampled],
+                },
+            }
+        except Exception as exc:
+            latencies["dix_gex"] = int((time.time() - t0) * 1000)
+            return {"status": "OFFLINE", "error": str(exc)[:140]}
+
+    def _get_cboe_vrp() -> dict[str, Any]:
+        t0 = time.time()
+        try:
+            bxm_txt = _ql_http_bytes("https://cdn.cboe.com/api/global/us_indices/daily_prices/BXM_History.csv", timeout=timeout).decode("utf-8", errors="replace")
+            put_txt = _ql_http_bytes("https://cdn.cboe.com/api/global/us_indices/daily_prices/PUT_History.csv", timeout=timeout).decode("utf-8", errors="replace")
+            bxm = _ql_cboe_stats(_ql_parse_cboe_close_csv(bxm_txt))
+            put = _ql_cboe_stats(_ql_parse_cboe_close_csv(put_txt))
+            latencies["cboe_bxm_put"] = int((time.time() - t0) * 1000)
+            if not bxm and not put:
+                return {"status": "OFFLINE", "error": "empty_csv"}
+            return {"status": "LIVE", "as_of_date": bxm.get("as_of_date") or put.get("as_of_date"), "bxm": bxm, "put": put}
+        except Exception as exc:
+            latencies["cboe_bxm_put"] = int((time.time() - t0) * 1000)
+            return {"status": "OFFLINE", "error": str(exc)[:140]}
+
+    def _get_vpin() -> dict[str, Any]:
+        t0 = time.time()
+        syms = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "PAXGUSDT"]
+        assets: dict[str, Any] = {}
+        ok_n = 0
+        for sym in syms:
+            try:
+                raw = _ql_http_bytes(f"https://api.binance.com/api/v3/klines?symbol={sym}&interval=5m&limit=1000", timeout=timeout)
+                arr = json.loads(raw.decode("utf-8"))
+                parsed = _ql_compute_vpin_from_klines(arr)
+                if parsed.get("ok"):
+                    assets[sym] = parsed
+                    ok_n += 1
+                else:
+                    assets[sym] = {"ok": False, "error": parsed.get("error", "parse_err")}
+            except Exception as exc:
+                assets[sym] = {"ok": False, "error": str(exc)[:100]}
+        latencies["binance_vpin"] = int((time.time() - t0) * 1000)
+        return {
+            "status": "LIVE" if ok_n > 0 else "OFFLINE",
+            "ok_count": ok_n,
+            "total": len(syms),
+            "as_of_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "assets": assets,
+        }
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_dix = ex.submit(_get_dix)
+        f_vrp = ex.submit(_get_cboe_vrp)
+        f_vpin = ex.submit(_get_vpin)
+        dix_res = f_dix.result()
+        vrp_res = f_vrp.result()
+        vpin_res = f_vpin.result()
+
+    live_count = sum(1 for r in (dix_res, vrp_res, vpin_res) if r.get("status") == "LIVE")
+    return {
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "live_count": live_count,
+        "total_live_groups": 3,
+        "total_ms": int((time.time() - t_start) * 1000),
+        "latencies_ms": latencies,
+        "dix_gex": dix_res,
+        "cboe_vrp": vrp_res,
+        "vpin": vpin_res,
+    }
+
+
+def merge_quantleak_desk_live_pure(base_snap: dict[str, Any], live_feeds: dict[str, Any]) -> dict[str, Any]:
+    out = json.loads(json.dumps(base_snap, allow_nan=False))
+    dix_live = live_feeds.get("dix_gex") or {}
+    vrp_live = live_feeds.get("cboe_vrp") or {}
+    vpin_live = live_feeds.get("vpin") or {}
+
+    dg = out.setdefault("dix_gex_vrp", {})
+    if dix_live.get("status") == "LIVE":
+        for k in ("status", "as_of_date", "n_rows", "start_date", "latest_price", "dix_pct", "dix_pctile_1y", "dix_z20", "dix_regime", "gex_b", "gex_pctile_1y", "gex_regime", "series"):
+            if k in dix_live:
+                dg[k] = dix_live[k]
+        dg["from_cache"] = False
+    else:
+        dg["from_cache"] = True
+
+    if vrp_live.get("status") == "LIVE":
+        dg["bxm"] = vrp_live.get("bxm") or dg.get("bxm") or {}
+        dg["put"] = vrp_live.get("put") or dg.get("put") or {}
+        dg["vrp_status"] = "LIVE"
+    else:
+        dg["vrp_status"] = "CACHED"
+
+    vf = out.setdefault("vpin_flow", {})
+    if vpin_live.get("status") == "LIVE":
+        old_assets = vf.get("assets") or {}
+        new_assets: dict[str, Any] = {}
+        for sym, v in (vpin_live.get("assets") or {}).items():
+            if v.get("ok"):
+                new_assets[sym] = v
+            elif sym in old_assets:
+                new_assets[sym] = {**old_assets[sym], "from_cache": True}
+        vf["assets"] = new_assets
+        vf["status"] = "LIVE"
+        vf["ok_count"] = vpin_live.get("ok_count", len(new_assets))
+        vf["total"] = vpin_live.get("total", 4)
+        vf["as_of_utc"] = vpin_live.get("as_of_utc")
+        vf["from_cache"] = False
+    else:
+        vf["from_cache"] = True
+
+    # Count live feeds across the 4 adopted sources (DIX, CBOE BXM/PUT, Binance VPIN, + cached Ken French FF5+MOM)
+    ff_live = 1 if (out.get("ken_french_alpha") or {}).get("as_of_date") else 0
+    live_n = (1 if dix_live.get("status") == "LIVE" else 0) + (1 if vrp_live.get("status") == "LIVE" else 0) + (1 if vpin_live.get("status") == "LIVE" else 0) + ff_live
+
+    out["live_status"] = {
+        "updated_at": live_feeds.get("updated_at"),
+        "live_count": live_n,
+        "total_feeds": 4,
+        "dynamic_live_groups": live_feeds.get("live_count", 0),
+        "dynamic_total_groups": 3,
+        "latencies_ms": live_feeds.get("latencies_ms") or {},
+        "total_ms": live_feeds.get("total_ms", 0),
+        "dix_gex": dix_live.get("status", "OFFLINE"),
+        "cboe_vrp": vrp_live.get("status", "OFFLINE"),
+        "binance_vpin": vpin_live.get("status", "OFFLINE"),
+        "ken_french_ff5": "SNAPSHOT" if ff_live else "OFFLINE",
+    }
+
+    # Refresh headline KPIs
+    hk = out.setdefault("headline_kpis", {})
+    hk["dix_pct"] = dg.get("dix_pct")
+    hk["gex_b"] = dg.get("gex_b")
+    hk["gex_regime"] = dg.get("gex_regime")
+    hk["live_feed_count"] = live_n
+    best_vpin_sym, best_vpin_pct, best_vpin_val = "", -1.0, 0.0
+    for sym, av in (vf.get("assets") or {}).items():
+        pr = float(av.get("pct_rank") or 0.0)
+        if pr > best_vpin_pct:
+            best_vpin_pct = pr
+            best_vpin_sym = sym
+            best_vpin_val = float(av.get("latest_vpin") or 0.0)
+    if best_vpin_sym:
+        hk["max_vpin_sym"] = best_vpin_sym
+        hk["max_vpin_pct"] = round(best_vpin_pct, 1)
+        hk["max_vpin_val"] = round(best_vpin_val, 4)
+    out["updated_at"] = live_feeds.get("updated_at")
+    return out
+
+
+def simulate_avellaneda_stoikov_pure(
+    mid: float = 100.0,
+    sigma_pct: float = 2.0,
+    gamma: float = 0.1,
+    kappa: float = 1.5,
+    horizon_hrs: float = 1.0,
+    inventory_q: int = 0,
+    n_steps: int = 60,
+    n_paths: int = 120,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Pure-stdlib Avellaneda-Stoikov (2008) & GLFT (2011) market-making simulator."""
+    s0 = max(1.0, min(1_000_000.0, float(mid)))
+    sig_rel = max(0.001, min(0.50, float(sigma_pct) / 100.0))
+    sigma_abs = s0 * sig_rel
+    gam = max(0.005, min(5.0, float(gamma)))
+    kap = max(0.1, min(20.0, float(kappa)))
+    T = max(0.05, min(24.0, float(horizon_hrs)))
+    q0 = max(-20, min(20, int(inventory_q)))
+    steps = max(20, min(120, int(n_steps)))
+    paths = max(30, min(200, int(n_paths)))
+
+    # Normalize risk-aversion scale so quote spreads stay meaningful regardless of asset price magnitude (e.g. BTC 50k vs $100)
+    gam_eff = gam / max((sigma_abs / 2.0) ** 2, 1e-6)
+    kap_eff = kap * (2.0 / max(sigma_abs, 1e-6))
+
+    # Closed-form quotes at t=0 for q in [-5..+5]
+    def _quotes_at(s: float, q: int, rem_t: float) -> tuple[float, float, float, float]:
+        r_price = s - q * gam_eff * (sigma_abs ** 2) * rem_t
+        opt_spread = gam_eff * (sigma_abs ** 2) * rem_t + (2.0 / gam_eff) * math.log(1.0 + gam_eff / kap_eff)
+        half = max(opt_spread * 0.5, s0 * 0.0001)
+        return r_price, r_price - half, r_price + half, half
+
+    r0, bid0, ask0, half0 = _quotes_at(s0, q0, T)
+    # GLFT (2011) infinite-horizon stationary spread approximation
+    glft_half = (1.0 / gam_eff) * math.log(1.0 + gam_eff / kap_eff) + 0.5 * math.sqrt(max((sigma_abs ** 2) * gam_eff / (2.0 * kap_eff * 1.0) * (1.0 + gam_eff / kap_eff) ** (1.0 + kap_eff / gam_eff), 0.0))
+    skew_curve = []
+    for qq in range(-5, 6):
+        rq, bq, aq, _ = _quotes_at(s0, qq, T)
+        skew_curve.append({
+            "q": qq,
+            "reservation": round(rq, 4),
+            "bid": round(bq, 4),
+            "ask": round(aq, 4),
+            "skew_bps": round((rq - s0) / s0 * 10000.0, 2),
+        })
+
+    # Seeded Monte Carlo comparing Avellaneda-Stoikov vs Naive Symmetric quoting
+    rng = random.Random(int(seed))
+    dt = T / float(steps)
+    sd_step = sigma_abs * math.sqrt(dt)
+    A = 14.0  # baseline arrival intensity per hour
+
+    as_pnls: list[float] = []
+    sym_pnls: list[float] = []
+    as_max_inv: list[int] = []
+    sym_max_inv: list[int] = []
+    as_fills_tot = 0
+    sym_fills_tot = 0
+
+    sample_t: list[float] = []
+    sample_mid: list[float] = []
+    sample_as_bid: list[float] = []
+    sample_as_ask: list[float] = []
+    sample_as_inv: list[int] = []
+    sample_sym_inv: list[int] = []
+
+    sym_half = half0  # fair matched base spread for apples-to-apples comparison
+
+    for p_idx in range(paths):
+        s = s0
+        q_as, cash_as, mx_as = q0, 0.0, abs(q0)
+        q_sy, cash_sy, mx_sy = q0, 0.0, abs(q0)
+        for st in range(steps):
+            rem = T - st * dt
+            # AS quotes
+            _, b_as, a_as, _ = _quotes_at(s, q_as, rem)
+            d_b_as = max(s - b_as, 0.0)
+            d_a_as = max(a_as - s, 0.0)
+            p_b_as = min(0.95, A * math.exp(-kap_eff * d_b_as) * dt)
+            p_a_as = min(0.95, A * math.exp(-kap_eff * d_a_as) * dt)
+            if rng.random() < p_b_as:
+                q_as += 1; cash_as -= b_as; as_fills_tot += 1
+            if rng.random() < p_a_as:
+                q_as -= 1; cash_as += a_as; as_fills_tot += 1
+            if abs(q_as) > mx_as: mx_as = abs(q_as)
+
+            # Symmetric quotes
+            b_sy, a_sy = s - sym_half, s + sym_half
+            p_sy = min(0.95, A * math.exp(-kap_eff * sym_half) * dt)
+            if rng.random() < p_sy:
+                q_sy += 1; cash_sy -= b_sy; sym_fills_tot += 1
+            if rng.random() < p_sy:
+                q_sy -= 1; cash_sy += a_sy; sym_fills_tot += 1
+            if abs(q_sy) > mx_sy: mx_sy = abs(q_sy)
+
+            if p_idx == 0:
+                sample_t.append(round(st * dt, 3))
+                sample_mid.append(round(s, 4))
+                sample_as_bid.append(round(b_as, 4))
+                sample_as_ask.append(round(a_as, 4))
+                sample_as_inv.append(q_as)
+                sample_sym_inv.append(q_sy)
+
+            s = max(s0 * 0.1, s + rng.gauss(0.0, sd_step))
+
+        as_pnls.append(cash_as + q_as * s)
+        sym_pnls.append(cash_sy + q_sy * s)
+        as_max_inv.append(mx_as)
+        sym_max_inv.append(mx_sy)
+
+    def _stats(xs: list[float], mx: list[int], fills: int) -> dict[str, Any]:
+        m = sum(xs) / float(len(xs))
+        v = sum((x - m) ** 2 for x in xs) / max(len(xs) - 1, 1)
+        sd = math.sqrt(max(v, 1e-12))
+        return {
+            "mean_pnl": round(m, 4),
+            "std_pnl": round(sd, 4),
+            "pnl_over_risk": round(m / sd, 3),
+            "avg_max_abs_inv": round(sum(mx) / float(len(mx)), 2),
+            "avg_fills": round(fills / float(paths), 1),
+        }
+
+    as_st = _stats(as_pnls, as_max_inv, as_fills_tot)
+    sy_st = _stats(sym_pnls, sym_max_inv, sym_fills_tot)
+    return {
+        "calc_type": "avellaneda_stoikov",
+        "params": {"mid": s0, "sigma_pct": round(sig_rel * 100.0, 2), "gamma": gam, "kappa": kap, "horizon_hrs": T, "inventory_q": q0, "n_paths": paths},
+        "quotes_t0": {
+            "reservation_price": round(r0, 4),
+            "bid": round(bid0, 4),
+            "ask": round(ask0, 4),
+            "half_spread_bps": round(half0 / s0 * 10000.0, 2),
+            "full_spread_bps": round(2.0 * half0 / s0 * 10000.0, 2),
+            "skew_bps": round((r0 - s0) / s0 * 10000.0, 2),
+            "glft_half_spread_bps": round(glft_half / s0 * 10000.0, 2),
+        },
+        "comparison": {"avellaneda_stoikov": as_st, "naive_symmetric": sy_st},
+        "skew_curve": skew_curve,
+        "sample_path": {
+            "t_hrs": sample_t,
+            "mid": sample_mid,
+            "as_bid": sample_as_bid,
+            "as_ask": sample_as_ask,
+            "as_inv": sample_as_inv,
+            "sym_inv": sample_sym_inv,
+        },
+    }
+
+
+def compute_rough_vol_rfsv_pure(snap: dict[str, Any], asset: str = "US500", h_override: float | None = None, horizon_days: int = 5) -> dict[str, Any]:
+    series_map = ((snap.get("calc_presets") or {}).get("rough_vol_series")) or {}
+    sym = str(asset or "US500").upper()
+    if sym not in series_map:
+        sym = next(iter(series_map.keys()), "")
+    if not sym:
+        raise ValueError("rough_vol_series missing from snapshot")
+    log_sig = [float(x) for x in (series_map[sym].get("log_sig") or [])]
+    dates = list(series_map[sym].get("dates") or [])
+    if len(log_sig) < 80:
+        raise ValueError(f"Insufficient series for {sym}")
+    # Variogram scaling H estimate
+    deltas = [1, 2, 3, 5, 10, 20, 40]
+    qs = [0.5, 1.0, 1.5, 2.0, 3.0]
+    xs = [math.log(d) for d in deltas]
+    x_mean = sum(xs) / len(xs)
+    x_den = sum((x - x_mean) ** 2 for x in xs)
+    zeta: list[float] = []
+    m2_log: list[float] = []
+    for q in qs:
+        mq = []
+        for d in deltas:
+            diffs = [abs(log_sig[i] - log_sig[i - d]) ** q for i in range(d, len(log_sig))]
+            val = max(sum(diffs) / float(len(diffs)), 1e-12)
+            mq.append(math.log(val))
+        if q == 2.0:
+            m2_log = mq
+        y_mean = sum(mq) / len(mq)
+        slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, mq)) / max(x_den, 1e-12)
+        zeta.append(slope)
+    H_est = sum(q * z for q, z in zip(qs, zeta)) / max(sum(q * q for q in qs), 1e-12)
+    H_use = max(0.02, min(0.49, float(h_override))) if h_override is not None else max(0.02, min(0.49, H_est))
+    hor = max(1, min(30, int(horizon_days)))
+    # Power-law RFSV predictor kernel (Gatheral-Jaisson-Rosenbaum 2018 Eq 5.1)
+    K = min(60, len(log_sig) - 1)
+    w_raw = [((k + 0.5) ** (-H_use - 0.5)) / (k + float(hor)) for k in range(K)]
+    w_sum = sum(w_raw)
+    w_rfsv = [w / w_sum for w in w_raw]
+    rfsv_curve: list[float] = []
+    for t in range(K, len(log_sig)):
+        pred_ls = sum(w_rfsv[k] * log_sig[t - k] for k in range(K))
+        rfsv_curve.append(round(math.exp(pred_ls) * math.sqrt(252.0) * 100.0, 2))
+    realized_ann = [round(math.exp(log_sig[t]) * math.sqrt(252.0) * 100.0, 2) for t in range(K, len(log_sig))]
+    dt_out = dates[K:] if len(dates) == len(log_sig) else [str(i) for i in range(len(rfsv_curve))]
+    # Scaling line R^2 for q=2
+    ym2 = sum(m2_log) / len(m2_log)
+    s2 = sum((x - x_mean) * (y - ym2) for x, y in zip(xs, m2_log)) / max(x_den, 1e-12)
+    b2 = ym2 - s2 * x_mean
+    ss_res = sum((y - (s2 * x + b2)) ** 2 for x, y in zip(xs, m2_log))
+    ss_tot = sum((y - ym2) ** 2 for y in m2_log)
+    r2_scale = 1.0 - ss_res / max(ss_tot, 1e-12)
+    return {
+        "calc_type": "rough_vol",
+        "asset": sym,
+        "h_estimated": round(H_est, 4),
+        "h_used": round(H_use, 4),
+        "horizon_days": hor,
+        "scaling_r2": round(r2_scale, 4),
+        "latest_rv_ann_pct": realized_ann[-1],
+        "forecast_ann_pct": rfsv_curve[-1],
+        "variogram": {
+            "log_delta": [round(x, 3) for x in xs],
+            "deltas": deltas,
+            "log_m2": [round(y, 4) for y in m2_log],
+            "fit_line": [round(s2 * x + b2, 4) for x in xs],
+            "zeta_q": [{"q": q, "zeta": round(z, 4)} for q, z in zip(qs, zeta)],
+        },
+        "forecast_series": {
+            "dates": dt_out[-120:],
+            "realized_vol_pct": realized_ann[-120:],
+            "rfsv_vol_pct": rfsv_curve[-120:],
+        },
+    }
+
+
+def compute_cscv_pbo_pure(snap: dict[str, Any], cohort: str = "passed", s_blocks: int = 12) -> dict[str, Any]:
+    cb = ((snap.get("calc_presets") or {}).get("cscv_blocks")) or {}
+    strats = cb.get("strategies") or []
+    S_full = int(cb.get("s_blocks") or 12)
+    blk_len = int(cb.get("blk_len") or 26)
+    coh = str(cohort or "passed").strip().lower()
+    if coh == "passed":
+        sel = [x for x in strats if x.get("passed")]
+    elif coh == "failed":
+        sel = [x for x in strats if not x.get("passed")]
+    elif coh == "all":
+        sel = list(strats)
+    else:
+        sel = [x for x in strats if str(x.get("branch") or "").lower() == coh]
+        if len(sel) < 3:
+            sel = list(strats)
+            coh = "all"
+    N = len(sel)
+    if N < 3:
+        raise ValueError("Need at least 3 strategies for CSCV PBO")
+    S_req = int(s_blocks or 12)
+    if S_req not in (8, 10, 12):
+        S_req = 12
+    S_use = min(S_req, S_full)
+    if S_use % 2 == 1:
+        S_use -= 1
+    b_sums = [[float(v) for v in st["sum"][:S_use]] for st in sel]
+    b_sqs = [[float(v) for v in st["sq"][:S_use]] for st in sel]
+    tot_sums = [sum(row) for row in b_sums]
+    tot_sqs = [sum(row) for row in b_sqs]
+    half_T = float((S_use // 2) * blk_len)
+    ann_fac = math.sqrt(26.0)
+    logits: list[float] = []
+    is_srs: list[float] = []
+    oos_srs: list[float] = []
+    for combo in itertools.combinations(range(S_use), S_use // 2):
+        best_i = 0
+        best_is = -1e18
+        oos_vals: list[float] = []
+        for i in range(N):
+            bs = b_sums[i]
+            bq = b_sqs[i]
+            is_s = sum(bs[k] for k in combo)
+            is_q = sum(bq[k] for k in combo)
+            oos_s = tot_sums[i] - is_s
+            oos_q = tot_sqs[i] - is_q
+            is_m = is_s / half_T
+            is_v = max(is_q / half_T - is_m * is_m, 1e-12)
+            sr_is = is_m / math.sqrt(is_v) * ann_fac
+            if sr_is > best_is:
+                best_is = sr_is
+                best_i = i
+            om = oos_s / half_T
+            ov = max(oos_q / half_T - om * om, 1e-12)
+            oos_vals.append(om / math.sqrt(ov) * ann_fac)
+        winner_oos = oos_vals[best_i]
+        rank = sum(1 for v in oos_vals if v <= winner_oos) / float(N + 1)
+        rank = min(max(rank, 1e-4), 1.0 - 1e-4)
+        logits.append(math.log(rank / (1.0 - rank)))
+        is_srs.append(best_is)
+        oos_srs.append(winner_oos)
+    logits_sorted = sorted(logits)
+    mid_n = len(logits_sorted)
+    med_logit = logits_sorted[mid_n // 2] if mid_n % 2 == 1 else 0.5 * (logits_sorted[mid_n // 2 - 1] + logits_sorted[mid_n // 2])
+    pbo_pct = sum(1 for x in logits if x <= 0.0) / float(mid_n) * 100.0
+    prob_neg = sum(1 for x in oos_srs if x < 0.0) / float(mid_n) * 100.0
+    # 12-bin histogram of logits in [-6, +6]
+    lo, hi, nb = -6.0, 6.0, 12
+    step = (hi - lo) / float(nb)
+    counts = [0] * nb
+    for x in logits:
+        idx = int((max(lo, min(hi - 1e-9, x)) - lo) / step)
+        counts[idx] += 1
+    labels = [f"{lo + i*step:+.0f}..{lo + (i+1)*step:+.0f}" for i in range(nb)]
+    return {
+        "calc_type": "cscv_pbo",
+        "cohort": coh,
+        "n_strategies": N,
+        "s_blocks": S_use,
+        "n_splits": mid_n,
+        "pbo_pct": round(pbo_pct, 1),
+        "median_logit": round(med_logit, 3),
+        "avg_is_sr": round(sum(is_srs) / float(mid_n), 2),
+        "avg_oos_sr": round(sum(oos_srs) / float(mid_n), 2),
+        "prob_oos_neg_pct": round(prob_neg, 1),
+        "logit_hist": {"labels": labels, "counts": counts},
+    }
+
+
+def compute_quantleak_risk_audit_pure(
+    equity_usd: float = 100000.0,
+    risk_pct: float = 1.0,
+    entry_price: float = 100.0,
+    stop_price: float = 95.0,
+    gap_mult: float = 1.5,
+    base_sharpe: float = 1.10,
+    ann_vol_pct: float = 14.0,
+    annual_turnover: float = 4.0,
+    base_cost_bps: float = 10.0,
+    short_alloc_pct: float = 25.0,
+    borrow_apr_pct: float = 3.0,
+) -> dict[str, Any]:
+    """QuantLeak /prompts Loss-Budget Position Sizer + 1x vs 2x Cost & Borrow Stress."""
+    eq = max(100.0, min(1e9, float(equity_usd)))
+    rp = max(0.05, min(20.0, float(risk_pct)))
+    ep = max(0.0001, float(entry_price))
+    sp = max(0.0001, float(stop_price))
+    dist = abs(ep - sp)
+    if dist < ep * 1e-6:
+        raise ValueError("Stop price must differ from entry price")
+    gm = max(1.0, min(10.0, float(gap_mult)))
+    risk_usd = eq * (rp / 100.0)
+    shares = risk_usd / dist
+    notional = shares * ep
+    leverage_implied = notional / eq
+    gap_loss_usd = risk_usd * gm
+    gap_loss_pct = (gap_loss_usd / eq) * 100.0
+    direction = "LONG" if ep > sp else "SHORT"
+
+    sr0 = max(-3.0, min(6.0, float(base_sharpe)))
+    vol = max(1.0, min(150.0, float(ann_vol_pct)))
+    turn = max(0.0, min(500.0, float(annual_turnover)))
+    cbps = max(0.0, min(200.0, float(base_cost_bps)))
+    sh_wt = max(0.0, min(200.0, float(short_alloc_pct))) / 100.0
+    br_apr = max(0.0, min(50.0, float(borrow_apr_pct)))
+
+    base_drag_pct = turn * 2.0 * (cbps / 100.0)  # round-trip bps -> %
+    stress_2x_drag_pct = 2.0 * base_drag_pct
+    borrow_drag_pct = sh_wt * br_apr
+    # Incremental drag above 1x base cost when testing 2x + borrow
+    extra_sr_drag_2x = (base_drag_pct + borrow_drag_pct) / vol
+    net_sr_1x = sr0 - (base_drag_pct / vol)
+    net_sr_2x_borrow = sr0 - extra_sr_drag_2x - (base_drag_pct / vol)
+    survives = net_sr_2x_borrow >= 0.55 and gap_loss_pct <= 5.0
+
+    return {
+        "calc_type": "risk_audit",
+        "position_sizing": {
+            "direction": direction,
+            "equity_usd": round(eq, 2),
+            "risk_pct": round(rp, 2),
+            "entry_price": round(ep, 4),
+            "stop_price": round(sp, 4),
+            "invalidation_dist_pct": round((dist / ep) * 100.0, 2),
+            "stop_loss_usd": round(risk_usd, 2),
+            "shares": round(shares, 4),
+            "notional_usd": round(notional, 2),
+            "implied_leverage": round(leverage_implied, 2),
+            "gap_mult": round(gm, 2),
+            "gap_stress_loss_usd": round(gap_loss_usd, 2),
+            "gap_stress_pct": round(gap_loss_pct, 2),
+        },
+        "cost_borrow_stress": {
+            "base_sharpe": round(sr0, 2),
+            "ann_vol_pct": round(vol, 1),
+            "annual_turnover": round(turn, 1),
+            "base_cost_bps": round(cbps, 1),
+            "base_drag_pct": round(base_drag_pct, 2),
+            "stress_2x_drag_pct": round(stress_2x_drag_pct, 2),
+            "borrow_drag_pct": round(borrow_drag_pct, 2),
+            "total_stress_drag_pct": round(stress_2x_drag_pct + borrow_drag_pct, 2),
+            "net_sharpe_1x": round(net_sr_1x, 2),
+            "net_sharpe_2x_borrow": round(net_sr_2x_borrow, 2),
+            "survives_kill_gate": survives,
+            "kill_gate_note": "PASS (Net SR >= 0.55 & Gap Loss <= 5%)" if survives else "REVISE/KILL (Failed 2x Cost+Borrow or Gap Loss Gate)",
+        },
+    }
+
+
+def run_quantleak_calc_pure(snap: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    ct = str(payload.get("calc_type") or "avellaneda_stoikov").strip().lower()
+    if ct == "avellaneda_stoikov":
+        return simulate_avellaneda_stoikov_pure(
+            mid=float(payload.get("mid", 100.0)),
+            sigma_pct=float(payload.get("sigma_pct", 2.0)),
+            gamma=float(payload.get("gamma", 0.1)),
+            kappa=float(payload.get("kappa", 1.5)),
+            horizon_hrs=float(payload.get("horizon_hrs", 1.0)),
+            inventory_q=int(payload.get("inventory_q", 0)),
+            n_steps=int(payload.get("n_steps", 60)),
+            n_paths=int(payload.get("n_paths", 120)),
+            seed=int(payload.get("seed", 42)),
+        )
+    if ct == "rough_vol":
+        hv = payload.get("h_override")
+        h_ov = None if hv in (None, "", "auto") else float(hv)
+        return compute_rough_vol_rfsv_pure(
+            snap,
+            asset=str(payload.get("asset", "US500")),
+            h_override=h_ov,
+            horizon_days=int(payload.get("horizon_days", 5)),
+        )
+    if ct == "cscv_pbo":
+        return compute_cscv_pbo_pure(
+            snap,
+            cohort=str(payload.get("cohort", "passed")),
+            s_blocks=int(payload.get("s_blocks", 12)),
+        )
+    if ct == "risk_audit":
+        return compute_quantleak_risk_audit_pure(
+            equity_usd=float(payload.get("equity_usd", 100000.0)),
+            risk_pct=float(payload.get("risk_pct", 1.0)),
+            entry_price=float(payload.get("entry_price", 100.0)),
+            stop_price=float(payload.get("stop_price", 95.0)),
+            gap_mult=float(payload.get("gap_mult", 1.5)),
+            base_sharpe=float(payload.get("base_sharpe", 1.10)),
+            ann_vol_pct=float(payload.get("ann_vol_pct", 14.0)),
+            annual_turnover=float(payload.get("annual_turnover", 4.0)),
+            base_cost_bps=float(payload.get("base_cost_bps", 10.0)),
+            short_alloc_pct=float(payload.get("short_alloc_pct", 25.0)),
+            borrow_apr_pct=float(payload.get("borrow_apr_pct", 3.0)),
+        )
+    raise ValueError(f"Unsupported calc_type: {ct}")
+
 
 

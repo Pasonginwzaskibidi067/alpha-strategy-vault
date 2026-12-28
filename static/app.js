@@ -58,6 +58,11 @@ const STATE = {
   fqLastAcCalc: null,
   fqLastFfdCalc: null,
   fqErrors: {},
+  cockpitQuantLeak: null,
+  qlSubTab: "dix",
+  qlRenderedTabs: {},
+  qlVpinSym: "BTCUSDT",
+  qlFfFilter: "all",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -13336,6 +13341,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitGlobalIntel(),
     loadCockpitWhaleFlows(),
     loadCockpitFrontierQuant(),
+    loadCockpitQuantLeak(),
   ]);
   _cockpitConsensusSettled = true;
   renderCockpitConsensus();
@@ -19437,6 +19443,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     { sel: "#cockpit-globalintel-panel", desk: "intel", label: "14. Global Free-Data Intel (6/6 Sources)", meta: "Live Intel" },
     { sel: "#cockpit-whaleflow-panel", desk: "intel", label: "15. Whale & Government Flow Tracker", meta: "Live Intel" },
     { sel: "#cockpit-frontier-panel", desk: "intel", label: "16. Frontier Quant Lab (ACI / PSY / AC / FFD)", meta: "Live Intel" },
+    { sel: "#cockpit-quantleak-panel", desk: "intel", label: "17. QuantLeak Institutional Desk (DIX/GEX, Rough Vol, PBO, VPIN, AS)", meta: "Live Intel" },
   ];
 
   const PRIMARY_VIEWS = [
@@ -19597,6 +19604,13 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     items.push(
       {
         group: "Quick Actions",
+        label: "Refresh QuantLeak Live Feeds (Sys 17 — DIX/GEX, BXM/PUT, VPIN)",
+        meta: "Action",
+        search: "refresh quantleak dix gex vpin rough vol pbo sys 17 รีเฟรช",
+        run: () => { jumpToCockpitPanel("#cockpit-quantleak-panel", true); setTimeout(() => $("btn-ql-refresh")?.click(), 180); },
+      },
+      {
+        group: "Quick Actions",
         label: "Refresh Frontier Quant & 5 Free Live Feeds (Sys 16)",
         meta: "Action",
         search: "refresh frontier quant live feeds sys 16 รีเฟรช",
@@ -19736,3 +19750,445 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
   // Expose helper safely for QA inspection if needed
   window._avOpenCommandPalette = openPalette;
 })();
+
+// ===========================================================================
+// System 17: QuantLeak Institutional Desk (Lazy ECharts + 4 Pure-Stdlib Calcs)
+// ===========================================================================
+async function loadCockpitQuantLeak(force = false) {
+  try {
+    const rep = await apiFetch(force ? "/api/cockpit/quantleak-desk?refresh=1" : "/api/cockpit/quantleak-desk");
+    STATE.cockpitQuantLeak = rep;
+    STATE.qlRenderedTabs = {};
+    renderCockpitQuantLeak(rep);
+    return rep;
+  } catch (err) {
+    const b = $("ql-live-badge");
+    if (b) { b.className = "badge badge-fail"; b.textContent = "OFFLINE"; }
+    showToast(`โหลด QuantLeak Desk ไม่สำเร็จ: ${err.message}`, 4000);
+    return null;
+  }
+}
+
+function renderCockpitQuantLeak(rep) {
+  if (!rep) return;
+  const ls = rep.live_status || {};
+  const hk = rep.headline_kpis || {};
+  const lb = $("ql-live-badge");
+  if (lb) {
+    const lc = Number(ls.live_count ?? 0);
+    const tf = Number(ls.total_feeds ?? 4);
+    lb.className = lc >= tf ? "badge badge-pass" : (lc > 0 ? "badge badge-branch" : "badge badge-fail");
+    lb.textContent = `${lc}/${tf} LIVE`;
+  }
+  const db = $("ql-date-badge");
+  if (db) db.textContent = `as of ${rep.as_of_date || "-"}`;
+
+  if ($("ql-kpi-dix")) $("ql-kpi-dix").textContent = hk.dix_pct != null ? `${Number(hk.dix_pct).toFixed(2)}% / ${Number(hk.gex_b) >= 0 ? "+" : ""}$${Number(hk.gex_b).toFixed(2)}B` : "—";
+  if ($("ql-kpi-gex-sub")) $("ql-kpi-gex-sub").textContent = String(hk.gex_regime || "-").replace(/_/g, " ");
+  if ($("ql-kpi-h")) $("ql-kpi-h").textContent = hk.us500_h_vol != null ? Number(hk.us500_h_vol).toFixed(4) : "—";
+  if ($("ql-kpi-rfsv-sub")) $("ql-kpi-rfsv-sub").textContent = `RFSV ชนะ HAR-RV ${hk.rfsv_wins_vs_har ?? 0}/${hk.rfsv_total_assets ?? 6} สินทรัพย์`;
+  if ($("ql-kpi-pbo")) $("ql-kpi-pbo").textContent = `${Number(hk.passed_pbo_pct ?? 0).toFixed(1)}% / ${hk.true_alpha_count ?? 0}/${hk.total_passed_ff ?? 34}`;
+  if ($("ql-kpi-ff-sub")) $("ql-kpi-ff-sub").textContent = `P(OOS<0) = ${Number(hk.passed_prob_oos_neg_pct ?? 0).toFixed(1)}% • FF5 α t≥2`;
+  if ($("ql-kpi-vpin")) {
+    const pv = Number(hk.max_vpin_pct ?? 0);
+    const el = $("ql-kpi-vpin");
+    el.textContent = hk.max_vpin_sym ? `${hk.max_vpin_sym} ${pv.toFixed(0)}%ile` : "—";
+    el.className = `fq-kpi-val num ${pv >= 85 ? "text-rose" : pv >= 65 ? "text-amber" : "text-emerald"}`;
+  }
+  if ($("ql-kpi-vpin-sub")) $("ql-kpi-vpin-sub").textContent = hk.max_vpin_val ? `VPIN = ${Number(hk.max_vpin_val).toFixed(4)} (50-bucket)` : "Binance 5m";
+
+  _syncQlSubTabs(true);
+}
+
+function _syncQlSubTabs(forceActiveRender = false) {
+  const active = STATE.qlSubTab || "dix";
+  document.querySelectorAll("#ql-subtabs .fq-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.qltab === active);
+  });
+  ["dix", "rough", "pbo", "vpin", "audit"].forEach((t) => {
+    const pane = $(`ql-pane-${t}`);
+    if (pane) pane.classList.toggle("hidden", t !== active);
+  });
+  const rep = STATE.cockpitQuantLeak;
+  if (!rep) return;
+  if (forceActiveRender || !STATE.qlRenderedTabs[active]) {
+    STATE.qlRenderedTabs[active] = true;
+    if (active === "dix") renderQlDixPane(rep);
+    else if (active === "rough") renderQlRoughPane(rep);
+    else if (active === "pbo") renderQlPboPane(rep);
+    else if (active === "vpin") renderQlVpinPane(rep);
+    else if (active === "audit") renderQlAuditPane(rep);
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderQlDixPane(rep) {
+  const dg = rep.dix_gex_vrp || {};
+  const bxm = dg.bxm || {};
+  const put = dg.put || {};
+  const cards = $("ql-dix-cards");
+  if (cards) {
+    cards.innerHTML = [
+      { k: "SqueezeMetrics DIX", v: `${fmtNum(dg.dix_pct, 2, "%")}`, s: `${_escHtml(dg.dix_regime || "-")} • 1Y ${fmtNum(dg.dix_pctile_1y, 0, "%ile")} • z20 ${fmtSigned(dg.dix_z20, 2, "")}` },
+      { k: "Dealer GEX (Gamma)", v: `${dg.gex_b >= 0 ? "+" : ""}$${fmtNum(dg.gex_b, 2, "B")}`, s: `${_escHtml(dg.gex_regime || "-")} • 1Y ${fmtNum(dg.gex_pctile_1y, 0, "%ile")}` },
+      { k: "CBOE BXM (BuyWrite)", v: `${fmtSigned(bxm.ret_1y_pct, 2, "%")} 1Y`, s: `Last ${fmtNum(bxm.last, 1, "")} • YTD ${fmtSigned(bxm.ret_ytd_pct, 2, "%")} • Vol ${fmtNum(bxm.vol_1y_pct, 1, "%")}` },
+      { k: "CBOE PUT (PutWrite)", v: `${fmtSigned(put.ret_1y_pct, 2, "%")} 1Y`, s: `Last ${fmtNum(put.last, 1, "")} • YTD ${fmtSigned(put.ret_ytd_pct, 2, "%")} • Vol ${fmtNum(put.vol_1y_pct, 1, "%")}` },
+    ].map((c) => `<div class="ql-mini-card"><div class="fq-kpi-label">${c.k}</div><div class="ql-mini-val num">${c.v}</div><div class="fq-kpi-sub">${c.s}</div></div>`).join("");
+  }
+  const ser = dg.series || {};
+  if ($("ql-dix-range-badge") && (ser.dates || []).length) {
+    $("ql-dix-range-badge").textContent = `${ser.dates[0]} → ${ser.dates[ser.dates.length - 1]} (${dg.n_rows || ser.dates.length}d)`;
+  }
+  const ch = getOrCreateChart("chart-ql-dix-gex");
+  if (ch && (ser.dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["DIX (%)", "GEX ($B)"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+      grid: { left: 48, right: 48, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: ser.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: [
+        { type: "value", name: "DIX %", scale: true, nameTextStyle: { color: "#38bdf8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "GEX $B", nameTextStyle: { color: "#10b981", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "DIX (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: ser.dix_pct },
+        { name: "GEX ($B)", type: "bar", yAxisIndex: 1, itemStyle: { color: (p) => (Number(p.value) < 0 ? "#f43f5e" : "rgba(16,185,129,0.55)") }, data: ser.gex_b },
+      ],
+    }, true);
+  }
+  const tb = document.querySelector("#ql-dix-proof-table tbody");
+  if (tb) {
+    tb.innerHTML = (dg.proof_table || []).map((r) => `
+      <tr>
+        <td><strong>${_escHtml(r.bucket)}</strong></td>
+        <td class="num">${r.n_days}</td>
+        <td class="num ${r.fwd_5d_vol_pct >= 20 ? "text-rose" : "text-emerald"}">${fmtNum(r.fwd_5d_vol_pct, 1, "%")}</td>
+        <td class="num ${r.fwd_20d_ret_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.fwd_20d_ret_pct, 2, "%")}</td>
+        <td class="num">${fmtNum(r.win_rate_20d_pct, 1, "%")}</td>
+      </tr>`).join("");
+  }
+}
+
+function renderQlRoughPane(rep) {
+  const rv = rep.rough_volatility || {};
+  const tb = document.querySelector("#ql-rough-table tbody");
+  if (tb) {
+    tb.innerHTML = (rv.summary_table || []).map((r) => `
+      <tr>
+        <td><strong>${_escHtml(r.asset)}</strong></td>
+        <td class="num">${r.n_bars}</td>
+        <td class="num text-cyan"><strong>${Number(r.h_vol).toFixed(4)}</strong></td>
+        <td class="num">${Number(r.scaling_r2).toFixed(4)}</td>
+        <td class="num ${r.winner === "RFSV" ? "text-emerald" : ""}">${Number(r.oos_r2_rfsv).toFixed(4)}</td>
+        <td class="num ${r.winner === "HAR" ? "text-emerald" : ""}">${Number(r.oos_r2_har).toFixed(4)}</td>
+        <td class="num">${Number(r.oos_r2_ewma).toFixed(4)}</td>
+        <td class="num ${r.delta_vs_har >= 0 ? "text-emerald" : "text-rose"}">${r.delta_vs_har >= 0 ? "+" : ""}${Number(r.delta_vs_har).toFixed(4)}</td>
+        <td><span class="badge ${r.winner === "RFSV" ? "badge-pass" : "badge-branch"}">${_escHtml(r.winner)}</span></td>
+      </tr>`).join("");
+  }
+  runQlRoughCalc();
+}
+
+async function runQlRoughCalc() {
+  const btn = $("btn-ql-rv-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const hv = ($("ql-rv-h")?.value || "").trim();
+    const res = await apiFetch("/api/cockpit/quantleak-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        calc_type: "rough_vol",
+        asset: $("ql-rv-asset")?.value || "US500",
+        h_override: hv === "" ? null : Number(hv),
+        horizon_days: Number($("ql-rv-hor")?.value || 5),
+      }),
+    });
+    if ($("ql-rv-res-badge")) $("ql-rv-res-badge").textContent = `${res.asset} • H=${res.h_used}`;
+    if ($("ql-rv-summary")) {
+      $("ql-rv-summary").innerHTML = `Estimated <strong>H = ${Number(res.h_estimated).toFixed(4)}</strong> (scaling R² ${Number(res.scaling_r2).toFixed(4)}) • Using <strong>H = ${Number(res.h_used).toFixed(4)}</strong> • Latest RV: <strong>${fmtNum(res.latest_rv_ann_pct, 1, "%")}</strong> → ${res.horizon_days}d RFSV Forecast: <strong class="text-cyan">${fmtNum(res.forecast_ann_pct, 1, "%")}</strong>`;
+    }
+    const ch = getOrCreateChart("chart-ql-rough");
+    const fs = res.forecast_series || {};
+    if (ch && (fs.dates || []).length) {
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+        legend: { data: ["Realized Vol (%)", "RFSV Forecast (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+        grid: { left: 46, right: 16, top: 28, bottom: 24 },
+        xAxis: { type: "category", data: fs.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        series: [
+          { name: "Realized Vol (%)", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.2 }, data: fs.realized_vol_pct },
+          { name: "RFSV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8 }, data: fs.rfsv_vol_pct },
+        ],
+      }, true);
+    }
+    const vtb = document.querySelector("#ql-rv-vario-table tbody");
+    const vg = res.variogram || {};
+    if (vtb && (vg.deltas || []).length) {
+      vtb.innerHTML = vg.deltas.map((d, i) => `<tr><td class="num">${d}</td><td class="num">${vg.log_delta[i]}</td><td class="num">${vg.log_m2[i]}</td><td class="num text-cyan">${vg.fit_line[i]}</td></tr>`).join("");
+    }
+  } catch (err) {
+    showToast(`คำนวณ Rough Vol ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+function renderQlPboPane(rep) {
+  const cscv = rep.cscv_pbo || {};
+  const cohorts = cscv.cohorts || {};
+  const row = $("ql-pbo-cohorts");
+  if (row) {
+    row.innerHTML = ["all", "passed", "failed"].filter((k) => cohorts[k]).map((k) => {
+      const c = cohorts[k];
+      const lbl = k === "all" ? "ALL Vault (69)" : (k === "passed" ? "PASSED Stock (34)" : "FAILED Lab (35)");
+      return `<div class="ql-mini-card"><div class="fq-kpi-label">${lbl}</div><div class="ql-mini-val num ${c.pbo_pct >= 70 ? "text-amber" : "text-emerald"}">PBO ${fmtNum(c.pbo_pct, 1, "%")}</div><div class="fq-kpi-sub">IS SR ${c.avg_is_sr} → OOS ${c.avg_oos_sr} • P(OOS&lt;0) ${fmtNum(c.prob_oos_neg_pct, 1, "%")}</div></div>`;
+    }).join("");
+  }
+  if ($("ql-pbo-interp")) $("ql-pbo-interp").textContent = cscv.interpretation || "";
+  if (cohorts.passed) _renderQlPboChart(cohorts.passed);
+  _renderQlFfTable(rep);
+}
+
+function _renderQlPboChart(res) {
+  const ch = getOrCreateChart("chart-ql-pbo");
+  const h = res.logit_hist || {};
+  if (ch && (h.labels || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      title: { text: `CSCV Logit Distribution — ${String(res.cohort || "").toUpperCase()} (N=${res.n_strategies}, S=${res.s_blocks}, ${res.n_splits} splits, PBO=${res.pbo_pct}%)`, textStyle: { color: "#cbd5e1", fontSize: 11, fontWeight: 500 }, left: 8, top: 2 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 42, right: 16, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: h.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Splits", type: "bar", data: (h.counts || []).map((v, idx) => ({ value: v, itemStyle: { color: idx < 6 ? "rgba(244,63,94,0.72)" : "rgba(16,185,129,0.72)" } })) }],
+    }, true);
+  }
+}
+
+async function runQlPboCalc() {
+  const btn = $("btn-ql-pbo-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const res = await apiFetch("/api/cockpit/quantleak-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        calc_type: "cscv_pbo",
+        cohort: $("ql-pbo-cohort")?.value || "passed",
+        s_blocks: Number($("ql-pbo-blocks")?.value || 12),
+      }),
+    });
+    _renderQlPboChart(res);
+    showToast(`CSCV PBO (${res.cohort}, ${res.n_splits} splits) = ${res.pbo_pct}% | P(OOS<0) = ${res.prob_oos_neg_pct}%`, 3000);
+  } catch (err) {
+    showToast(`คำนวณ CSCV ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+function _renderQlFfTable(rep) {
+  const kf = rep.ken_french_alpha || {};
+  const onlyTrue = STATE.qlFfFilter === "alpha";
+  const rows = (kf.rows || []).filter((r) => !onlyTrue || r.true_alpha_pass);
+  const tb = document.querySelector("#ql-ff-table tbody");
+  if (tb) {
+    tb.innerHTML = rows.map((r) => `
+      <tr>
+        <td><strong>${_escHtml(r.name_en)}</strong><div style="font-size:9.5px;color:var(--text-dim);">${_escHtml(r.id)}</div></td>
+        <td class="num ${r.alpha_ann_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.alpha_ann_pct, 2, "%")}</strong></td>
+        <td class="num ${r.t_alpha >= 2 ? "text-emerald" : ""}">${fmtSigned(r.t_alpha, 2, "")}</td>
+        <td class="num">${Number(r.r2).toFixed(2)}</td>
+        <td class="num">${fmtSigned(r.mkt, 2, "")}</td>
+        <td class="num">${fmtSigned(r.smb, 2, "")}</td>
+        <td class="num">${fmtSigned(r.hml, 2, "")}</td>
+        <td class="num">${fmtSigned(r.rmw, 2, "")}</td>
+        <td class="num">${fmtSigned(r.cma, 2, "")}</td>
+        <td class="num">${fmtSigned(r.mom, 2, "")}</td>
+        <td><span class="badge ${r.true_alpha_pass ? "badge-pass" : "badge-branch"}">${r.true_alpha_pass ? "TRUE α" : "BETA"}</span></td>
+      </tr>`).join("");
+  }
+  $("btn-ql-ff-all")?.classList.toggle("active", !onlyTrue);
+  $("btn-ql-ff-alpha")?.classList.toggle("active", onlyTrue);
+}
+
+function renderQlVpinPane(rep) {
+  const vf = rep.vpin_flow || {};
+  const assets = vf.assets || {};
+  const cards = $("ql-vpin-cards");
+  if (cards) {
+    cards.innerHTML = Object.keys(assets).map((sym) => {
+      const a = assets[sym];
+      const cls = a.toxicity_regime === "TOXIC_ALERT" ? "text-rose" : (a.toxicity_regime === "ELEVATED" ? "text-amber" : "text-emerald");
+      return `<div class="ql-mini-card"><div class="fq-kpi-label">${_escHtml(sym)} (${a.buckets} bkt)</div><div class="ql-mini-val num ${cls}">${Number(a.latest_vpin).toFixed(4)} (${fmtNum(a.pct_rank, 0, "%ile")})</div><div class="fq-kpi-sub">${_escHtml(a.toxicity_regime)} • 10-bkt NetBuy ${fmtSigned(a.net_buy_10bkt_pct, 1, "%")}</div></div>`;
+    }).join("");
+  }
+  _renderQlVpinChart(rep);
+  const as0 = rep.avellaneda_stoikov;
+  if (as0) _renderQlAsResult(as0);
+}
+
+function _renderQlVpinChart(rep) {
+  const sym = STATE.qlVpinSym || "BTCUSDT";
+  const av = ((rep.vpin_flow || {}).assets || {})[sym];
+  const ch = getOrCreateChart("chart-ql-vpin");
+  if (ch && av && (av.series?.times || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["VPIN", "Price"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 50, right: 54, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: av.series.times, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: [
+        { type: "value", name: "VPIN", scale: true, nameTextStyle: { color: "#f59e0b", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "Price", scale: true, nameTextStyle: { color: "#38bdf8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "VPIN", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8 }, areaStyle: { color: "rgba(245,158,11,0.10)" }, data: av.series.vpin },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: av.series.price },
+      ],
+    }, true);
+  }
+}
+
+function _renderQlAsResult(res) {
+  const qt = res.quotes_t0 || {};
+  const cmp = res.comparison || {};
+  const aSt = cmp.avellaneda_stoikov || {};
+  const sSt = cmp.naive_symmetric || {};
+  if ($("ql-as-summary")) {
+    $("ql-as-summary").innerHTML = `Reservation <strong>$${fmtNum(qt.reservation_price, 2, "")}</strong> (skew ${fmtSigned(qt.skew_bps, 1, " bps")}) • Optimal Bid/Ask <strong>$${fmtNum(qt.bid, 2, "")} / $${fmtNum(qt.ask, 2, "")}</strong> (half-spread ${fmtNum(qt.half_spread_bps, 1, " bps")}, GLFT ${fmtNum(qt.glft_half_spread_bps, 1, " bps")})<br>MC (${res.params?.n_paths || 120} paths): <strong>AS PnL/Risk = ${aSt.pnl_over_risk}</strong> (mean ${aSt.mean_pnl}, max|q| ${aSt.avg_max_abs_inv}) vs <strong>Naive Sym PnL/Risk = ${sSt.pnl_over_risk}</strong> (mean ${sSt.mean_pnl}, max|q| ${sSt.avg_max_abs_inv})`;
+  }
+  const ch = getOrCreateChart("chart-ql-as");
+  const sc = res.skew_curve || [];
+  if (ch && sc.length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Reservation r(q)", "Optimal Bid", "Optimal Ask"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 54, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", name: "Inventory q", data: sc.map((r) => `q=${r.q}`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Reservation r(q)", type: "line", lineStyle: { color: "#f8fafc", type: "dashed", width: 1.4 }, data: sc.map((r) => r.reservation) },
+        { name: "Optimal Bid", type: "line", lineStyle: { color: "#10b981", width: 1.8 }, data: sc.map((r) => r.bid) },
+        { name: "Optimal Ask", type: "line", lineStyle: { color: "#f43f5e", width: 1.8 }, data: sc.map((r) => r.ask) },
+      ],
+    }, true);
+  }
+}
+
+async function runQlAsCalc() {
+  const btn = $("btn-ql-as-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const res = await apiFetch("/api/cockpit/quantleak-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        calc_type: "avellaneda_stoikov",
+        mid: Number($("ql-as-mid")?.value || 100),
+        sigma_pct: Number($("ql-as-sig")?.value || 2.0),
+        gamma: Number($("ql-as-gam")?.value || 0.1),
+        kappa: Number($("ql-as-kap")?.value || 1.5),
+        horizon_hrs: Number($("ql-as-t")?.value || 1.0),
+        inventory_q: Number($("ql-as-q")?.value || 0),
+      }),
+    });
+    _renderQlAsResult(res);
+  } catch (err) {
+    showToast(`คำนวณ Avellaneda-Stoikov ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+function renderQlAuditPane(rep) {
+  if (rep.risk_audit_default) _renderQlRiskAudit(rep.risk_audit_default);
+  const tb = document.querySelector("#ql-feed-audit-table tbody");
+  if (tb) {
+    tb.innerHTML = (rep.feed_audit || []).map((f) => `
+      <tr>
+        <td><strong>${_escHtml(f.feed)}</strong></td>
+        <td><span class="badge ${f.status === "ADOPTED" ? "badge-pass" : "badge-fail"}">${_escHtml(f.status)}</span></td>
+        <td class="num">${_escHtml(f.cadence)}</td>
+        <td style="font-size:11px;color:var(--text-muted);">${_escHtml(f.reason)}</td>
+      </tr>`).join("");
+  }
+  const cg = $("ql-citations-grid");
+  if (cg) {
+    cg.innerHTML = (rep.source_citations || []).map((c) => `
+      <a class="fq-cite-card" href="${_escHtml(c.url)}" target="_blank" rel="noopener noreferrer">
+        <div class="fq-cite-title">${_escHtml(c.title)}</div>
+        <div class="fq-cite-meta">${_escHtml(c.authors)} (${c.year})</div>
+      </a>`).join("");
+  }
+}
+
+function _renderQlRiskAudit(res) {
+  const ps = res.position_sizing || {};
+  const cs = res.cost_borrow_stress || {};
+  const vb = $("ql-ra-verdict");
+  if (vb) {
+    vb.className = `badge ${cs.survives_kill_gate ? "badge-pass" : "badge-fail"}`;
+    vb.textContent = cs.survives_kill_gate ? "PASS KILL GATE" : "REVISE / KILL";
+  }
+  if ($("ql-ra-summary")) {
+    $("ql-ra-summary").innerHTML = `<strong>${ps.direction}</strong> Size: <strong>${fmtNum(ps.shares, 2, " shares")}</strong> ($${fmtNum(ps.notional_usd, 0, "")} notional, ${fmtNum(ps.implied_leverage, 2, "×")} leverage) • Planned Stop Loss: <strong>$${fmtNum(ps.stop_loss_usd, 0, "")} (${fmtNum(ps.risk_pct, 2, "%")})</strong> • Gap Stress (${ps.gap_mult}×): <strong class="${ps.gap_stress_pct > 5 ? "text-rose" : "text-amber"}">$${fmtNum(ps.gap_stress_loss_usd, 0, "")} (${fmtNum(ps.gap_stress_pct, 2, "%")})</strong><br>1× Cost Drag: ${fmtNum(cs.base_drag_pct, 2, "%/yr")} (Net SR ${cs.net_sharpe_1x}) → <strong>2× Cost + Borrow Stress: ${fmtNum(cs.total_stress_drag_pct, 2, "%/yr")} (Net SR <span class="${cs.survives_kill_gate ? "text-emerald" : "text-rose"}">${cs.net_sharpe_2x_borrow}</span>)</strong> — ${_escHtml(cs.kill_gate_note || "")}`;
+  }
+}
+
+async function runQlRiskAuditCalc() {
+  const btn = $("btn-ql-ra-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const res = await apiFetch("/api/cockpit/quantleak-calc", {
+      method: "POST",
+      body: JSON.stringify({
+        calc_type: "risk_audit",
+        equity_usd: Number($("ql-ra-eq")?.value || 100000),
+        risk_pct: Number($("ql-ra-rp")?.value || 1.0),
+        entry_price: Number($("ql-ra-ep")?.value || 100),
+        stop_price: Number($("ql-ra-sp")?.value || 95),
+        gap_mult: Number($("ql-ra-gm")?.value || 1.5),
+        base_sharpe: Number($("ql-ra-sr")?.value || 1.1),
+        ann_vol_pct: Number($("ql-ra-vol")?.value || 14),
+        annual_turnover: Number($("ql-ra-turn")?.value || 4),
+        base_cost_bps: Number($("ql-ra-cbps")?.value || 10),
+        short_alloc_pct: Number($("ql-ra-sh")?.value || 25),
+        borrow_apr_pct: Number($("ql-ra-br")?.value || 3),
+      }),
+    });
+    _renderQlRiskAudit(res);
+  } catch (err) {
+    showToast(`ตรวจ Kill Gate ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+$("ql-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".fq-tab-btn");
+  if (!btn) return;
+  STATE.qlSubTab = btn.dataset.qltab;
+  _syncQlSubTabs();
+});
+$("btn-ql-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-ql-refresh");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึง Live Feeds..."; }
+  const res = await loadCockpitQuantLeak(true);
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช Live Feeds"; }
+  if (!res) return;
+  const lc = Number(res.live_status?.live_count ?? 0);
+  const tf = Number(res.live_status?.total_feeds ?? 4);
+  if (lc < tf) showToast(`⚠ อัปเดต QuantLeak Desk บางส่วน (${lc}/${tf} LIVE)`, 4000);
+  else showToast(`อัปเดต QuantLeak Institutional Desk สำเร็จ (${lc}/${tf} LIVE)`);
+});
+$("btn-ql-rv-calc")?.addEventListener("click", runQlRoughCalc);
+$("btn-ql-pbo-calc")?.addEventListener("click", runQlPboCalc);
+$("btn-ql-ff-all")?.addEventListener("click", () => { STATE.qlFfFilter = "all"; if (STATE.cockpitQuantLeak) _renderQlFfTable(STATE.cockpitQuantLeak); });
+$("btn-ql-ff-alpha")?.addEventListener("click", () => { STATE.qlFfFilter = "alpha"; if (STATE.cockpitQuantLeak) _renderQlFfTable(STATE.cockpitQuantLeak); });
+$("ql-vpin-sym")?.addEventListener("change", (e) => { STATE.qlVpinSym = e.target.value; if (STATE.cockpitQuantLeak) _renderQlVpinChart(STATE.cockpitQuantLeak); });
+$("btn-ql-as-calc")?.addEventListener("click", runQlAsCalc);
+$("btn-ql-ra-calc")?.addEventListener("click", runQlRiskAuditCalc);
