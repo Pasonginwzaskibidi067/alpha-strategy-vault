@@ -63,6 +63,16 @@ const STATE = {
   qlRenderedTabs: {},
   qlVpinSym: "BTCUSDT",
   qlFfFilter: "all",
+  mt5AuditResult: null,
+  mt5AuditPayload: null,
+  mt5AuditSubTab: "equity",
+  mt5AuditRenderedTabs: {},
+  mt5AuditLogScale: false,
+  mt5AuditMcLog: false,
+  mt5AuditBasket: [],
+  mt5AuditMultiEqLog: false,
+  mt5AuditCorrMode: "normal",
+  mt5AuditScoreCat: "ALL",
   metaReport: null,
   allWeatherReport: null,
   exnessNexusReport: null,
@@ -19444,6 +19454,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     { sel: "#cockpit-whaleflow-panel", desk: "intel", label: "15. Whale & Government Flow Tracker", meta: "Live Intel" },
     { sel: "#cockpit-frontier-panel", desk: "intel", label: "16. Frontier Quant Lab (ACI / PSY / AC / FFD)", meta: "Live Intel" },
     { sel: "#cockpit-quantleak-panel", desk: "intel", label: "17. QuantLeak Institutional Desk (DIX/GEX, Rough Vol, PBO, VPIN, AS)", meta: "Live Intel" },
+    { sel: "#cockpit-mt5audit-panel", desk: "intel", label: "18. MT5 Excel Backtest Analyzer (48 Metrics & 10 Charts)", meta: "MT5 Audit" },
   ];
 
   const PRIMARY_VIEWS = [
@@ -19699,9 +19710,9 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     requestAnimationFrame(() => input.focus());
   }
 
-  function closePalette() {
+  function closePalette(restoreFocus = true) {
     backdrop.classList.add("hidden");
-    if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+    if (restoreFocus && lastTriggerEl && typeof lastTriggerEl.focus === "function") {
       try { lastTriggerEl.focus(); } catch (_) {}
     }
   }
@@ -19709,7 +19720,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
   function executeActive() {
     const item = currentItems[activeIdx];
     if (!item) return;
-    closePalette();
+    closePalette(false);
     item.run();
   }
 
@@ -20192,3 +20203,835 @@ $("btn-ql-ff-alpha")?.addEventListener("click", () => { STATE.qlFfFilter = "alph
 $("ql-vpin-sym")?.addEventListener("change", (e) => { STATE.qlVpinSym = e.target.value; if (STATE.cockpitQuantLeak) _renderQlVpinChart(STATE.cockpitQuantLeak); });
 $("btn-ql-as-calc")?.addEventListener("click", runQlAsCalc);
 $("btn-ql-ra-calc")?.addEventListener("click", runQlRiskAuditCalc);
+
+// ===========================================================================
+// System 18: MT5 Excel Backtest Analyzer & Full 48-Metric Quant Scorecard
+// ===========================================================================
+$("btn-jump-mt5-analyzer")?.addEventListener("click", () => {
+  const tab = document.querySelector('.nav-tab[data-view="cockpit"]');
+  if (tab && !tab.classList.contains("active")) tab.click();
+  setTimeout(() => {
+    if (typeof window._avJumpToCockpitPanel === "function") {
+      window._avJumpToCockpitPanel("#cockpit-mt5audit-panel");
+    } else {
+      $("cockpit-mt5audit-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, 160);
+});
+
+async function runMt5AuditRequest(payloadOverride = null) {
+  const payload = payloadOverride || STATE.mt5AuditPayload;
+  if (!payload) {
+    showToast("กรุณาอัปโหลดไฟล์รายงาน MT5 หรือกดโหลดตัวอย่างก่อนครับ", 3000);
+    return;
+  }
+  STATE.mt5AuditPayload = { ...payload };
+  const body = {
+    ...payload,
+    n_trials: Number($("mt5a-trials")?.value || 20),
+    mc_paths: Number($("mt5a-mc")?.value || 1000),
+    extra_cost_per_lot: Number($("mt5a-cost")?.value || 0),
+  };
+  const dz = $("mt5a-dropzone");
+  const btnDemo = $("btn-mt5a-demo");
+  const btnRecalc = $("btn-mt5a-recalc");
+  if (dz) dz.classList.add("is-busy");
+  if (btnDemo) { btnDemo.disabled = true; btnDemo.classList.add("is-loading"); btnDemo.setAttribute("aria-busy", "true"); }
+  if (btnRecalc) { btnRecalc.disabled = true; btnRecalc.classList.add("is-loading"); btnRecalc.setAttribute("aria-busy", "true"); }
+  const gb = $("mt5a-grade-badge");
+  if (gb) { gb.className = "badge badge-branch"; gb.textContent = "กำลังวิเคราะห์..."; }
+
+  try {
+    const res = await apiFetch("/api/mt5-analyzer/analyze", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    STATE.mt5AuditResult = res;
+    STATE.mt5AuditRenderedTabs = {};
+    if (payloadOverride) {
+      const _mcM = res.metrics || {};
+      const _mcInit = Math.max(Number(res.meta?.initial_deposit || 1), 1);
+      STATE.mt5AuditMcLog = (_mcM.mc_mode === "COMPOUND_PCT_RETURN" || _mcM.mc_mode === "PORTFOLIO_DAY_CORR_MC") && (Number(_mcM.mc_p95_final || 0) / _mcInit >= 10);
+    }
+    if (btnRecalc) btnRecalc.disabled = false;
+    $("btn-mt5a-export")?.classList.remove("hidden");
+    $("mt5a-results")?.classList.remove("hidden");
+    renderMt5AuditAll(res);
+    showToast(`วิเคราะห์ ${res.meta?.filename || "MT5 report"} สำเร็จ (${res.meta?.closed_trades || 0} ไม้ • Grade ${res.grade?.letter})`, 3200);
+  } catch (err) {
+    if (gb) { gb.className = "badge badge-fail"; gb.textContent = "ERROR"; }
+    showToast(`วิเคราะห์ไฟล์ MT5 ไม่สำเร็จ: ${err.message}`, 4800);
+  } finally {
+    if (dz) dz.classList.remove("is-busy");
+    if (btnDemo) { btnDemo.disabled = false; btnDemo.classList.remove("is-loading"); btnDemo.removeAttribute("aria-busy"); }
+    if (btnRecalc) { btnRecalc.disabled = !STATE.mt5AuditPayload; btnRecalc.classList.remove("is-loading"); btnRecalc.removeAttribute("aria-busy"); }
+  }
+}
+
+function _readFileAsB64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      resolve(raw.includes(",") ? raw.split(",", 2)[1] : raw);
+    };
+    reader.onerror = () => reject(new Error("อ่านไฟล์ไม่สำเร็จ"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderMt5Basket() {
+  const wrap = $("mt5a-basket-wrap");
+  const list = $("mt5a-basket-list");
+  const cnt = $("mt5a-basket-count");
+  const tabM = $("mt5a-tab-multi");
+  const basket = STATE.mt5AuditBasket || [];
+  if (wrap) wrap.classList.toggle("hidden", basket.length === 0);
+  if (cnt) cnt.textContent = `${basket.filter((a) => a.enabled !== false).length}/${basket.length} สินทรัพย์ในพอร์ต`;
+  if (tabM) {
+    const maCnt = STATE.mt5AuditResult?.multi_asset?.asset_count;
+    tabM.textContent = maCnt ? `6. Multi-Asset (${maCnt})` : "6. Multi-Asset & Correlation";
+  }
+  if (!list) return;
+  const scheme = $("mt5a-port-scheme")?.value || "custom";
+  list.innerHTML = basket.map((a, idx) => `
+    <div class="mt5a-asset-row ${a.enabled === false ? "is-disabled" : ""}" data-aidx="${idx}">
+      <input type="checkbox" class="mt5a-asset-en" data-aidx="${idx}" ${a.enabled !== false ? "checked" : ""} aria-label="เปิดใช้งาน ${_escHtml(a.symbol)}" />
+      <div><strong>${_escHtml(a.symbol)}</strong> <span style="color:var(--text-muted);">${_escHtml(a.expert)}</span><div style="font-size:10.5px;color:var(--text-dim);">${_escHtml(a.filename)} • ${a.closed_trades} trades</div></div>
+      <div class="num" style="font-size:11px;color:var(--text-muted);">${_escHtml(a.start_date)} → ${_escHtml(a.end_date)}</div>
+      <div class="num" style="font-size:11px;">SR <strong>${fmtNum(a.standalone_sharpe, 2, "")}</strong> • MDD <span class="text-rose">${fmtNum(a.standalone_mdd_pct, 1, "%")}</span></div>
+      <label class="mt5a-asset-wt">Wt <input type="number" class="select-input select-xs mt5a-asset-w" data-aidx="${idx}" value="${Number(a.weight || 1).toFixed(2)}" min="0.05" max="10" step="0.1" ${scheme !== "custom" ? "disabled" : ""} /></label>
+      <button type="button" class="btn btn-ghost btn-xs mt5a-asset-rm" data-aidx="${idx}" title="ลบออกจากพอร์ต">×</button>
+    </div>
+  `).join("");
+}
+
+async function handleMt5AuditFiles(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  const oversized = files.find((f) => f.size > 4 * 1024 * 1024);
+  if (oversized) {
+    showToast(`ไฟล์ ${oversized.name} มีขนาดเกิน 4 MB กรุณาลดช่วงวันที่แล้ว Export ใหม่ครับ`, 4200);
+    return;
+  }
+  // Single file when basket is empty => classic fast single-report audit
+  if (files.length === 1 && (STATE.mt5AuditBasket || []).length === 0) {
+    try {
+      const b64 = await _readFileAsB64(files[0]);
+      if ($("mt5a-drop-title")) $("mt5a-drop-title").textContent = `ไฟล์ที่เลือก: ${files[0].name} (${(files[0].size / 1024).toFixed(1)} KB)`;
+      runMt5AuditRequest({ demo: false, filename: files[0].name, file_b64: b64 });
+    } catch (err) {
+      showToast(err.message, 3600);
+    }
+    return;
+  }
+
+  // Multi-file upload OR adding to existing basket
+  const dz = $("mt5a-dropzone");
+  if (dz) dz.classList.add("is-busy");
+  const room = Math.max(0, 10 - (STATE.mt5AuditBasket || []).length);
+  const batch = files.slice(0, room);
+  if (!batch.length) {
+    showToast("พอร์ตรองรับสูงสุด 10 สินทรัพย์ครับ", 3200);
+    if (dz) dz.classList.remove("is-busy");
+    return;
+  }
+  let added = 0;
+  try {
+    for (const f of batch) {
+      const b64 = await _readFileAsB64(f);
+      const parsed = await apiFetch("/api/mt5-analyzer/parse-asset", {
+        method: "POST",
+        body: JSON.stringify({
+          filename: f.name,
+          file_b64: b64,
+          extra_cost_per_lot: Number($("mt5a-cost")?.value || 0),
+        }),
+      });
+      if (parsed?.asset) {
+        STATE.mt5AuditBasket.push(parsed.asset);
+        added += 1;
+      }
+    }
+    renderMt5Basket();
+    if (added > 0) {
+      showToast(`เพิ่มเข้าพอร์ตสำเร็จ ${added} ไฟล์ (รวม ${STATE.mt5AuditBasket.length} สินทรัพย์)`, 2800);
+      if (STATE.mt5AuditBasket.filter((a) => a.enabled !== false).length >= 2) {
+        await runMt5PortfolioRequest(false);
+      } else if (STATE.mt5AuditBasket.length === 1) {
+        await runMt5PortfolioRequest(false);
+      }
+    }
+  } catch (err) {
+    showToast(`อ่านไฟล์เข้าพอร์ตไม่สำเร็จ: ${err.message}`, 4500);
+  } finally {
+    if (dz) dz.classList.remove("is-busy");
+  }
+}
+
+async function runMt5PortfolioRequest(demoMulti = false) {
+  const btn = $("btn-mt5a-run-portfolio");
+  const btnDemoM = $("btn-mt5a-demo-multi");
+  const gb = $("mt5a-grade-badge");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); }
+  if (btnDemoM) { btnDemoM.disabled = true; btnDemoM.classList.add("is-loading"); }
+  if (gb) { gb.className = "badge badge-branch"; gb.textContent = "กำลังรวมพอร์ต..."; }
+  try {
+    if (demoMulti) {
+      const parsed = await apiFetch("/api/mt5-analyzer/parse-asset", {
+        method: "POST",
+        body: JSON.stringify({ demo_multi: true }),
+      });
+      STATE.mt5AuditBasket = parsed?.assets || [];
+      if ($("mt5a-port-cap")) $("mt5a-port-cap").value = "10000";
+      renderMt5Basket();
+    }
+    const assets = STATE.mt5AuditBasket || [];
+    if (!assets.length) {
+      showToast("กรุณาเพิ่มไฟล์รายงาน MT5 อย่างน้อย 1 ไฟล์ก่อนครับ", 3000);
+      return;
+    }
+    const res = await apiFetch("/api/mt5-analyzer/portfolio", {
+      method: "POST",
+      body: JSON.stringify({
+        demo_multi: demoMulti,
+        assets,
+        shared_capital: Number($("mt5a-port-cap")?.value || 10000),
+        combine_mode: $("mt5a-port-mode")?.value || "auto",
+        weight_scheme: $("mt5a-port-scheme")?.value || "custom",
+        overlap_only: ($("mt5a-port-overlap")?.value || "union") === "overlap",
+        leverage: Number($("mt5a-port-lev")?.value || 200),
+        n_trials: Number($("mt5a-trials")?.value || 20),
+        mc_paths: Number($("mt5a-mc")?.value || 1000),
+        extra_cost_per_lot: Number($("mt5a-cost")?.value || 0),
+      }),
+    });
+    STATE.mt5AuditResult = res;
+    STATE.mt5AuditRenderedTabs = {};
+    const _mcM = res.metrics || {};
+    const _mcInit = Math.max(Number(res.meta?.initial_deposit || 1), 1);
+    const _autoLog = (_mcM.mc_mode === "PORTFOLIO_DAY_CORR_MC" || _mcM.mc_mode === "COMPOUND_PCT_RETURN") && (Number(_mcM.mc_p95_final || 0) / _mcInit >= 10);
+    STATE.mt5AuditMcLog = _autoLog;
+    STATE.mt5AuditMultiEqLog = _autoLog;
+    if (res.multi_asset) STATE.mt5AuditSubTab = "multi";
+    $("btn-mt5a-recalc") && ($("btn-mt5a-recalc").disabled = false);
+    $("btn-mt5a-export")?.classList.remove("hidden");
+    $("mt5a-results")?.classList.remove("hidden");
+    renderMt5Basket();
+    renderMt5AuditAll(res);
+    showToast(`วัดผลพอร์ตรวม ${res.multi_asset?.asset_count || assets.length} สินทรัพย์สำเร็จ (DR ${fmtNum(res.multi_asset?.diversification_ratio, 2, "×")} • Grade ${res.grade?.letter})`, 3600);
+  } catch (err) {
+    if (gb) { gb.className = "badge badge-fail"; gb.textContent = "ERROR"; }
+    showToast(`รันวัดผลพอร์ตรวมไม่สำเร็จ: ${err.message}`, 4800);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); }
+    if (btnDemoM) { btnDemoM.disabled = false; btnDemoM.classList.remove("is-loading"); }
+  }
+}
+
+async function promoteSingleToBasketAndPick() {
+  if (!(STATE.mt5AuditBasket || []).length && STATE.mt5AuditPayload) {
+    try {
+      const parsed = await apiFetch("/api/mt5-analyzer/parse-asset", {
+        method: "POST",
+        body: JSON.stringify({
+          demo: !!STATE.mt5AuditPayload.demo,
+          filename: STATE.mt5AuditPayload.filename || "report.xlsx",
+          file_b64: STATE.mt5AuditPayload.file_b64 || "",
+          extra_cost_per_lot: Number($("mt5a-cost")?.value || 0),
+        }),
+      });
+      if (parsed?.asset) {
+        STATE.mt5AuditBasket.push(parsed.asset);
+        renderMt5Basket();
+      }
+    } catch (_) {
+      // Fall through so user can still pick files
+    }
+  }
+  $("mt5a-file-input")?.click();
+}
+
+function renderMt5AuditAll(res) {
+  if (!res) return;
+  const mt = res.meta || {};
+  const gr = res.grade || {};
+  const m = res.metrics || {};
+  const gb = $("mt5a-grade-badge");
+  if (gb) {
+    const cls = gr.score >= 75 ? "badge-pass" : (gr.score >= 52 ? "badge-branch" : "badge-fail");
+    gb.className = `badge ${cls}`;
+    gb.textContent = `GRADE ${gr.letter} (${gr.score}/100)`;
+  }
+  const mb = $("mt5a-meta-badge");
+  if (mb) {
+    mb.textContent = `${mt.is_demo ? "DEMO • " : ""}${mt.symbol} ${mt.period} • ${mt.closed_trades} trades • ${String(mt.format_detected || "").toUpperCase()} (${mt.start_date} → ${mt.end_date})`;
+  }
+  if ($("mt5a-drop-title")) {
+    $("mt5a-drop-title").textContent = `${mt.filename} — ${mt.expert} (${mt.currency} ${Number(mt.initial_deposit || 0).toLocaleString()} → ${Number(mt.final_balance || 0).toLocaleString()})`;
+  }
+
+  const kpis = [
+    { l: "Net Profit / Return", v: `$${Number(m.net_profit || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} (${fmtSigned(m.total_return_pct, 1, "%")})`, s: `CAGR ${fmtSigned(m.cagr_pct, 1, "%")} • Gross +$${Number(m.gross_profit || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`, c: m.net_profit >= 0 ? "text-emerald" : "text-rose" },
+    { l: "Sharpe / Sortino / Calmar", v: `${fmtNum(m.sharpe, 2, "")} / ${fmtNum(m.sortino, 2, "")}`, s: `Calmar ${fmtNum(m.calmar, 2, "")} • UPI ${fmtNum(m.martin_upi, 2, "")}`, c: m.sharpe >= 1 ? "text-cyan" : "" },
+    { l: "Max Drawdown / Ulcer", v: `${fmtNum(m.max_dd_pct, 2, "%")}`, s: `$${Number(m.max_dd_abs || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} • Longest ${m.max_dd_duration_days}d`, c: m.max_dd_pct >= -20 ? "text-emerald" : "text-rose" },
+    { l: "Profit Factor / Win Rate", v: `${fmtNum(m.profit_factor, 2, "")} / ${fmtNum(m.win_rate_pct, 1, "%")}`, s: `Payoff ${fmtNum(m.payoff_ratio, 2, "")} • SQN ${fmtNum(m.sqn, 2, "")} (${m.sqn_grade})`, c: m.profit_factor >= 1.4 ? "text-emerald" : "" },
+    m.mc_mode === "COMPOUND_PCT_RETURN"
+      ? { l: "Expectancy / Kelly ½", v: `${fmtSigned(m.expectancy_pct, 2, "%")}/ไม้`, s: `Avg $${Number(m.expectancy_usd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} • Half Kelly ${fmtNum(m.kelly_half_pct, 1, "%")}`, c: m.expectancy_pct >= 0 ? "text-emerald" : "text-rose" }
+      : { l: "Expectancy / Kelly ½", v: `$${fmtNum(m.expectancy_usd, 2, "")}`, s: `Full Kelly ${fmtNum(m.kelly_full_pct, 1, "%")} • Half ${fmtNum(m.kelly_half_pct, 1, "%")}`, c: "" },
+    { l: "PSR / DSR (Overfit)", v: `${fmtNum(m.psr_pct, 1, "%")} / ${fmtNum(m.dsr_pct, 1, "%")}`, s: `N_trials=${mt.n_trials} • Boot p=${fmtNum(m.bootstrap_p, 3, "")}`, c: m.dsr_pct >= 50 ? "text-emerald" : "text-amber" },
+    { l: "MC P95 MaxDD / Ruin50", v: `${fmtNum(m.mc_p95_mdd_pct, 1, "%")} / ${fmtNum(m.mc_ruin_50_pct, 1, "%")}`, s: `${m.mc_paths} paths • P(Profit) ${fmtNum(m.mc_prob_profit_pct, 1, "%")}`, c: m.mc_p95_mdd_pct <= 30 ? "text-emerald" : "text-rose" },
+    { l: "Cost Drag / Sizing", v: `${fmtNum(m.cost_drag_pct_gross, 1, "%")}`, s: `${_escHtml(m.sizing_style)} (${fmtNum(m.lot_ratio_max_min, 1, "×")})`, c: m.sizing_style === "MARTINGALE_ALERT" ? "text-rose" : "" },
+  ];
+  const kg = $("mt5a-kpi-grid");
+  if (kg) {
+    kg.innerHTML = kpis.map((k) => `<div class="fq-kpi-card"><div class="fq-kpi-label">${k.l}</div><div class="fq-kpi-val num ${k.c}">${k.v}</div><div class="fq-kpi-sub">${k.s}</div></div>`).join("");
+  }
+
+  const ds = $("mt5a-diag-strip");
+  const d = res.diagnostics || {};
+  if (ds) {
+    const strHtml = (d.strengths || []).length ? (d.strengths || []).map((x) => `<li>${_escHtml(x)}</li>`).join("") : "<li>ยังไม่พบจุดเด่นที่ผ่านเกณฑ์เข้มงวด</li>";
+    const rfHtml = (d.red_flags || []).length ? (d.red_flags || []).map((x) => `<li>${_escHtml(x)}</li>`).join("") : "<li>ไม่พบ Red Flag สำคัญ</li>";
+    ds.innerHTML = `<div class="mt5a-diag-card is-good"><strong>จุดแข็ง (${(d.strengths || []).length})</strong><ul>${strHtml}</ul></div><div class="mt5a-diag-card is-warn"><strong>สัญญาณเตือน / Red Flags (${(d.red_flags || []).length})</strong><ul>${rfHtml}</ul></div>`;
+  }
+  const tabM = $("mt5a-tab-multi");
+  if (tabM) {
+    const maCnt = res.multi_asset?.asset_count;
+    tabM.textContent = maCnt ? `6. Multi-Asset (${maCnt})` : "6. Multi-Asset & Correlation";
+  }
+  _syncMt5aSubTabs(true);
+}
+
+function _syncMt5aSubTabs(forceRender = false) {
+  const active = STATE.mt5AuditSubTab || "equity";
+  document.querySelectorAll("#mt5a-subtabs .fq-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.mt5atab === active));
+  ["equity", "dist", "mc", "robust", "ledger", "multi"].forEach((t) => {
+    const p = $(`mt5a-pane-${t}`);
+    if (p) p.classList.toggle("hidden", t !== active);
+  });
+  const res = STATE.mt5AuditResult;
+  if (!res) return;
+  if (forceRender || !STATE.mt5AuditRenderedTabs[active]) {
+    STATE.mt5AuditRenderedTabs[active] = true;
+    if (active === "equity") renderMt5aEquityPane(res);
+    else if (active === "dist") renderMt5aDistPane(res);
+    else if (active === "mc") renderMt5aMcPane(res);
+    else if (active === "robust") renderMt5aRobustPane(res);
+    else if (active === "ledger") renderMt5aLedgerPane(res);
+    else if (active === "multi") renderMt5aMultiPane(res);
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderMt5aEquityPane(res) {
+  const chs = res.charts || {};
+  const ed = chs.equity_dd || {};
+  const logOn = !!STATE.mt5AuditLogScale;
+  $("btn-mt5a-scale-lin")?.classList.toggle("active", !logOn);
+  $("btn-mt5a-scale-log")?.classList.toggle("active", logOn);
+
+  const chEq = getOrCreateChart("chart-mt5a-equity");
+  if (chEq && (ed.dates || []).length) {
+    chEq.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Balance", "High-Water Mark"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+      grid: { left: 60, right: 18, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: logOn ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Balance", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, areaStyle: { color: "rgba(16,185,129,0.08)" }, data: ed.balance },
+        { name: "High-Water Mark", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", type: "dashed", width: 1.2 }, data: ed.hwm },
+      ],
+    }, true);
+  }
+  const chDd = getOrCreateChart("chart-mt5a-dd");
+  if (chDd && (ed.dates || []).length) {
+    chDd.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 52, right: 18, top: 18, bottom: 24 },
+      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Drawdown %", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.4 }, areaStyle: { color: "rgba(244,63,94,0.16)" }, data: ed.dd_pct }],
+    }, true);
+  }
+  const hm = chs.monthly_heatmap || {};
+  const chHm = getOrCreateChart("chart-mt5a-monthly");
+  if (chHm && (hm.years || []).length) {
+    chHm.setOption({
+      backgroundColor: "transparent",
+      tooltip: { position: "top", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 }, formatter: (p) => `${hm.years[p.value[1]]} ${hm.months[p.value[0]]}: ${p.value[2] >= 0 ? "+" : ""}${p.value[2]}%` },
+      grid: { left: 44, right: 14, top: 16, bottom: 28 },
+      xAxis: { type: "category", data: hm.months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "category", data: hm.years, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      visualMap: { min: -10, max: 10, show: false, inRange: { color: ["#be123c", "#1e293b", "#059669"] } },
+      series: [{ type: "heatmap", data: hm.cells || [], label: { show: true, fontSize: 9, color: "#f8fafc", formatter: (p) => `${p.value[2] > 0 ? "+" : ""}${Number(p.value[2]).toFixed(1)}` } }],
+    }, true);
+  }
+  const ytb = document.querySelector("#mt5a-yearly-table tbody");
+  if (ytb) {
+    ytb.innerHTML = (chs.yearly_table || []).map((y) => `<tr><td><strong>${y.year}</strong></td><td class="num">${y.trades}</td><td class="num ${y.net_pnl >= 0 ? "text-emerald" : "text-rose"}">$${Number(y.net_pnl).toLocaleString()}</td><td class="num ${y.return_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(y.return_pct, 2, "%")}</td><td class="num text-rose">${fmtNum(y.max_dd_pct, 2, "%")}</td><td class="num">${fmtNum(y.win_rate_pct, 1, "%")}</td><td class="num">${fmtNum(y.pf, 2, "")}</td></tr>`).join("");
+  }
+}
+
+function renderMt5aDistPane(res) {
+  const chs = res.charts || {};
+  const m = res.metrics || {};
+  const ph = chs.pnl_hist || {};
+  const histTitle = $("mt5a-hist-title");
+  if (histTitle) {
+    histTitle.textContent = ph.unit === "%" ? "Trade Return Distribution Histogram (% Equity)" : "Trade PnL Distribution Histogram ($)";
+  }
+  const chH = getOrCreateChart("chart-mt5a-hist");
+  if (chH && (ph.labels || []).length) {
+    chH.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 40, right: 14, top: 20, bottom: 32 },
+      xAxis: { type: "category", data: ph.labels, axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Trades", type: "bar", data: (ph.counts || []).map((v, i) => ({ value: v, itemStyle: { color: ph.is_pos[i] ? "rgba(16,185,129,0.75)" : "rgba(244,63,94,0.75)" } })) }],
+    }, true);
+  }
+  const lst = document.querySelector("#mt5a-ls-table tbody");
+  if (lst) {
+    lst.innerHTML = (chs.long_short || []).map((r) => `<tr><td><strong>${_escHtml(r.side)}</strong></td><td class="num">${r.trades}</td><td class="num">${fmtNum(r.win_rate_pct, 1, "%")}</td><td class="num ${r.net_pnl >= 0 ? "text-emerald" : "text-rose"}">$${Number(r.net_pnl).toLocaleString()}</td><td class="num">${fmtNum(r.pf, 2, "")}</td><td class="num">$${fmtNum(r.avg_pnl, 2, "")}</td></tr>`).join("");
+  }
+  if ($("mt5a-lot-audit")) {
+    const _szCls = m.sizing_style === "MARTINGALE_ALERT" ? "badge-fail" : (m.sizing_style === "DYNAMIC_SCALING" ? "badge-branch" : "badge-pass");
+    $("mt5a-lot-audit").innerHTML = `<strong>Sizing Audit:</strong> <span class="badge ${_szCls}">${_escHtml(m.sizing_style)}</span> • Min <strong>${m.min_lot}</strong> / Med <strong>${m.median_lot}</strong> / Max <strong>${m.max_lot}</strong> lot (Ratio <strong>${m.lot_ratio_max_min}×</strong>) • Lot หลังแพ้ ÷ หลังชนะ = <strong>${m.after_loss_lot_ratio}×</strong> • Step หลังแพ้ = <strong>${m.mean_loss_step ?? "—"}×</strong> • Corr Lot-Bal = <strong>${m.lot_bal_corr ?? "—"}</strong> • Hold เฉลี่ย <strong>${m.avg_hold_hours}h</strong> (Med ${m.median_hold_hours}h)`;
+  }
+  const hr = chs.hourly || {};
+  const chHr = getOrCreateChart("chart-mt5a-hour");
+  if (chHr && (hr.hours || []).length) {
+    chHr.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 52, right: 14, top: 18, bottom: 26 },
+      xAxis: { type: "category", data: hr.hours, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Net PnL", type: "bar", data: (hr.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#10b981" : "#f43f5e" } })) }],
+    }, true);
+  }
+  const dw = chs.dow || {};
+  const chDw = getOrCreateChart("chart-mt5a-dow");
+  if (chDw && (dw.days || []).length) {
+    chDw.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 52, right: 14, top: 18, bottom: 26 },
+      xAxis: { type: "category", data: dw.days, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Net PnL", type: "bar", data: (dw.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#38bdf8" : "#f43f5e" } })) }],
+    }, true);
+  }
+  const extTb = document.querySelector("#mt5a-extremes-table tbody");
+  if (extTb) {
+    const _fmtExt = (t, pos) => {
+      const sgn = pos ? "+" : "";
+      const rp = t.ret_pct !== undefined && t.ret_pct !== null ? ` <span style="color:var(--text-dim);font-size:10.5px;">(${t.ret_pct >= 0 ? "+" : ""}${fmtNum(t.ret_pct, 2, "%")} Eq)</span>` : "";
+      return `${sgn}$${Number(t.net_pnl).toLocaleString()}${rp}`;
+    };
+    const bRows = (chs.top_best_trades || []).map((t) => `<tr><td><span class="badge badge-pass">BEST</span></td><td>${_escHtml(t.date)}</td><td>${_escHtml(t.symbol)}</td><td>${_escHtml(t.side)}</td><td class="num">${t.volume}</td><td class="num text-emerald">${_fmtExt(t, true)}</td></tr>`);
+    const wRows = (chs.top_worst_trades || []).map((t) => `<tr><td><span class="badge badge-fail">WORST</span></td><td>${_escHtml(t.date)}</td><td>${_escHtml(t.symbol)}</td><td>${_escHtml(t.side)}</td><td class="num">${t.volume}</td><td class="num text-rose">${_fmtExt(t, false)}</td></tr>`);
+    extTb.innerHTML = [...bRows, ...wRows].join("");
+  }
+}
+
+function renderMt5aMcPane(res) {
+  const chs = res.charts || {};
+  const m = res.metrics || {};
+  const mf = chs.mc_fan || {};
+  const isComp = m.mc_mode === "COMPOUND_PCT_RETURN" || m.mc_mode === "PORTFOLIO_DAY_CORR_MC";
+  const isDayCorr = m.mc_mode === "PORTFOLIO_DAY_CORR_MC" || m.mc_mode === "FIXED_DAY_CORR_MC";
+  const mcBadge = $("mt5a-mc-mode-badge");
+  if (mcBadge) {
+    mcBadge.className = `badge ${isComp ? "badge-pass" : "badge-branch"}`;
+    mcBadge.textContent = isDayCorr
+      ? (isComp ? "Day-Aligned Portfolio MC (0–100%)" : "Day-Aligned Fixed MC ($0 Floor)")
+      : (isComp ? "Compound %-Return MC (0–100%)" : "Fixed-Lot $ MC (Stop-Out $0)");
+  }
+  const mcLogOn = !!STATE.mt5AuditMcLog;
+  $("btn-mt5a-mc-lin")?.classList.toggle("active", !mcLogOn);
+  $("btn-mt5a-mc-log")?.classList.toggle("active", mcLogOn);
+  const _mcFmtArr = (arr) => (mcLogOn ? (arr || []).map((v) => Math.max(Number(v) || 0, 1)) : (arr || []));
+  const _mcAxisUsd = (v) => {
+    const n = Number(v);
+    if (Math.abs(n) >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
+    if (Math.abs(n) >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+    if (Math.abs(n) >= 1e4) return `$${(n / 1e3).toFixed(0)}k`;
+    return `$${n.toLocaleString()}`;
+  };
+  const chF = getOrCreateChart("chart-mt5a-mc-fan");
+  if (chF && (mf.steps || []).length) {
+    chF.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Actual", "P95", "P50", "P5"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 68, right: 16, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: mf.steps, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: mcLogOn ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: _mcAxisUsd }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Actual", type: "line", showSymbol: false, lineStyle: { color: "#f8fafc", width: 2 }, data: _mcFmtArr(mf.actual) },
+        { name: "P95", type: "line", showSymbol: false, lineStyle: { color: "#10b981", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p95) },
+        { name: "P50", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: _mcFmtArr(mf.p50) },
+        { name: "P5", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p5) },
+      ],
+    }, true);
+  }
+  const md = chs.mc_dd_hist || {};
+  const chD = getOrCreateChart("chart-mt5a-mc-dd");
+  if (chD && (md.labels || []).length) {
+    chD.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 42, right: 16, top: 18, bottom: 32 },
+      xAxis: { type: "category", data: md.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Paths", type: "bar", itemStyle: { color: "rgba(245,158,11,0.75)" }, data: md.counts }],
+    }, true);
+  }
+  const mtb = document.querySelector("#mt5a-mc-table tbody");
+  if (mtb) {
+    mtb.innerHTML = [
+      ["Simulation Mode", _escHtml(m.mc_mode || "FIXED_LOT_DOLLAR"), isComp ? "คูณผลตอบแทน %-return ต่อไม้ตาม equity (กันบั๊กดึงไม้ล็อตใหญ่มาทบทุนเริ่มต้น)" : "บวก/ลบกำไรต่อไม้ ($) พร้อม Stop-Out Floor ที่ $0"],
+      ["MC P5 / P50 / P95 Final Balance", `$${Number(m.mc_p5_final).toLocaleString()} / $${Number(m.mc_p50_final).toLocaleString()} / $${Number(m.mc_p95_final).toLocaleString()}`, `ผลลัพธ์ปลายทาง ${m.mc_paths} เส้นทางสลับลำดับไม้`],
+      ["MC P50 / P95 / P99 MaxDD", `${m.mc_p50_mdd_pct}% / ${m.mc_p95_mdd_pct}% / ${m.mc_p99_mdd_pct}%`, "ความลึก DD ภายใต้ Stop-Out / NBP Cap (0–100%)"],
+      ["Probability of Profit", `${m.mc_prob_profit_pct}%`, "สัดส่วนเส้นทางจำลองที่ปิดบวก"],
+      ["Risk of Ruin (25% / 50% DD)", `${m.mc_ruin_25_pct}% / ${m.mc_ruin_50_pct}%`, `Analytical RoR(50%) = ${m.risk_of_ruin_50_pct}%`],
+    ].map((r) => `<tr><td><strong>${r[0]}</strong></td><td class="num">${r[1]}</td><td style="color:var(--text-muted);font-size:11.5px;">${r[2]}</td></tr>`).join("");
+  }
+}
+
+function renderMt5aRobustPane(res) {
+  const chs = res.charts || {};
+  const m = res.metrics || {};
+  const rl = chs.rolling || {};
+  const chR = getOrCreateChart("chart-mt5a-rolling");
+  if (chR && (rl.dates || []).length) {
+    chR.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Rolling Sharpe", "Win Rate %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 44, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: rl.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: [
+        { type: "value", name: "SR", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "WR%", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "Rolling Sharpe", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8 }, data: rl.roll_sharpe },
+        { name: "Win Rate %", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#10b981", type: "dashed", width: 1.3 }, data: rl.roll_wr_pct },
+      ],
+    }, true);
+  }
+  const io = chs.is_oos_stress || {};
+  const chS = getOrCreateChart("chart-mt5a-stress");
+  if (chS && (io.stress_labels || []).length) {
+    chS.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      grid: { left: 58, right: 16, top: 24, bottom: 26 },
+      xAxis: { type: "category", data: io.stress_labels, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [{ name: "Net Profit ($)", type: "bar", data: (io.stress_net_profit || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#10b981" : "#f43f5e" } })) }],
+    }, true);
+  }
+  const stb = document.querySelector("#mt5a-stats-table tbody");
+  if (stb) {
+    stb.innerHTML = [
+      ["PSR (Probabilistic Sharpe)", `${m.psr_pct}%`, m.psr_pct >= 95 ? "PASS" : "WARN"],
+      [`DSR (Trials=${res.meta?.n_trials || 20})`, `${m.dsr_pct}%`, m.dsr_pct >= 50 ? "PASS" : "FAIL"],
+      ["t-test (t / p-value)", `${m.ttest_t} (p=${m.ttest_p})`, m.ttest_p < 0.05 && m.ttest_t > 0 ? "PASS" : "WARN"],
+      ["Bootstrap p-value (1,000×)", `${m.bootstrap_p}`, m.bootstrap_p < 0.05 ? "PASS" : "WARN"],
+      ["Wald-Wolfowitz Runs Test", `z=${m.runs_z} (p=${m.runs_p})`, "INFO"],
+      ["IS vs OOS Sharpe (50/50)", `${m.is_sharpe} → ${m.oos_sharpe} (Decay ${m.oos_decay_pct}%)`, m.oos_sharpe > 0 && m.oos_decay_pct <= 40 ? "PASS" : "WARN"],
+      ["Hill Tail α / ACI 95% Cov", `α=${m.hill_alpha} / ${m.aci_cov95_pct}%`, m.hill_alpha >= 3.0 ? "PASS" : "WARN"],
+    ].map((r) => `<tr><td><strong>${r[0]}</strong></td><td class="num">${r[1]}</td><td><span class="badge ${r[2] === "PASS" ? "badge-pass" : (r[2] === "FAIL" ? "badge-fail" : "badge-branch")}">${r[2]}</span></td></tr>`).join("");
+  }
+  const frTb = document.querySelector("#mt5a-stress-table tbody");
+  if (frTb) {
+    frTb.innerHTML = (m.stress_ladder || []).map((r) => `<tr><td><strong>${_escHtml(r.label)}</strong></td><td class="num">$${Number(r.extra_cost_usd).toLocaleString()}</td><td class="num ${r.net_profit >= 0 ? "text-emerald" : "text-rose"}">$${Number(r.net_profit).toLocaleString()}</td><td class="num">${fmtNum(r.profit_factor, 2, "")}</td><td class="num">${fmtNum(r.sharpe, 2, "")}</td><td><span class="badge ${r.survives ? "badge-pass" : "badge-fail"}">${r.survives ? "PASS" : "FAIL"}</span></td></tr>`).join("");
+  }
+}
+
+function renderMt5aLedgerPane(res) {
+  _renderMt5aScorecard(res);
+  _renderMt5aLedger(res);
+}
+
+function _renderMt5aScorecard(res) {
+  const cat = STATE.mt5AuditScoreCat || "ALL";
+  const rows = (res.scorecard_rows || []).filter((r) => cat === "ALL" || r.category === cat);
+  const tb = document.querySelector("#mt5a-scorecard-table tbody");
+  if (tb) {
+    tb.innerHTML = rows.map((r) => `<tr><td><span style="font-size:10.5px;color:var(--text-dim);">${_escHtml(r.category)}</span></td><td><strong>${_escHtml(r.metric)}</strong></td><td class="num">${_escHtml(r.value_str)}</td><td style="font-size:11px;color:var(--text-muted);">${_escHtml(r.benchmark)}</td><td><span class="badge ${r.status === "PASS" ? "badge-pass" : (r.status === "FAIL" ? "badge-fail" : "badge-branch")}">${_escHtml(r.status)}</span></td><td style="font-size:11px;color:var(--text-muted);">${_escHtml(r.note_th)}</td></tr>`).join("");
+  }
+  document.querySelectorAll("#mt5a-score-cats .topic-chip").forEach((c) => c.classList.toggle("active", c.dataset.mt5acat === cat));
+}
+
+function _renderMt5aLedger(res) {
+  const q = String($("mt5a-ledger-search")?.value || "").trim().toLowerCase();
+  const rows = (res.trades_ledger || []).filter((t) => {
+    if (!q) return true;
+    return `${t.symbol} ${t.side} ${t.comment} ${t.close_time}`.toLowerCase().includes(q);
+  });
+  const tb = document.querySelector("#mt5a-ledger-table tbody");
+  if (tb) {
+    tb.innerHTML = rows.map((t) => `<tr><td class="num">${t.idx}</td><td>${_escHtml(t.close_time)}</td><td>${_escHtml(t.symbol)}</td><td><span class="badge ${t.side === "BUY" ? "badge-pass" : "badge-fail"}">${_escHtml(t.side)}</span></td><td class="num">${t.volume}</td><td class="num">${t.hold_hrs}</td><td class="num">${fmtNum(t.commission, 2, "")}</td><td class="num">${fmtNum(t.swap, 2, "")}</td><td class="num ${t.net_pnl >= 0 ? "text-emerald" : "text-rose"}">${t.net_pnl >= 0 ? "+" : ""}${fmtNum(t.net_pnl, 2, "")}</td><td class="num">${Number(t.balance).toLocaleString()}</td><td style="font-size:10.5px;color:var(--text-dim);">${_escHtml(t.comment)}</td></tr>`).join("");
+  }
+}
+
+function renderMt5aMultiPane(res) {
+  const ma = res?.multi_asset;
+  const emptyEl = $("mt5a-multi-empty");
+  const bodyEl = $("mt5a-multi-content");
+  if (!ma) {
+    emptyEl?.classList.remove("hidden");
+    bodyEl?.classList.add("hidden");
+    return;
+  }
+  emptyEl?.classList.add("hidden");
+  bodyEl?.classList.remove("hidden");
+
+  const ex = ma.exposure || {};
+  const minMl = Number(ex.min_margin_level_pct ?? 99999);
+  const mlStr = minMl >= 99000 ? "∞" : `${fmtNum(minMl, 0, "%")}`;
+  const kpis = [
+    { l: "Diversification Ratio", v: `${fmtNum(ma.diversification_ratio, 2, "×")}`, s: `${ma.asset_count} assets • ${ma.combine_mode.toUpperCase()} / ${ma.weight_scheme.toUpperCase()}`, c: ma.diversification_ratio >= 1.15 ? "text-emerald" : "" },
+    { l: "Sharpe Synergy (Port vs Avg)", v: `${fmtNum(ma.portfolio_daily_sharpe, 2, "")} (${fmtSigned(ma.sharpe_synergy, 2, "")})`, s: `Avg Standalone SR ${fmtNum(ma.avg_standalone_sharpe, 2, "")}`, c: ma.sharpe_synergy >= 0 ? "text-cyan" : "text-amber" },
+    { l: "Avg Corr / Crisis-Tail", v: `${fmtNum(ma.avg_pairwise_corr, 2, "")} / ${fmtNum(ma.avg_crisis_corr, 2, "")}`, s: `Tail Spike ${fmtSigned(ma.crisis_corr_spike, 2, "")} (${ma.crisis_tail_days} stress days)`, c: ma.crisis_corr_spike >= 0.2 ? "text-rose" : "text-emerald" },
+    { l: "DD Reduction vs Worst Asset", v: `${fmtNum(ma.dd_reduction_pct, 1, "%")}`, s: `Port ${fmtNum(ma.portfolio_mdd_pct, 1, "%")} vs Worst ${fmtNum(ma.worst_standalone_mdd_pct, 1, "%")}`, c: ma.dd_reduction_pct >= 0 ? "text-emerald" : "text-rose" },
+    { l: "Concurrent Exposure / Overlap", v: `${ex.max_concurrent_positions} pos (${ex.max_concurrent_assets} assets)`, s: `Overlap ${fmtNum(ex.pct_trades_overlapping, 1, "%")} • Peak ${fmtNum(ex.max_concurrent_lots, 2, " lots")}`, c: "" },
+    { l: "Exness Min Margin Level", v: mlStr, s: `Peak Margin ${fmtNum(ex.peak_margin_pct_eq, 1, "% Eq")} (1:${ex.leverage}) • SL Shock -${fmtNum(ma.simultaneous_sl_shock_pct, 1, "%")}`, c: minMl < 150 ? "text-rose" : "text-emerald" },
+  ];
+  const kg = $("mt5a-multi-kpis");
+  if (kg) {
+    kg.innerHTML = kpis.map((k) => `<div class="fq-kpi-card"><div class="fq-kpi-label">${k.l}</div><div class="fq-kpi-val num ${k.c}">${k.v}</div><div class="fq-kpi-sub">${k.s}</div></div>`).join("");
+  }
+
+  // Chart 11: Combined Portfolio vs Standalone Assets Equity
+  const meqLog = !!STATE.mt5AuditMultiEqLog;
+  $("btn-mt5a-meq-lin")?.classList.toggle("active", !meqLog);
+  $("btn-mt5a-meq-log")?.classList.toggle("active", meqLog);
+  const cv = ma.curves || {};
+  const _eqArr = (arr) => (meqLog ? (arr || []).map((v) => Math.max(Number(v) || 0, 1)) : (arr || []));
+  const _usdAxis = (v) => {
+    const n = Number(v);
+    if (Math.abs(n) >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
+    if (Math.abs(n) >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+    if (Math.abs(n) >= 1e4) return `$${(n / 1e3).toFixed(0)}k`;
+    return `$${n.toLocaleString()}`;
+  };
+  const palette = ["#38bdf8", "#f59e0b", "#a78bfa", "#22d3ee", "#fb7185", "#34d399", "#f97316", "#60a5fa", "#e879f9", "#facc15"];
+  const chEq = getOrCreateChart("chart-mt5a-multi-eq");
+  if (chEq && (cv.dates || []).length) {
+    const series = [
+      { name: "PORTFOLIO", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.6 }, data: _eqArr(cv.portfolio_eq) },
+      ...(cv.assets || []).map((a, idx) => ({
+        name: a.symbol,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { color: palette[idx % palette.length], width: 1.4, type: "dashed" },
+        data: _eqArr(a.eq),
+      })),
+    ];
+    chEq.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["PORTFOLIO", ...(cv.assets || []).map((a) => a.symbol)], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 64, right: 16, top: 30, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: { type: meqLog ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: _usdAxis }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series,
+    }, true);
+  }
+
+  // Chart 12: Cross-Asset Correlation Matrix (Normal vs Crisis-Tail)
+  const cmode = STATE.mt5AuditCorrMode === "crisis" ? "crisis" : "normal";
+  $("btn-mt5a-corr-norm")?.classList.toggle("active", cmode === "normal");
+  $("btn-mt5a-corr-crisis")?.classList.toggle("active", cmode === "crisis");
+  const cdata = cmode === "crisis" ? (ma.corr_crisis || {}) : (ma.corr_normal || {});
+  const clabs = cdata.labels || [];
+  const cmat = cdata.matrix || [];
+  const hcells = [];
+  for (let i = 0; i < clabs.length; i += 1) {
+    for (let j = 0; j < clabs.length; j += 1) {
+      hcells.push([j, i, Number((cmat[i] || [])[j] ?? 0).toFixed(2)]);
+    }
+  }
+  const chCorr = getOrCreateChart("chart-mt5a-multi-corr");
+  if (chCorr && clabs.length) {
+    chCorr.setOption({
+      backgroundColor: "transparent",
+      tooltip: { position: "top", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 }, formatter: (p) => `${clabs[p.value[1]]} vs ${clabs[p.value[0]]}: ${p.value[2]}` },
+      grid: { left: 68, right: 18, top: 24, bottom: 38 },
+      xAxis: { type: "category", data: clabs, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      yAxis: { type: "category", data: clabs, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#0284c7", "#1e293b", "#e11d48"] } },
+      series: [{ type: "heatmap", data: hcells.map((c) => [c[0], c[1], Number(c[2])]), label: { show: true, color: "#f8fafc", fontSize: 11, formatter: (p) => Number(p.value[2]).toFixed(2) } }],
+    }, true);
+  }
+
+  // Chart 13: Overlapping Drawdowns & Simultaneous Open Positions
+  const chDe = getOrCreateChart("chart-mt5a-multi-ddexp");
+  if (chDe && (cv.dates || []).length) {
+    const tl = ex.timeline || {};
+    const expMap = {};
+    (tl.dates || []).forEach((d, i) => { expMap[d] = (tl.open_positions || [])[i]; });
+    let lastP = 0;
+    const expAligned = (cv.dates || []).map((d) => {
+      if (expMap[d] !== undefined) lastP = expMap[d];
+      return lastP;
+    });
+    chDe.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Portfolio DD%", "Open Positions"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 48, right: 44, top: 28, bottom: 24 },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      yAxis: [
+        { type: "value", name: "DD%", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "Pos", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: "Portfolio DD%", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8 }, areaStyle: { color: "rgba(244,63,94,0.14)" }, data: cv.portfolio_dd },
+        { name: "Open Positions", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: expAligned },
+      ],
+    }, true);
+  }
+
+  // Chart 14: Capital Weight vs Risk Contribution % vs PnL Contribution %
+  const ct = ma.contribution_table || [];
+  const chCt = getOrCreateChart("chart-mt5a-multi-contrib");
+  if (chCt && ct.length) {
+    chCt.setOption({
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      legend: { data: ["Weight %", "Risk Contrib %", "PnL Contrib %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      grid: { left: 46, right: 16, top: 28, bottom: 26 },
+      xAxis: { type: "category", data: ct.map((r) => r.symbol), axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      series: [
+        { name: "Weight %", type: "bar", itemStyle: { color: "#64748b" }, data: ct.map((r) => r.weight_pct) },
+        { name: "Risk Contrib %", type: "bar", itemStyle: { color: "#f59e0b" }, data: ct.map((r) => r.risk_contrib_pct) },
+        { name: "PnL Contrib %", type: "bar", itemStyle: { color: "#10b981" }, data: ct.map((r) => r.pnl_contrib_pct) },
+      ],
+    }, true);
+  }
+
+  // Simultaneous SL Shock & Worst Joint Loss Day strip
+  const wj = ma.worst_joint_day || {};
+  const wjParts = (wj.by_asset || []).map((a) => `${_escHtml(a.symbol)}: <strong>${fmtSigned(a.ret_pct, 2, "%")}</strong>`).join(" • ");
+  const stEl = $("mt5a-multi-stress");
+  if (stEl) {
+    stEl.innerHTML = `<strong>Simultaneous Stress Audit:</strong> หากทุกสินทรัพย์โดน SL หนักสุดพร้อมกัน = <strong class="text-rose">-${fmtNum(ma.simultaneous_sl_shock_pct, 2, "% Eq")}</strong> • Worst Joint Day: <strong>${_escHtml(wj.date || "-")}</strong> (<strong class="text-rose">${fmtSigned(wj.portfolio_ret_pct, 2, "%")}</strong>) — ${wjParts || "-"} • Peak Lots: <strong>${fmtNum(ex.max_concurrent_lots, 2, "")}</strong> (${_escHtml(ex.peak_lots_date || "-")}) • Peak Margin: <strong>$${Number(ex.peak_margin_usd || 0).toLocaleString()}</strong>`;
+  }
+
+  // Per-Asset Contribution Table
+  const tb = document.querySelector("#mt5a-multi-table tbody");
+  if (tb) {
+    const _vCls = (v) => (v === "CORE_DRIVER" || v === "DIVERSIFIER" ? "badge-pass" : (v === "DRAG" ? "badge-fail" : "badge-branch"));
+    tb.innerHTML = ct.map((r) => `
+      <tr>
+        <td><strong>${_escHtml(r.symbol)}</strong><div style="font-size:10px;color:var(--text-dim);">${_escHtml(r.label)}</div></td>
+        <td class="num">${fmtNum(r.weight_pct, 1, "%")}</td>
+        <td class="num text-cyan">${fmtNum(r.erc_weight_pct, 1, "%")}</td>
+        <td class="num">${r.trades}</td>
+        <td class="num ${r.standalone_return_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.standalone_return_pct, 1, "%")}</td>
+        <td class="num">${fmtNum(r.standalone_sharpe, 2, "")}</td>
+        <td class="num text-rose">${fmtNum(r.standalone_mdd_pct, 1, "%")}</td>
+        <td class="num">${fmtNum(r.corr_with_port, 2, "")}</td>
+        <td class="num ${r.crisis_corr_with_port >= 0.5 ? "text-rose" : ""}">${fmtNum(r.crisis_corr_with_port, 2, "")}</td>
+        <td class="num">${fmtNum(r.risk_contrib_pct, 1, "%")}</td>
+        <td class="num">${fmtNum(r.pnl_contrib_pct, 1, "%")}</td>
+        <td class="num ${r.marginal_sharpe_contrib >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.marginal_sharpe_contrib, 2, "")}</td>
+        <td><span class="badge ${_vCls(r.verdict)}">${_escHtml(r.verdict)}</span></td>
+      </tr>
+    `).join("");
+  }
+}
+
+// Dropzone & Controls wiring
+const _mt5aDz = $("mt5a-dropzone");
+const _mt5aFi = $("mt5a-file-input");
+if (_mt5aDz && _mt5aFi) {
+  _mt5aDz.addEventListener("click", () => _mt5aFi.click());
+  _mt5aDz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); _mt5aFi.click(); } });
+  _mt5aFi.addEventListener("change", (e) => { if (e.target.files?.length) handleMt5AuditFiles(e.target.files); e.target.value = ""; });
+  ["dragenter", "dragover"].forEach((ev) => _mt5aDz.addEventListener(ev, (e) => { e.preventDefault(); _mt5aDz.classList.add("is-dragover"); }));
+  ["dragleave", "drop"].forEach((ev) => _mt5aDz.addEventListener(ev, (e) => { e.preventDefault(); _mt5aDz.classList.remove("is-dragover"); }));
+  _mt5aDz.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) handleMt5AuditFiles(e.dataTransfer.files); });
+}
+$("btn-mt5a-demo")?.addEventListener("click", () => {
+  STATE.mt5AuditBasket = [];
+  renderMt5Basket();
+  STATE.mt5AuditSubTab = "equity";
+  runMt5AuditRequest({ demo: true, filename: "AlphaVault_Demo_XAUUSD_H2.xlsx" });
+});
+$("btn-mt5a-demo-multi")?.addEventListener("click", () => runMt5PortfolioRequest(true));
+$("btn-mt5a-empty-demo")?.addEventListener("click", () => runMt5PortfolioRequest(true));
+$("btn-mt5a-empty-add")?.addEventListener("click", promoteSingleToBasketAndPick);
+$("btn-mt5a-add-asset")?.addEventListener("click", () => $("mt5a-file-input")?.click());
+$("btn-mt5a-clear-basket")?.addEventListener("click", () => {
+  STATE.mt5AuditBasket = [];
+  renderMt5Basket();
+  showToast("ล้างรายการพอร์ตแล้ว");
+});
+$("btn-mt5a-run-portfolio")?.addEventListener("click", () => runMt5PortfolioRequest(false));
+$("mt5a-port-scheme")?.addEventListener("change", renderMt5Basket);
+$("mt5a-basket-list")?.addEventListener("change", (e) => {
+  const idx = Number(e.target.dataset.aidx);
+  if (!Number.isInteger(idx) || !STATE.mt5AuditBasket[idx]) return;
+  if (e.target.classList.contains("mt5a-asset-en")) {
+    STATE.mt5AuditBasket[idx].enabled = !!e.target.checked;
+    renderMt5Basket();
+  } else if (e.target.classList.contains("mt5a-asset-w")) {
+    STATE.mt5AuditBasket[idx].weight = Math.max(0.05, Number(e.target.value) || 1.0);
+  }
+});
+$("mt5a-basket-list")?.addEventListener("click", (e) => {
+  const rm = e.target.closest(".mt5a-asset-rm");
+  if (!rm) return;
+  const idx = Number(rm.dataset.aidx);
+  if (Number.isInteger(idx) && STATE.mt5AuditBasket[idx]) {
+    STATE.mt5AuditBasket.splice(idx, 1);
+    renderMt5Basket();
+  }
+});
+$("btn-mt5a-recalc")?.addEventListener("click", () => {
+  if ((STATE.mt5AuditBasket || []).length >= 2) runMt5PortfolioRequest(false);
+  else runMt5AuditRequest();
+});
+$("btn-mt5a-export")?.addEventListener("click", () => {
+  if (!STATE.mt5AuditResult) return;
+  const blob = new Blob([JSON.stringify(STATE.mt5AuditResult, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `mt5_audit_${(STATE.mt5AuditResult.meta?.symbol || "report").toLowerCase().replace(/[^a-z0-9]+/g, "_")}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+$("mt5a-subtabs")?.addEventListener("click", (e) => {
+  const b = e.target.closest(".fq-tab-btn");
+  if (!b) return;
+  STATE.mt5AuditSubTab = b.dataset.mt5atab;
+  _syncMt5aSubTabs();
+});
+$("btn-mt5a-scale-lin")?.addEventListener("click", () => { STATE.mt5AuditLogScale = false; if (STATE.mt5AuditResult) renderMt5aEquityPane(STATE.mt5AuditResult); });
+$("btn-mt5a-scale-log")?.addEventListener("click", () => { STATE.mt5AuditLogScale = true; if (STATE.mt5AuditResult) renderMt5aEquityPane(STATE.mt5AuditResult); });
+$("btn-mt5a-mc-lin")?.addEventListener("click", () => { STATE.mt5AuditMcLog = false; if (STATE.mt5AuditResult) renderMt5aMcPane(STATE.mt5AuditResult); });
+$("btn-mt5a-mc-log")?.addEventListener("click", () => { STATE.mt5AuditMcLog = true; if (STATE.mt5AuditResult) renderMt5aMcPane(STATE.mt5AuditResult); });
+$("btn-mt5a-meq-lin")?.addEventListener("click", () => { STATE.mt5AuditMultiEqLog = false; if (STATE.mt5AuditResult) renderMt5aMultiPane(STATE.mt5AuditResult); });
+$("btn-mt5a-meq-log")?.addEventListener("click", () => { STATE.mt5AuditMultiEqLog = true; if (STATE.mt5AuditResult) renderMt5aMultiPane(STATE.mt5AuditResult); });
+$("btn-mt5a-corr-norm")?.addEventListener("click", () => { STATE.mt5AuditCorrMode = "normal"; if (STATE.mt5AuditResult) renderMt5aMultiPane(STATE.mt5AuditResult); });
+$("btn-mt5a-corr-crisis")?.addEventListener("click", () => { STATE.mt5AuditCorrMode = "crisis"; if (STATE.mt5AuditResult) renderMt5aMultiPane(STATE.mt5AuditResult); });
+$("mt5a-score-cats")?.addEventListener("click", (e) => {
+  const c = e.target.closest(".topic-chip");
+  if (!c) return;
+  STATE.mt5AuditScoreCat = c.dataset.mt5acat || "ALL";
+  if (STATE.mt5AuditResult) _renderMt5aScorecard(STATE.mt5AuditResult);
+});
+$("mt5a-ledger-search")?.addEventListener("input", () => { if (STATE.mt5AuditResult) _renderMt5aLedger(STATE.mt5AuditResult); });

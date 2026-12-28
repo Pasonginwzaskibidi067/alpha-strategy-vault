@@ -52,8 +52,10 @@ import ai_trading_desk
 import medsoopa_quant_lab
 import global_free_intel
 import institutional_flow_tracker
+import base64
 import frontier_quant_lab
 import quantleak_desk_lab
+import mt5_report_analyzer
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -2176,6 +2178,103 @@ class QuantLeakCalcHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+class MT5AnalyzeHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            is_demo = bool(body.get("demo"))
+            filename = str(body.get("filename") or ("AlphaVault_Demo_XAUUSD_H2.xlsx" if is_demo else "report.xlsx"))
+            n_trials = int(body.get("n_trials") or 20)
+            mc_paths = int(body.get("mc_paths") or 1000)
+            extra_cost = float(body.get("extra_cost_per_lot") or 0.0)
+            if is_demo:
+                raw_bytes = mt5_report_analyzer.build_demo_mt5_xlsx_bytes(thai=bool(body.get("thai_demo")))
+            else:
+                b64 = str(body.get("file_b64") or "").strip()
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                if not b64:
+                    raise ValueError("กรุณาอัปโหลดไฟล์รายงาน MT5 (.xlsx, .htm, .xml, .csv)")
+                raw_bytes = base64.b64decode(b64, validate=False)
+                if len(raw_bytes) > 4 * 1024 * 1024:
+                    raise ValueError("ขนาดไฟล์เกิน 4 MB")
+            return mt5_report_analyzer.analyze_mt5_report_bytes(
+                raw_bytes,
+                filename=filename,
+                n_trials=n_trials,
+                mc_paths=mc_paths,
+                extra_cost_per_lot=extra_cost,
+                is_demo=is_demo,
+            )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class MT5ParseAssetHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            if body.get("demo_multi"):
+                return {"assets": mt5_report_analyzer.build_demo_multi_asset_entries()}
+            filename = str(body.get("filename") or "report.xlsx")
+            extra_cost = float(body.get("extra_cost_per_lot") or 0.0)
+            if body.get("demo"):
+                raw_bytes = mt5_report_analyzer.build_demo_mt5_xlsx_bytes(thai=bool(body.get("thai_demo")))
+            else:
+                b64 = str(body.get("file_b64") or "").strip()
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                if not b64:
+                    raise ValueError("กรุณาอัปโหลดไฟล์รายงาน MT5 (.xlsx, .htm, .xml, .csv)")
+                raw_bytes = base64.b64decode(b64, validate=False)
+                if len(raw_bytes) > 4 * 1024 * 1024:
+                    raise ValueError("ขนาดไฟล์เกิน 4 MB")
+            return {"asset": mt5_report_analyzer.parse_mt5_asset_bytes(raw_bytes, filename=filename, extra_cost_per_lot=extra_cost)}
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+class MT5PortfolioHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            is_demo = bool(body.get("demo_multi"))
+            assets = body.get("assets")
+            if is_demo and not assets:
+                assets = mt5_report_analyzer.build_demo_multi_asset_entries()
+            if not isinstance(assets, list) or not assets:
+                raise ValueError("กรุณาเพิ่มไฟล์รายงาน MT5 อย่างน้อย 1 ไฟล์ก่อนรันวัดผลพอร์ตรวม")
+            return mt5_report_analyzer.analyze_multi_asset_portfolio(
+                assets=assets,
+                shared_capital=float(body.get("shared_capital") or 10000.0),
+                combine_mode=str(body.get("combine_mode") or "auto"),
+                weight_scheme=str(body.get("weight_scheme") or "custom"),
+                overlap_only=bool(body.get("overlap_only")),
+                leverage=float(body.get("leverage") or 200.0),
+                n_trials=int(body.get("n_trials") or 20),
+                mc_paths=int(body.get("mc_paths") or 1000),
+                extra_cost_per_lot=float(body.get("extra_cost_per_lot") or 0.0),
+                is_demo=is_demo,
+            )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class SurvivorshipDigestHandler(BaseAPIHandler):
     async def get(self) -> None:
         force = self.get_argument("refresh", "0") == "1"
@@ -4204,6 +4303,9 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/frontier-calc", FrontierCalcHandler),
             (r"/api/cockpit/quantleak-desk", QuantLeakDeskHandler),
             (r"/api/cockpit/quantleak-calc", QuantLeakCalcHandler),
+            (r"/api/mt5-analyzer/analyze", MT5AnalyzeHandler),
+            (r"/api/mt5-analyzer/parse-asset", MT5ParseAssetHandler),
+            (r"/api/mt5-analyzer/portfolio", MT5PortfolioHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

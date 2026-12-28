@@ -107,7 +107,7 @@
           <span class="nav-icon" aria-hidden="true">🎯</span>
           <span class="nav-text-full">Live Cockpit</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.16);color:#fdba74;">17 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.16);color:#fdba74;">18 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#38bdf8;"></span>
@@ -2079,6 +2079,7 @@
               <p class="panel-sub">กลยุทธ์ 5 เอนจินระดับสถาบัน (<strong>Turtle Donchian, Metals Momentum, IBS/RSI(2) Pullback, Carver EWMAC, FX Exhaustion Reversal</strong>) ปรับจูนเฉพาะทางครบทั้ง <strong>10 สินทรัพย์ Exness</strong> • วางตำแหน่งด้วย Vol-Targeting + Risk% + <strong>3-Tier Drawdown Brake</strong> + Hard Margin Cap • กดคัดลอกหรือดาวน์โหลดไฟล์ <code>.mq5</code> / <code>.set</code> ไปคอมไพล์ใน MT5 Strategy Tester ได้ทันที</p>
             </div>
             <div class="inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-jump-mt5-analyzer">📊 วิเคราะห์ไฟล์ Excel ผลเทส MT5 →</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="jumpToExnessPlanner()">🎯 ไปตัวคำนวณ Lot →</button>
             </div>
           </div>
@@ -3319,7 +3320,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2 style="margin:0;">Live Trading Cockpit</h2>
-              <p class="panel-sub" style="margin:3px 0 0;">17 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–17) • 6-Pillar Consensus</p>
+              <p class="panel-sub" style="margin:3px 0 0;">18 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–17) • MT5 Excel Analyzer (18) • 6-Pillar Consensus</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
@@ -3379,10 +3380,10 @@
         <div class="cockpit-desk-dock" id="cockpit-desk-dock" role="region" aria-label="Cockpit desk navigation">
           <div class="cockpit-desk-top">
             <div class="cockpit-desk-tabs" id="cockpit-desk-tabs">
-              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (17)</button>
+              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (18)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="exec">Execution &amp; Risk (1–6)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="quant">Quant Labs (7–11)</button>
-              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–17)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–18)</button>
             </div>
             <button type="button" class="cockpit-focus-btn" id="btn-cockpit-focus" aria-pressed="false" title="แสดงทีละ 1 ระบบเพื่อให้โฟกัสและเลื่อนน้อยลง">โหมดโฟกัสทีละระบบ: ปิด</button>
           </div>
@@ -3404,6 +3405,7 @@
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-whaleflow-panel">15. Whale &amp; Gov Flows</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">16. Frontier Quant Lab</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-quantleak-panel">17. QuantLeak Desk</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-mt5audit-panel">18. MT5 Excel Analyzer</button>
           </div>
         </div>
 
@@ -5166,6 +5168,346 @@
               <div class="subcard">
                 <div class="panel-header-mini"><h4>Primary Sources &amp; quantleak.zip Citations</h4></div>
                 <div class="fq-cite-grid" id="ql-citations-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 18: MT5 EXCEL BACKTEST ANALYZER & FULL QUANT SCORECARD -->
+        <div class="panel-card cockpit-card mt5a-panel" id="cockpit-mt5audit-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">SYSTEM 18 • MT5 EXCEL ANALYZER</span>
+                <span class="badge badge-branch" id="mt5a-grade-badge">รออัปโหลดไฟล์</span>
+                <span class="badge badge-branch" id="mt5a-meta-badge">TH / EN • .xlsx / .htm / .xml / .csv</span>
+              </div>
+              <h3>MT5 Backtest Excel Analyzer — วัดผลครบ 48 ค่าสถิติ &amp; 10 กราฟระดับกองทุน</h3>
+              <p class="panel-sub">โยนไฟล์รายงาน MT5 Strategy Tester (รองรับภาษาไทย &amp; อังกฤษ, สูงสุด 4 MB, คำนวณสดแบบ Pure Python ไร้การเก็บข้อมูลลงฐานข้อมูล)</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-mt5a-demo">โหลดตัวอย่าง MT5 (.xlsx)</button>
+              <button type="button" class="btn btn-outline btn-xs" id="btn-mt5a-demo-multi">ตัวอย่างพอร์ต 3 สินทรัพย์</button>
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-mt5a-export">Export JSON</button>
+            </div>
+          </div>
+
+          <div class="mt5a-dropzone" id="mt5a-dropzone" role="button" tabindex="0" aria-label="ลากวางหรือคลิกเพื่อเลือกไฟล์รายงาน MT5">
+            <input type="file" id="mt5a-file-input" class="hidden" multiple accept=".xlsx,.xls,.htm,.html,.xml,.csv,.tsv" />
+            <div class="mt5a-drop-title" id="mt5a-drop-title">ลากไฟล์รายงาน MT5 มาวางที่นี่ (1 ไฟล์ = เดี่ยว • 2–10 ไฟล์ = รันพอร์ตรวมหลายสินทรัพย์)</div>
+            <div class="mt5a-drop-sub" id="mt5a-drop-sub">รองรับ MT5 Strategy Tester Export: <code>.xlsx</code> • <code>.htm/.html</code> (UTF-16/UTF-8) • <code>.xls</code> • <code>.xml</code> • <code>.csv/.tsv</code> (เลือกหลายไฟล์พร้อมกันได้ทั้งไทยและอังกฤษ)</div>
+          </div>
+
+          <div class="mt5a-basket-wrap hidden" id="mt5a-basket-wrap">
+            <div class="mt5a-basket-head">
+              <div class="inline-actions">
+                <span class="badge badge-pass" id="mt5a-basket-count">0 สินทรัพย์ในพอร์ต</span>
+                <span style="font-size:11.5px;color:var(--text-muted);">ปรับ Weight หรือเลือก Weight Scheme แล้วกด “รันวัดผลพอร์ตรวม”</span>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-outline btn-xs" id="btn-mt5a-add-asset">+ เพิ่มไฟล์เข้าพอร์ต</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-clear-basket">ล้างพอร์ต</button>
+              </div>
+            </div>
+            <div class="mt5a-basket-list" id="mt5a-basket-list"></div>
+            <div class="ql-calc-form mt5a-params" style="margin-top:10px;">
+              <label>Shared Capital ($) <input type="number" id="mt5a-port-cap" class="select-input select-xs" value="10000" min="100" step="1000" /></label>
+              <label>Combine Mode
+                <select id="mt5a-port-mode" class="select-input select-xs">
+                  <option value="auto">Auto</option>
+                  <option value="compound">Compound (% Equity)</option>
+                  <option value="fixed">Fixed-Lot ($ Scaled)</option>
+                </select>
+              </label>
+              <label>Weight Scheme
+                <select id="mt5a-port-scheme" class="select-input select-xs">
+                  <option value="custom">Custom</option>
+                  <option value="equal">Equal (1/N)</option>
+                  <option value="inv_vol">Inv-Vol</option>
+                  <option value="risk_parity">Risk-Parity (ERC)</option>
+                </select>
+              </label>
+              <label>Date Window
+                <select id="mt5a-port-overlap" class="select-input select-xs">
+                  <option value="union">Union (All)</option>
+                  <option value="overlap">Overlap Only</option>
+                </select>
+              </label>
+              <label>Exness Lev
+                <select id="mt5a-port-lev" class="select-input select-xs">
+                  <option value="100">1:100</option>
+                  <option value="200" selected>1:200</option>
+                  <option value="500">1:500</option>
+                  <option value="1000">1:1000</option>
+                </select>
+              </label>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-mt5a-run-portfolio">รันวัดผลพอร์ตรวม</button>
+            </div>
+          </div>
+
+          <div class="ql-calc-form mt5a-params" style="margin-top:10px;">
+            <label>Trials (DSR) <input type="number" id="mt5a-trials" class="select-input select-xs" value="20" min="1" max="10000" step="1" /></label>
+            <label>MC Paths <input type="number" id="mt5a-mc" class="select-input select-xs" value="1000" min="200" max="2000" step="100" /></label>
+            <label>Extra Cost ($/lot) <input type="number" id="mt5a-cost" class="select-input select-xs" value="0" min="0" max="200" step="1" /></label>
+            <button type="button" class="btn btn-primary btn-xs" id="btn-mt5a-recalc" disabled>คำนวณใหม่</button>
+          </div>
+
+          <div id="mt5a-results" class="hidden" style="margin-top:12px;">
+            <div class="mt5a-kpi-grid" id="mt5a-kpi-grid"></div>
+            <div class="mt5a-diag-grid" id="mt5a-diag-strip" style="margin-top:10px;"></div>
+
+            <div class="fq-subtabs" id="mt5a-subtabs" role="tablist" aria-label="MT5 Analyzer Tabs" style="margin-top:12px;">
+              <button type="button" class="fq-tab-btn active" data-mt5atab="equity" role="tab">1. Equity, Drawdown &amp; Monthly</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="dist" role="tab">2. Distribution, Session &amp; L/S</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="mc" role="tab">3. Monte Carlo &amp; Ruin</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="robust" role="tab">4. Rolling Decay, IS/OOS &amp; Stress</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="ledger" role="tab">5. Full 48 Metrics &amp; Trade Ledger</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="multi" role="tab" id="mt5a-tab-multi">6. Multi-Asset &amp; Correlation</button>
+            </div>
+
+            <!-- Tab 1: Equity, Drawdown & Monthly Heatmap -->
+            <div id="mt5a-pane-equity">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Equity Curve &amp; High-Water Mark</h4>
+                  <div class="inline-actions">
+                    <button type="button" class="btn btn-ghost btn-xs active" id="btn-mt5a-scale-lin">Linear</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-scale-log">Log</button>
+                  </div>
+                </div>
+                <div class="echarts-box" id="chart-mt5a-equity" style="height:265px;"></div>
+                <div class="echarts-box" id="chart-mt5a-dd" style="height:175px;margin-top:8px;"></div>
+              </div>
+              <div class="ql-split-2" style="margin-top:12px;">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Monthly Return Heatmap (%)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-monthly" style="height:245px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Yearly Performance Summary</h4></div>
+                  <div class="table-wrap">
+                    <table class="data-table compact" id="mt5a-yearly-table">
+                      <thead><tr><th>Year</th><th class="num">Trades</th><th class="num">Net PnL</th><th class="num">Ret %</th><th class="num">MaxDD</th><th class="num">WR%</th><th class="num">PF</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Distribution, Session & Long/Short -->
+            <div id="mt5a-pane-dist" class="hidden">
+              <div class="ql-split-2">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4 id="mt5a-hist-title">Trade PnL Distribution Histogram ($)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-hist" style="height:255px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Long vs Short &amp; Lot Sizing Audit</h4></div>
+                  <div class="table-wrap">
+                    <table class="data-table compact" id="mt5a-ls-table">
+                      <thead><tr><th>Side</th><th class="num">Trades</th><th class="num">WR%</th><th class="num">Net PnL</th><th class="num">PF</th><th class="num">Avg</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <div id="mt5a-lot-audit" class="ql-calc-out" style="margin-top:10px;margin-bottom:0;"></div>
+                </div>
+              </div>
+              <div class="ql-split-2" style="margin-top:12px;">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Net PnL by Close Hour (Server Time)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-hour" style="height:240px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Net PnL by Day of Week</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-dow" style="height:240px;"></div>
+                </div>
+              </div>
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini"><h4>Top 5 Best &amp; Worst Trades (Outlier Dependency Check)</h4></div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="mt5a-extremes-table">
+                    <thead><tr><th>Group</th><th>Date</th><th>Symbol</th><th>Side</th><th class="num">Lot</th><th class="num">Net PnL</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Monte Carlo & Ruin -->
+            <div id="mt5a-pane-mc" class="hidden">
+              <div class="ql-split-2">
+                <div class="subcard">
+                  <div class="panel-header-mini">
+                    <h4>Monte Carlo Bootstrap Equity Fan (P5 / P25 / P50 / P75 / P95)</h4>
+                    <div class="inline-actions">
+                      <span class="badge badge-branch" id="mt5a-mc-mode-badge">—</span>
+                      <button type="button" class="btn btn-ghost btn-xs active" id="btn-mt5a-mc-lin">Linear</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-mc-log">Log</button>
+                    </div>
+                  </div>
+                  <div class="echarts-box" id="chart-mt5a-mc-fan" style="height:280px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Monte Carlo Max Drawdown Distribution</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-mc-dd" style="height:280px;"></div>
+                </div>
+              </div>
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini"><h4>Monte Carlo Survival &amp; Tail Quantiles</h4></div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="mt5a-mc-table">
+                    <thead><tr><th>Metric</th><th class="num">Value</th><th>Interpretation</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Rolling Decay, IS/OOS & Cost Stress -->
+            <div id="mt5a-pane-robust" class="hidden">
+              <div class="ql-split-2">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Rolling Alpha Decay (Sharpe, Win Rate &amp; Profit Factor)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-rolling" style="height:265px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Cost Stress Ladder (0× / 1× / 2× / 3× Friction)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-stress" style="height:265px;"></div>
+                </div>
+              </div>
+              <div class="ql-split-2" style="margin-top:12px;">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Statistical &amp; Overfitting Audit (PSR, DSR, t-test, Runs, IS/OOS)</h4></div>
+                  <div class="table-wrap">
+                    <table class="data-table compact" id="mt5a-stats-table">
+                      <thead><tr><th>Test / Audit</th><th class="num">Result</th><th>Status</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Friction Stress Survival Table</h4></div>
+                  <div class="table-wrap">
+                    <table class="data-table compact" id="mt5a-stress-table">
+                      <thead><tr><th>Scenario</th><th class="num">Extra Cost</th><th class="num">Net PnL</th><th class="num">PF</th><th class="num">SR</th><th>Gate</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 5: Full 48 Metrics Scorecard & Trade Ledger -->
+            <div id="mt5a-pane-ledger" class="hidden">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Full Institutional Scorecard (48 Metrics)</h4>
+                  <div class="filter-pills" id="mt5a-score-cats">
+                    <button type="button" class="topic-chip active" data-mt5acat="ALL">ทั้งหมด</button>
+                    <button type="button" class="topic-chip" data-mt5acat="Return & Ratios">Return</button>
+                    <button type="button" class="topic-chip" data-mt5acat="Drawdown & Tail">Tail/DD</button>
+                    <button type="button" class="topic-chip" data-mt5acat="Trade Edge & Sizing">Edge/Lot</button>
+                    <button type="button" class="topic-chip" data-mt5acat="Stat & Overfitting">Overfit</button>
+                    <button type="button" class="topic-chip" data-mt5acat="Monte Carlo & Ruin">MC/Ruin</button>
+                  </div>
+                </div>
+                <div class="table-wrap" style="max-height:420px;">
+                  <table class="data-table compact" id="mt5a-scorecard-table">
+                    <thead><tr><th>Category</th><th>Metric</th><th class="num">Value</th><th>Benchmark</th><th>Status</th><th>คำอธิบาย</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini">
+                  <h4>Parsed Closed Trades Ledger (ล่าสุด 300 ไม้)</h4>
+                  <input type="text" id="mt5a-ledger-search" class="select-input select-xs" placeholder="ค้นหา Symbol / BUY / SELL / Comment..." style="width:240px;" />
+                </div>
+                <div class="table-wrap" style="max-height:380px;">
+                  <table class="data-table compact" id="mt5a-ledger-table">
+                    <thead><tr><th class="num">#</th><th>Close Time</th><th>Symbol</th><th>Side</th><th class="num">Lot</th><th class="num">Hold(h)</th><th class="num">Comm</th><th class="num">Swap</th><th class="num">Net PnL</th><th class="num">Balance</th><th>Comment</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 6: Multi-Asset Portfolio & Correlation Audit -->
+            <div id="mt5a-pane-multi" class="hidden">
+              <div id="mt5a-multi-empty" class="subcard" style="text-align:center;padding:24px 16px;">
+                <h4 style="margin:0 0 6px;">รายงานนี้มีเพียง 1 สินทรัพย์ — เพิ่มไฟล์อีก 1–9 ตัวเพื่อวัดผลพอร์ตรวมพร้อมกัน</h4>
+                <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px;">ระบบจะรวมไม้เทรดตามเวลาจริง คำนวณ Correlation (ปกติ vs Crisis-Tail), Diversification Ratio, Risk-Parity (ERC), Margin ซ้อนทับ และ LOO Sharpe Contribution</p>
+                <div class="inline-actions" style="justify-content:center;">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-mt5a-empty-add">+ เพิ่มไฟล์อีกตัวเพื่อเทียบพอร์ตรวม</button>
+                  <button type="button" class="btn btn-outline btn-xs" id="btn-mt5a-empty-demo">โหลดตัวอย่างพอร์ต 3 สินทรัพย์</button>
+                </div>
+              </div>
+
+              <div id="mt5a-multi-content" class="hidden">
+                <div class="mt5a-synergy-grid" id="mt5a-multi-kpis"></div>
+
+                <div class="ql-split-2" style="margin-top:12px;">
+                  <div class="subcard">
+                    <div class="panel-header-mini">
+                      <h4>Combined Portfolio vs Standalone Assets Equity</h4>
+                      <div class="inline-actions">
+                        <button type="button" class="btn btn-ghost btn-xs active" id="btn-mt5a-meq-lin">Linear</button>
+                        <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-meq-log">Log</button>
+                      </div>
+                    </div>
+                    <div class="echarts-box" id="chart-mt5a-multi-eq" style="height:270px;"></div>
+                  </div>
+                  <div class="subcard">
+                    <div class="panel-header-mini">
+                      <h4>Cross-Asset Correlation Matrix</h4>
+                      <div class="inline-actions">
+                        <button type="button" class="btn btn-ghost btn-xs active" id="btn-mt5a-corr-norm">Normal</button>
+                        <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-corr-crisis">Crisis-Tail</button>
+                      </div>
+                    </div>
+                    <div class="echarts-box" id="chart-mt5a-multi-corr" style="height:270px;"></div>
+                  </div>
+                </div>
+
+                <div class="ql-split-2" style="margin-top:12px;">
+                  <div class="subcard">
+                    <div class="panel-header-mini"><h4>Overlapping Drawdowns &amp; Simultaneous Exposure</h4></div>
+                    <div class="echarts-box" id="chart-mt5a-multi-ddexp" style="height:260px;"></div>
+                  </div>
+                  <div class="subcard">
+                    <div class="panel-header-mini"><h4>Capital Weight vs Risk Contribution vs PnL %</h4></div>
+                    <div class="echarts-box" id="chart-mt5a-multi-contrib" style="height:260px;"></div>
+                  </div>
+                </div>
+
+                <div id="mt5a-multi-stress" class="ql-calc-out" style="margin-top:12px;margin-bottom:0;"></div>
+
+                <div class="subcard" style="margin-top:12px;">
+                  <div class="panel-header-mini"><h4>Per-Asset Standalone vs Portfolio Contribution &amp; LOO Sharpe Audit</h4></div>
+                  <div class="table-wrap">
+                    <table class="data-table compact" id="mt5a-multi-table">
+                      <thead>
+                        <tr>
+                          <th>Asset / Bot</th>
+                          <th class="num">Wt%</th>
+                          <th class="num">ERC%</th>
+                          <th class="num">Trades</th>
+                          <th class="num">Ret%</th>
+                          <th class="num">SR</th>
+                          <th class="num">MDD%</th>
+                          <th class="num">Corr</th>
+                          <th class="num">Crisis</th>
+                          <th class="num">Risk%</th>
+                          <th class="num">PnL%</th>
+                          <th class="num">ΔSR (LOO)</th>
+                          <th>Verdict</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

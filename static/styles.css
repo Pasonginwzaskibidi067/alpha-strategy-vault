@@ -5275,3 +5275,116 @@ button.is-loading::before {
 @media (max-width: 960px) {
   .ql-split-2 { grid-template-columns: 1fr; }
 }
+
+/* System 18: MT5 Excel Backtest Analyzer (flat graphite-slate, zero gradients) */
+.mt5a-panel { border-color: rgba(16, 185, 129, 0.28); }
+.mt5a-dropzone {
+  border: 1.5px dashed var(--border-bright);
+  border-radius: var(--radius);
+  background: var(--bg);
+  padding: 18px 16px;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.mt5a-dropzone:hover,
+.mt5a-dropzone.is-dragover {
+  border-color: var(--emerald);
+  background: rgba(16, 185, 129, 0.06);
+}
+.mt5a-dropzone.is-busy {
+  opacity: 0.65;
+  pointer-events: none;
+  cursor: wait;
+}
+.mt5a-drop-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.mt5a-drop-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.mt5a-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.mt5a-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mt5a-diag-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.mt5a-diag-card.is-good { border-color: rgba(16, 185, 129, 0.35); }
+.mt5a-diag-card.is-warn { border-color: rgba(245, 158, 11, 0.35); }
+.mt5a-diag-card ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.mt5a-basket-wrap {
+  margin-top: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.mt5a-basket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mt5a-basket-list {
+  display: grid;
+  gap: 6px;
+}
+.mt5a-asset-row {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 1.4fr) minmax(110px, 1fr) minmax(120px, 1fr) 86px auto;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+.mt5a-asset-row.is-disabled {
+  opacity: 0.5;
+}
+.mt5a-asset-wt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.mt5a-asset-wt input {
+  width: 58px;
+}
+.mt5a-synergy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1100px) {
+  .mt5a-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mt5a-synergy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mt5a-asset-row { grid-template-columns: auto 1fr auto; }
+}
+@media (max-width: 720px) {
+  .mt5a-kpi-grid, .mt5a-diag-grid, .mt5a-synergy-grid { grid-template-columns: 1fr; }
+}
