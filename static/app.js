@@ -1585,6 +1585,8 @@ async function applyCriteria() {
 async function rerunAllBacktests() {
   const btn = $("btn-rerun-all");
   btn.disabled = true;
+  btn.classList.add("is-loading");
+  btn.setAttribute("aria-busy", "true");
   btn.textContent = "กำลังรัน Python...";
   try {
     const cost_bps = parseFloat($("crit-cost-bps").value || "10");
@@ -1599,6 +1601,8 @@ async function rerunAllBacktests() {
     showToast(`เกิดข้อผิดพลาด: ${err.message}`);
   } finally {
     btn.disabled = false;
+    btn.classList.remove("is-loading");
+    btn.removeAttribute("aria-busy");
     btn.textContent = "↻ รันทดสอบ Python ใหม่";
   }
 }
@@ -13294,7 +13298,13 @@ $("btn-jump-dsl-from-research")?.addEventListener("click", () => {
 
 document.querySelectorAll(".cockpit-jump-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
-    const target = pill.dataset.cjump ? document.querySelector(pill.dataset.cjump) : null;
+    const sel = pill.dataset.cjump;
+    if (!sel) return;
+    if (typeof window._avJumpToCockpitPanel === "function") {
+      window._avJumpToCockpitPanel(sel);
+      return;
+    }
+    const target = document.querySelector(sel);
     if (!target) return;
     document.querySelectorAll(".cockpit-jump-pill").forEach((p) => p.classList.toggle("active", p === pill));
     target.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -16626,9 +16636,9 @@ $("gi-subtabs")?.addEventListener("click", (e) => {
 
 $("btn-gi-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-gi-refresh");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึงข้อมูลฟรีทั่วโลก..."; }
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึงข้อมูลฟรีทั่วโลก..."; }
   const res = await loadCockpitGlobalIntel(true);
-  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรชข้อมูลฟรีทั่วโลกสด"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรชข้อมูลฟรีทั่วโลกสด"; }
   if (!res) return;
   const lc = Number(res.live_count ?? 0);
   const ts = Number(res.total_sources ?? 6);
@@ -17081,9 +17091,9 @@ $("btn-wf-cr-btc")?.addEventListener("click", () => { STATE.wfCryptoCoin = "bitc
 $("btn-wf-cr-eth")?.addEventListener("click", () => { STATE.wfCryptoCoin = "ethereum"; renderWfCrypto(STATE.cockpitWhaleFlows || {}); });
 $("btn-wf-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-wf-refresh");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังอัปเดต Flows สด..."; }
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังอัปเดต Flows สด..."; }
   const res = await loadCockpitWhaleFlows(true);
-  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Flows สด"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช Flows สด"; }
   if (!res) return;
   const offlineFeeds = ["tic_bonds", "fed_soma", "cftc_disagg", "us_gold", "crypto_treasuries"]
     .filter((k) => {
@@ -18304,9 +18314,9 @@ $("fq-subtabs")?.addEventListener("click", (e) => {
 
 $("btn-fq-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-fq-refresh");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึง 5 Live Feeds..."; }
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึง 5 Live Feeds..."; }
   const res = await loadCockpitFrontierQuant(true);
-  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช 5 Live Feeds"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช 5 Live Feeds"; }
   if (!res) return;
   const lmf = res.live_macro_feeds || {};
   const lc = Number(lmf.live_count ?? 0);
@@ -19404,3 +19414,325 @@ async function runBlackScholesLive() {
 
 $("btn-ac-bs-calc")?.addEventListener("click", runBlackScholesLive);
 $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
+
+// ===========================================================================
+// Anti-Slop UX Craft Upgrade: Cockpit Desk Filter, Focus Mode, Scroll-Spy
+// & Global Command Palette (Ctrl+K)
+// ===========================================================================
+(function initAntiSlopUxUpgrades() {
+  const COCKPIT_SYSTEMS = [
+    { sel: "#cockpit-trade-panel", desk: "exec", label: "1. Trade Diff & Morning Brief", meta: "Execution" },
+    { sel: "#cockpit-events-panel", desk: "exec", label: "2. Earnings & Macro Event Risk Guard", meta: "Risk" },
+    { sel: "#cockpit-forward-panel", desk: "exec", label: "3. Shadow Forward-Test (±2σ Drift)", meta: "Risk" },
+    { sel: "#cockpit-crisis-panel", desk: "exec", label: "4. Crisis Replay & Shock Lab", meta: "Stress" },
+    { sel: "#cockpit-dsl-panel", desk: "exec", label: "5. Safe Rule-to-Backtest DSL Builder", meta: "Builder" },
+    { sel: "#cockpit-thai-panel", desk: "exec", label: "6. Thai Tax / UCITS / FX Reality", meta: "Tax/FX" },
+    { sel: "#cockpit-qf-panel", desk: "quant", label: "7. QuantFinanceToGo Lab", meta: "Quant Lab" },
+    { sel: "#cockpit-tb-panel", desk: "quant", label: "8. Textbook Quant Models Lab", meta: "Quant Lab" },
+    { sel: "#cockpit-factor-panel", desk: "quant", label: "9. Cross-Sectional Factor Lab (Alphalens)", meta: "Quant Lab" },
+    { sel: "#cockpit-intraday-panel", desk: "quant", label: "10. Intraday 1H & Binance Funding Carry", meta: "Quant Lab" },
+    { sel: "#cockpit-digest-panel", desk: "quant", label: "11. Survivorship Stress & Weekly Digest", meta: "Quant Lab" },
+    { sel: "#cockpit-aidesk-panel", desk: "intel", label: "12. AI Trading Desk & Deribit Options 3D", meta: "Live Intel" },
+    { sel: "#cockpit-medsoopa-panel", desk: "intel", label: "13. MedSoopa Quant Research Lab", meta: "Live Intel" },
+    { sel: "#cockpit-globalintel-panel", desk: "intel", label: "14. Global Free-Data Intel (6/6 Sources)", meta: "Live Intel" },
+    { sel: "#cockpit-whaleflow-panel", desk: "intel", label: "15. Whale & Government Flow Tracker", meta: "Live Intel" },
+    { sel: "#cockpit-frontier-panel", desk: "intel", label: "16. Frontier Quant Lab (ACI / PSY / AC / FFD)", meta: "Live Intel" },
+  ];
+
+  const PRIMARY_VIEWS = [
+    { view: "stock", label: "Strategy Stock (คลังกลยุทธ์ที่ผ่านเกณฑ์)", meta: "View" },
+    { view: "lab", label: "Validation Lab (ห้องแล็บทดสอบ Python)", meta: "View" },
+    { view: "tiers", label: "Risk Tiers (แยกตามความเสี่ยง & DD)", meta: "View" },
+    { view: "research", label: "Research Papers (คลังงานวิจัยฟรี)", meta: "View" },
+    { view: "sources", label: "Data Hub (แหล่งข้อมูล & Auto-Sync)", meta: "View" },
+    { view: "factory", label: "Quant Factory (โรงงานพอร์ต & เฝ้าระวัง)", meta: "View" },
+    { view: "portfolio", label: "My Portfolio (พอร์ตของฉัน)", meta: "View" },
+    { view: "pulse", label: "Market Pulse (ตลาดสด & จับคู่กลยุทธ์)", meta: "View" },
+    { view: "cockpit", label: "Live Cockpit (ห้องควบคุมเทรดจริง 16 ระบบ)", meta: "View" },
+    { view: "academy", label: "Quant Academy (คู่มือ 30 Metrics & Infographics)", meta: "View" },
+  ];
+
+  const prefersReduced = () => {
+    try { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+    catch (_) { return false; }
+  };
+
+  let activeDesk = "all";
+  let focusMode = false;
+  let focusedSel = "#cockpit-trade-panel";
+
+  function applyCockpitVisibility() {
+    const allowed = COCKPIT_SYSTEMS.filter((s) => activeDesk === "all" || s.desk === activeDesk);
+    if (allowed.length && !allowed.some((s) => s.sel === focusedSel)) {
+      focusedSel = allowed[0].sel;
+    }
+    COCKPIT_SYSTEMS.forEach((s) => {
+      const el = document.querySelector(s.sel);
+      if (el) {
+        const show = (activeDesk === "all" || s.desk === activeDesk) && (!focusMode || s.sel === focusedSel);
+        el.classList.toggle("cockpit-desk-hidden", !show);
+      }
+      const pill = document.querySelector(`.cockpit-jump-pill[data-cjump="${s.sel}"]`);
+      if (pill) {
+        const showPill = activeDesk === "all" || s.desk === activeDesk;
+        pill.classList.toggle("cockpit-desk-hidden", !showPill);
+        pill.classList.toggle("active", s.sel === focusedSel);
+      }
+    });
+    document.querySelectorAll("#cockpit-desk-tabs .cockpit-desk-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.cdesk === activeDesk);
+    });
+    const focusBtn = $("btn-cockpit-focus");
+    if (focusBtn) {
+      focusBtn.classList.toggle("active", focusMode);
+      focusBtn.setAttribute("aria-pressed", focusMode ? "true" : "false");
+      focusBtn.textContent = focusMode ? "โหมดโฟกัสทีละระบบ: เปิด" : "โหมดโฟกัสทีละระบบ: ปิด";
+    }
+    requestAnimationFrame(() => resizeVisibleCharts());
+    setTimeout(() => resizeVisibleCharts(), 90);
+  }
+
+  function jumpToCockpitPanel(sel, ensureCockpitView = false) {
+    const meta = COCKPIT_SYSTEMS.find((s) => s.sel === sel);
+    if (!meta) return;
+    if (ensureCockpitView) {
+      const tab = document.querySelector('.nav-tab[data-view="cockpit"]');
+      if (tab && !tab.classList.contains("active")) tab.click();
+    }
+    if (activeDesk !== "all" && meta.desk !== activeDesk) {
+      activeDesk = "all";
+    }
+    focusedSel = sel;
+    applyCockpitVisibility();
+    const target = document.querySelector(sel);
+    if (!target) return;
+    const dock = $("cockpit-desk-dock");
+    if (focusMode && dock) {
+      dock.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
+    } else {
+      target.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
+    }
+    const pill = document.querySelector(`.cockpit-jump-pill[data-cjump="${sel}"]`);
+    if (pill && pill.scrollIntoView) {
+      pill.scrollIntoView({ behavior: "auto", inline: "nearest", block: "nearest" });
+    }
+  }
+
+  window._avJumpToCockpitPanel = (sel) => jumpToCockpitPanel(sel, false);
+
+  document.querySelectorAll("#cockpit-desk-tabs .cockpit-desk-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeDesk = btn.dataset.cdesk || "all";
+      applyCockpitVisibility();
+    });
+  });
+
+  $("btn-cockpit-focus")?.addEventListener("click", () => {
+    focusMode = !focusMode;
+    applyCockpitVisibility();
+    const activeMeta = COCKPIT_SYSTEMS.find((s) => s.sel === focusedSel);
+    showToast(focusMode ? `เปิดโหมดโฟกัส: ${activeMeta ? activeMeta.label : "1 ระบบ"}` : "ปิดโหมดโฟกัส — แสดงครบทุกระบบในกลุ่ม", 2200);
+  });
+
+  // Scroll-spy for Cockpit jump pills (active only when Focus Mode is OFF)
+  if ("IntersectionObserver" in window) {
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (focusMode) return;
+        const cockpitView = $("view-cockpit");
+        if (!cockpitView || !cockpitView.classList.contains("active")) return;
+        let best = null;
+        for (const e of entries) {
+          if (e.isIntersecting && (!best || e.intersectionRatio > best.intersectionRatio)) {
+            best = e;
+          }
+        }
+        if (best && best.target && best.target.id) {
+          const sel = `#${best.target.id}`;
+          focusedSel = sel;
+          document.querySelectorAll(".cockpit-jump-pill").forEach((p) => {
+            p.classList.toggle("active", p.dataset.cjump === sel);
+          });
+        }
+      },
+      { rootMargin: "-20% 0px -65% 0px", threshold: [0.05, 0.2, 0.5] }
+    );
+    COCKPIT_SYSTEMS.forEach((s) => {
+      const el = document.querySelector(s.sel);
+      if (el) obs.observe(el);
+    });
+  }
+
+  // Global Command Palette (Ctrl+K / Cmd+K)
+  const backdrop = $("cmd-palette-backdrop");
+  const input = $("cmd-palette-input");
+  const list = $("cmd-palette-list");
+  const countEl = $("cmd-palette-count");
+  if (!backdrop || !input || !list) return;
+
+  let lastTriggerEl = null;
+  let activeIdx = 0;
+  let currentItems = [];
+
+  function buildItems() {
+    const items = [];
+    PRIMARY_VIEWS.forEach((v) => {
+      items.push({
+        group: "Views",
+        label: v.label,
+        meta: v.meta,
+        search: `${v.view} ${v.label}`.toLowerCase(),
+        run: () => document.querySelector(`.nav-tab[data-view="${v.view}"]`)?.click(),
+      });
+    });
+    COCKPIT_SYSTEMS.forEach((s) => {
+      items.push({
+        group: "Live Cockpit Systems (1–16)",
+        label: s.label,
+        meta: s.meta,
+        search: `${s.sel} ${s.desk} ${s.label} ${s.meta}`.toLowerCase(),
+        run: () => jumpToCockpitPanel(s.sel, true),
+      });
+    });
+    items.push(
+      {
+        group: "Quick Actions",
+        label: "Refresh Frontier Quant & 5 Free Live Feeds (Sys 16)",
+        meta: "Action",
+        search: "refresh frontier quant live feeds sys 16 รีเฟรช",
+        run: () => { jumpToCockpitPanel("#cockpit-frontier-panel", true); setTimeout(() => $("btn-fq-refresh")?.click(), 180); },
+      },
+      {
+        group: "Quick Actions",
+        label: "Refresh Global Free-Data Intel (Sys 14)",
+        meta: "Action",
+        search: "refresh global intel sys 14 รีเฟรช",
+        run: () => { jumpToCockpitPanel("#cockpit-globalintel-panel", true); setTimeout(() => $("btn-gi-refresh")?.click(), 180); },
+      },
+      {
+        group: "Quick Actions",
+        label: "Refresh Whale & Government Flows (Sys 15)",
+        meta: "Action",
+        search: "refresh whale flows 13f tic soma sys 15 รีเฟรช",
+        run: () => { jumpToCockpitPanel("#cockpit-whaleflow-panel", true); setTimeout(() => $("btn-wf-refresh")?.click(), 180); },
+      },
+      {
+        group: "Quick Actions",
+        label: "Toggle Cockpit Focus Mode (แสดงทีละ 1 ระบบ)",
+        meta: "Action",
+        search: "toggle focus mode โฟกัสทีละระบบ",
+        run: () => {
+          const tab = document.querySelector('.nav-tab[data-view="cockpit"]');
+          if (tab && !tab.classList.contains("active")) tab.click();
+          $("btn-cockpit-focus")?.click();
+        },
+      },
+      {
+        group: "Quick Actions",
+        label: "Re-run All Python Backtests",
+        meta: "Action",
+        search: "rerun python backtest รันทดสอบ",
+        run: () => $("btn-rerun-all")?.click(),
+      }
+    );
+    const strategies = (STATE.overview && Array.isArray(STATE.overview.strategies)) ? STATE.overview.strategies : [];
+    strategies.forEach((st) => {
+      const name = st.name_en || st.id || "";
+      const nameTh = st.name_th || "";
+      items.push({
+        group: "Strategies",
+        label: `${name}${nameTh ? ` — ${nameTh}` : ""}`,
+        meta: st.passed ? "PASS" : "LAB",
+        search: `${st.id || ""} ${name} ${nameTh} ${st.branch || ""}`.toLowerCase(),
+        run: () => {
+          if (typeof openStrategyModal === "function" && st.id) openStrategyModal(st.id);
+          else document.querySelector('.nav-tab[data-view="stock"]')?.click();
+        },
+      });
+    });
+    return items;
+  }
+
+  function renderResults() {
+    const q = (input.value || "").trim().toLowerCase();
+    const all = buildItems();
+    currentItems = q ? all.filter((it) => it.search.includes(q)) : all.slice(0, 32);
+    if (activeIdx >= currentItems.length) activeIdx = Math.max(0, currentItems.length - 1);
+    if (countEl) countEl.textContent = `${currentItems.length} รายการ`;
+    if (!currentItems.length) {
+      list.innerHTML = `<div class="cmd-palette-empty">ไม่พบรายการที่ตรงกับ "${_escHtml(input.value)}"</div>`;
+      return;
+    }
+    let lastGroup = "";
+    let html = "";
+    currentItems.forEach((it, idx) => {
+      if (it.group !== lastGroup) {
+        lastGroup = it.group;
+        html += `<div class="cmd-palette-group">${_escHtml(it.group)}</div>`;
+      }
+      html += `<button type="button" class="cmd-palette-item${idx === activeIdx ? " is-active" : ""}" role="option" aria-selected="${idx === activeIdx ? "true" : "false"}" data-cmd-idx="${idx}"><span>${_escHtml(it.label)}</span><span class="cmd-palette-item-meta">${_escHtml(it.meta)}</span></button>`;
+    });
+    list.innerHTML = html;
+    list.querySelector(".cmd-palette-item.is-active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  function openPalette() {
+    lastTriggerEl = document.activeElement;
+    input.value = "";
+    activeIdx = 0;
+    backdrop.classList.remove("hidden");
+    renderResults();
+    requestAnimationFrame(() => input.focus());
+  }
+
+  function closePalette() {
+    backdrop.classList.add("hidden");
+    if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+      try { lastTriggerEl.focus(); } catch (_) {}
+    }
+  }
+
+  function executeActive() {
+    const item = currentItems[activeIdx];
+    if (!item) return;
+    closePalette();
+    item.run();
+  }
+
+  $("btn-cmd-palette")?.addEventListener("click", openPalette);
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closePalette(); });
+  input.addEventListener("input", () => { activeIdx = 0; renderResults(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (currentItems.length) { activeIdx = (activeIdx + 1) % currentItems.length; renderResults(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (currentItems.length) { activeIdx = (activeIdx - 1 + currentItems.length) % currentItems.length; renderResults(); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      executeActive();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closePalette();
+    }
+  });
+  list.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cmd-palette-item");
+    if (!btn) return;
+    activeIdx = Number(btn.dataset.cmdIdx || 0);
+    executeActive();
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (backdrop.classList.contains("hidden")) openPalette();
+      else closePalette();
+    } else if (e.key === "Escape" && !backdrop.classList.contains("hidden")) {
+      closePalette();
+    }
+  });
+
+  // Expose helper safely for QA inspection if needed
+  window._avOpenCommandPalette = openPalette;
+})();

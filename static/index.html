@@ -18,11 +18,31 @@
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
-      <div class="brand-wrap">
-        <div class="brand-logo">αV</div>
-        <div>
-          <h1 class="brand-title">AlphaVault Quant Lab</h1>
-          <p class="brand-subtitle">รวบรวมงานวิจัยกลยุทธ์ฟรี • ทดสอบใน Python (T+1 ไร้ Look-Ahead) • คัดขึ้นคลัง Strategy Stock</p>
+      <div class="topbar-row-main">
+        <div class="brand-wrap">
+          <div class="brand-logo">αV</div>
+          <div>
+            <h1 class="brand-title">AlphaVault Quant Lab</h1>
+            <p class="brand-subtitle">งานวิจัยกลยุทธ์ฟรี • ทดสอบ T+1 ไร้ Look-Ahead • คลัง Strategy Stock</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="cmd-trigger-btn" id="btn-cmd-palette" title="ค้นหาด่วน / ข้ามระบบ (Ctrl+K)" aria-label="เปิดค้นหาด่วน Ctrl+K">
+            <span>ค้นหาด่วน…</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button type="button" class="auto-sync-pill" id="auto-sync-pill" title="คลิกเพื่อตั้งค่าการอัปเดตข้อมูลอัตโนมัติ (Data Hub)">
+            <span class="pulse-dot" id="auto-sync-dot"></span>
+            <span id="auto-sync-pill-text">Auto-Sync ON</span>
+          </button>
+          <div class="data-pill" id="data-status-pill" title="ช่วงข้อมูลที่ใช้ทดสอบ">
+            <span class="pulse-dot"></span>
+            <span id="data-range-text">กำลังโหลดข้อมูล...</span>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-rerun-all" title="รัน Python Backtest ทั้งหมดใหม่">
+            ↻ รันทดสอบ Python ใหม่
+          </button>
         </div>
       </div>
 
@@ -30,87 +50,73 @@
         <button class="nav-tab active" data-view="stock">
           <span class="nav-dot dot-pass"></span>
           <span class="nav-icon" aria-hidden="true">🏆</span>
-          <span class="nav-text-full">คลังกลยุทธ์ที่ผ่านเกณฑ์ (Strategy Stock)</span>
+          <span class="nav-text-full">Strategy Stock</span>
           <span class="nav-text-short">คลัง</span>
           <span class="nav-badge" id="nav-stock-count">0</span>
         </button>
         <button class="nav-tab" data-view="lab">
           <span class="nav-dot dot-lab"></span>
           <span class="nav-icon" aria-hidden="true">🧪</span>
-          <span class="nav-text-full">ห้องแล็บทดสอบ Python (Validation Lab)</span>
+          <span class="nav-text-full">Validation Lab</span>
           <span class="nav-text-short">แล็บ</span>
           <span class="nav-badge" id="nav-lab-count">0</span>
         </button>
         <button class="nav-tab" data-view="tiers">
           <span class="nav-dot dot-tiers"></span>
           <span class="nav-icon" aria-hidden="true">💎</span>
-          <span class="nav-text-full">แยกตามความเสี่ยง &amp; DD (Risk Tiers)</span>
+          <span class="nav-text-full">Risk Tiers</span>
           <span class="nav-text-short">เสี่ยง</span>
           <span class="nav-badge" id="nav-tiers-count">50</span>
         </button>
         <button class="nav-tab" data-view="research">
           <span class="nav-dot dot-paper"></span>
           <span class="nav-icon" aria-hidden="true">📚</span>
-          <span class="nav-text-full">คลังงานวิจัยฟรี (Open-Access Papers)</span>
+          <span class="nav-text-full">Research Papers</span>
           <span class="nav-text-short">วิจัย</span>
         </button>
         <button class="nav-tab" data-view="sources">
           <span class="nav-dot dot-sync"></span>
           <span class="nav-icon" aria-hidden="true">📡</span>
-          <span class="nav-text-full">แหล่งข้อมูล &amp; ดึงเพิ่มอัตโนมัติ (Data Hub)</span>
+          <span class="nav-text-full">Data Hub</span>
           <span class="nav-text-short">ข้อมูล</span>
           <span class="nav-badge" id="nav-sources-count">14</span>
         </button>
         <button class="nav-tab" data-view="factory">
           <span class="nav-dot dot-factory"></span>
           <span class="nav-icon" aria-hidden="true">🏭</span>
-          <span class="nav-text-full">โรงงานพอร์ต &amp; เฝ้าระวัง (Quant Factory)</span>
+          <span class="nav-text-full">Quant Factory</span>
           <span class="nav-text-short">โรงงาน</span>
           <span class="nav-badge" id="nav-factory-badge">HRP</span>
         </button>
         <button class="nav-tab" data-view="portfolio">
           <span class="nav-dot dot-portfolio"></span>
           <span class="nav-icon" aria-hidden="true">💼</span>
-          <span class="nav-text-full">พอร์ตของฉัน (My Portfolio)</span>
+          <span class="nav-text-full">My Portfolio</span>
           <span class="nav-text-short">พอร์ต</span>
           <span class="nav-badge" id="nav-portfolio-count">0</span>
         </button>
         <button class="nav-tab" data-view="pulse">
           <span class="nav-dot dot-pulse"></span>
           <span class="nav-icon" aria-hidden="true">🌐</span>
-          <span class="nav-text-full">ตลาดสด &amp; จับคู่กลยุทธ์ (Market Pulse)</span>
+          <span class="nav-text-full">Market Pulse</span>
           <span class="nav-text-short">ตลาด</span>
           <span class="nav-badge" id="nav-pulse-badge">LIVE</span>
         </button>
         <button class="nav-tab" data-view="cockpit">
-          <span class="nav-dot" style="background:#f97316;box-shadow:0 0 8px #f97316;"></span>
+          <span class="nav-dot" style="background:#f97316;"></span>
           <span class="nav-icon" aria-hidden="true">🎯</span>
-          <span class="nav-text-full">ห้องควบคุมเทรดจริง (Live Cockpit)</span>
+          <span class="nav-text-full">Live Cockpit</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(249,115,22,0.2);color:#fdba74;">16 TOOLS</span>
+          <span class="nav-badge" style="background:rgba(249,115,22,0.16);color:#fdba74;">16 TOOLS</span>
         </button>
         <button class="nav-tab" data-view="academy">
-          <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span>
+          <span class="nav-dot" style="background:#38bdf8;"></span>
           <span class="nav-icon" aria-hidden="true">🎓</span>
-          <span class="nav-text-full">คู่มือ Quant &amp; Infographics (Quant Academy)</span>
+          <span class="nav-text-full">Quant Academy</span>
           <span class="nav-text-short">คู่มือ</span>
-          <span class="nav-badge" style="background:rgba(56,189,248,0.18);color:#7dd3fc;">30 METRICS</span>
+          <span class="nav-badge" style="background:rgba(56,189,248,0.14);color:#7dd3fc;">30 METRICS</span>
         </button>
       </nav>
-
-      <div class="topbar-actions">
-        <button type="button" class="auto-sync-pill" id="auto-sync-pill" title="คลิกเพื่อตั้งค่าการอัปเดตข้อมูลอัตโนมัติ (Data Hub)">
-          <span class="pulse-dot" id="auto-sync-dot"></span>
-          <span id="auto-sync-pill-text">Auto-Sync ON</span>
-        </button>
-        <div class="data-pill" id="data-status-pill" title="ช่วงข้อมูลที่ใช้ทดสอบ">
-          <span class="pulse-dot"></span>
-          <span id="data-range-text">กำลังโหลดข้อมูล...</span>
-        </div>
-        <button class="btn btn-primary btn-sm" id="btn-rerun-all" title="รัน Python Backtest ทั้งหมดใหม่">
-          ↻ รันทดสอบ Python ใหม่
-        </button>
-      </div>
     </header>
 
     <!-- Main Views -->
@@ -3312,31 +3318,13 @@
         <div class="panel-card cockpit-hero-bar">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
-              <h2 style="margin:0;">🎯 ห้องควบคุมการเทรดจริงระดับกองทุน (Live Trading Cockpit)</h2>
-              <p class="panel-sub" style="margin:4px 0 0;">16 ระบบปฏิบัติการระดับกองทุนครบวงจร: Trade Diff • Macro/VIX Guard • Forward-Test • Crisis/DSL • Thai Tax • Quant Labs (Sys 7–11) • AI Trading Desk • MedSoopa Lab • Global Free Intel • Whale &amp; Gov Flows • Frontier Quant Lab &amp; 6-Pillar Consensus</p>
+              <h2 style="margin:0;">Live Trading Cockpit</h2>
+              <p class="panel-sub" style="margin:3px 0 0;">16 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–16) • 6-Pillar Consensus</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
               <span class="badge badge-branch" id="cockpit-date-badge">as of -</span>
             </div>
-          </div>
-          <div class="chip-row" style="margin-top:12px;">
-            <button type="button" class="cockpit-jump-pill active" data-cjump="#cockpit-trade-panel">📋 1. Trade Diff &amp; Morning Brief</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-events-panel">📅 2. Earnings &amp; Macro Guard</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-forward-panel">⏱️ 3. Shadow Forward-Test</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-crisis-panel">🌪️ 4. Crisis Replay &amp; Shock Lab</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-dsl-panel">🧠 5. Rule-to-Backtest DSL</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">🇹🇭 6. Thai Tax / UCITS / FX</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-qf-panel">🎓 7. QuantFinanceToGo Lab</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-tb-panel">📚 8. Textbook Quant Models</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-factor-panel">🧬 9. Cross-Sectional Factor Lab</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-intraday-panel">⚡ 10. Intraday 1H &amp; Crypto Funding</button>
-            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">🛡️ 11. Survivorship Stress &amp; Digest</button>
-            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-aidesk-panel">🤖 12. AI Trading Desk</button>
-            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-medsoopa-panel">🧬 13. MedSoopa Quant Lab</button>
-            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-globalintel-panel">🌐 14. Global Free-Data Intel</button>
-            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-whaleflow-panel">🐋 15. Whale &amp; Gov Flows</button>
-            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">🔬 16. Frontier Quant Lab</button>
           </div>
         </div>
 
@@ -3384,6 +3372,37 @@
             <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 14 Global Intel</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
             <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 15 Whale Flows</span><span>15%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
             <div class="consensus-pillar-card sig-MISSING"><div class="consensus-pillar-head"><span>Sys 16 Frontier</span><span>20%</span></div><div class="consensus-pillar-score"><strong>—</strong></div><div class="consensus-pillar-sum">กำลังโหลด...</div></div>
+          </div>
+        </div>
+
+        <!-- STICKY COCKPIT DESK DOCK (Desk Filter + Focus Mode + Single-Row Jump Rail) -->
+        <div class="cockpit-desk-dock" id="cockpit-desk-dock" role="region" aria-label="Cockpit desk navigation">
+          <div class="cockpit-desk-top">
+            <div class="cockpit-desk-tabs" id="cockpit-desk-tabs">
+              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (16)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="exec">Execution &amp; Risk (1–6)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="quant">Quant Labs (7–11)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–16)</button>
+            </div>
+            <button type="button" class="cockpit-focus-btn" id="btn-cockpit-focus" aria-pressed="false" title="แสดงทีละ 1 ระบบเพื่อให้โฟกัสและเลื่อนน้อยลง">โหมดโฟกัสทีละระบบ: ปิด</button>
+          </div>
+          <div class="cockpit-jump-rail" id="cockpit-jump-rail">
+            <button type="button" class="cockpit-jump-pill active" data-cjump="#cockpit-trade-panel">1. Trade Diff</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-events-panel">2. Macro Guard</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-forward-panel">3. Forward-Test</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-crisis-panel">4. Crisis Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-dsl-panel">5. Rule DSL</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-thai-panel">6. Thai Tax / FX</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-qf-panel">7. QuantFinanceToGo</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-tb-panel">8. Textbook Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-factor-panel">9. Factor Lab</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-intraday-panel">10. Intraday &amp; Funding</button>
+            <button type="button" class="cockpit-jump-pill" data-cjump="#cockpit-digest-panel">11. Survivorship Digest</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-aidesk-panel">12. AI Trading Desk</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-medsoopa-panel">13. MedSoopa Lab</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-globalintel-panel">14. Global Free Intel</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-whaleflow-panel">15. Whale &amp; Gov Flows</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">16. Frontier Quant Lab</button>
           </div>
         </div>
 
@@ -6096,6 +6115,22 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Command Palette (Ctrl+K) -->
+  <div id="cmd-palette-backdrop" class="cmd-palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="Quick Command Palette">
+    <div class="cmd-palette-dialog">
+      <div class="cmd-palette-head">
+        <span class="cmd-palette-icon" aria-hidden="true">⌘K</span>
+        <input type="text" id="cmd-palette-input" class="cmd-palette-input" placeholder="ค้นหาหน้า, ระบบ Cockpit (1–16), กลยุทธ์ หรือคำสั่งด่วน..." autocomplete="off" spellcheck="false" />
+        <kbd class="cmd-palette-esc">ESC</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list" role="listbox" aria-label="ผลลัพธ์การค้นหา"></div>
+      <div class="cmd-palette-foot">
+        <span>↑↓ เลือก • Enter เปิด • Esc ปิด</span>
+        <span id="cmd-palette-count" class="num">0 รายการ</span>
       </div>
     </div>
   </div>
