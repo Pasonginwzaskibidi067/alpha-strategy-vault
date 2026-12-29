@@ -212,30 +212,30 @@ function robBadgeHtml(score, grade, hasParam = false) {
   const g = String(grade || "-");
   const cls = robGradeClass(g);
   const tag = hasParam ? "MC+Perturb" : "MC";
-  return `<span class="badge badge-rob ${cls}" title="Monte Carlo &amp; Robustness Score (${tag})">🛡️ Rob ${g} (${Number(score).toFixed(0)})</span>`;
+  return `<span class="badge badge-rob ${cls}" title="Monte Carlo &amp; Robustness Score (${tag})">Rob ${g} (${Number(score).toFixed(0)})</span>`;
 }
 
 function lsBadgeHtml(isBidirectional) {
   if (!isBidirectional) return "";
-  return `<span class="badge badge-ls" title="เปิดได้ทั้งฝั่งซื้อ (Long/Buy) และฝั่งขาย (Short/Sell) ในกลยุทธ์เดียว">⇅ LONG + SHORT</span>`;
+  return `<span class="badge badge-ls" title="เปิดได้ทั้งฝั่งซื้อ (Long/Buy) และฝั่งขาย (Short/Sell) ในกลยุทธ์เดียว">LONG + SHORT</span>`;
 }
 
 function aiBadgeHtml(strategyId) {
   if (!String(strategyId || "").startsWith("ai_")) return "";
-  return `<span class="badge badge-ai" title="กลยุทธ์วิจัยและออกแบบใหม่โดย Antigravity AI Quant Researcher">✦ AI INVENTED</span>`;
+  return `<span class="badge badge-ai" title="กลยุทธ์วิจัยและออกแบบใหม่โดย Antigravity AI Quant Researcher">AI INVENTED</span>`;
 }
 
 function riskTierBadgeHtml(rp) {
   if (!rp || !rp.tier_id) return "";
-  return `<span class="badge" style="background:rgba(15,23,42,0.75);border:1px solid ${rp.tier_color || "#38bdf8"};color:${rp.tier_color || "#38bdf8"};" title="${rp.tier_rule || ""}">${rp.tier_icon || ""} ${rp.tier_name_en}</span>`;
+  return `<span class="badge" style="background:rgba(23,24,28,0.88);border:1px solid ${rp.tier_color || "#58b4eb"};color:${rp.tier_color || "#58b4eb"};" title="${rp.tier_rule || ""}">${rp.tier_icon || ""} ${rp.tier_name_en}</span>`;
 }
 
 function rescueBadgeHtml(rp) {
   if (!rp || !rp.is_rescued) return "";
   if (rp.rescue_category === "HIGH_RETURN_DD_REJECT") {
-    return `<span class="badge badge-rescue" title="กำไรดีแต่ถูกเกณฑ์ 5 ข้อปัดตกเพราะความผันผวนหรือ MaxDD สูง">💎 High-Return Rescue</span>`;
+    return `<span class="badge badge-rescue" title="กำไรดีแต่ถูกเกณฑ์ 5 ข้อปัดตกเพราะความผันผวนหรือ MaxDD สูง">High-Return Rescue</span>`;
   }
-  return `<span class="badge badge-nearmiss" title="คุณภาพดี เฉียดเกณฑ์คัดกรอง">✨ Near-Miss</span>`;
+  return `<span class="badge badge-nearmiss" title="คุณภาพดี เฉียดเกณฑ์คัดกรอง">Near-Miss</span>`;
 }
 
 function getActiveBenchmarkObj() {
@@ -247,8 +247,8 @@ function getActiveBenchmarkObj() {
     id: b.ticker || "SPY",
     ticker: b.ticker || "SPY",
     name: "S&P 500 (SPY)",
-    short: "SPY ★",
-    color: "#f59e0b",
+    short: "SPY",
+    color: "#e5a93c",
     cagr_pct: b.cagr_pct || 0,
     sharpe: b.sharpe || 0,
     oos_sharpe: b.oos_sharpe || 0,
@@ -500,7 +500,7 @@ function renderOverview() {
   if ($("lab-tier-filter") && ov.risk_tiers) {
     const prevTier = $("lab-tier-filter").value;
     $("lab-tier-filter").innerHTML = `<option value="all">ทุกโปรไฟล์เสี่ยง/DD (All 6 Tiers)</option>` +
-      `<option value="rescued">💎 กำไรดีที่ถูกปัดตก &amp; เฉียดเกณฑ์</option>` +
+      `<option value="rescued">กำไรดีที่ถูกปัดตก &amp; เฉียดเกณฑ์</option>` +
       ov.risk_tiers.map((t) => `<option value="${t.id}">${t.icon} ${t.name_en} (${t.count})</option>`).join("");
     $("lab-tier-filter").value = prevTier || "all";
   }
@@ -598,7 +598,7 @@ function renderFrontierChart(strategies, benchmark, benchmarks = []) {
 
   const benchList = benchmarks && benchmarks.length
     ? benchmarks
-    : [{ id: "SPY", name: "SPY Buy & Hold (Benchmark)", short: "SPY ★", color: "#f59e0b", ...benchmark }];
+    : [{ id: "SPY", name: "SPY Buy & Hold (Benchmark)", short: "SPY", color: "#e5a93c", ...benchmark }];
   const benchPts = benchList.map((b) => {
     const isAct = b.id === STATE.activeBenchmark;
     return {
@@ -606,11 +606,11 @@ function renderFrontierChart(strategies, benchmark, benchmarks = []) {
       value: [Math.abs(Number(b.max_drawdown_pct || 0)), Number(b.cagr_pct || 0), Number(b.sharpe || 0), Number(b.oos_sharpe || 0)],
       symbolSize: isAct ? 20 : 14,
       itemStyle: {
-        color: b.color || "#f59e0b",
+        color: b.color || "#e5a93c",
         borderColor: isAct ? "#ffffff" : "transparent",
         borderWidth: isAct ? 1.5 : 0,
       },
-      label: { show: true, position: "top", formatter: b.short || `${b.id} ★`, color: b.color || "#fcd34d", fontSize: isAct ? 12 : 10.5, fontWeight: isAct ? 700 : 500 },
+      label: { show: true, position: "top", formatter: b.short || `${b.id}`, color: b.color || "#fcd34d", fontSize: isAct ? 12 : 10.5, fontWeight: isAct ? 700 : 500 },
     };
   });
 
@@ -619,9 +619,9 @@ function renderFrontierChart(strategies, benchmark, benchmarks = []) {
     grid: { left: 56, right: 26, top: 32, bottom: 44 },
     tooltip: {
       trigger: "item",
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontFamily: "Noto Sans Thai, Inter, sans-serif", fontSize: 12 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontFamily: "Noto Sans Thai, Inter, sans-serif", fontSize: 12 },
       formatter: (p) => {
         const [dd, cagr, sh, oos] = p.value;
         return `<strong>${p.data.name}</strong><br/>CAGR: <b>${cagr.toFixed(2)}%</b><br/>Max Drawdown: <b>-${dd.toFixed(2)}%</b><br/>Sharpe: <b>${sh.toFixed(2)}</b> (OOS: ${oos.toFixed(2)})`;
@@ -630,31 +630,31 @@ function renderFrontierChart(strategies, benchmark, benchmarks = []) {
     legend: {
       top: 0,
       right: 10,
-      textStyle: { color: "#94a3b8", fontSize: 11.5 },
-      data: ["ผ่านเกณฑ์ (Stock)", "ไม่ผ่านเกณฑ์", "Multi-Asset Benchmarks ★"],
+      textStyle: { color: "#8b8d96", fontSize: 11.5 },
+      data: ["ผ่านเกณฑ์ (Stock)", "ไม่ผ่านเกณฑ์", "Multi-Asset Benchmarks"],
     },
     xAxis: {
       type: "value",
       name: "Max Drawdown Magnitude (%)",
       nameLocation: "middle",
       nameGap: 26,
-      nameTextStyle: { color: "#94a3b8", fontSize: 11 },
-      axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      nameTextStyle: { color: "#8b8d96", fontSize: 11 },
+      axisLabel: { color: "#8b8d96", formatter: (v) => `-${v}%` },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     yAxis: {
       type: "value",
       name: "CAGR (%)",
-      nameTextStyle: { color: "#94a3b8", fontSize: 11 },
-      axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      nameTextStyle: { color: "#8b8d96", fontSize: 11 },
+      axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series: [
       {
         name: "ผ่านเกณฑ์ (Stock)",
         type: "scatter",
         symbolSize: 16,
-        itemStyle: { color: "#10b981", shadowBlur: 12, shadowColor: "rgba(16,185,129,0.5)" },
+        itemStyle: { color: "#4cc38a", shadowBlur: 12, shadowColor: "rgba(76,195,138,0.5)" },
         label: { show: true, position: "top", formatter: (p) => p.data.name.split("(")[0].trim(), color: "#a7f3d0", fontSize: 10.5 },
         data: passPts,
       },
@@ -662,16 +662,16 @@ function renderFrontierChart(strategies, benchmark, benchmarks = []) {
         name: "ไม่ผ่านเกณฑ์",
         type: "scatter",
         symbolSize: 11,
-        itemStyle: { color: "#f43f5e", opacity: 0.78 },
-        label: { show: true, position: "right", formatter: (p) => p.data.strategyId, color: "#94a3b8", fontSize: 10 },
+        itemStyle: { color: "#e5484d", opacity: 0.78 },
+        label: { show: true, position: "right", formatter: (p) => p.data.strategyId, color: "#8b8d96", fontSize: 10 },
         data: failPts,
       },
       {
-        name: "Multi-Asset Benchmarks ★",
+        name: "Multi-Asset Benchmarks",
         type: "scatter",
         symbol: "diamond",
         symbolSize: 15,
-        itemStyle: { color: "#f59e0b" },
+        itemStyle: { color: "#e5a93c" },
         data: benchPts,
       },
     ],
@@ -705,7 +705,7 @@ function buildSparklineSvg(stratArr, benchArr) {
   return `
     <svg viewBox="0 0 ${w} ${h}" class="spark-box" preserveAspectRatio="none">
       ${benchPts ? `<polyline fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="3 2" points="${benchPts}" />` : ""}
-      <polyline fill="none" stroke="#10b981" stroke-width="2" points="${stratPts}" />
+      <polyline fill="none" stroke="#4cc38a" stroke-width="2" points="${stratPts}" />
     </svg>
   `;
 }
@@ -753,7 +753,7 @@ function renderStockCards(strategies, branches) {
       <article class="stock-card">
         <div class="card-top-row">
           <div class="badge-group">
-            <span class="badge badge-pass">✓ PASS (${s.score}/${s.max_score})</span>
+            <span class="badge badge-pass">PASS (${s.score}/${s.max_score})</span>
             <span class="badge badge-grade">Grade ${s.grade}</span>
             ${aiBadgeHtml(s.id)}
             ${lsBadgeHtml(s.is_bidirectional)}
@@ -772,7 +772,7 @@ function renderStockCards(strategies, branches) {
         </div>
 
         <div class="card-paper-line">
-          📄 ${s.paper.authors} (${s.paper.year || "-"}) —
+          ${s.paper.authors} (${s.paper.year || "-"}) —
           ${s.paper.oa_url ? `<a href="${s.paper.oa_url}" target="_blank" rel="noopener noreferrer">${s.paper.title} ↗</a>` : s.paper.title}
         </div>
 
@@ -900,7 +900,7 @@ function _qpSortTh(label, key, isNum = false) {
 
 function _qpRefChip(qpRef) {
   if (!qpRef || !qpRef.id) return "";
-  return `<a href="${_escHtml(qpRef.url)}" target="_blank" rel="noopener" class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);font-size:9.5px;text-decoration:none;">QP ${_escHtml(qpRef.id)}</a>`;
+  return `<a href="${_escHtml(qpRef.url)}" target="_blank" rel="noopener" class="badge" style="background:rgba(88,180,235,0.16);color:#7dd3fc;border:1px solid rgba(88,180,235,0.35);font-size:9.5px;text-decoration:none;">QP ${_escHtml(qpRef.id)}</a>`;
 }
 
 function renderLabTable(strategies) {
@@ -975,7 +975,7 @@ function renderLabTable(strategies) {
   }
 
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:20px;">ไม่พบกลยุทธ์ที่ตรงกับเงื่อนไข Screener — ลองกด "↺ รีเซ็ตตัวกรอง"</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:20px;">ไม่พบกลยุทธ์ที่ตรงกับเงื่อนไข Screener — ลองกด "รีเซ็ตตัวกรอง"</td></tr>`;
     return;
   }
 
@@ -995,7 +995,7 @@ function renderLabTable(strategies) {
           <strong>${_escHtml(s.name_en)}</strong> ${qpChip}
           <div style="font-size:10.5px;color:var(--text-muted);">${(p.markets || []).join(" • ")}</div>
         </td>
-        <td><span class="badge badge-branch">${_escHtml(p.rebalance || "-")}</span> <span style="font-size:10px;color:${p.direction === "Long/Short" ? "#fb923c" : "#94a3b8"};">${_escHtml(p.direction || "Long-Only")}</span></td>
+        <td><span class="badge badge-branch">${_escHtml(p.rebalance || "-")}</span> <span style="font-size:10px;color:${p.direction === "Long/Short" ? "#fb923c" : "#8b8d96"};">${_escHtml(p.direction || "Long-Only")}</span></td>
         <td class="num">${fmtNum(p.is_sharpe, 2)}</td>
         <td class="num ${s.out_of_sample.sharpe >= crit.min_oos_sharpe ? "text-emerald" : "text-rose"}"><strong>${fmtNum(s.out_of_sample.sharpe, 2)}</strong></td>
         <td class="num ${s.full.sharpe >= crit.min_sharpe ? "text-cyan" : ""}">${fmtNum(s.full.sharpe, 2)}</td>
@@ -1017,7 +1017,7 @@ function renderLabTable(strategies) {
           <strong>${_escHtml(s.name_en)}</strong> ${qpChip}
           <div style="margin-top:3px;display:flex;gap:3px;flex-wrap:wrap;">${kws}</div>
         </td>
-        <td style="font-size:10.5px;color:#cbd5e1;">${(p.markets || []).join(", ")}</td>
+        <td style="font-size:10.5px;color:#a1a1a6;">${(p.markets || []).join(", ")}</td>
         <td class="num">${robBadgeHtml(p.rob_score ?? s.robustness_score, p.rob_grade ?? s.robustness_grade, s.has_param_perturbation)}</td>
         <td class="num ${Number(p.rob_mc_p5 ?? -99) > 0 ? "text-emerald" : "text-amber"}">${p.rob_mc_p5 !== null && p.rob_mc_p5 !== undefined ? fmtNum(p.rob_mc_p5, 1, "%") : "-"}</td>
         <td class="num ${p.rob_edge_p !== null && p.rob_edge_p <= 0.10 ? "text-emerald" : ""}">${p.rob_edge_p !== null && p.rob_edge_p !== undefined ? fmtNum(p.rob_edge_p, 3) : "-"}</td>
@@ -1034,8 +1034,8 @@ function renderLabTable(strategies) {
     ).join("");
     const reasons = (s.evaluation.failure_reasons_th || []);
     const reasonHtml = s.passed
-      ? `<span class="badge badge-pass">✓ PASS (${s.grade})</span>`
-      : `<span class="badge badge-fail">✕ FAIL (${s.score}/5)</span> ${rescueBadgeHtml(rp)}<div class="fail-reason-text">${reasons[0] || ""}</div>`;
+      ? `<span class="badge badge-pass">PASS (${s.grade})</span>`
+      : `<span class="badge badge-fail">FAIL (${s.score}/5)</span> ${rescueBadgeHtml(rp)}<div class="fail-reason-text">${reasons[0] || ""}</div>`;
 
     return `
       <tr>
@@ -1086,7 +1086,7 @@ async function openStrategyModal(strategyId, defaultTab = "how") {
     const ls = backtest.metrics.long_short_stats || {};
 
     $("modal-badges").innerHTML = `
-      <span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASSED STOCK" : "✕ REJECTED"} (${ev.score}/${ev.max_score})</span>
+      <span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "PASSED STOCK" : "REJECTED"} (${ev.score}/${ev.max_score})</span>
       <span class="badge badge-grade">Grade ${ev.grade}</span>
       ${riskTierBadgeHtml(data.risk_profile)}
       ${rescueBadgeHtml(data.risk_profile)}
@@ -1259,7 +1259,7 @@ function renderModalCharts(equity) {
   const benchLbl = `${activeBench.name}`;
   const ddLbl = `Drawdown ${activeBench.id}`;
   if ($("modal-eq-title")) {
-    $("modal-eq-title").textContent = `📈 กราฟผลตอบแทนสะสม (Cumulative Equity Curve vs ${benchLbl}, Base = 100)`;
+    $("modal-eq-title").textContent = `กราฟผลตอบแทนสะสม (Cumulative Equity Curve vs ${benchLbl}, Base = 100)`;
   }
 
   const oosIdx = (equity.dates || []).findIndex((d) => d >= "2020-01-01");
@@ -1267,27 +1267,27 @@ function renderModalCharts(equity) {
 
   eqChart.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
-    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["กลยุทธ์ (Net)", benchLbl] },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#8b8d96" }, data: ["กลยุทธ์ (Net)", benchLbl] },
     grid: { left: 54, right: 18, top: 30, bottom: 26 },
-    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10.5 } },
+    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#8b8d96", fontSize: 10.5 } },
     yAxis: {
       type: STATE.scaleMode === "log" ? "log" : "value",
       logBase: 10,
-      axisLabel: { color: "#94a3b8", fontSize: 10.5 },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      axisLabel: { color: "#8b8d96", fontSize: 10.5 },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series: [
       {
         name: "กลยุทธ์ (Net)",
         type: "line",
         showSymbol: false,
-        lineStyle: { width: 2.3, color: "#10b981" },
+        lineStyle: { width: 2.3, color: "#4cc38a" },
         data: equity.strategy_equity,
         markArea: {
           silent: true,
-          itemStyle: { color: "rgba(56, 189, 248, 0.08)" },
-          label: { color: "#38bdf8", fontSize: 10.5, position: "insideTop" },
+          itemStyle: { color: "rgba(88,180,235, 0.08)" },
+          label: { color: "#58b4eb", fontSize: 10.5, position: "insideTop" },
           data: markAreaData,
         },
       },
@@ -1295,7 +1295,7 @@ function renderModalCharts(equity) {
         name: benchLbl,
         type: "line",
         showSymbol: false,
-        lineStyle: { width: 1.6, color: activeBench.color || "#94a3b8", type: "dashed" },
+        lineStyle: { width: 1.6, color: activeBench.color || "#8b8d96", type: "dashed" },
         data: benchEqSeries,
       },
     ],
@@ -1303,22 +1303,22 @@ function renderModalCharts(equity) {
 
   ddChart.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
-    legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Drawdown กลยุทธ์", ddLbl] },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 12 } },
+    legend: { top: 0, right: 8, textStyle: { color: "#8b8d96" }, data: ["Drawdown กลยุทธ์", ddLbl] },
     grid: { left: 54, right: 18, top: 26, bottom: 26 },
-    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10.5 } },
+    xAxis: { type: "category", data: equity.dates, axisLabel: { color: "#8b8d96", fontSize: 10.5 } },
     yAxis: {
       type: "value",
-      axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%`, fontSize: 10.5 },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series: [
       {
         name: "Drawdown กลยุทธ์",
         type: "line",
         showSymbol: false,
-        lineStyle: { width: 1.8, color: "#f43f5e" },
-        areaStyle: { color: "rgba(244, 63, 94, 0.2)" },
+        lineStyle: { width: 1.8, color: "#e5484d" },
+        areaStyle: { color: "rgba(229,72,77, 0.2)" },
         data: equity.strategy_dd,
       },
       {
@@ -1446,7 +1446,7 @@ function renderMonthlyHeatmap(matrix) {
   const cellBg = (v) => {
     if (v === null || v === undefined) return "transparent";
     const alpha = Math.min(Math.abs(v) / 8.0, 0.55);
-    return v >= 0 ? `rgba(16, 185, 129, ${alpha.toFixed(2)})` : `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+    return v >= 0 ? `rgba(76,195,138, ${alpha.toFixed(2)})` : `rgba(229,72,77, ${alpha.toFixed(2)})`;
   };
   $("perf-monthly-heatmap").innerHTML = `
     <table class="heatmap-table">
@@ -1517,7 +1517,7 @@ async function runLiveSimulation(save = false) {
     const simOos = res.metrics.out_of_sample;
     const ev = res.evaluation;
 
-    $("sim-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASS" : "✕ FAIL"} (${ev.score}/5 • ${ev.grade})</span>`;
+    $("sim-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "PASS" : "FAIL"} (${ev.score}/5 • ${ev.grade})</span>`;
 
     const items = [
       ["CAGR", simFull.cagr_pct, simFull.cagr_pct - baseFull.cagr_pct, "%"],
@@ -1540,14 +1540,14 @@ async function runLiveSimulation(save = false) {
       if (ch) {
         ch.setOption({
           backgroundColor: "transparent",
-          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0" } },
-          legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Simulated", "Baseline", "SPY"] },
+          tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed" } },
+          legend: { top: 0, right: 8, textStyle: { color: "#8b8d96" }, data: ["Simulated", "Baseline", "SPY"] },
           grid: { left: 52, right: 16, top: 28, bottom: 26 },
-          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-          yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+          yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
           series: [
-            { name: "Simulated", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#38bdf8" }, data: res.equity.strategy_equity },
-            { name: "Baseline", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#10b981", type: "dotted" }, data: STATE.currentDetail.backtest.equity.strategy_equity },
+            { name: "Simulated", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#58b4eb" }, data: res.equity.strategy_equity },
+            { name: "Baseline", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#4cc38a", type: "dotted" }, data: STATE.currentDetail.backtest.equity.strategy_equity },
             { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.3, color: "#64748b", type: "dashed" }, data: res.equity.benchmark_equity },
           ],
         }, true);
@@ -1563,7 +1563,7 @@ async function runLiveSimulation(save = false) {
     showToast(`การจำลองผิดพลาด: ${err.message}`);
   } finally {
     $("btn-sim-run").disabled = false;
-    $("btn-sim-run").textContent = "▶ รันจำลองใน Python";
+    $("btn-sim-run").textContent = "รันจำลองใน Python";
   }
 }
 
@@ -1618,7 +1618,7 @@ async function rerunAllBacktests() {
     btn.disabled = false;
     btn.classList.remove("is-loading");
     btn.removeAttribute("aria-busy");
-    btn.textContent = "↻ รันทดสอบ Python ใหม่";
+    btn.textContent = "รันทดสอบ Python ใหม่";
   }
 }
 
@@ -1696,7 +1696,7 @@ function renderCuratedPapers(strategies) {
   box.innerHTML = strategies.filter((s) => !s.is_custom).map((s) => `
     <article class="paper-card">
       <div class="badge-group">
-        <span class="badge ${s.passed ? "badge-pass" : "badge-fail"}">${s.passed ? "✓ PASS" : "✕ FAIL"} (${s.score}/5)</span>
+        <span class="badge ${s.passed ? "badge-pass" : "badge-fail"}">${s.passed ? "PASS" : "FAIL"} (${s.score}/5)</span>
         <span class="badge badge-branch">${s.branch_name_th.split("(")[0].trim()}</span>
         <span class="badge badge-grade">${s.paper.year || ""}</span>
       </div>
@@ -1877,7 +1877,7 @@ $("btn-cust-test").addEventListener("click", async () => {
 
     $("cust-result-box").classList.remove("hidden");
     $("btn-cust-promote").classList.remove("hidden");
-    $("cust-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "✓ PASS GATE" : "✕ FAIL GATE"} (${ev.score}/5 • ${ev.grade})</span>`;
+    $("cust-verdict-badge").innerHTML = `<span class="badge ${ev.passed ? "badge-pass" : "badge-fail"}">${ev.passed ? "PASS GATE" : "FAIL GATE"} (${ev.score}/5 • ${ev.grade})</span>`;
 
     $("cust-metrics-strip").innerHTML = [
       ["CAGR", fmtNum(f.cagr_pct, 2, "%")],
@@ -1897,13 +1897,13 @@ $("btn-cust-test").addEventListener("click", async () => {
       if (ch) {
         ch.setOption({
           backgroundColor: "transparent",
-          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0" } },
-          legend: { top: 0, right: 8, textStyle: { color: "#94a3b8" }, data: ["Custom Strategy", "SPY"] },
+          tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed" } },
+          legend: { top: 0, right: 8, textStyle: { color: "#8b8d96" }, data: ["Custom Strategy", "SPY"] },
           grid: { left: 50, right: 16, top: 26, bottom: 24 },
-          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-          yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+          xAxis: { type: "category", data: res.equity.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+          yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
           series: [
-            { name: "Custom Strategy", type: "line", showSymbol: false, lineStyle: { width: 2.3, color: "#10b981" }, data: res.equity.strategy_equity },
+            { name: "Custom Strategy", type: "line", showSymbol: false, lineStyle: { width: 2.3, color: "#4cc38a" }, data: res.equity.strategy_equity },
             { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.4, color: "#64748b", type: "dashed" }, data: res.equity.benchmark_equity },
           ],
         }, true);
@@ -1914,7 +1914,7 @@ $("btn-cust-test").addEventListener("click", async () => {
     showToast(`ทดสอบไม่สำเร็จ: ${err.message}`);
   } finally {
     $("btn-cust-test").disabled = false;
-    $("btn-cust-test").textContent = "▶ ทดสอบใน Python (Run Backtest)";
+    $("btn-cust-test").textContent = "ทดสอบใน Python (Run Backtest)";
   }
 });
 
@@ -1928,7 +1928,7 @@ $("btn-cust-promote").addEventListener("click", async () => {
     STATE.overview = res.overview;
     renderOverview();
     $("custom-modal").classList.add("hidden");
-    showToast("บันทึกกลยุทธ์เข้าสู่ระบบแล้ว!");
+    showToast("บันทึกกลยุทธ์เข้าสู่ระบบแล้ว");
   } catch (err) {
     showToast(`บันทึกไม่สำเร็จ: ${err.message}`);
   }
@@ -2166,7 +2166,7 @@ function renderModalFirewallAndDecay(backtest) {
   const fwMax = fw.firewall_max_score ?? 3;
   $("fw-score-pill").innerHTML = `
     <span class="badge ${fw.firewall_passed ? "badge-pass" : "badge-fail"}">
-      ${fw.firewall_passed ? "✓ FIREWALL PASSED" : "⚠ FIREWALL CAUTION"} (${fwScore}/${fwMax})
+      ${fw.firewall_passed ? "FIREWALL PASSED" : "FIREWALL CAUTION"} (${fwScore}/${fwMax})
     </span>
   `;
 
@@ -2253,24 +2253,24 @@ function renderModalFirewallAndDecay(backtest) {
   const triggers = dec.triggers_th || [];
   if (triggers.length) {
     const chipCls = tier === "RED" ? "kill" : "";
-    $("decay-triggers").innerHTML = triggers.map((t) => `<span class="trigger-chip ${chipCls}">⚠ ${t}</span>`).join("");
+    $("decay-triggers").innerHTML = triggers.map((t) => `<span class="trigger-chip ${chipCls}">${t}</span>`).join("");
   } else {
-    $("decay-triggers").innerHTML = `<span class="trigger-chip ok">✓ ไม่พบสัญญาณเตือนภัย Alpha Decay — กลยุทธ์ทำงานอยู่ในกรอบสถิติปกติ</span>`;
+    $("decay-triggers").innerHTML = `<span class="trigger-chip ok">ไม่พบสัญญาณเตือนภัย Alpha Decay — กลยุทธ์ทำงานอยู่ในกรอบสถิติปกติ</span>`;
   }
 
   // 3-Way Forensic Audit
   const fa = dec.forensic_audit_th || {};
   $("decay-forensic-grid").innerHTML = `
     <div class="forensic-card">
-      <h5>💸 1. Execution &amp; Cost Drag Audit</h5>
+      <h5>1. Execution &amp; Cost Drag Audit</h5>
       <p>${fa.execution_check_th || "-"}</p>
     </div>
     <div class="forensic-card">
-      <h5>🌊 2. Market Regime Shift Check</h5>
+      <h5>2. Market Regime Shift Check</h5>
       <p>${fa.regime_check_th || "-"}</p>
     </div>
     <div class="forensic-card">
-      <h5>🔬 3. Structural Signal Decay Check</h5>
+      <h5>3. Structural Signal Decay Check</h5>
       <p>${fa.signal_decay_check_th || "-"}</p>
     </div>
   `;
@@ -2287,8 +2287,8 @@ function renderModalFirewallAndDecay(backtest) {
     </thead>
     <tbody>
       ${ladder.map((st) => `
-        <tr style="${st.active ? "background:rgba(56,189,248,0.12);font-weight:600;" : ""}">
-          <td class="num">${st.dd_mult}${st.active ? " ◀" : ""}</td>
+        <tr style="${st.active ? "background:rgba(88,180,235,0.12);font-weight:600;" : ""}">
+          <td class="num">${st.dd_mult}${st.active ? " (Active)" : ""}</td>
           <td class="num ${st.size_pct === 0 ? "text-rose" : (st.size_pct < 100 ? "text-amber" : "text-emerald")}">${st.size_pct}%</td>
           <td>${st.action_th}</td>
         </tr>
@@ -2340,12 +2340,12 @@ function renderModalFirewallAndDecay(backtest) {
     mBox.innerHTML = `
       <div class="panel-header-mini" style="flex-wrap:wrap;gap:8px;">
         <div>
-          <h4>🧬 แผนกู้คืน Alpha &amp; ระบบทดแทนอัตโนมัติ (Alpha Regeneration)</h4>
+          <h4>แผนกู้คืน Alpha &amp; ระบบทดแทนอัตโนมัติ (Alpha Regeneration)</h4>
           <p class="panel-sub" style="font-size:12px;">
             ${plan ? _escHtml(plan.primary_headline_th) : (tier === "GREEN" ? "กลยุทธ์ยังอยู่ในโซน GREEN ปกติ — สามารถกดสแกนเชิงลึกเพื่อหาคู่แข่งที่ดีกว่าได้" : "กดปุ่มด้านขวาเพื่อเปิดศูนย์กู้คืน Alpha และสแกน 3 ขั้นตอน (Re-Calibrate + Replace + Synthesize)")}
           </p>
         </div>
-        <button type="button" class="btn btn-primary btn-xs" onclick="jumpToAlphaRegen('${_escHtml(curSid)}')">🧬 เปิดในศูนย์กู้คืน Alpha →</button>
+        <button type="button" class="btn btn-primary btn-xs" onclick="jumpToAlphaRegen('${_escHtml(curSid)}')">เปิดในศูนย์กู้คืน Alpha →</button>
       </div>
       ${topRep ? `
         <div class="regen-rec-banner" style="margin-top:8px;font-size:12px;">
@@ -2385,25 +2385,25 @@ function renderCusumBocpdChart(dec) {
 
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 12 } },
-    legend: { top: 0, left: "center", textStyle: { color: "#94a3b8" }, data: ["Page's Downside CUSUM", "BOCPD P(r≤4) %"] },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 12 } },
+    legend: { top: 0, left: "center", textStyle: { color: "#8b8d96" }, data: ["Page's Downside CUSUM", "BOCPD P(r≤4) %"] },
     grid: { left: 52, right: 56, top: 36, bottom: 26 },
-    xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+    xAxis: { type: "category", data: dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
     yAxis: [
       {
         type: "value",
         name: "CUSUM",
-        nameTextStyle: { color: "#94a3b8", fontSize: 10.5 },
-        axisLabel: { color: "#94a3b8", fontSize: 10 },
-        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        nameTextStyle: { color: "#8b8d96", fontSize: 10.5 },
+        axisLabel: { color: "#8b8d96", fontSize: 10 },
+        splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
       },
       {
         type: "value",
         name: "CP Prob %",
         min: 0,
         max: 100,
-        nameTextStyle: { color: "#94a3b8", fontSize: 10.5 },
-        axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` },
+        nameTextStyle: { color: "#8b8d96", fontSize: 10.5 },
+        axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` },
         splitLine: { show: false },
       },
     ],
@@ -2413,15 +2413,15 @@ function renderCusumBocpdChart(dec) {
         type: "line",
         yAxisIndex: 0,
         showSymbol: false,
-        lineStyle: { width: 2.2, color: "#38bdf8" },
-        areaStyle: { color: "rgba(56, 189, 248, 0.12)" },
+        lineStyle: { width: 2.2, color: "#58b4eb" },
+        areaStyle: { color: "rgba(88,180,235, 0.12)" },
         data: cusumVals,
         markLine: {
           silent: true,
           symbol: "none",
           data: [
-            { yAxis: warnT, name: "Warn", lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: `Warn (${warnT})`, color: "#f59e0b", fontSize: 10 } },
-            { yAxis: killT, name: "Kill", lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `Kill (${killT})`, color: "#f43f5e", fontSize: 10 } },
+            { yAxis: warnT, name: "Warn", lineStyle: { color: "#e5a93c", type: "dashed" }, label: { formatter: `Warn (${warnT})`, color: "#e5a93c", fontSize: 10 } },
+            { yAxis: killT, name: "Kill", lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: `Kill (${killT})`, color: "#e5484d", fontSize: 10 } },
           ],
         },
       },
@@ -2430,8 +2430,8 @@ function renderCusumBocpdChart(dec) {
         type: "line",
         yAxisIndex: 1,
         showSymbol: false,
-        lineStyle: { width: 1.6, color: "#f59e0b" },
-        areaStyle: { color: "rgba(245, 158, 11, 0.10)" },
+        lineStyle: { width: 1.6, color: "#e5a93c" },
+        areaStyle: { color: "rgba(229,169,60, 0.10)" },
         data: alignedCp,
       },
     ],
@@ -2444,7 +2444,7 @@ $("btn-run-cpcv").addEventListener("click", async () => {
   const bt = STATE.currentDetail.backtest;
   const btn = $("btn-run-cpcv");
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังรัน CPCV 70 Splits + Parameter Grid...";
+  btn.textContent = "กำลังรัน CPCV 70 Splits + Parameter Grid...";
   try {
     const res = await apiFetch(`/api/strategies/${encodeURIComponent(sid)}/firewall-audit`, {
       method: "POST",
@@ -2505,7 +2505,7 @@ $("btn-run-cpcv").addEventListener("click", async () => {
       </thead>
       <tbody>
         ${grid.map((g) => `
-          <tr style="${g.is_default ? "background:rgba(56,189,248,0.10);font-weight:600;" : ""}">
+          <tr style="${g.is_default ? "background:rgba(88,180,235,0.10);font-weight:600;" : ""}">
             <td>${g.label}${g.is_default ? " <span class='badge badge-grade'>Default</span>" : ""}</td>
             <td class="num ${(g.sharpe ?? 0) >= 0.7 ? "text-emerald" : ""}">${fmtNum(g.sharpe, 2)}</td>
             <td class="num">${fmtNum(g.cagr_pct, 2, "%")}</td>
@@ -2519,7 +2519,7 @@ $("btn-run-cpcv").addEventListener("click", async () => {
     showToast(`CPCV/PBO Audit ผิดพลาด: ${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "🔍 รัน CPCV / PBO & Parameter Plateau Audit";
+    btn.textContent = "รัน CPCV / PBO & Parameter Plateau Audit";
   }
 });
 
@@ -2549,7 +2549,7 @@ function renderRobustnessTab(rob, meta = null) {
 
   $("rob-score-pill").innerHTML = `
     <span class="badge badge-rob ${gCls}" style="font-size:12.5px;padding:5px 11px;">
-      🛡️ Grade ${sm.grade || "-"} • ${fmtNum(sm.score, 1)} / 100
+      Grade ${sm.grade || "-"} • ${fmtNum(sm.score, 1)} / 100
     </span>
   `;
   $("rob-verdict-text").textContent = sm.verdict_th || "-";
@@ -2617,10 +2617,10 @@ function renderRobustnessTab(rob, meta = null) {
       </div>`;
     $("rob-quant-tearsheet").innerHTML = qm.computed ? `
       <div class="rob-quant-card">
-        <h4>📐 1. Return Quality &amp; Statistical Inference</h4>
+        <h4>1. Return Quality &amp; Statistical Inference</h4>
         <div class="rob-kv-list">
           ${kv("PSR (SR > 0) / PSR (SR > 0.5)", `${fmtNum(ed.psr_0_pct, 1, "%")} / ${fmtNum(ed.psr_05_pct, 1, "%")}`, (ed.psr_0_pct ?? 0) >= 95 ? "text-emerald" : "text-amber")}
-          ${kv("Min Track Record (MinTRL vs Actual)", `${fmtNum(ed.min_trl_years, 2)}y / ${fmtNum(ed.actual_years, 1)}y ${ed.trl_sufficient ? "✓" : "⚠"}`, ed.trl_sufficient ? "text-emerald" : "text-rose")}
+          ${kv("Min Track Record (MinTRL vs Actual)", `${fmtNum(ed.min_trl_years, 2)}y / ${fmtNum(ed.actual_years, 1)}y ${ed.trl_sufficient ? "(พอ)" : "(ไม่พอ)"}`, ed.trl_sufficient ? "text-emerald" : "text-rose")}
           ${kv("Smart Sharpe (Lo Autocorrel. Adj)", `${fmtNum(ed.smart_sharpe, 2)} (ρ₁=${fmtNum(ed.lag1_autocorr, 2)})`, (ed.smart_sharpe ?? 0) >= 0.7 ? "text-cyan" : "")}
           ${kv("Sharpe 95% Conf. Interval", `[${fmtNum(ed.sharpe_ci95_low, 2)}, ${fmtNum(ed.sharpe_ci95_high, 2)}]`, "")}
           ${kv("Sortino / Calmar Ratio", `${fmtNum(qm.sortino, 2)} / ${fmtNum(qm.calmar, 2)}`, (qm.sortino ?? 0) >= 1.0 ? "text-emerald" : "")}
@@ -2630,7 +2630,7 @@ function renderRobustnessTab(rob, meta = null) {
         </div>
       </div>
       <div class="rob-quant-card">
-        <h4>⚠️ 2. Tail Risk, VaR/CVaR &amp; Recovery</h4>
+        <h4>2. Tail Risk, VaR/CVaR &amp; Recovery</h4>
         <div class="rob-kv-list">
           ${kv("Daily VaR 95% / CVaR (ES) 95%", `${fmtNum(qm.var_95_daily_pct, 2, "%")} / ${fmtNum(qm.cvar_95_daily_pct, 2, "%")}`, "text-rose")}
           ${kv("Daily VaR 99% / CVaR (ES) 99%", `${fmtNum(qm.var_99_daily_pct, 2, "%")} / ${fmtNum(qm.cvar_99_daily_pct, 2, "%")}`, "text-rose")}
@@ -2643,7 +2643,7 @@ function renderRobustnessTab(rob, meta = null) {
         </div>
       </div>
       <div class="rob-quant-card">
-        <h4>🎯 3. Kelly Sizing &amp; Monte Carlo Survival</h4>
+        <h4>3. Kelly Sizing &amp; Monte Carlo Survival</h4>
         <div class="rob-kv-list">
           ${kv("Kelly Sizing (Full / Half / Quarter)", `${fmtNum(qm.full_kelly_x, 2)}x / ${fmtNum(qm.half_kelly_x, 2)}x / ${fmtNum(qm.quarter_kelly_x, 2)}x`, "text-cyan")}
           ${kv("Win Rate (Daily / Monthly)", `${fmtNum(qm.win_day_pct, 1, "%")} / ${fmtNum(qm.win_month_pct, 1, "%")}`, "")}
@@ -2656,7 +2656,7 @@ function renderRobustnessTab(rob, meta = null) {
         </div>
       </div>
       <div class="rob-quant-card">
-        <h4>🧭 4. CAPM Attribution &amp; Outlier / Vol-Shock Stress</h4>
+        <h4>4. CAPM Attribution &amp; Outlier / Vol-Shock Stress</h4>
         <div class="rob-kv-list">
           ${kv("CAPM Beta vs SPY / Ann Alpha", `${fmtNum(qm.beta, 2)} / ${fmtSigned(qm.ann_alpha_pct, 2, "%")}`, (qm.ann_alpha_pct ?? 0) > 0 ? "text-emerald" : "text-rose")}
           ${kv("Corr vs SPY / R² / Tracking Err", `${fmtNum(qm.correlation_spy, 2)} / ${fmtNum(qm.r_squared, 2)} / ${fmtNum(qm.tracking_error_pct, 1, "%")}`, "")}
@@ -2716,7 +2716,7 @@ function renderRobustnessTab(rob, meta = null) {
       </thead>
       <tbody>
         ${pSamples.map((s) => `
-          <tr style="${s.kind === "default" ? "background:rgba(56,189,248,0.10);font-weight:600;" : ""}">
+          <tr style="${s.kind === "default" ? "background:rgba(88,180,235,0.10);font-weight:600;" : ""}">
             <td>${s.label}${s.kind === "default" ? " <span class='badge badge-grade'>Default</span>" : ""}</td>
             <td class="num">${fmtNum(s.distance_pct, 1, "%")}</td>
             <td class="num ${(s.sharpe ?? 0) >= (pp.default_sharpe ?? 0) * 0.7 ? "text-emerald" : "text-rose"}">${fmtNum(s.sharpe, 2)}</td>
@@ -2784,7 +2784,7 @@ function renderRobustnessTab(rob, meta = null) {
 
   // Crisis & Jackknife Table
   $("rob-jackknife-summary").textContent =
-    `Leave-One-Year-Out Jackknife: ปีที่ดีที่สุด ${rg.best_year || "-"} (${fmtSigned(rg.best_year_ret_pct, 1, "%")}) • ถ้าตัดปีนี้ออก Sharpe เหลือ ${fmtNum(rg.sharpe_without_best_year, 2)} (Min Jackknife SR = ${fmtNum(rg.min_jackknife_sharpe, 2)}) • Rolling 1Y/3Y บวก ${fmtNum(rg.rolling_1y_pos_pct, 0, "%")} / ${fmtNum(rg.rolling_3y_pos_pct, 0, "%")}${rg.one_hit_wonder_flag ? " • ⚠ พึ่งพาปีเดียวสูง" : ""}`;
+    `Leave-One-Year-Out Jackknife: ปีที่ดีที่สุด ${rg.best_year || "-"} (${fmtSigned(rg.best_year_ret_pct, 1, "%")}) • ถ้าตัดปีนี้ออก Sharpe เหลือ ${fmtNum(rg.sharpe_without_best_year, 2)} (Min Jackknife SR = ${fmtNum(rg.min_jackknife_sharpe, 2)}) • Rolling 1Y/3Y บวก ${fmtNum(rg.rolling_1y_pos_pct, 0, "%")} / ${fmtNum(rg.rolling_3y_pos_pct, 0, "%")}${rg.one_hit_wonder_flag ? " • พึ่งพาปีเดียวสูง" : ""}`;
 
   const crRows = rg.crises || [];
   $("rob-crisis-table").innerHTML = crRows.length ? `
@@ -2827,18 +2827,18 @@ function renderRobustnessCharts(rob) {
   if (fanCh && fan.dates?.length) {
     fanCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-      legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: ["Actual", "P50 (Median)", "P95", "P5"] },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+      legend: { top: 0, right: 6, textStyle: { color: "#8b8d96", fontSize: 10.5 }, data: ["Actual", "P50 (Median)", "P95", "P5"] },
       grid: { left: 52, right: 16, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: fan.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "log", logBase: 10, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: fan.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "log", logBase: 10, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "P95", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#38bdf8" }, data: fan.p95 },
-        { name: "P75", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#38bdf8" }, data: fan.p75 },
-        { name: "P50 (Median)", type: "line", showSymbol: false, lineStyle: { width: 2, color: "#f59e0b" }, data: fan.p50 },
-        { name: "P25", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#f43f5e" }, data: fan.p25 },
-        { name: "P5", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#f43f5e" }, data: fan.p5 },
-        { name: "Actual", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#10b981" }, data: fan.actual },
+        { name: "P95", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#58b4eb" }, data: fan.p95 },
+        { name: "P75", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#58b4eb" }, data: fan.p75 },
+        { name: "P50 (Median)", type: "line", showSymbol: false, lineStyle: { width: 2, color: "#e5a93c" }, data: fan.p50 },
+        { name: "P25", type: "line", showSymbol: false, lineStyle: { width: 1, opacity: 0.45, color: "#e5484d" }, data: fan.p25 },
+        { name: "P5", type: "line", showSymbol: false, lineStyle: { width: 1.2, type: "dashed", color: "#e5484d" }, data: fan.p5 },
+        { name: "Actual", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#4cc38a" }, data: fan.actual },
       ],
     }, true);
   }
@@ -2851,19 +2851,19 @@ function renderRobustnessCharts(rob) {
     const closestBin = th.bins.reduce((best, b) => (Math.abs(b - actSr) < Math.abs(best - actSr) ? b : best), th.bins[0]);
     edgeCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
       grid: { left: 42, right: 18, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: th.bins.map((b) => b.toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: th.bins.map((b) => b.toFixed(2)), axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         {
           name: "Random Shift Sharpe",
           type: "bar",
-          itemStyle: { color: "rgba(56, 189, 248, 0.55)", borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: "rgba(88,180,235, 0.55)", borderRadius: [3, 3, 0, 0] },
           data: th.counts,
           markLine: {
             symbol: "none",
-            data: [{ xAxis: closestBin.toFixed(2), lineStyle: { color: "#10b981", width: 2.2 }, label: { formatter: `Actual ${actSr.toFixed(2)}`, color: "#10b981", fontSize: 10.5 } }],
+            data: [{ xAxis: closestBin.toFixed(2), lineStyle: { color: "#4cc38a", width: 2.2 }, label: { formatter: `Actual ${actSr.toFixed(2)}`, color: "#4cc38a", fontSize: 10.5 } }],
           },
         },
       ],
@@ -2882,28 +2882,28 @@ function renderRobustnessCharts(rob) {
       backgroundColor: "transparent",
       tooltip: {
         trigger: "item",
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 11.5 },
         formatter: (p) => `${p.data[2]}<br/>Distance: ${p.data[0]}% • Sharpe: ${Number(p.data[1]).toFixed(2)}`,
       },
-      legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: ["Default", "Axial Sweep", "MC Joint"] },
+      legend: { top: 0, right: 6, textStyle: { color: "#8b8d96", fontSize: 10.5 }, data: ["Default", "Axial Sweep", "MC Joint"] },
       grid: { left: 44, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "value", name: "Distance %", nameTextStyle: { color: "#94a3b8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "value", name: "Sharpe", nameTextStyle: { color: "#94a3b8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "value", name: "Distance %", nameTextStyle: { color: "#8b8d96", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "value", name: "Sharpe", nameTextStyle: { color: "#8b8d96", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         {
           name: "Default",
           type: "scatter",
           symbolSize: 13,
-          itemStyle: { color: "#10b981" },
+          itemStyle: { color: "#4cc38a" },
           data: ptsDefault,
           markLine: plateauLine > 0 ? {
             symbol: "none",
-            data: [{ yAxis: plateauLine, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: `70% Plateau (${plateauLine.toFixed(2)})`, color: "#f59e0b", fontSize: 10 } }],
+            data: [{ yAxis: plateauLine, lineStyle: { color: "#e5a93c", type: "dashed" }, label: { formatter: `70% Plateau (${plateauLine.toFixed(2)})`, color: "#e5a93c", fontSize: 10 } }],
           } : undefined,
         },
-        { name: "Axial Sweep", type: "scatter", symbolSize: 9, itemStyle: { color: "#38bdf8" }, data: ptsAxial },
+        { name: "Axial Sweep", type: "scatter", symbolSize: 9, itemStyle: { color: "#58b4eb" }, data: ptsAxial },
         { name: "MC Joint", type: "scatter", symbolSize: 9, itemStyle: { color: "#a855f7" }, data: ptsMc },
       ],
     }, true);
@@ -2917,19 +2917,19 @@ function renderRobustnessCharts(rob) {
     const closestMdd = mh.bins.reduce((best, b) => (Math.abs(b - actMdd) < Math.abs(best - actMdd) ? b : best), mh.bins[0]);
     mddCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
       grid: { left: 42, right: 18, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: mh.bins.map((b) => `${b.toFixed(1)}%`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: mh.bins.map((b) => `${b.toFixed(1)}%`), axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         {
           name: "MC Path Count",
           type: "bar",
-          itemStyle: { color: "rgba(244, 63, 94, 0.58)", borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: "rgba(229,72,77, 0.58)", borderRadius: [3, 3, 0, 0] },
           data: mh.counts,
           markLine: {
             symbol: "none",
-            data: [{ xAxis: `${closestMdd.toFixed(1)}%`, lineStyle: { color: "#f59e0b", width: 2 }, label: { formatter: `Actual ${actMdd.toFixed(1)}%`, color: "#f59e0b", fontSize: 10.5 } }],
+            data: [{ xAxis: `${closestMdd.toFixed(1)}%`, lineStyle: { color: "#e5a93c", width: 2 }, label: { formatter: `Actual ${actMdd.toFixed(1)}%`, color: "#e5a93c", fontSize: 10.5 } }],
           },
         },
       ],
@@ -2943,7 +2943,7 @@ $("btn-run-robustness")?.addEventListener("click", async () => {
   const bt = STATE.currentDetail.backtest;
   const btn = $("btn-run-robustness");
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังรัน Monte Carlo + Perturbation...";
+  btn.textContent = "กำลังรัน Monte Carlo + Perturbation...";
   try {
     const nMc = Number($("rob-mc-paths")?.value || 5000);
     const nPerm = Number($("rob-n-perm")?.value || 1000);
@@ -2976,7 +2976,7 @@ $("btn-run-robustness")?.addEventListener("click", async () => {
     showToast(`รัน Robustness ไม่สำเร็จ: ${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "🎲 รัน Monte Carlo & Parameter Perturbation ใหม่";
+    btn.textContent = "รัน Monte Carlo & Parameter Perturbation ใหม่";
   }
 });
 
@@ -3030,7 +3030,7 @@ function renderRobustnessLeaderboard() {
 
   $("rob-leaderboard-body").innerHTML = rows.map((r) => {
     const pTxt = r.has_param_perturbation
-      ? `${fmtNum(r.param_retention_pct, 0, "%")} / ${fmtNum(r.param_plateau_pct, 0, "%")}${r.param_cliff_flag ? " ⚠" : ""}`
+      ? `${fmtNum(r.param_retention_pct, 0, "%")} / ${fmtNum(r.param_plateau_pct, 0, "%")}${r.param_cliff_flag ? " (Cliff)" : ""}`
       : `<span style="color:var(--text-dim);">รอคำนวณ</span>`;
     return `
       <tr>
@@ -3046,8 +3046,8 @@ function renderRobustnessLeaderboard() {
         <td class="num">${fmtNum(r.omega_ratio, 2)} / <span class="text-rose">${fmtNum(r.cvar_95_daily_pct, 2, "%")}</span> / <span class="text-cyan">${fmtNum(r.half_kelly_x, 2)}x</span></td>
         <td class="num">${pTxt}</td>
         <td class="num ${(r.delay_t2_retention_pct ?? 0) >= 75 ? "text-cyan" : "text-amber"}">${fmtNum(r.delay_t2_retention_pct, 0, "%")}</td>
-        <td class="num ${(r.min_jackknife_sharpe ?? 0) >= 0.35 ? "text-emerald" : "text-rose"}">${fmtNum(r.min_jackknife_sharpe, 2)}${r.one_hit_wonder_flag ? " ⚠" : ""}</td>
-        <td><button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'robustness')">เปิด Lab 🎲</button></td>
+        <td class="num ${(r.min_jackknife_sharpe ?? 0) >= 0.35 ? "text-emerald" : "text-rose"}">${fmtNum(r.min_jackknife_sharpe, 2)}${r.one_hit_wonder_flag ? " (1-Hit)" : ""}</td>
+        <td><button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'robustness')">เปิด Lab</button></td>
       </tr>
     `;
   }).join("");
@@ -3060,7 +3060,7 @@ $("btn-rob-run-all")?.addEventListener("click", async () => {
   const btn = $("btn-rob-run-all");
   btn.disabled = true;
   const orig = btn.textContent;
-  btn.textContent = "⏳ กำลังรัน Monte Carlo + Perturbation ครบทุกกลยุทธ์ (~1-2 นาที)...";
+  btn.textContent = "กำลังรัน Monte Carlo + Perturbation ครบทุกกลยุทธ์ (~1-2 นาที)...";
   try {
     const res = await apiFetch("/api/robustness/run-all", {
       method: "POST",
@@ -3154,7 +3154,7 @@ async function buildMultiStrategyPortfolio() {
 
   const btn = $("btn-build-portfolio");
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังประกอบพอร์ต HRP...";
+  btn.textContent = "กำลังประกอบพอร์ต HRP...";
   try {
     const payload = {
       strategy_ids: selected,
@@ -3174,7 +3174,7 @@ async function buildMultiStrategyPortfolio() {
     showToast(`สร้างพอร์ตไม่สำเร็จ: ${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "⚡ สร้างพอร์ตผสมด้วย Python";
+    btn.textContent = "สร้างพอร์ตผสมด้วย Python";
   }
 }
 
@@ -3303,22 +3303,22 @@ function renderFactoryCorrelationChart(matrix, labels) {
     backgroundColor: "transparent",
     tooltip: {
       position: "top",
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontSize: 11.5 },
       formatter: (p) => `${labels[p.value[1]]} × ${labels[p.value[0]]}<br/>Corr: <b>${p.value[2].toFixed(2)}</b>`,
     },
     grid: { left: 96, right: 20, top: 14, bottom: 72 },
     xAxis: {
       type: "category",
       data: shortLabels,
-      axisLabel: { color: "#94a3b8", fontSize: 10, rotate: 35 },
+      axisLabel: { color: "#8b8d96", fontSize: 10, rotate: 35 },
       splitArea: { show: true },
     },
     yAxis: {
       type: "category",
       data: shortLabels,
-      axisLabel: { color: "#94a3b8", fontSize: 10 },
+      axisLabel: { color: "#8b8d96", fontSize: 10 },
       splitArea: { show: true },
     },
     visualMap: {
@@ -3330,8 +3330,8 @@ function renderFactoryCorrelationChart(matrix, labels) {
       bottom: 0,
       itemWidth: 10,
       itemHeight: 110,
-      textStyle: { color: "#94a3b8", fontSize: 10 },
-      inRange: { color: ["#1d4ed8", "#0f172a", "#10b981", "#f59e0b", "#ef4444"] },
+      textStyle: { color: "#8b8d96", fontSize: 10 },
+      inRange: { color: ["#1d4ed8", "#17181c", "#4cc38a", "#e5a93c", "#ef4444"] },
     },
     series: [
       {
@@ -3379,7 +3379,7 @@ function renderFactoryBenchTable(rows) {
     </thead>
     <tbody>
       ${rows.map((r) => `
-        <tr style="${r.is_portfolio ? "background:rgba(16,185,129,0.12);" : ""}">
+        <tr style="${r.is_portfolio ? "background:rgba(76,195,138,0.12);" : ""}">
           <td><strong>${_escHtml(r.label)}</strong> <span class="badge badge-branch" style="font-size:9.5px;padding:1px 5px;">${_escHtml(r.category)}</span></td>
           <td style="font-size:10.5px;color:var(--text-dim);white-space:nowrap;">${_escHtml(r.coverage || "-")}</td>
           <td class="num ${Number(r.cagr_pct) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtNum(r.cagr_pct, 2, "%")}</strong></td>
@@ -3408,7 +3408,7 @@ function renderFactoryEquityChart(eq, methodLabel, benchEquities = {}) {
   const pName = `${methodLabel} Portfolio`;
   const idxSpecs = [
     ["QQQ", "QQQ (Nasdaq)", "#a855f7", false],
-    ["BAL_60_40", "60/40 (SPY/IEF)", "#f59e0b", true],
+    ["BAL_60_40", "60/40 (SPY/IEF)", "#e5a93c", true],
     ["GLD", "GLD (Gold)", "#eab308", true],
     ["EFA", "EFA (Intl DM)", "#06b6d4", false],
     ["EEM", "EEM (EM)", "#f97316", false],
@@ -3419,9 +3419,9 @@ function renderFactoryEquityChart(eq, methodLabel, benchEquities = {}) {
   const legendData = [pName, "Equal Weight (1/N)", "SPY Benchmark"];
   const selected = { [pName]: true, "Equal Weight (1/N)": true, "SPY Benchmark": true };
   const series = [
-    { name: pName, type: "line", showSymbol: false, lineStyle: { width: 2.6, color: "#10b981" }, data: eq.portfolio_equity },
-    { name: "Equal Weight (1/N)", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#38bdf8" }, data: eq.equal_equity },
-    { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#94a3b8", type: "dashed" }, data: eq.benchmark_equity },
+    { name: pName, type: "line", showSymbol: false, lineStyle: { width: 2.6, color: "#4cc38a" }, data: eq.portfolio_equity },
+    { name: "Equal Weight (1/N)", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#58b4eb" }, data: eq.equal_equity },
+    { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, color: "#8b8d96", type: "dashed" }, data: eq.benchmark_equity },
   ];
   idxSpecs.forEach(([bid, lbl, clr, defOn]) => {
     const arr = benchEquities?.[bid];
@@ -3439,14 +3439,14 @@ function renderFactoryEquityChart(eq, methodLabel, benchEquities = {}) {
   });
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-    legend: { top: 0, right: 6, type: "scroll", textStyle: { color: "#94a3b8", fontSize: 10.5 }, data: legendData, selected },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+    legend: { top: 0, right: 6, type: "scroll", textStyle: { color: "#8b8d96", fontSize: 10.5 }, data: legendData, selected },
     grid: { left: 54, right: 18, top: 34, bottom: 26 },
-    xAxis: { type: "category", data: eq.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+    xAxis: { type: "category", data: eq.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
     yAxis: {
       type: "value",
-      axisLabel: { color: "#94a3b8", fontSize: 10 },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      axisLabel: { color: "#8b8d96", fontSize: 10 },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series,
   }, true);
@@ -3502,7 +3502,7 @@ function renderGovernanceDashboard() {
   const bocpdBadge = (cp, prob) => {
     const pct = fmtNum((prob ?? 0) * 100, 1, "%");
     return cp
-      ? `<span class="badge badge-fail">⚠ CP (${pct})</span>`
+      ? `<span class="badge badge-fail">CP (${pct})</span>`
       : `<span class="badge badge-branch">Stable (${pct})</span>`;
   };
 
@@ -3522,7 +3522,7 @@ function renderGovernanceDashboard() {
       <td class="num">${fmtNum(r.wfer, 2)}</td>
       <td class="num ${(r.wfm_pct_positive ?? 0) >= 65 ? "text-emerald" : ((r.wfm_pct_positive ?? 0) < 45 ? "text-rose" : "text-amber")}">${r.wfm_pct_positive !== undefined && r.wfm_pct_positive !== null ? `${fmtNum(r.wfm_pct_positive, 0, "%")} <span style="font-size:10px;color:var(--text-dim);">(${r.wfm_grade || "-"})</span>` : "-"}</td>
       <td style="white-space:nowrap;">
-        ${(r.tier === "RED" || r.tier === "YELLOW") ? `<button class="btn btn-primary btn-xs" style="margin-right:4px;" onclick="jumpToAlphaRegen('${r.id}')">🧬 กู้คืน</button>` : ""}
+        ${(r.tier === "RED" || r.tier === "YELLOW") ? `<button class="btn btn-primary btn-xs" style="margin-right:4px;" onclick="jumpToAlphaRegen('${r.id}')">กู้คืน</button>` : ""}
         <button class="btn btn-outline btn-xs" onclick="openStrategyModal('${r.id}', 'firewall')">เจาะลึก →</button>
       </td>
     </tr>
@@ -3572,7 +3572,7 @@ async function simulateMetaStrategy() {
     showToast(`จำลองไม่สำเร็จ: ${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = "⚡ จำลองกลยุทธ์รวมศูนย์ด้วย Python";
+    btn.textContent = "จำลองกลยุทธ์รวมศูนย์ด้วย Python";
   }
 }
 
@@ -3590,7 +3590,7 @@ function renderMetaStrategyReport(rep) {
   const compass = rep.live_compass || {};
 
   $("meta-gate-badge").className = `badge ${ev.passed ? "badge-pass" : "badge-fail"}`;
-  $("meta-gate-badge").textContent = `${ev.passed ? "✓ 5-GATE PASS" : "✕ FAIL"} (${ev.score}/5 • ${ev.grade})`;
+  $("meta-gate-badge").textContent = `${ev.passed ? "5-GATE PASS" : "FAIL"} (${ev.score}/5 • ${ev.grade})`;
   $("meta-netting-badge").textContent = `Trade Netting: ลด Turnover ${fmtNum(net.reduction_pct, 1, "%")}`;
 
   const kpis = [
@@ -3630,7 +3630,7 @@ function renderMetaStrategyReport(rep) {
 
   $("meta-netting-box").innerHTML = `
     <div>
-      <strong>🔀 Trade Netting Savings:</strong>
+      <strong>Trade Netting Savings:</strong>
       <span style="color:var(--text-muted)">Turnover ลดจาก</span> <span class="num">${fmtNum(net.unnetted_turnover_pct, 0, "%")}</span>
       <span style="color:var(--text-muted)">→</span> <span class="num text-emerald">${fmtNum(net.netted_turnover_pct, 0, "%")}/ปี</span>
     </div>
@@ -3671,25 +3671,25 @@ function renderMetaStrategyReport(rep) {
       if (!ch || !sc.length) return;
       ch.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-        legend: { top: 0, right: 8, textStyle: { color: "#94a3b8", fontSize: 11 }, data: ["Omni Meta (Ann%)", "SPY Benchmark (Ann%)"] },
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+        legend: { top: 0, right: 8, textStyle: { color: "#8b8d96", fontSize: 11 }, data: ["Omni Meta (Ann%)", "SPY Benchmark (Ann%)"] },
         grid: { left: 46, right: 14, top: 30, bottom: 38 },
         xAxis: {
           type: "category",
           data: sc.map((r) => r.regime_name.split("(")[0].trim()),
-          axisLabel: { color: "#94a3b8", fontSize: 10.5 },
+          axisLabel: { color: "#8b8d96", fontSize: 10.5 },
         },
         yAxis: {
           type: "value",
-          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%`, fontSize: 10.5 },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
           {
             name: "Omni Meta (Ann%)",
             type: "bar",
             barMaxWidth: 26,
-            itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] },
             data: sc.map((r) => r.meta_cagr_pct),
           },
           {
@@ -3736,12 +3736,12 @@ function renderAllWeatherReport(rep) {
   $("aw-date-badge").textContent = `ข้อมูล ณ ${rep.as_of_date || "-"}`;
   if ($("aw-dynamic-gate-badge") && dynBt.score !== undefined) {
     $("aw-dynamic-gate-badge").className = `badge ${dynBt.passed ? "badge-pass" : "badge-fail"}`;
-    $("aw-dynamic-gate-badge").textContent = `Dynamic Risk Parity: ${dynBt.passed ? "✓ 5-GATE PASS" : "✕ FAIL"} (${dynBt.score}/${dynBt.max_score})`;
+    $("aw-dynamic-gate-badge").textContent = `Dynamic Risk Parity: ${dynBt.passed ? "5-GATE PASS" : "FAIL"} (${dynBt.score}/${dynBt.max_score})`;
   }
 
   $("aw-quadrant-grid").innerHTML = (season.quadrants || []).map((q) => `
     <div class="aw-quad ${q.is_current ? "active" : ""}">
-      <div class="aw-quad-title">${q.is_current ? "★ " : ""}${q.name_th.split(":")[1]?.trim() || q.name_th}</div>
+      <div class="aw-quad-title">${q.name_th.split(":")[1]?.trim() || q.name_th}</div>
       <div class="aw-quad-meta">Growth: ${q.growth} • Inflation: ${q.inflation}</div>
       <div class="aw-quad-winners">${q.winners_th}</div>
     </div>
@@ -3829,35 +3829,35 @@ function renderAllWeatherReport(rep) {
       if (!ch || !allocs.length) return;
       ch.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-        legend: { top: 0, right: 6, textStyle: { color: "#94a3b8", fontSize: 11 }, data: ["Dynamic (100% Cash)", "Dynamic (10% Vol)", "Classic (30/40/15)"] },
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+        legend: { top: 0, right: 6, textStyle: { color: "#8b8d96", fontSize: 11 }, data: ["Dynamic (100% Cash)", "Dynamic (10% Vol)", "Classic (30/40/15)"] },
         grid: { left: 42, right: 14, top: 30, bottom: 26 },
-        xAxis: { type: "category", data: allocs.map((a) => a.ticker), axisLabel: { color: "#cbd5e1", fontSize: 11 } },
+        xAxis: { type: "category", data: allocs.map((a) => a.ticker), axisLabel: { color: "#a1a1a6", fontSize: 11 } },
         yAxis: {
           type: "value",
-          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%`, fontSize: 10.5 },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%`, fontSize: 10.5 },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
           {
             name: "Dynamic (100% Cash)",
             type: "bar",
             barMaxWidth: 20,
-            itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] },
             data: allocs.map((a) => a.dynamic_cash_pct),
           },
           {
             name: "Dynamic (10% Vol)",
             type: "bar",
             barMaxWidth: 20,
-            itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] },
             data: allocs.map((a) => a.dynamic_levered_pct),
           },
           {
             name: "Classic (30/40/15)",
             type: "bar",
             barMaxWidth: 20,
-            itemStyle: { color: "#f59e0b", borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: "#e5a93c", borderRadius: [4, 4, 0, 0] },
             data: allocs.map((a) => a.classic_pct),
           },
         ],
@@ -3897,17 +3897,17 @@ function _sortTierStrategies(list, sortKey) {
 function _buildTierStrategyCardHtml(s) {
   const rp = s.risk_profile || {};
   const statusBadge = s.passed
-    ? `<span class="badge badge-pass">✓ PASS (${s.score}/5)</span>`
-    : `<span class="badge badge-fail">✕ FAIL (${s.score}/5)</span>`;
+    ? `<span class="badge badge-pass">PASS (${s.score}/5)</span>`
+    : `<span class="badge badge-fail">FAIL (${s.score}/5)</span>`;
   const failReason = !s.passed && s.evaluation?.failure_reasons_th?.length
     ? `<div style="font-size:11px;color:var(--rose);">${s.evaluation.failure_reasons_th[0]}</div>`
     : "";
   const sleeveTip = rp.suggested_sleeve_pct && rp.suggested_sleeve_pct < 100
-    ? `<div class="tier-sleeve-tip">💡 <strong>แนะนำจัดขนาดพอร์ต ≤ ${rp.suggested_sleeve_pct}%</strong> (ใช้เป็นพอร์ตเสริม Satellite เพื่อคุม MaxDD ระดับพอร์ตรวมให้อยู่ราว -20%)</div>`
+    ? `<div class="tier-sleeve-tip"><strong>แนะนำจัดขนาดพอร์ต ≤ ${rp.suggested_sleeve_pct}%</strong> (ใช้เป็นพอร์ตเสริม Satellite เพื่อคุม MaxDD ระดับพอร์ตรวมให้อยู่ราว -20%)</div>`
     : "";
 
   return `
-    <article class="stock-card" style="border-top: 3px solid ${rp.tier_color || "#38bdf8"};">
+    <article class="stock-card" style="border-top: 3px solid ${rp.tier_color || "#58b4eb"};">
       <div class="stock-card-head">
         <div>
           <div class="badge-group" style="margin-bottom: 6px;">
@@ -3951,9 +3951,9 @@ function renderRiskTiersView() {
   const summary = ov.summary || {};
   const thresholds = ov.risk_tier_thresholds || { vol_low_max: 8.5, vol_med_max: 11.5, dd_low_max: 20.0, strict_dd_limit: 25.0 };
 
-  if ($("tiers-badge-pass")) $("tiers-badge-pass").textContent = `✓ PASS 5 ข้อ: ${summary.passed_count ?? 0}`;
-  if ($("tiers-badge-rescued")) $("tiers-badge-rescued").textContent = `💎 กำไรดีที่ถูกปัดตก: ${summary.high_return_dd_reject_count ?? 0}`;
-  if ($("tiers-badge-nearmiss")) $("tiers-badge-nearmiss").textContent = `✨ เฉียดเกณฑ์ (4/5): ${summary.near_miss_count ?? 0}`;
+  if ($("tiers-badge-pass")) $("tiers-badge-pass").textContent = `PASS 5 ข้อ: ${summary.passed_count ?? 0}`;
+  if ($("tiers-badge-rescued")) $("tiers-badge-rescued").textContent = `กำไรดีที่ถูกปัดตก: ${summary.high_return_dd_reject_count ?? 0}`;
+  if ($("tiers-badge-nearmiss")) $("tiers-badge-nearmiss").textContent = `เฉียดเกณฑ์ (4/5): ${summary.near_miss_count ?? 0}`;
   if ($("tiers-badge-total")) $("tiers-badge-total").textContent = `ทั้งหมด: ${summary.total_tested ?? strategies.length}`;
 
   // 6-Card Matrix
@@ -4055,8 +4055,8 @@ function renderRiskTiersView() {
           sid: s.id,
           value: [Number(ddAbs.toFixed(2)), Number(vol.toFixed(2)), Number(cagr.toFixed(2))],
           itemStyle: {
-            color: s.passed ? "#10b981" : (rp.is_rescued ? "#f59e0b" : "#64748b"),
-            borderColor: rp.tier_color || "#e2e8f0",
+            color: s.passed ? "#4cc38a" : (rp.is_rescued ? "#e5a93c" : "#64748b"),
+            borderColor: rp.tier_color || "#ededed",
             borderWidth: rp.is_rescued || s.passed ? 2 : 1,
           },
           symbolSize: Math.max(11, Math.min(30, 10 + Math.max(cagr, 0) * 1.15)),
@@ -4073,9 +4073,9 @@ function renderRiskTiersView() {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "item",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 12 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 12 },
           formatter: (p) => {
             const d = p.data;
             const m = d.metaInfo || {};
@@ -4089,15 +4089,15 @@ function renderRiskTiersView() {
           nameGap: 26,
           min: 0,
           max: Math.max(42, Math.ceil(Math.max(...pts.map((p) => p.value[0]), 40) + 4)),
-          axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `-${v}%` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         yAxis: {
           name: "Ann Volatility (%)",
           min: 0,
           max: Math.max(18, Math.ceil(Math.max(...pts.map((p) => p.value[1]), 16) + 3)),
-          axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
           {
@@ -4106,12 +4106,12 @@ function renderRiskTiersView() {
             markLine: {
               silent: true,
               symbol: "none",
-              label: { color: "#94a3b8", fontSize: 10.5 },
+              label: { color: "#8b8d96", fontSize: 10.5 },
               data: [
-                { xAxis: thresholds.dd_low_max || 20, lineStyle: { color: "#38bdf8", type: "dashed" }, label: { formatter: "DD -20%" } },
-                { xAxis: thresholds.strict_dd_limit || 25, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "Gate -25%" } },
-                { yAxis: thresholds.vol_low_max || 8.5, lineStyle: { color: "#94a3b8", type: "dotted" }, label: { formatter: "Vol 8.5%" } },
-                { yAxis: thresholds.vol_med_max || 11.5, lineStyle: { color: "#f59e0b", type: "dotted" }, label: { formatter: "Vol 11.5%" } },
+                { xAxis: thresholds.dd_low_max || 20, lineStyle: { color: "#58b4eb", type: "dashed" }, label: { formatter: "DD -20%" } },
+                { xAxis: thresholds.strict_dd_limit || 25, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: "Gate -25%" } },
+                { yAxis: thresholds.vol_low_max || 8.5, lineStyle: { color: "#8b8d96", type: "dotted" }, label: { formatter: "Vol 8.5%" } },
+                { yAxis: thresholds.vol_med_max || 11.5, lineStyle: { color: "#e5a93c", type: "dotted" }, label: { formatter: "Vol 11.5%" } },
               ],
             },
           },
@@ -4188,7 +4188,7 @@ function renderExnessNexusReport(rep) {
   const positions = rep.live_positions || [];
 
   $("nexus-gate-badge").className = `badge ${m10.passed ? "badge-pass" : "badge-fail"}`;
-  $("nexus-gate-badge").textContent = `${m10.passed ? "✓ PASS 5/5 (10 bps)" : "✕ FAIL"} (${m10.score}/${m10.max_score} • ${m10.grade})`;
+  $("nexus-gate-badge").textContent = `${m10.passed ? "PASS 5/5 (10 bps)" : "FAIL"} (${m10.score}/${m10.max_score} • ${m10.grade})`;
   $("nexus-corr-badge").textContent = `Mean |ρ|: ${fmtNum(corr.mean_abs_corr, 3)} • IDM: ${fmtNum(corr.idm, 2)}x`;
   $("nexus-netting-badge").textContent = `Trade Netting: ลด Turnover ${fmtNum(net.reduction_pct, 1, "%")}`;
   if ($("nexus-date-chip")) $("nexus-date-chip").textContent = `อัปเดต ณ ${rep.as_of_date || "-"}`;
@@ -4270,7 +4270,7 @@ function renderExnessNexusReport(rep) {
 
   $("nexus-netting-box").innerHTML = `
     <div>
-      <strong>🔀 Trade Netting Across 5 Engines:</strong>
+      <strong>Trade Netting Across 5 Engines:</strong>
       <span style="color:var(--text-muted)">Turnover ลดจาก</span> <span class="num">${fmtNum(net.unnetted_turnover_pct, 0, "%")}</span>
       <span style="color:var(--text-muted)">→</span> <span class="num text-emerald">${fmtNum(net.netted_turnover_pct, 0, "%")}/ปี</span>
     </div>
@@ -4291,19 +4291,19 @@ function renderExnessNexusReport(rep) {
         backgroundColor: "transparent",
         tooltip: {
           position: "top",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
           formatter: (p) => `${corr.labels[p.value[1]]} ↔ ${corr.labels[p.value[0]]}<br/>Correlation ρ: <strong>${Number(p.value[2]).toFixed(3)}</strong>`,
         },
         grid: { left: 108, right: 16, top: 14, bottom: 42 },
-        xAxis: { type: "category", data: corr.labels, axisLabel: { color: "#cbd5e1", fontSize: 10, rotate: 16 } },
-        yAxis: { type: "category", data: corr.labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
+        xAxis: { type: "category", data: corr.labels, axisLabel: { color: "#a1a1a6", fontSize: 10, rotate: 16 } },
+        yAxis: { type: "category", data: corr.labels, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
         visualMap: {
           min: -0.4,
           max: 1.0,
           show: false,
-          inRange: { color: ["#38bdf8", "#0f172a", "#f59e0b", "#ef4444"] },
+          inRange: { color: ["#58b4eb", "#17181c", "#e5a93c", "#ef4444"] },
         },
         series: [
           {
@@ -4311,11 +4311,11 @@ function renderExnessNexusReport(rep) {
             data: heatData,
             label: {
               show: true,
-              color: "#e2e8f0",
+              color: "#ededed",
               fontSize: 10.5,
               formatter: (p) => Number(p.value[2]).toFixed(2),
             },
-            itemStyle: { borderColor: "#0b1220", borderWidth: 2 },
+            itemStyle: { borderColor: "#17181c", borderWidth: 2 },
           },
         ],
       }, true);
@@ -4424,7 +4424,7 @@ async function pollAutoSyncStatus() {
       if (STATE.lastPortfolio && STATE.overview?.strategies?.length) {
         buildMultiStrategyPortfolio();
       }
-      showToast(`🔄 ข้อมูลตลาด 10 แหล่ง, USD/THB, กลยุทธ์, Rebalance Tracker และ DCA Planner อัปเดตอัตโนมัติแล้ว (v${newVer})`);
+      showToast(`ข้อมูลตลาด 10 แหล่ง, USD/THB, กลยุทธ์, Rebalance Tracker และ DCA Planner อัปเดตอัตโนมัติแล้ว (v${newVer})`);
     }
   } catch (_) {}
 }
@@ -4465,7 +4465,7 @@ function _clwEventBadgeHtml(ev) {
 
 async function loadClenowAdaptiveReport() {
   if (!STATE.clenowAdaptiveReport && $("clenow-regime-banner")) {
-    $("clenow-regime-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณพอร์ต 11 อุตสาหกรรม (73 หุ้น) &amp; Bankruptcy Stress Test...</span>`;
+    $("clenow-regime-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">กำลังคำนวณพอร์ต 11 อุตสาหกรรม (73 หุ้น) &amp; Bankruptcy Stress Test...</span>`;
   }
   try {
     const rep = await apiFetch("/api/clenow-adaptive/report");
@@ -4477,7 +4477,7 @@ async function loadClenowAdaptiveReport() {
       $("clenow-regime-banner").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="text-rose" style="font-size:12px;">โหลด Clenow 2.0 ไม่สำเร็จ: ${err.message}</span>
-          <button type="button" class="btn btn-outline btn-xs" onclick="loadClenowAdaptiveReport()">↻ ลองโหลดอีกครั้ง</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadClenowAdaptiveReport()">ลองโหลดอีกครั้ง</button>
         </div>
       `;
     }
@@ -4514,7 +4514,7 @@ function _renderClenowSectorsTable(rep) {
       ${rows.map((r) => `
         <tr>
           <td>
-            <strong style="color:${r.sector_color || "#38bdf8"};">${r.ticker}</strong>
+            <strong style="color:${r.sector_color || "#58b4eb"};">${r.ticker}</strong>
             <span style="font-size:10.5px;color:var(--text-dim);margin-left:4px;">${r.sector_name_th}</span>
             ${r.note_th ? `<div style="font-size:10.5px;color:var(--text-muted);">${r.note_th}</div>` : ""}
           </td>
@@ -4561,7 +4561,7 @@ function _renderClenowLedgerTable(rep) {
           <td>
             ${["DEMOTED", "DELISTED"].includes(e.event)
               ? `<span class="badge badge-pass">→ แทนที่ด้วย ${e.replacement}</span>`
-              : `<span class="badge badge-branch">✓ ${e.replacement}</span>`}
+              : `<span class="badge badge-branch">${e.replacement}</span>`}
           </td>
         </tr>
       `).join("")}
@@ -4580,7 +4580,7 @@ function renderClenowAdaptiveReport(rep) {
 
   if ($("clenow-gate-badge")) {
     $("clenow-gate-badge").className = `badge ${v2.passed ? "badge-pass" : "badge-fail"}`;
-    $("clenow-gate-badge").textContent = `${v2.passed ? "✓ PASS" : "✕ FAIL"} ${v2.score}/${v2.max_score} • Grade ${v2.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
+    $("clenow-gate-badge").textContent = `${v2.passed ? "PASS" : "FAIL"} ${v2.score}/${v2.max_score} • Grade ${v2.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
   }
   if ($("clenow-status-badge")) {
     $("clenow-status-badge").textContent = `ACTIVE: ${sc.ACTIVE || 0} • PROBATION: ${sc.PROBATION || 0} • DEMOTED: ${(sc.DEMOTED || 0) + (sc.DELISTED || 0)} / ${rep.universe_size || 73}`;
@@ -4610,7 +4610,7 @@ function renderClenowAdaptiveReport(rep) {
     const secs = rep.sectors_summary || [];
     const curF = STATE.clenowSectorFilter || "all";
     pillsEl.innerHTML = [
-      `<button type="button" class="clw-sec-pill ${curF === "all" ? "active" : ""}" data-clw-sec="all" style="--sec-color:#38bdf8;">ทั้งหมด (${rep.universe_size || 73})</button>`,
+      `<button type="button" class="clw-sec-pill ${curF === "all" ? "active" : ""}" data-clw-sec="all" style="--sec-color:#58b4eb;">ทั้งหมด (${rep.universe_size || 73})</button>`,
       ...secs.map((s) => `
         <button type="button" class="clw-sec-pill ${curF === s.id ? "active" : ""}" data-clw-sec="${s.id}" style="--sec-color:${s.color};">
           ${s.name_th} (${s.active_count}/${s.total_stocks})
@@ -4646,7 +4646,7 @@ function renderClenowAdaptiveReport(rep) {
     const topN = leaders.length || rep.params?.top_k || 8;
     const maxSec = rep.params?.max_per_sector || 2;
     if ($("clenow-live-heading")) {
-      $("clenow-live-heading").textContent = `📡 สถานะพอร์ตปัจจุบัน & หุ้นดาวรุ่งอันดับต้น (Top-${topN} Max ${maxSec}/Sector)`;
+      $("clenow-live-heading").textContent = `สถานะพอร์ตปัจจุบัน & หุ้นดาวรุ่งอันดับต้น (Top-${topN} Max ${maxSec}/Sector)`;
     }
     $("clenow-live-table").innerHTML = `
       <thead>
@@ -4678,15 +4678,15 @@ function renderClenowAdaptiveReport(rep) {
     const tList = (st.targets || []).map((t) => `${t.ticker} (${t.year})`).join(", ");
     $("clenow-stress-box").innerHTML = `
       <div class="clenow-stress-col safe">
-        <div style="font-weight:700;color:#10b981;margin-bottom:4px;">🛡️ เปิด Daily Circuit + Auto-Replace</div>
+        <div style="font-weight:700;color:#4cc38a;margin-bottom:4px;">เปิด Daily Circuit + Auto-Replace</div>
         <div>CAGR: <strong>${fmtNum(st.protected.cagr_pct, 2, "%")}</strong> • Sharpe: <strong>${fmtNum(st.protected.sharpe, 2)}</strong></div>
-        <div>MaxDD: <strong class="text-emerald">${fmtNum(st.protected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.protected.passed ? "✓ PASS" : "✕ FAIL"}</strong></div>
+        <div>MaxDD: <strong class="text-emerald">${fmtNum(st.protected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.protected.passed ? "PASS" : "FAIL"}</strong></div>
         <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px;">หุ้นทดสอบล้มละลาย: ${tList || "-"}</div>
       </div>
       <div class="clenow-stress-col danger">
-        <div style="font-weight:700;color:#f43f5e;margin-bottom:4px;">⚠️ ปิดเบรกเกอร์ระหว่างเดือน</div>
+        <div style="font-weight:700;color:#e5484d;margin-bottom:4px;">ปิดเบรกเกอร์ระหว่างเดือน</div>
         <div>CAGR: <strong>${fmtNum(st.unprotected.cagr_pct, 2, "%")}</strong> • Sharpe: <strong>${fmtNum(st.unprotected.sharpe, 2)}</strong></div>
-        <div>MaxDD: <strong class="text-rose">${fmtNum(st.unprotected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.unprotected.passed ? "✓ PASS" : "✕ FAIL"}</strong></div>
+        <div>MaxDD: <strong class="text-rose">${fmtNum(st.unprotected.max_drawdown_pct, 2, "%")}</strong> • Gate: <strong>${st.unprotected.passed ? "PASS" : "FAIL"}</strong></div>
         <div style="font-size:10.5px;color:#fbbf24;margin-top:4px;">ประหยัดขาดทุน MaxDD ได้ +${fmtNum(st.dd_saved_pct, 2, "%")} &amp; CAGR +${fmtNum(st.cagr_saved_pct, 2, "%")}</div>
       </div>
     `;
@@ -4705,30 +4705,30 @@ function renderClenowAdaptiveReport(rep) {
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "shadow" },
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
         },
         legend: {
           top: 0,
-          textStyle: { color: "#cbd5e1", fontSize: 11 },
+          textStyle: { color: "#a1a1a6", fontSize: 11 },
         },
         grid: { left: 32, right: 12, top: 32, bottom: 52 },
         xAxis: {
           type: "category",
           data: secs.map((s) => `${s.etf}`),
-          axisLabel: { color: "#cbd5e1", fontSize: 10.5 },
+          axisLabel: { color: "#a1a1a6", fontSize: 10.5 },
         },
         yAxis: {
           type: "value",
           minInterval: 1,
-          axisLabel: { color: "#94a3b8" },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96" },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
-          { name: "Active", type: "bar", stack: "s", itemStyle: { color: "#10b981" }, data: secs.map((s) => s.active_count) },
-          { name: "Probation", type: "bar", stack: "s", itemStyle: { color: "#f59e0b" }, data: secs.map((s) => s.probation_count) },
-          { name: "Demoted/Delisted", type: "bar", stack: "s", itemStyle: { color: "#f43f5e" }, data: secs.map((s) => (s.demoted_count || 0) + (s.delisted_count || 0)) },
+          { name: "Active", type: "bar", stack: "s", itemStyle: { color: "#4cc38a" }, data: secs.map((s) => s.active_count) },
+          { name: "Probation", type: "bar", stack: "s", itemStyle: { color: "#e5a93c" }, data: secs.map((s) => s.probation_count) },
+          { name: "Demoted/Delisted", type: "bar", stack: "s", itemStyle: { color: "#e5484d" }, data: secs.map((s) => (s.demoted_count || 0) + (s.delisted_count || 0)) },
         ],
       }, true);
       ch.resize();
@@ -4750,7 +4750,7 @@ $("btn-clw-simulate")?.addEventListener("click", async () => {
   const btn = $("btn-clw-simulate");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังคำนวณ 73 หุ้น / 11 อุตสาหกรรม...";
+  btn.textContent = "กำลังคำนวณ 73 หุ้น / 11 อุตสาหกรรม...";
   try {
     const rep = await apiFetch("/api/clenow-adaptive/simulate", {
       method: "POST",
@@ -4891,7 +4891,7 @@ async function _loadFactoryReportsQueued() {
 // ===========================================================================
 async function loadGlobalRotationReport() {
   if (!STATE.globalRotationReport && $("global-live-banner")) {
-    $("global-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณ Global Multi-Asset + BTC Rotation...</span>`;
+    $("global-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">กำลังคำนวณ Global Multi-Asset + BTC Rotation...</span>`;
   }
   try {
     const rep = await apiFetch("/api/global-rotation/report");
@@ -4903,7 +4903,7 @@ async function loadGlobalRotationReport() {
       $("global-live-banner").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="text-rose" style="font-size:12px;">โหลด Global Rotation ไม่สำเร็จ: ${err.message}</span>
-          <button type="button" class="btn btn-outline btn-xs" onclick="loadGlobalRotationReport()">↻ ลองโหลดอีกครั้ง</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadGlobalRotationReport()">ลองโหลดอีกครั้ง</button>
         </div>
       `;
     }
@@ -4922,7 +4922,7 @@ function renderGlobalRotationReport(rep) {
 
   if ($("global-gate-badge")) {
     $("global-gate-badge").className = `badge ${wb.passed ? "badge-pass" : "badge-fail"}`;
-    $("global-gate-badge").textContent = `${wb.passed ? "✓ PASS" : "✕ FAIL"} ${wb.score}/${wb.max_score} • Grade ${wb.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
+    $("global-gate-badge").textContent = `${wb.passed ? "PASS" : "FAIL"} ${wb.score}/${wb.max_score} • Grade ${wb.grade} (${fmtNum(rep.cost_bps, 0)} bps)`;
   }
   if ($("global-calmar-badge")) {
     $("global-calmar-badge").textContent = `Sharpe ${fmtNum(wb.sharpe, 2)} • OOS ${fmtNum(wb.oos_sharpe, 2)} • Calmar ${fmtNum(wb.calmar, 2)}`;
@@ -5048,25 +5048,25 @@ function renderGlobalRotationReport(rep) {
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "shadow" },
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
         },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 11 } },
         grid: { left: 36, right: 14, top: 32, bottom: 56 },
         xAxis: {
           type: "category",
           data: benches.map((b) => (b.id === "global_btc_rot" ? "Global+BTC" : (b.id === "global_no_btc" ? "No-BTC" : b.id.replace("_", "/")))),
-          axisLabel: { color: "#cbd5e1", fontSize: 10.5, rotate: 22 },
+          axisLabel: { color: "#a1a1a6", fontSize: 10.5, rotate: 22 },
         },
         yAxis: {
           type: "value",
-          axisLabel: { color: "#94a3b8" },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96" },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
-          { name: "Sharpe", type: "bar", itemStyle: { color: "#10b981" }, data: benches.map((b) => Number(b.sharpe || 0)) },
-          { name: "Calmar", type: "bar", itemStyle: { color: "#38bdf8" }, data: benches.map((b) => Number(b.calmar || 0)) },
+          { name: "Sharpe", type: "bar", itemStyle: { color: "#4cc38a" }, data: benches.map((b) => Number(b.sharpe || 0)) },
+          { name: "Calmar", type: "bar", itemStyle: { color: "#58b4eb" }, data: benches.map((b) => Number(b.calmar || 0)) },
         ],
       }, true);
       ch.resize();
@@ -5078,7 +5078,7 @@ $("btn-glb-simulate")?.addEventListener("click", async () => {
   const btn = $("btn-glb-simulate");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังจำลอง Global Multi-Asset...";
+  btn.textContent = "กำลังจำลอง Global Multi-Asset...";
   try {
     const rep = await apiFetch("/api/global-rotation/simulate", {
       method: "POST",
@@ -5136,7 +5136,7 @@ $("btn-modal-jump-global")?.addEventListener("click", async () => {
 // ===========================================================================
 async function loadKellyCompounderReport() {
   if (!STATE.kellyCompounderReport && $("kelly-live-banner")) {
-    $("kelly-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังคำนวณ Kelly Hyper-Compounder &amp; Block-Bootstrap Ruin Audit...</span>`;
+    $("kelly-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">กำลังคำนวณ Kelly Hyper-Compounder &amp; Block-Bootstrap Ruin Audit...</span>`;
   }
   try {
     const rep = await apiFetch("/api/kelly-compounder/report");
@@ -5148,7 +5148,7 @@ async function loadKellyCompounderReport() {
       $("kelly-live-banner").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="text-rose" style="font-size:12px;">โหลดไม่สำเร็จ: ${err.message}</span>
-          <button type="button" class="btn btn-outline btn-xs" onclick="loadKellyCompounderReport()">↻ ลองโหลดอีกครั้ง</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadKellyCompounderReport()">ลองโหลดอีกครั้ง</button>
         </div>
       `;
     }
@@ -5179,7 +5179,7 @@ function renderKellyCompounderReport(rep) {
   const wc = rep.wealth_chart || {};
 
   if ($("kelly-safepass-badge")) {
-    $("kelly-safepass-badge").textContent = `Safe-Pass 1.5x: CAGR ${fmtNum(sp.cagr_pct, 1, "%")} • Sh ${fmtNum(sp.sharpe, 2)} (${sp.passed ? "✓ PASS 5/5" : "FAIL"})`;
+    $("kelly-safepass-badge").textContent = `Safe-Pass 1.5x: CAGR ${fmtNum(sp.cagr_pct, 1, "%")} • Sh ${fmtNum(sp.sharpe, 2)} (${sp.passed ? "PASS 5/5" : "FAIL"})`;
   }
   if ($("kelly-hyper-badge")) {
     $("kelly-hyper-badge").textContent = `Active (${fmtNum(rep.params?.max_gross, 1, "x")} Cap): ${fmtNum(act.cagr_pct, 2, "%")} CAGR • Sh ${fmtNum(act.sharpe, 2)} • P(Ruin -70%)=${fmtNum(act.prob_dd_70_ruin_pct, 1, "%")}`;
@@ -5225,7 +5225,7 @@ function renderKellyCompounderReport(rep) {
           <tr>
             <td>
               <strong>${p.label_en}</strong>
-              <div style="font-size:10.5px;color:var(--text-dim);">${p.label_th} • ${p.passed ? "✓ PASS 5/5" : `${p.score}/5`}</div>
+              <div style="font-size:10.5px;color:var(--text-dim);">${p.label_th} • ${p.passed ? "PASS 5/5" : `${p.score}/5`}</div>
             </td>
             <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 2, "%")}</strong></td>
             <td class="num text-cyan">${fmtNum(p.sharpe, 2)}</td>
@@ -5233,7 +5233,7 @@ function renderKellyCompounderReport(rep) {
             <td class="num">${fmtNum(p.calmar, 2)}</td>
             <td class="num">${fmtNum(p.prob_dd_70_ruin_pct, 1, "%")}</td>
             <td style="white-space:nowrap;">
-              ${trackMap[p.id] ? `<button type="button" class="btn btn-ghost btn-xs" title="ดูประวัติปรับสัดส่วนและ DD Brake" onclick="jumpToRebalanceTracker('${trackMap[p.id]}')">📋</button>` : ""}
+              ${trackMap[p.id] ? `<button type="button" class="btn btn-ghost btn-xs" title="ดูประวัติปรับสัดส่วนและ DD Brake" onclick="jumpToRebalanceTracker('${trackMap[p.id]}')">ประวัติ</button>` : ""}
               <button type="button" class="btn btn-outline btn-xs" onclick="applyKellyPreset('${p.id}')">โหลด</button>
             </td>
           </tr>
@@ -5246,8 +5246,8 @@ function renderKellyCompounderReport(rep) {
     const sw = diag.sleeve_weights_pct || {};
     const holds = (diag.current_holdings || []).map((h) => `<strong>${h.ticker}</strong> ${fmtNum(h.weight_pct, 1, "%")}`).join(" • ");
     const brakeLbl = Number(diag.live_brake_mult || 1.0) < 1.0
-      ? `🛡️ BRAKE ACTIVE (${diag.live_brake_mult}x Throttle)`
-      : `✓ NORMAL THROTTLE (1.0x)`;
+      ? `BRAKE ACTIVE (${diag.live_brake_mult}x Throttle)`
+      : `NORMAL THROTTLE (1.0x)`;
     $("kelly-live-banner").innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
         <span class="badge ${Number(diag.live_brake_mult || 1.0) < 1.0 ? "badge-rescue" : "badge-pass"}">${brakeLbl} • Rolling DD ${fmtNum(diag.live_dd_pct, 1, "%")}</span>
@@ -5310,24 +5310,24 @@ function renderKellyCompounderReport(rep) {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "axis",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
           valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
         },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 11 } },
         grid: { left: 60, right: 16, top: 34, bottom: 28 },
-        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
         yAxis: {
           type: "log",
           logBase: 10,
-          axisLabel: { color: "#94a3b8", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
-          { name: "Active Kelly Compounder", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#f43f5e" }, itemStyle: { color: "#f43f5e" }, data: wc.hyper_10k },
-          { name: "Safe-Pass 1.5x (PASS 5/5)", type: "line", showSymbol: false, lineStyle: { width: 2.2, color: "#10b981" }, itemStyle: { color: "#10b981" }, data: wc.safepass_10k },
-          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#f59e0b" }, itemStyle: { color: "#f59e0b" }, data: wc.spy_10k },
+          { name: "Active Kelly Compounder", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#e5484d" }, itemStyle: { color: "#e5484d" }, data: wc.hyper_10k },
+          { name: "Safe-Pass 1.5x (PASS 5/5)", type: "line", showSymbol: false, lineStyle: { width: 2.2, color: "#4cc38a" }, itemStyle: { color: "#4cc38a" }, data: wc.safepass_10k },
+          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#e5a93c" }, itemStyle: { color: "#e5a93c" }, data: wc.spy_10k },
         ],
       }, true);
       ch.resize();
@@ -5339,7 +5339,7 @@ $("btn-kel-simulate")?.addEventListener("click", async () => {
   const btn = $("btn-kel-simulate");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังจำลอง 85 สินทรัพย์ + Bootstrap Ruin Audit...";
+  btn.textContent = "กำลังจำลอง 85 สินทรัพย์ + Bootstrap Ruin Audit...";
   try {
     const rep = await apiFetch("/api/kelly-compounder/simulate", {
       method: "POST",
@@ -5397,7 +5397,7 @@ $("btn-modal-jump-kelly")?.addEventListener("click", async () => {
 // ===========================================================================
 async function loadQuantVIReport() {
   if (!STATE.quantVIReport && $("vi-live-banner")) {
-    $("vi-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังประมวลผลงบ SEC EDGAR 10-K/10-Q ทั้ง 73 บริษัท (F-Score • ROIC • EY • Altman Z)...</span>`;
+    $("vi-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">กำลังประมวลผลงบ SEC EDGAR 10-K/10-Q ทั้ง 73 บริษัท (F-Score • ROIC • EY • Altman Z)...</span>`;
   }
   try {
     const rep = await apiFetch("/api/quant-vi/report");
@@ -5409,7 +5409,7 @@ async function loadQuantVIReport() {
       $("vi-live-banner").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="text-rose" style="font-size:12px;">โหลดไม่สำเร็จ: ${err.message}</span>
-          <button type="button" class="btn btn-outline btn-xs" onclick="loadQuantVIReport()">↻ ลองโหลดอีกครั้ง</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="loadQuantVIReport()">ลองโหลดอีกครั้ง</button>
         </div>
       `;
     }
@@ -5475,17 +5475,17 @@ function renderQuantVIScreenerTable() {
     <tbody>
       ${filtered.map((r) => {
         const stHtml = r.status === "HELD"
-          ? `<span class="vi-pill-held">★ ถือ ${fmtNum(r.weight_pct, 1, "%")}</span>`
+          ? `<span class="vi-pill-held">ถือ ${fmtNum(r.weight_pct, 1, "%")}</span>`
           : (r.status === "PASS"
-              ? `<span class="vi-pill-pass">✓ ผ่านเกณฑ์</span>`
-              : `<span class="vi-pill-trap" title="${_mpEscHtml(r.reject_reason)}">✕ ${_mpEscHtml(r.reject_reason)}</span>`);
+              ? `<span class="vi-pill-pass">ผ่านเกณฑ์</span>`
+              : `<span class="vi-pill-trap" title="${_mpEscHtml(r.reject_reason)}">${_mpEscHtml(r.reject_reason)}</span>`);
         const fCol = r.f_score >= 7 ? "text-emerald" : (r.f_score >= 5.5 ? "text-cyan" : "text-rose");
         const zCol = r.altman_z >= 3.0 ? "text-emerald" : (r.altman_z >= 1.8 ? "text-muted" : "text-rose");
         return `
           <tr>
             <td>
               <strong>${_mpEscHtml(r.ticker)}</strong>
-              <span style="font-size:10px;color:${_mpEscHtml(r.sector_color || "#94a3b8")};display:block;">${_mpEscHtml(r.sector_th)}</span>
+              <span style="font-size:10px;color:${_mpEscHtml(r.sector_color || "#8b8d96")};display:block;">${_mpEscHtml(r.sector_th)}</span>
             </td>
             <td>${stHtml}</td>
             <td class="num"><strong>${fmtNum(r.vi_score, 1)}</strong></td>
@@ -5516,7 +5516,7 @@ function renderQuantVIReport(rep) {
   const pf = rep.portfolio_fundamentals || {};
 
   if ($("vi-pass-badge")) {
-    $("vi-pass-badge").textContent = `Active Quant VI: ${act.passed ? "✓ PASS 5/5" : `${act.score}/5`} (Grade ${act.grade || "A"})`;
+    $("vi-pass-badge").textContent = `Active Quant VI: ${act.passed ? "PASS 5/5" : `${act.score}/5`} (Grade ${act.grade || "A"})`;
   }
   if ($("vi-active-badge")) {
     $("vi-active-badge").textContent = `CAGR ${fmtNum(act.cagr_pct, 2, "%")} • Sharpe ${fmtNum(act.sharpe, 2)} • OOS ${fmtNum(act.oos_sharpe, 2)} • MaxDD ${fmtNum(act.max_drawdown_pct, 2, "%")}`;
@@ -5557,7 +5557,7 @@ function renderQuantVIReport(rep) {
           <tr>
             <td>
               <strong>${_mpEscHtml(p.label_en)}</strong>
-              <div style="font-size:10.5px;color:var(--text-dim);">${_mpEscHtml(p.label_th)} • ${p.passed ? "✓ PASS 5/5" : `${p.score}/5`}</div>
+              <div style="font-size:10.5px;color:var(--text-dim);">${_mpEscHtml(p.label_th)} • ${p.passed ? "PASS 5/5" : `${p.score}/5`}</div>
             </td>
             <td class="num text-emerald"><strong>${fmtNum(p.cagr_pct, 2, "%")}</strong></td>
             <td class="num text-cyan">${fmtNum(p.sharpe, 2)}</td>
@@ -5576,8 +5576,8 @@ function renderQuantVIReport(rep) {
   if ($("vi-live-banner")) {
     const holds = (diag.current_holdings || []).map((h) => `<strong>${_mpEscHtml(h.ticker)}</strong> ${fmtNum(h.weight_pct, 1, "%")}${h.vi_score ? ` <span style="opacity:.75;">(VI ${h.vi_score})</span>` : ""}`).join(" • ");
     const brakeLbl = Number(diag.live_brake_mult || 1.0) < 1.0
-      ? `🛡️ DD BRAKE ACTIVE (${diag.live_brake_mult}x)`
-      : (diag.live_regime_bear ? `🛡️ REGIME SHIELD (SPY < SMA200)` : `✓ NORMAL 1.0x RISK-ON`);
+      ? `DD BRAKE ACTIVE (${diag.live_brake_mult}x)`
+      : (diag.live_regime_bear ? `REGIME SHIELD (SPY < SMA200)` : `NORMAL 1.0x RISK-ON`);
     $("vi-live-banner").innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
         <span class="badge ${Number(diag.live_brake_mult || 1.0) < 1.0 || diag.live_regime_bear ? "badge-rescue" : "badge-pass"}">${brakeLbl} • Rolling DD ${fmtNum(diag.live_dd_pct, 1, "%")}</span>
@@ -5646,24 +5646,24 @@ function renderQuantVIReport(rep) {
         tooltip: {
           trigger: "axis",
           confine: true,
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
           valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
         },
-        legend: { top: 0, type: compact ? "scroll" : "plain", textStyle: { color: "#cbd5e1", fontSize: 11 } },
+        legend: { top: 0, type: compact ? "scroll" : "plain", textStyle: { color: "#a1a1a6", fontSize: 11 } },
         grid: { left: compact ? 48 : 60, right: 14, top: 34, bottom: 28 },
-        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+        xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
         yAxis: {
           type: "log",
           logBase: 10,
-          axisLabel: { color: "#94a3b8", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
-          splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+          axisLabel: { color: "#8b8d96", formatter: (v) => `$${v >= 1000 ? (v / 1000) + "k" : v}` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
         },
         series: [
           { name: "Active Quant VI", type: "line", showSymbol: false, lineStyle: { width: 2.5, color: "#14b8a6" }, itemStyle: { color: "#14b8a6" }, data: wc.vi_10k },
-          { name: "Magic Formula 2.0", type: "line", showSymbol: false, lineStyle: { width: 2.1, color: "#38bdf8" }, itemStyle: { color: "#38bdf8" }, data: wc.magic_10k },
-          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#f59e0b" }, itemStyle: { color: "#f59e0b" }, data: wc.spy_10k },
+          { name: "Magic Formula 2.0", type: "line", showSymbol: false, lineStyle: { width: 2.1, color: "#58b4eb" }, itemStyle: { color: "#58b4eb" }, data: wc.magic_10k },
+          { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { width: 1.5, type: "dashed", color: "#e5a93c" }, itemStyle: { color: "#e5a93c" }, data: wc.spy_10k },
         ],
       }, true);
       ch.resize();
@@ -5690,7 +5690,7 @@ $("btn-vi-simulate")?.addEventListener("click", async () => {
   const btn = $("btn-vi-simulate");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "⏳ กำลังคัดงบ SEC EDGAR 73 บริษัท + Bootstrap Audit...";
+  btn.textContent = "กำลังคัดงบ SEC EDGAR 73 บริษัท + Bootstrap Audit...";
   try {
     const rep = await apiFetch("/api/quant-vi/simulate", {
       method: "POST",
@@ -5749,7 +5749,7 @@ $("btn-modal-jump-vi")?.addEventListener("click", async () => {
 // ===========================================================================
 async function loadRebalanceTracker() {
   if (!STATE.rebalanceTracker && $("tracker-active-badge")) {
-    $("tracker-active-badge").textContent = "⏳ กำลังรวบรวมประวัติปรับสัดส่วน 2012–ปัจจุบัน...";
+    $("tracker-active-badge").textContent = "กำลังรวบรวมประวัติปรับสัดส่วน 2012–ปัจจุบัน...";
   }
   try {
     const rep = await apiFetch("/api/rebalance-tracker");
@@ -5782,14 +5782,14 @@ window.jumpToRebalanceTracker = async (trackId) => {
 
 function _trackerBucketChipHtml(bucketId, pctVal) {
   const meta = {
-    stocks: ["หุ้น", "#10b981"],
-    indices: ["ดัชนี", "#38bdf8"],
+    stocks: ["หุ้น", "#4cc38a"],
+    indices: ["ดัชนี", "#58b4eb"],
     btc: ["BTC", "#f97316"],
     bonds: ["พันธบัตร", "#818cf8"],
     gold_comm: ["ทอง/Comm", "#eab308"],
     reit_fx: ["REIT/FX", "#ec4899"],
-    shy: ["SHY", "#94a3b8"],
-  }[bucketId] || [bucketId, "#94a3b8"];
+    shy: ["SHY", "#8b8d96"],
+  }[bucketId] || [bucketId, "#8b8d96"];
   if (Math.abs(Number(pctVal || 0)) < 0.5) return "";
   return `<span class="bucket-mini-chip" style="border-color:${meta[1]};color:${meta[1]};">${meta[0]} ${fmtNum(pctVal, 1, "%")}</span>`;
 }
@@ -5894,22 +5894,22 @@ function renderTrackerTimelineChart(track) {
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 11.5 },
         valueFormatter: (v) => `${Number(v).toFixed(1)}%`,
       },
-      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+      legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
       grid: { left: 48, right: 16, top: 36, bottom: 28 },
-      xAxis: { type: "category", data: months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: months, axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: {
         type: "value",
-        axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
-        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` },
+        splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
       },
       series: [
-        { name: "หุ้น 11 กลุ่ม", type: "bar", stack: "alloc", itemStyle: { color: "#10b981" }, data: pick(tc.stocks) },
-        { name: "ดัชนีหุ้น", type: "bar", stack: "alloc", itemStyle: { color: "#38bdf8" }, data: pick(tc.indices) },
+        { name: "หุ้น 11 กลุ่ม", type: "bar", stack: "alloc", itemStyle: { color: "#4cc38a" }, data: pick(tc.stocks) },
+        { name: "ดัชนีหุ้น", type: "bar", stack: "alloc", itemStyle: { color: "#58b4eb" }, data: pick(tc.indices) },
         { name: "BTC", type: "bar", stack: "alloc", itemStyle: { color: "#f97316" }, data: pick(tc.btc) },
         { name: "พันธบัตร", type: "bar", stack: "alloc", itemStyle: { color: "#818cf8" }, data: pick(tc.bonds) },
         { name: "ทอง/โภคภัณฑ์", type: "bar", stack: "alloc", itemStyle: { color: "#eab308" }, data: pick(tc.gold_comm) },
@@ -5982,8 +5982,8 @@ function renderTrackerMonthlyTable(track) {
         <th>เดือน (สิ้นเดือน)</th>
         <th class="num">Gross / SHY</th>
         <th>สัดส่วนแยกกลุ่ม</th>
-        <th>🟢 เข้าใหม่ / เพิ่มน้ำหนัก (+Δ%)</th>
-        <th>🔴 ลดน้ำหนัก / ตัดออก (-Δ%)</th>
+        <th>เข้าใหม่ / เพิ่มน้ำหนัก (+Δ%)</th>
+        <th>ลดน้ำหนัก / ตัดออก (-Δ%)</th>
         <th class="num">Turnover</th>
       </tr>
     </thead>
@@ -6199,7 +6199,7 @@ async function calculateBrokerPlan() {
   }
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังคำนวณ...";
+    btn.textContent = "กำลังคำนวณ...";
   }
   try {
     const plan = await apiFetch("/api/broker-planner/calculate", {
@@ -6223,7 +6223,7 @@ async function calculateBrokerPlan() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = btn.dataset.origText || "⚡ คำนวณจัดพอร์ต & DCA";
+      btn.textContent = btn.dataset.origText || "คำนวณจัดพอร์ต & DCA";
     }
   }
 }
@@ -6248,8 +6248,8 @@ function renderBrokerPlan(plan) {
       const c = cmp.cash_1x;
       $("broker-etf-proof-banner").innerHTML = `
         <div>
-          <strong>✅ พิสูจน์ Backtest บนหุ้น &amp; ETF ล้วน (USO + CPER + UUP แทน USOIL/COPPER/USDJPY):</strong>
-          CAGR <strong class="text-emerald">${fmtNum(e.cagr_pct, 2, "%")}</strong> • Sharpe <strong class="text-cyan">${fmtNum(e.sharpe, 2)}</strong> • OOS ${fmtNum(e.oos_sharpe, 2)} • MaxDD <strong class="text-rose">${fmtNum(e.max_drawdown_pct, 2, "%")}</strong> • ${e.passed ? "✓ PASS 5/5 (Grade A)" : `${e.score}/5`}
+          <strong>พิสูจน์ Backtest บนหุ้น &amp; ETF ล้วน (USO + CPER + UUP แทน USOIL/COPPER/USDJPY):</strong>
+          CAGR <strong class="text-emerald">${fmtNum(e.cagr_pct, 2, "%")}</strong> • Sharpe <strong class="text-cyan">${fmtNum(e.sharpe, 2)}</strong> • OOS ${fmtNum(e.oos_sharpe, 2)} • MaxDD <strong class="text-rose">${fmtNum(e.max_drawdown_pct, 2, "%")}</strong> • ${e.passed ? "PASS 5/5 (Grade A)" : `${e.score}/5`}
         </div>
         <span style="color:var(--text-dim);">เทียบ FX/Futures เดิม: CAGR ${fmtNum(c.cagr_pct, 2, "%")} • MaxDD ${fmtNum(c.max_drawdown_pct, 2, "%")}</span>
       `;
@@ -6259,7 +6259,7 @@ function renderBrokerPlan(plan) {
   if ($("broker-live-regime-note")) {
     $("broker-live-regime-note").innerHTML = `
       <div>${plan.live_regime_note_th || ""}</div>
-      ${plan.cash_scaled_note_th ? `<div class="text-amber" style="margin-top:4px;font-size:11.5px;">⚖️ ${plan.cash_scaled_note_th}</div>` : ""}
+      ${plan.cash_scaled_note_th ? `<div class="text-amber" style="margin-top:4px;font-size:11.5px;">${plan.cash_scaled_note_th}</div>` : ""}
     `;
   }
 
@@ -6301,9 +6301,9 @@ function renderBrokerPlan(plan) {
   if ($("broker-conv-notes")) {
     const notes = plan.conversion_notes || [];
     $("broker-conv-notes").innerHTML = notes.length
-      ? `<strong>🔄 รายการแปลงอัตโนมัติในแผนนี้:</strong> ` +
+      ? `<strong>รายการแปลงอัตโนมัติในแผนนี้:</strong> ` +
         notes.map((n) => `<span class="proxy-tag">${n.from_ticker} → ${n.to_ticker}</span>`).join(" ")
-      : `<strong>✓</strong> กลยุทธ์นี้ใช้หุ้น &amp; ETF สหรัฐฯ โดยตรงทั้งหมด ไม่ต้องแปลงสัญลักษณ์`;
+      : `กลยุทธ์นี้ใช้หุ้น &amp; ETF สหรัฐฯ โดยตรงทั้งหมด ไม่ต้องแปลงสัญลักษณ์`;
   }
 
   const iRows = plan.initial_rows || [];
@@ -6422,12 +6422,12 @@ function renderBrokerAllocChart(plan) {
       backgroundColor: "transparent",
       tooltip: {
         trigger: "item",
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 11.5 },
         formatter: (p) => `${p.name}: <strong>${Number(p.value).toFixed(1)}%</strong> ($${Number(p.data.usd || 0).toLocaleString()})`,
       },
-      legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+      legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
       series: [
         {
           type: "pie",
@@ -6571,7 +6571,7 @@ async function calculateExnessPlan() {
   }
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังคำนวณ Lot...";
+    btn.textContent = "กำลังคำนวณ Lot...";
   }
   try {
     const plan = await apiFetch("/api/exness-planner/calculate", {
@@ -6598,7 +6598,7 @@ async function calculateExnessPlan() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = btn.dataset.origText || "⚡ คำนวณ Lot & จุดเข้าออก";
+      btn.textContent = btn.dataset.origText || "คำนวณ Lot & จุดเข้าออก";
     }
   }
 }
@@ -6723,7 +6723,7 @@ function renderExnessPlanner(plan) {
     banner.className = `broker-proof-banner ${safetyCls}`;
     banner.innerHTML = `
       <div>${s.notice_th || "-"}</div>
-      ${s.suggest_cent_account ? `<button type="button" class="btn btn-outline btn-xs" onclick="switchExnessToCentAccount()">⚡ สลับเป็นบัญชี Standard Cent (×100 Lots)</button>` : ""}
+      ${s.suggest_cent_account ? `<button type="button" class="btn btn-outline btn-xs" onclick="switchExnessToCentAccount()">สลับเป็นบัญชี Standard Cent (×100 Lots)</button>` : ""}
     `;
   }
   if ($("ex-exit-rule-text")) {
@@ -6856,9 +6856,9 @@ function renderExnessPlanner(plan) {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "axis",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11.5 },
           formatter: (ps) => {
             const p = ps[0];
             const o = orders[p.dataIndex];
@@ -6866,11 +6866,11 @@ function renderExnessPlanner(plan) {
           },
         },
         grid: { left: 54, right: 16, top: 18, bottom: 32 },
-        xAxis: { type: "category", data: orders.map((o) => o.ticker), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+        xAxis: { type: "category", data: orders.map((o) => o.ticker), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
         yAxis: {
           type: "value",
-          splitLine: { lineStyle: { color: "#1e293b" } },
-          axisLabel: { color: "#94a3b8", fontSize: 10.5, formatter: (v) => `${v}%` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)" } },
+          axisLabel: { color: "#8b8d96", fontSize: 10.5, formatter: (v) => `${v}%` },
         },
         series: [
           {
@@ -6878,7 +6878,7 @@ function renderExnessPlanner(plan) {
             barMaxWidth: 28,
             data: orders.map((o) => ({
               value: o.weight_pct,
-              itemStyle: { color: o.direction === "BUY" ? "#10b981" : "#f43f5e", borderRadius: o.direction === "BUY" ? [4, 4, 0, 0] : [0, 0, 4, 4] },
+              itemStyle: { color: o.direction === "BUY" ? "#4cc38a" : "#e5484d", borderRadius: o.direction === "BUY" ? [4, 4, 0, 0] : [0, 0, 4, 4] },
             })),
           },
         ],
@@ -6890,15 +6890,15 @@ function renderExnessPlanner(plan) {
     if (chTl && (tl.months || []).length) {
       chTl.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
         grid: { left: 46, right: 14, top: 32, bottom: 28 },
-        xAxis: { type: "category", data: tl.months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-        yAxis: { type: "value", splitLine: { lineStyle: { color: "#1e293b" } }, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` } },
+        xAxis: { type: "category", data: tl.months, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+        yAxis: { type: "value", splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)" } }, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` } },
         series: [
-          { name: "BUY (Long %)", type: "bar", stack: "ex", itemStyle: { color: "#10b981" }, data: tl.long_pct || [] },
-          { name: "SELL (Short %)", type: "bar", stack: "ex", itemStyle: { color: "#f43f5e" }, data: tl.short_pct || [] },
-          { name: "Net Exposure %", type: "line", smooth: true, symbol: "none", lineStyle: { color: "#38bdf8", width: 2 }, data: tl.net_pct || [] },
+          { name: "BUY (Long %)", type: "bar", stack: "ex", itemStyle: { color: "#4cc38a" }, data: tl.long_pct || [] },
+          { name: "SELL (Short %)", type: "bar", stack: "ex", itemStyle: { color: "#e5484d" }, data: tl.short_pct || [] },
+          { name: "Net Exposure %", type: "line", smooth: true, symbol: "none", lineStyle: { color: "#58b4eb", width: 2 }, data: tl.net_pct || [] },
         ],
       }, true);
       chTl.resize();
@@ -6986,7 +6986,7 @@ $("ex-hist-search")?.addEventListener("input", (e) => {
 // ===========================================================================
 async function loadMT5BotsReport(forceRefresh = false) {
   if (!STATE.mt5BotsReport && $("mt5-mode-badge")) {
-    $("mt5-mode-badge").textContent = "⏳ กำลังจำลองบอท MT5 10 สินทรัพย์...";
+    $("mt5-mode-badge").textContent = "กำลังจำลองบอท MT5 10 สินทรัพย์...";
   }
   try {
     const rep = await apiFetch(forceRefresh ? "/api/mt5-bots/report?refresh=1" : "/api/mt5-bots/report");
@@ -7020,10 +7020,10 @@ window.jumpToMT5BotFactory = async (sym) => {
 
 async function simulateMT5Bots() {
   const btn = $("btn-mt5-simulate");
-  const orig = btn?.textContent || "⚡ จำลองบอท MT5 ใหม่";
+  const orig = btn?.textContent || "จำลองบอท MT5 ใหม่";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังคำนวณ...";
+    btn.textContent = "กำลังคำนวณ...";
   }
   try {
     const rep = await apiFetch("/api/mt5-bots/simulate", {
@@ -7178,7 +7178,7 @@ function renderMT5BotsDashboard() {
               <td class="num">${fmtNum(a.win_rate_pct, 1, "%")} <span style="color:var(--text-dim);font-size:10px;">(${a.total_trades})</span></td>
               <td class="num text-emerald">${Number(a.min_margin_level_pct || 0).toLocaleString()}%</td>
               <td style="white-space:nowrap;">${sigBadge}</td>
-              <td><button type="button" class="btn btn-outline btn-xs" data-mt5-pick="${symEsc}">📋 โค้ด</button></td>
+              <td><button type="button" class="btn btn-outline btn-xs" data-mt5-pick="${symEsc}">โค้ด</button></td>
             </tr>
           `;
         }).join("")}
@@ -7200,7 +7200,7 @@ function renderMT5SelectedAssetDetails() {
 
   const lv = a.live || {};
   if ($("mt5-asset-detail-title")) {
-    $("mt5-asset-detail-title").textContent = `🔍 เจาะลึกบอท & สัญญาณสด D1: ${sym} (${a.engine})`;
+    $("mt5-asset-detail-title").textContent = `เจาะลึกบอท & สัญญาณสด D1: ${sym} (${a.engine})`;
   }
   if ($("mt5-asset-signal-chip")) {
     $("mt5-asset-signal-chip").textContent = `${lv.signal} • ทุนปลายทาง $${Number(a.final_equity_usd || 0).toLocaleString()}`;
@@ -7286,8 +7286,8 @@ function renderMT5Charts() {
           name: isPort ? "พอร์ตรวม 10 บอท MT5 ($)" : `${sym} Bot ($)`,
           type: "line",
           showSymbol: false,
-          lineStyle: { width: 2.3, color: "#10b981" },
-          areaStyle: { color: "rgba(16, 185, 129, 0.10)" },
+          lineStyle: { width: 2.3, color: "#4cc38a" },
+          areaStyle: { color: "rgba(76,195,138, 0.10)" },
           data: chData.equity || [],
         },
         {
@@ -7295,8 +7295,8 @@ function renderMT5Charts() {
           type: "line",
           yAxisIndex: 1,
           showSymbol: false,
-          lineStyle: { width: 1.2, color: "#f43f5e", type: "dashed" },
-          areaStyle: { color: "rgba(244, 63, 94, 0.12)" },
+          lineStyle: { width: 1.2, color: "#e5484d", type: "dashed" },
+          areaStyle: { color: "rgba(229,72,77, 0.12)" },
           data: chData.drawdown_pct || [],
         },
       ];
@@ -7305,18 +7305,18 @@ function renderMT5Charts() {
           name: "S&P 500 (SPY $)",
           type: "line",
           showSymbol: false,
-          lineStyle: { width: 1.5, color: "#f59e0b", type: "dotted" },
+          lineStyle: { width: 1.5, color: "#e5a93c", type: "dotted" },
           data: bundle.master.chart.spy_equity,
         });
       }
       chEq.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
         grid: { left: 56, right: 44, top: 32, bottom: 26 },
-        xAxis: { type: "category", data: chData.dates || [], axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+        xAxis: { type: "category", data: chData.dates || [], axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
         yAxis: [
-          { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${v >= 1000 ? (v / 1000).toFixed(0) + "k" : v}` }, splitLine: { lineStyle: { color: "#1e293b" } } },
+          { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `$${v >= 1000 ? (v / 1000).toFixed(0) + "k" : v}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)" } } },
           { type: "value", max: 0, axisLabel: { color: "#fda4af", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { show: false } },
         ],
         series: eqSeries,
@@ -7329,14 +7329,14 @@ function renderMT5Charts() {
       const order = rep.asset_order || Object.keys(bundle.assets || {});
       chCmp.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
         grid: { left: 42, right: 16, top: 32, bottom: 32 },
-        xAxis: { type: "category", data: order, axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 22 } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b" } } },
+        xAxis: { type: "category", data: order, axisLabel: { color: "#a1a1a6", fontSize: 9.5, rotate: 22 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)" } } },
         series: [
-          { name: "Sharpe (Full)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.full?.sharpe || 0)), itemStyle: { color: "#38bdf8", borderRadius: [3, 3, 0, 0] } },
-          { name: "OOS Sharpe (2020+)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.oos?.sharpe || 0)), itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] } },
+          { name: "Sharpe (Full)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.full?.sharpe || 0)), itemStyle: { color: "#58b4eb", borderRadius: [3, 3, 0, 0] } },
+          { name: "OOS Sharpe (2020+)", type: "bar", data: order.map((s) => Number(bundle.assets[s]?.oos?.sharpe || 0)), itemStyle: { color: "#4cc38a", borderRadius: [3, 3, 0, 0] } },
         ],
       }, true);
       chCmp.resize();
@@ -7473,7 +7473,7 @@ function _mpDefaultPortfolio() {
   return {
     portfolio_id: "pf_main",
     name: "พอร์ตหลัก",
-    icon: "💼",
+    icon: "",
     color: "#a855f7",
     default_mode: "spot",
     compare_strategy: "none",
@@ -7494,7 +7494,7 @@ function _mpEnsureDefaultPortfolios() {
     cleaned.push({
       portfolio_id: String(p.portfolio_id),
       name: String(p.name || "พอร์ตของฉัน"),
-      icon: String(p.icon || "💼"),
+      icon: String(p.icon || ""),
       color: String(p.color || "#a855f7"),
       default_mode: p.default_mode === "cfd" ? "cfd" : "spot",
       compare_strategy: String(p.compare_strategy || "none"),
@@ -7791,12 +7791,12 @@ function _mpRenderCloudSyncBar() {
 
   if (syncNowBtn) syncNowBtn.classList.toggle("hidden", !key);
   if (copyLinkBtn) copyLinkBtn.classList.toggle("hidden", !key);
-  if (setupBtn) setupBtn.textContent = key ? "📱 QR / ตั้งค่าซิงก์" : "☁️ เชื่อมคอม ↔ มือถือ";
+  if (setupBtn) setupBtn.textContent = key ? "QR / ตั้งค่าซิงก์" : "เชื่อมคอม ↔ มือถือ";
 
   const storageBadge = $("myport-storage-badge");
   if (storageBadge) {
     if (key) {
-      storageBadge.textContent = `☁️ Cloud Sync อัตโนมัติ (${_mpMaskSyncKey(key)})`;
+      storageBadge.textContent = `Cloud Sync อัตโนมัติ (${_mpMaskSyncKey(key)})`;
     } else {
       storageBadge.textContent = STATE.autoSyncStatus?.cloud_mode
         ? "เฉพาะเครื่องนี้ (ตั้งค่า Cloud Sync ด้านล่างได้)"
@@ -7806,7 +7806,7 @@ function _mpRenderCloudSyncBar() {
 
   if (!titleEl || !subEl) return;
   if (!key) {
-    titleEl.textContent = "☁️ ยังไม่เชื่อมคลาวด์ — ข้อมูลอยู่เฉพาะเครื่องนี้";
+    titleEl.textContent = "ยังไม่เชื่อมคลาวด์ — ข้อมูลอยู่เฉพาะเครื่องนี้";
     subEl.textContent = "ตั้งรหัสเชื่อมเครื่องครั้งเดียว พอร์ตบนคอมและมือถือจะซิงก์หากันอัตโนมัติ ฟรี 100%";
     return;
   }
@@ -7815,14 +7815,14 @@ function _mpRenderCloudSyncBar() {
   const pfCnt = (STATE.myPortfolios || []).length;
   const trCnt = (STATE.myPortfolioTrades || []).length;
   if (STATE.myPortfolioSyncStatus === "syncing") {
-    titleEl.textContent = `🔄 กำลังซิงก์พอร์ตกับคลาวด์... (รหัส ${masked})`;
+    titleEl.textContent = `กำลังซิงก์พอร์ตกับคลาวด์... (รหัส ${masked})`;
     subEl.textContent = "กำลังรับส่งข้อมูลล่าสุดระหว่างคอม ↔ มือถือ (Vercel Private Blob)";
   } else if (STATE.myPortfolioSyncStatus === "error") {
-    titleEl.textContent = `⚠️ ซิงก์คลาวด์ขัดข้องชั่วคราว (รหัส ${masked})`;
-    subEl.textContent = STATE.myPortfolioSyncError || "กรุณากด 🔄 ซิงก์ตอนนี้ เพื่อลองอีกครั้ง";
+    titleEl.textContent = `ซิงก์คลาวด์ขัดข้องชั่วคราว (รหัส ${masked})`;
+    subEl.textContent = STATE.myPortfolioSyncError || "กรุณากด \"ซิงก์ตอนนี้\" เพื่อลองอีกครั้ง";
   } else {
     const tStr = _mpFormatSyncClock(STATE.myPortfolioLastSyncAt || STATE.myPortfolioUpdatedAt);
-    titleEl.textContent = `🟢 เชื่อมคลาวด์แล้ว • รหัส ${masked} • ซิงก์ล่าสุด ${tStr}`;
+    titleEl.textContent = `เชื่อมคลาวด์แล้ว • รหัส ${masked} • ซิงก์ล่าสุด ${tStr}`;
     subEl.textContent = `บันทึกและเชื่อมอัตโนมัติทุกอุปกรณ์ (${pfCnt} พอร์ต • ${trCnt} รายการ) — เปิดบนมือถือได้เลย`;
   }
 }
@@ -8131,7 +8131,7 @@ function _mpUpdateUndoButton() {
   btn.classList.toggle("hidden", count === 0);
   if (count > 0) {
     const last = STATE.myPortfolioUndoStack[count - 1];
-    btn.textContent = `↩️ ย้อนกลับ (${count})`;
+    btn.textContent = `ย้อนกลับ (${count})`;
     btn.title = `ย้อนกลับ: ${last.label}`;
   }
 }
@@ -8278,7 +8278,7 @@ function _mpUpdateFormPreview() {
   if (action === "SPLIT") {
     const sym = ($("mp-ticker")?.value || "").trim().toUpperCase() || "หุ้น";
     el.innerHTML = qty > 0
-      ? `✂️ ตัวอย่างแตกพาร์ <strong>${_mpEscHtml(sym)}</strong>: อัตรา <strong>${_mpEscHtml(_mpFormatSplitRatio(qty))}</strong> (จำนวนหุ้น ×${qty}, ราคาทุนเฉลี่ย ÷${qty}, เงินต้นสุทธิคงเดิม)`
+      ? `ตัวอย่างแตกพาร์ <strong>${_mpEscHtml(sym)}</strong>: อัตรา <strong>${_mpEscHtml(_mpFormatSplitRatio(qty))}</strong> (จำนวนหุ้น ×${qty}, ราคาทุนเฉลี่ย ÷${qty}, เงินต้นสุทธิคงเดิม)`
       : "กรอกอัตราแตกพาร์ (เช่น 10 สำหรับ 10:1 หรือ 0.1 สำหรับรวมพาร์ 1:10)";
     return;
   }
@@ -8313,7 +8313,7 @@ async function fetchMyPortfolioTickerQuote(overrideTicker) {
   if (btn && !btn.dataset.origText) btn.dataset.origText = btn.textContent;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳...";
+    btn.textContent = "...";
   }
   try {
     const q = await apiFetch(`/api/portfolio-prices/quote?ticker=${encodeURIComponent(sym)}`);
@@ -8338,7 +8338,7 @@ async function fetchMyPortfolioTickerQuote(overrideTicker) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = btn.dataset.origText || "🔍 ราคาล่าสุด";
+      btn.textContent = btn.dataset.origText || "ราคาล่าสุด";
     }
   }
 }
@@ -8610,8 +8610,8 @@ function _mpRenderPortfolioControls(perPfStats, allAnalytics) {
   if (tabsEl) {
     const allMkt = allAnalytics.summary.total_market_usd;
     const allTab = `
-      <button type="button" class="mp-pf-tab ${isAll ? "active" : ""}" data-pf="${MP_ALL_ID}" style="--pf-color:#38bdf8;">
-        <span>🌐 รวมทุกพอร์ต</span>
+      <button type="button" class="mp-pf-tab ${isAll ? "active" : ""}" data-pf="${MP_ALL_ID}" style="--pf-color:#58b4eb;">
+        <span>รวมทุกพอร์ต</span>
         <span class="mp-pf-val">$${Math.round(allMkt).toLocaleString()}</span>
         <span class="mp-pf-cnt">${portfolios.length} พอร์ต</span>
       </button>
@@ -8622,7 +8622,7 @@ function _mpRenderPortfolioControls(perPfStats, allAnalytics) {
       const col = _mpEscHtml(pf.color || "#a855f7");
       return `
         <button type="button" class="mp-pf-tab ${act}" data-pf="${_mpEscHtml(pf.portfolio_id)}" style="--pf-color:${col};">
-          <span>${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</span>
+          <span>${pf.icon ? _mpEscHtml(pf.icon) + " " : ""}${_mpEscHtml(pf.name)}</span>
           <span class="mp-pf-val">$${Math.round(st.market_usd).toLocaleString()}</span>
           <span class="mp-pf-cnt">${st.open_count}</span>
         </button>
@@ -8637,12 +8637,12 @@ function _mpRenderPortfolioControls(perPfStats, allAnalytics) {
   }
   const clearBtn = $("btn-mp-clear-all");
   if (clearBtn) {
-    clearBtn.textContent = isAll ? "🗑️ ล้างทุกพอร์ต" : "🗑️ ล้างพอร์ตนี้";
+    clearBtn.textContent = isAll ? "ล้างทุกพอร์ต" : "ล้างพอร์ตนี้";
   }
 
   // Sync portfolio dropdowns in entry form & quick-edit modal
   const optsHtml = portfolios.map((pf) =>
-    `<option value="${_mpEscHtml(pf.portfolio_id)}">${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</option>`
+    `<option value="${_mpEscHtml(pf.portfolio_id)}">${pf.icon ? _mpEscHtml(pf.icon) + " " : ""}${_mpEscHtml(pf.name)}</option>`
   ).join("");
   const targetDefaultPf = isAll ? (portfolios[0]?.portfolio_id || "pf_main") : activeId;
   if ($("mp-portfolio-id")) {
@@ -8679,7 +8679,7 @@ function _mpRenderPortfolioControls(perPfStats, allAnalytics) {
         return `
           <div class="mp-pf-summary-card" data-pf="${_mpEscHtml(pf.portfolio_id)}" style="--pf-color:${col};">
             <div class="mp-pf-card-head">
-              <strong>${_mpEscHtml(pf.icon || "💼")} ${_mpEscHtml(pf.name)}</strong>
+              <strong>${pf.icon ? _mpEscHtml(pf.icon) + " " : ""}${_mpEscHtml(pf.name)}</strong>
               <span class="mp-pf-share">${sharePct.toFixed(1)}% ของรวม</span>
             </div>
             <div class="mp-pf-card-val">$${st.market_usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span class="mp-pf-thb">≈ ฿${Math.round(st.market_usd * fx).toLocaleString()}</span></div>
@@ -8814,12 +8814,12 @@ function renderMyPortfolioSplitAlert(pendingSplits, pfMap) {
   }
   el.classList.remove("hidden");
   const multiBtn = pendingSplits.length > 1
-    ? `<button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-all">✂️ ปรับแตกพาร์ทั้งหมด (${pendingSplits.length})</button>`
+    ? `<button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-all">ปรับแตกพาร์ทั้งหมด (${pendingSplits.length})</button>`
     : "";
   el.innerHTML = `
     <div class="mp-split-alert-head">
       <div>
-        <div class="mp-split-alert-title">✂️ ตรวจพบหุ้นในพอร์ตที่ซื้อก่อนวันแตกพาร์ / รวมพาร์ (${pendingSplits.length} รายการ)</div>
+        <div class="mp-split-alert-title">ตรวจพบหุ้นในพอร์ตที่ซื้อก่อนวันแตกพาร์ / รวมพาร์ (${pendingSplits.length} รายการ)</div>
         <div class="mp-split-alert-sub">ระบบจะปรับเฉพาะ <strong>จำนวนหุ้น</strong> และ <strong>ราคาทุนเฉลี่ย</strong> (เงินต้นลงทุนสุทธิคงเดิม ไม่เกิดกำไร/ขาดทุนหลอก) — หากคุณกรอกราคาหลังแตกพาร์ไว้แล้วสามารถกดข้ามได้</div>
       </div>
       ${multiBtn}
@@ -8828,21 +8828,21 @@ function renderMyPortfolioSplitAlert(pendingSplits, pfMap) {
       ${pendingSplits.map((p) => {
         const pfObj = pfMap[p.portfolio_id] || _mpGetPortfolio(p.portfolio_id);
         const pfTag = STATE.myActivePortfolioId === MP_ALL_ID
-          ? ` <span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span>`
+          ? ` <span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${pfObj.icon ? _mpEscHtml(pfObj.icon) + " " : ""}${_mpEscHtml(pfObj.name)}</span>`
           : "";
         const hintBadge = p.likely_unadjusted
-          ? `<span class="badge badge-warn" style="margin-left:6px;">⚠️ ทุนเดิม ($${fmtExPx(p.avg_before, 2)}) ห่างราคาตลาด ($${fmtExPx(p.current_px, 2)}) — แนะนำปรับ</span>`
+          ? `<span class="badge badge-warn" style="margin-left:6px;">ทุนเดิม ($${fmtExPx(p.avg_before, 2)}) ห่างราคาตลาด ($${fmtExPx(p.current_px, 2)}) — แนะนำปรับ</span>`
           : "";
         return `
           <div class="mp-split-alert-row">
             <div class="mp-split-alert-info">
-              <strong>${_mpEscHtml(p.ticker)}</strong>${pfTag} • <span class="mp-split-badge">✂️ ${_mpEscHtml(p.ratio_label)}</span> ณ <strong>${_mpEscHtml(p.split_date)}</strong>${hintBadge}
+              <strong>${_mpEscHtml(p.ticker)}</strong>${pfTag} • <span class="mp-split-badge">${_mpEscHtml(p.ratio_label)}</span> ณ <strong>${_mpEscHtml(p.split_date)}</strong>${hintBadge}
               <div style="color:var(--text-muted);margin-top:2px;">
                 จาก ${_mpFormatQty(p.qty_before, "spot")} หุ้น @ $${fmtExPx(p.avg_before, 2)} → <strong class="text-cyan">${_mpFormatQty(p.qty_after, "spot")} หุ้น @ $${fmtExPx(p.avg_after, p.avg_after < 10 ? 4 : 2)}</strong> (ทุนรวม $${p.cost_basis.toLocaleString(undefined, { maximumFractionDigits: 2 })} เท่าเดิม)
               </div>
             </div>
             <div class="mp-split-alert-actions">
-              <button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-one" data-pf="${_mpEscHtml(p.portfolio_id)}" data-ticker="${_mpEscHtml(p.ticker)}" data-date="${_mpEscHtml(p.split_date)}" data-ratio="${p.ratio}">✂️ ปรับตัวนี้</button>
+              <button type="button" class="btn btn-primary btn-xs" data-sp-act="apply-one" data-pf="${_mpEscHtml(p.portfolio_id)}" data-ticker="${_mpEscHtml(p.ticker)}" data-date="${_mpEscHtml(p.split_date)}" data-ratio="${p.ratio}">ปรับตัวนี้</button>
               <button type="button" class="btn btn-ghost btn-xs" data-sp-act="dismiss-one" data-key="${_mpEscHtml(p.key)}">ข้าม (กรอกหลังแตกพาร์แล้ว)</button>
             </div>
           </div>
@@ -8892,7 +8892,7 @@ function renderMyPortfolio() {
   const kpiEl = $("myport-kpi-grid");
   if (kpiEl) {
     const activePf = !isAll ? _mpGetPortfolio(activeId) : null;
-    const scopeText = isAll ? `รวม ${STATE.myPortfolios.length} พอร์ต` : `${activePf.icon || "💼"} ${activePf.name}`;
+    const scopeText = isAll ? `รวม ${STATE.myPortfolios.length} พอร์ต` : `${activePf.icon ? activePf.icon + " " : ""}${activePf.name}`;
     const kpis = [
       [
         `มูลค่าพอร์ตปัจจุบัน (${scopeText})`,
@@ -8947,7 +8947,7 @@ function renderMyPortfolio() {
   const showTarget = STATE.myPortfolioCompare && STATE.myPortfolioCompare !== "none";
   if (hTbl) {
     if (!analytics.holdings.length) {
-      hTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:24px;">ยังไม่มีสินทรัพย์ที่ถืออยู่ในพอร์ตนี้ — กรอกฟอร์มด้านบนเพื่อเพิ่มรายการ หรือกดปุ่ม <strong>✨ โหลดตัวอย่าง</strong> เพื่อทดลองใช้งาน</td></tr></tbody>`;
+      hTbl.innerHTML = `<tbody><tr><td style="text-align:center;color:var(--text-dim);padding:24px;">ยังไม่มีสินทรัพย์ที่ถืออยู่ในพอร์ตนี้ — กรอกฟอร์มด้านบนเพื่อเพิ่มรายการ หรือกดปุ่ม <strong>โหลดตัวอย่าง</strong> เพื่อทดลองใช้งาน</td></tr></tbody>`;
     } else {
       hTbl.innerHTML = `
         <thead>
@@ -8977,10 +8977,10 @@ function renderMyPortfolio() {
               : `<span class="badge badge-pass">SPOT</span>`;
             const pfObj = pfMap[h.portfolio_id] || _mpGetPortfolio(h.portfolio_id);
             const pfPill = isAll
-              ? `<span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span>`
+              ? `<span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${pfObj.icon ? _mpEscHtml(pfObj.icon) + " " : ""}${_mpEscHtml(pfObj.name)}</span>`
               : "";
             const splitBadge = h.splits_applied?.length
-              ? `<span class="mp-split-badge" title="${_mpEscHtml(h.splits_applied.map((sp) => `${sp.label} (${sp.date})`).join(", "))}">✂️ ${_mpEscHtml(h.splits_applied.map((sp) => sp.label).join(" × "))}</span>`
+              ? `<span class="mp-split-badge" title="${_mpEscHtml(h.splits_applied.map((sp) => `${sp.label} (${sp.date})`).join(", "))}">${_mpEscHtml(h.splits_applied.map((sp) => sp.label).join(" × "))}</span>`
               : "";
             const targetW = targetMap[h.ticker] || 0;
             const driftVal = h.weight_pct - targetW;
@@ -9000,7 +9000,7 @@ function renderMyPortfolio() {
                 <td class="num mp-editable-cell" data-action="edit-holding" ${holdAttrs} title="คลิกเพื่อแก้ไขราคาที่ซื้อ">$${fmtExPx(h.avg_cost, h.avg_cost < 10 ? 4 : 2)}</td>
                 <td class="num">
                   <strong>$${fmtExPx(h.current_px, h.current_px < 10 ? 4 : 2)}</strong>
-                  <button type="button" class="btn btn-ghost btn-xs" title="แก้ไขราคาตลาดปัจจุบัน" data-action="edit-market-px" ${holdAttrs} style="padding:1px 5px;margin-left:3px;">✏️</button>
+                  <button type="button" class="btn btn-ghost btn-xs" title="แก้ไขราคาตลาดปัจจุบัน" data-action="edit-market-px" ${holdAttrs} style="padding:1px 5px;margin-left:3px;">แก้</button>
                 </td>
                 <td class="num ${h.price_chg_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(h.price_chg_pct, 2, "%")}</strong></td>
                 <td class="num ${h.day_chg_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(h.day_chg_pct, 2, "%")}</td>
@@ -9014,8 +9014,8 @@ function renderMyPortfolio() {
                 <td class="num"><strong>${h.weight_pct.toFixed(1)}%</strong></td>
                 ${showTarget ? `<td class="num ${driftCol}">เป้า ${targetW.toFixed(1)}%<div style="font-size:10px;">${fmtSigned(driftVal, 1, "%")}</div></td>` : ""}
                 <td style="white-space:nowrap;">
-                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-holding" ${holdAttrs} title="แก้ไขราคา จำนวน หรือค่าคอม">✏️ แก้ไข</button>
-                  ${h.mode === "spot" ? `<button type="button" class="btn btn-outline btn-xs mp-btn-split" data-action="split-holding" ${holdAttrs} title="บันทึกแตกพาร์ / รวมพาร์">✂️ แตกพาร์</button>` : ""}
+                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-holding" ${holdAttrs} title="แก้ไขราคา จำนวน หรือค่าคอม">แก้ไข</button>
+                  ${h.mode === "spot" ? `<button type="button" class="btn btn-outline btn-xs mp-btn-split" data-action="split-holding" ${holdAttrs} title="บันทึกแตกพาร์ / รวมพาร์">แตกพาร์</button>` : ""}
                   <button type="button" class="btn btn-outline btn-xs" data-action="quick-buy" ${holdAttrs} data-px="${h.current_px}" title="ซื้อเพิ่ม / DCA">+</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="quick-sell" ${holdAttrs} data-px="${h.current_px}" data-qty="${h.qty}">ขาย</button>
                 </td>
@@ -9060,7 +9060,7 @@ function renderMyPortfolio() {
           ${filtered.map((t) => {
             const isSplit = t.action === "SPLIT";
             const actBadge = isSplit
-              ? `<span class="mp-split-badge">✂️ SPLIT ${_mpEscHtml(_mpFormatSplitRatio(t.qty))}</span>`
+              ? `<span class="mp-split-badge">SPLIT ${_mpEscHtml(_mpFormatSplitRatio(t.qty))}</span>`
               : `<span class="${t.action === "BUY" ? "dir-badge-buy" : "dir-badge-sell"}">${t.mode === "cfd" ? `CFD ${_mpEscHtml(t.action)}` : _mpEscHtml(t.action)}</span>`;
             const rl = t.realized_pnl_usd;
             const rlHtml = rl === null || rl === undefined
@@ -9080,7 +9080,7 @@ function renderMyPortfolio() {
             return `
               <tr>
                 <td class="num" style="white-space:nowrap;">${_mpEscHtml(t.trade_date)}</td>
-                ${isAll ? `<td><span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${_mpEscHtml(pfObj.icon || "💼")} ${_mpEscHtml(pfObj.name)}</span></td>` : ""}
+                ${isAll ? `<td><span class="mp-pf-badge" style="--pf-color:${_mpEscHtml(pfObj.color || "#a855f7")};">${pfObj.icon ? _mpEscHtml(pfObj.icon) + " " : ""}${_mpEscHtml(pfObj.name)}</span></td>` : ""}
                 <td>${actBadge}</td>
                 <td><strong>${_mpEscHtml(t.ticker)}</strong></td>
                 ${pxCell}
@@ -9090,7 +9090,7 @@ function renderMyPortfolio() {
                 <td class="num">${rlHtml}</td>
                 <td style="font-size:11.5px;color:var(--text-muted);max-width:200px;">${t.journal_tag ? `<span class="badge" style="font-size:9.5px;padding:1px 5px;margin-right:4px;background:rgba(168,85,247,0.16);color:#d8b4fe;">${_mpEscHtml(String(t.journal_tag).replace(/_/g, " "))}</span>` : ""}${_mpEscHtml(t.note || "-")}</td>
                 <td style="white-space:nowrap;">
-                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-trade" data-tid="${tidEsc}">✏️ แก้ไข</button>
+                  <button type="button" class="btn btn-outline btn-xs mp-btn-edit" data-action="edit-trade" data-tid="${tidEsc}">แก้ไข</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-trade" data-tid="${tidEsc}">ลบ</button>
                 </td>
               </tr>
@@ -9116,8 +9116,8 @@ function renderMyPortfolio() {
       } else {
         chAlloc.setOption({
           backgroundColor: "transparent",
-          tooltip: { trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 }, formatter: (p) => `${p.name}: <strong>${Number(p.percent).toFixed(1)}%</strong> ($${Number(p.value).toLocaleString(undefined, { maximumFractionDigits: 2 })})` },
-          legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#cbd5e1", fontSize: 10.5 } },
+          tooltip: { trigger: "item", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 }, formatter: (p) => `${p.name}: <strong>${Number(p.percent).toFixed(1)}%</strong> ($${Number(p.value).toLocaleString(undefined, { maximumFractionDigits: 2 })})` },
+          legend: { orient: "vertical", right: 6, top: "middle", textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
           series: [{
             type: "pie",
             radius: ["44%", "74%"],
@@ -9127,7 +9127,7 @@ function renderMyPortfolio() {
               const pfObj = pfMap[h.portfolio_id] || _mpGetPortfolio(h.portfolio_id);
               const labelBase = `${h.ticker} (${h.mode === "cfd" ? h.side : "SPOT"})`;
               return {
-                name: isAll ? `${pfObj.icon || "💼"} ${labelBase}` : labelBase,
+                name: isAll ? `${pfObj.icon ? pfObj.icon + " " : ""}${labelBase}` : labelBase,
                 value: Math.max(0.01, Number(h.market_usd.toFixed(2))),
               };
             }),
@@ -9150,16 +9150,16 @@ function renderMyPortfolio() {
         });
         chPnl.setOption({
           backgroundColor: "transparent",
-          tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 }, formatter: (ps) => `${ps[0].name}: <strong>${ps[0].value >= 0 ? "+" : "-"}$${Math.abs(ps[0].value).toFixed(2)}</strong>` },
+          tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 }, formatter: (ps) => `${ps[0].name}: <strong>${ps[0].value >= 0 ? "+" : "-"}$${Math.abs(ps[0].value).toFixed(2)}</strong>` },
           grid: { left: 52, right: 16, top: 18, bottom: 28 },
-          xAxis: { type: "category", data: pnlSeries.map((x) => x.sym), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
-          yAxis: { type: "value", splitLine: { lineStyle: { color: "#1e293b" } }, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` } },
+          xAxis: { type: "category", data: pnlSeries.map((x) => x.sym), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+          yAxis: { type: "value", splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)" } }, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${v}` } },
           series: [{
             type: "bar",
             barMaxWidth: 32,
             data: pnlSeries.map((x) => ({
               value: x.val,
-              itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] },
+              itemStyle: { color: x.val >= 0 ? "#4cc38a" : "#e5484d", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] },
             })),
           }],
         }, true);
@@ -9171,7 +9171,7 @@ function renderMyPortfolio() {
 
 function _mpResetForm() {
   if ($("mp-edit-id")) $("mp-edit-id").value = "";
-  if ($("mp-form-title")) $("mp-form-title").textContent = "➕ บันทึกรายการซื้อ / ขายสินทรัพย์เข้าพอร์ต";
+  if ($("mp-form-title")) $("mp-form-title").textContent = "บันทึกรายการซื้อ / ขายสินทรัพย์เข้าพอร์ต";
   if ($("btn-mp-save-trade")) $("btn-mp-save-trade").textContent = "+ บันทึกรายการเข้าพอร์ต";
   $("btn-mp-cancel-edit")?.classList.add("hidden");
   if ($("mp-amount")) $("mp-amount").value = "";
@@ -9404,7 +9404,7 @@ function _mpeRenderDiff() {
   const mismatchSpot = mode === "spot" && px > 0 && qty > 0 && Math.abs(computedUsd - amtEnteredUsd) > 0.05;
   const mismatchHtml = mismatchSpot
     ? `<div style="margin-top:6px;color:#fbbf24;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-        <span>⚠️ ยอดเงินที่กรอก ($${amtEnteredUsd.toFixed(2)}) ≠ จำนวน × ราคา ($${computedUsd.toFixed(2)})</span>
+        <span>ยอดเงินที่กรอก ($${amtEnteredUsd.toFixed(2)}) ≠ จำนวน × ราคา ($${computedUsd.toFixed(2)})</span>
         <button type="button" class="btn btn-outline btn-xs" id="btn-mpe-sync-amt">ตั้งยอดเงิน = $${computedUsd.toFixed(2)}</button>
         <button type="button" class="btn btn-outline btn-xs" id="btn-mpe-sync-qty">ตั้งจำนวน = ${_mpFormatQty(amtEnteredUsd / px, "spot")}</button>
       </div>`
@@ -9437,7 +9437,7 @@ function _mpeLoadTradeIntoModal(t) {
   STATE.mpeTicker = t.ticker;
   if ($("mpe-trade-id")) $("mpe-trade-id").value = t.trade_id;
   if ($("mpe-portfolio-id")) $("mpe-portfolio-id").value = t.portfolio_id || (STATE.myPortfolios[0]?.portfolio_id || "pf_main");
-  if ($("mpe-modal-title")) $("mpe-modal-title").textContent = `✏️ แก้ไขรายการ ${t.ticker} (${t.trade_date || "-"})`;
+  if ($("mpe-modal-title")) $("mpe-modal-title").textContent = `แก้ไขรายการ ${t.ticker} (${t.trade_date || "-"})`;
   if ($("mpe-mode")) $("mpe-mode").value = t.mode || "spot";
   if ($("mpe-input-currency")) $("mpe-input-currency").value = "USD";
   _mpSyncModeGrid("mpe");
@@ -9627,7 +9627,7 @@ window.editCustomPortfolioPrice = (ticker) => {
 
 // Portfolio Manage Modal (Create / Rename / Customize / Delete)
 function _mpfSetIcon(icon) {
-  if ($("mpf-icon")) $("mpf-icon").value = icon || "💼";
+  if ($("mpf-icon")) $("mpf-icon").value = icon || "";
   document.querySelectorAll("#mpf-icon-pills .mpf-icon-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.icon === icon);
   });
@@ -9648,13 +9648,13 @@ function openPortfolioManageModal(editId = null) {
   _mpEnsureDefaultPortfolios();
   const existing = editId ? STATE.myPortfolios.find((p) => p.portfolio_id === editId) : null;
   if ($("mpf-id")) $("mpf-id").value = existing ? existing.portfolio_id : "";
-  if ($("mpf-modal-title")) $("mpf-modal-title").textContent = existing ? `⚙️ แก้ไขพอร์ต: ${existing.name}` : "➕ สร้างพอร์ตลงทุนใหม่";
+  if ($("mpf-modal-title")) $("mpf-modal-title").textContent = existing ? `แก้ไขพอร์ต: ${existing.name}` : "สร้างพอร์ตลงทุนใหม่";
   if ($("mpf-name")) $("mpf-name").value = existing ? existing.name : "";
   if ($("mpf-default-mode")) $("mpf-default-mode").value = existing ? (existing.default_mode || "spot") : "spot";
   if ($("mpf-compare-strategy")) $("mpf-compare-strategy").value = existing ? (existing.compare_strategy || "none") : "none";
   if ($("mpf-note")) $("mpf-note").value = existing ? (existing.note || "") : "";
-  _mpfSetIcon(existing ? (existing.icon || "💼") : "💼");
-  _mpfSetColor(existing ? (existing.color || "#a855f7") : "#38bdf8");
+  _mpfSetIcon(existing ? (existing.icon || "") : "");
+  _mpfSetColor(existing ? (existing.color || "#a855f7") : "#58b4eb");
 
   if ($("mpf-presets-wrap")) {
     $("mpf-presets-wrap").classList.toggle("hidden", Boolean(existing));
@@ -9684,7 +9684,7 @@ async function savePortfolioManageModal() {
     $("mpf-name")?.focus();
     return;
   }
-  const icon = $("mpf-icon")?.value || "💼";
+  const icon = $("mpf-icon")?.value || "";
   const color = $("mpf-color")?.value || "#a855f7";
   const default_mode = $("mpf-default-mode")?.value || "spot";
   const compare_strategy = $("mpf-compare-strategy")?.value || "none";
@@ -9756,7 +9756,7 @@ async function deletePortfolioFromModal() {
 
   closePortfolioManageModal();
   renderMyPortfolio();
-  showToast(`ลบพอร์ต "${target.name}" แล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)`);
+  showToast(`ลบพอร์ต "${target.name}" แล้ว (กด ย้อนกลับ หากต้องการกู้คืน)`);
 }
 
 // Delegated click listeners for Switcher Bar, All-Portfolios cards, Holdings & Ledger tables
@@ -9793,8 +9793,8 @@ $("mpf-presets")?.addEventListener("click", (e) => {
   if ($("mpf-default-mode")) $("mpf-default-mode").value = btn.dataset.mode || "spot";
   if ($("mpf-compare-strategy")) $("mpf-compare-strategy").value = btn.dataset.compare || "none";
   if ($("mpf-note")) $("mpf-note").value = btn.dataset.note || "";
-  _mpfSetIcon(btn.dataset.icon || "💼");
-  _mpfSetColor(btn.dataset.color || "#38bdf8");
+  _mpfSetIcon(btn.dataset.icon || "");
+  _mpfSetColor(btn.dataset.color || "#58b4eb");
 });
 $("btn-mpf-save")?.addEventListener("click", savePortfolioManageModal);
 $("btn-mpf-delete")?.addEventListener("click", deletePortfolioFromModal);
@@ -10057,7 +10057,7 @@ $("myport-split-alert")?.addEventListener("click", async (e) => {
     STATE.myPortfolioDismissedSplits[k] = true;
     _mpSaveLocal();
     renderMyPortfolio();
-    showToast("ข้ามรายการแตกพาร์นี้แล้ว (กด ↩️ ย้อนกลับ ได้)");
+    showToast("ข้ามรายการแตกพาร์นี้แล้ว (กด ย้อนกลับ ได้)");
     return;
   }
   if (act === "apply-one") {
@@ -10319,7 +10319,7 @@ $("btn-mp-clear-all")?.addEventListener("click", async () => {
     : (STATE.myPortfolioTrades || []).filter((t) => t.portfolio_id === activeId);
   if (!targetTrades.length) return;
   const pfName = isAll ? "ทุกพอร์ต" : _mpGetPortfolio(activeId).name;
-  if (!window.confirm(`ต้องการล้างรายการทั้งหมดใน "${pfName}" ใช่หรือไม่? (สามารถกดปุ่ม ↩️ ย้อนกลับ ได้)`)) return;
+  if (!window.confirm(`ต้องการล้างรายการทั้งหมดใน "${pfName}" ใช่หรือไม่? (สามารถกดปุ่ม ย้อนกลับ ได้)`)) return;
   _mpPushUndo(`ล้างพอร์ต ${pfName}`);
   if (isAll) {
     STATE.myPortfolioTrades = [];
@@ -10335,7 +10335,7 @@ $("btn-mp-clear-all")?.addEventListener("click", async () => {
     }
   } catch (_) {}
   renderMyPortfolio();
-  showToast(`ล้างรายการใน "${pfName}" เรียบร้อยแล้ว (กด ↩️ ย้อนกลับ หากต้องการกู้คืน)`);
+  showToast(`ล้างรายการใน "${pfName}" เรียบร้อยแล้ว (กด ย้อนกลับ หากต้องการกู้คืน)`);
 });
 
 $("mp-compare-strategy")?.addEventListener("change", async (e) => {
@@ -10459,7 +10459,7 @@ function openMyPortfolioSyncModal() {
     $("mps-sync-mode").value = (STATE.myPortfolioTrades || []).length > 0 ? "merge" : "pull";
   }
   if (curKey) {
-    _mpsSetFeedback(`🟢 เครื่องนี้เชื่อมกับรหัส ${_mpMaskSyncKey(curKey)} อยู่แล้ว — สแกน QR หรือส่งลิงก์ด้านล่างให้มือถือเปิดได้ทันที`, "ok");
+    _mpsSetFeedback(`เครื่องนี้เชื่อมกับรหัส ${_mpMaskSyncKey(curKey)} อยู่แล้ว — สแกน QR หรือส่งลิงก์ด้านล่างให้มือถือเปิดได้ทันที`, "ok");
   } else {
     _mpsSetFeedback("");
   }
@@ -10500,13 +10500,13 @@ $("btn-mps-gen-key")?.addEventListener("click", () => {
   if ($("mps-sync-mode") && (STATE.myPortfolioTrades || []).length > 0) {
     $("mps-sync-mode").value = "push";
   }
-  _mpsSetFeedback(`สุ่มรหัสปลอดภัย ${newKey} แล้ว — กด "☁️ เชื่อมต่อ & ซิงก์เดี๋ยวนี้" เพื่อบันทึกลงคลาวด์`, "");
+  _mpsSetFeedback(`สุ่มรหัสปลอดภัย ${newKey} แล้ว — กด "เชื่อมต่อ & ซิงก์เดี๋ยวนี้" เพื่อบันทึกลงคลาวด์`, "");
   _mpRenderSyncModalPreview(newKey);
 });
 
 $("btn-mps-connect")?.addEventListener("click", async () => {
   const btn = $("btn-mps-connect");
-  const orig = btn?.textContent || "☁️ เชื่อมต่อ & ซิงก์เดี๋ยวนี้";
+  const orig = btn?.textContent || "เชื่อมต่อ & ซิงก์เดี๋ยวนี้";
   let key = "";
   try {
     key = _mpNormalizeSyncKey($("mps-key-input")?.value || "");
@@ -10517,7 +10517,7 @@ $("btn-mps-connect")?.addEventListener("click", async () => {
   const mode = $("mps-sync-mode")?.value || "merge";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังซิงก์กับคลาวด์...";
+    btn.textContent = "กำลังซิงก์กับคลาวด์...";
   }
   STATE.myPortfolioSyncKey = key;
   try { localStorage.setItem(MP_SYNC_KEY_STORAGE, key); } catch (_) {}
@@ -10538,7 +10538,7 @@ $("btn-mps-connect")?.addEventListener("click", async () => {
   if (ok) {
     if ($("btn-mps-disconnect")) $("btn-mps-disconnect").classList.remove("hidden");
     _mpRenderSyncModalPreview(key);
-    _mpsSetFeedback(`🟢 เชื่อมคลาวด์สำเร็จ! ใช้รหัส ${key} หรือสแกน QR / เปิดลิงก์ด้านล่างบนมือถือได้เลย`, "ok");
+    _mpsSetFeedback(`เชื่อมคลาวด์สำเร็จ — ใช้รหัส ${key} หรือสแกน QR / เปิดลิงก์ด้านล่างบนมือถือได้เลย`, "ok");
   } else {
     _mpsSetFeedback(STATE.myPortfolioSyncError || "ไม่สามารถเชื่อมต่อคลาวด์ได้", "err");
   }
@@ -10588,7 +10588,7 @@ $("btn-mps-share-link")?.addEventListener("click", async () => {
 // ===========================================================================
 // View 8: Market Pulse, Live News Sentiment & Strategy Head-to-Head Arena
 // ===========================================================================
-const _ARENA_PALETTE = ["#38bdf8", "#10b981", "#f59e0b", "#a855f7", "#f43f5e", "#22d3ee"];
+const _ARENA_PALETTE = ["#58b4eb", "#4cc38a", "#e5a93c", "#a855f7", "#e5484d", "#22d3ee"];
 
 function _escHtml(txt) {
   return String(txt || "")
@@ -10602,7 +10602,7 @@ function _escHtml(txt) {
 async function loadMarketPulse(force = false) {
   try {
     if ($("pulse-regime-verdict") && !STATE.marketPulse) {
-      $("pulse-regime-verdict").textContent = "⏳ กำลังโหลดข้อมูลมหภาค FRED, Breadth 73 หุ้น และข้อมูล 54 กลยุทธ์...";
+      $("pulse-regime-verdict").textContent = "กำลังโหลดข้อมูลมหภาค FRED, Breadth 73 หุ้น และข้อมูล 54 กลยุทธ์...";
     }
     const qs = force ? "?refresh=1" : "";
     const data = await apiFetch(`/api/market-pulse${qs}`);
@@ -10628,8 +10628,8 @@ function renderMarketPulse() {
 
   if ($("pulse-regime-pill")) {
     $("pulse-regime-pill").textContent = rg.regime_label || "-";
-    $("pulse-regime-pill").style.borderColor = rg.regime_color || "#38bdf8";
-    $("pulse-regime-pill").style.color = rg.regime_color || "#38bdf8";
+    $("pulse-regime-pill").style.borderColor = rg.regime_color || "#58b4eb";
+    $("pulse-regime-pill").style.color = rg.regime_color || "#58b4eb";
   }
   if ($("pulse-asof-chip")) $("pulse-asof-chip").textContent = `ข้อมูล ณ ${mp.as_of_date || "-"}`;
   if ($("pulse-regime-score")) {
@@ -10654,7 +10654,7 @@ function renderMarketPulse() {
       <button type="button" class="pulse-pick-card" onclick="openStrategyModal('${_escHtml(p.id)}', 'robustness')">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
           <span class="badge badge-rob ${robGradeClass(p.rob_grade)}" style="font-size:10px;">Rob ${p.rob_grade || "-"} (${fmtNum(p.rob_score, 0)})</span>
-          <span style="font-size:10.5px;color:${p.passed ? "#34d399" : "#94a3b8"};">${p.passed ? "STOCK ✓" : "LAB"}</span>
+          <span style="font-size:10.5px;color:${p.passed ? "#34d399" : "#8b8d96"};">${p.passed ? "STOCK" : "LAB"}</span>
         </div>
         <div style="font-size:12.5px;font-weight:700;color:var(--text-main);line-height:1.3;">${_escHtml(p.name_en)}</div>
         <div style="font-size:11px;color:var(--text-muted);margin:3px 0 6px;">${_escHtml(p.name_th)}</div>
@@ -10693,7 +10693,7 @@ function renderPulseAssetTable() {
   };
 
   if (tab === "sectors") {
-    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🏭 11 กลุ่มอุตสาหกรรม GICS (คลิกกลุ่มเพื่อดูข่าวหุ้นนำกลุ่ม)";
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "11 กลุ่มอุตสาหกรรม GICS (คลิกกลุ่มเพื่อดูข่าวหุ้นนำกลุ่ม)";
     const rows = mm.sectors || [];
     tbl.innerHTML = `
       <thead>
@@ -10727,14 +10727,14 @@ function renderPulseAssetTable() {
 
   let rows = [];
   if (tab === "indices_bonds") {
-    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🏛️ ดัชนีตลาดโลกและพันธบัตร (คลิกแถวเพื่อดึงข่าว)";
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "ดัชนีตลาดโลกและพันธบัตร (คลิกแถวเพื่อดึงข่าว)";
     rows = mm.indices_bonds || [];
   } else if (tab === "commodities_fx_crypto") {
-    if ($("pulse-table-title")) $("pulse-table-title").textContent = "🪙 ทองคำ ฟอเร็กซ์ โภคภัณฑ์ และคริปโต (คลิกแถวเพื่อดึงข่าว)";
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = "ทองคำ ฟอเร็กซ์ โภคภัณฑ์ และคริปโต (คลิกแถวเพื่อดึงข่าว)";
     rows = mm.commodities_fx_crypto || [];
   } else {
     const tf = STATE.pulseMoverTf || "1m";
-    if ($("pulse-table-title")) $("pulse-table-title").textContent = `🔥 Top Gainers & Losers (${tf.toUpperCase()}) ทั่วทั้งจักรวาลสินทรัพย์`;
+    if ($("pulse-table-title")) $("pulse-table-title").textContent = `Top Gainers & Losers (${tf.toUpperCase()}) ทั่วทั้งจักรวาลสินทรัพย์`;
     const mv = (mm.movers || {})[tf] || {};
     rows = [...(mv.gainers || []), ...(mv.losers || [])];
   }
@@ -10795,20 +10795,20 @@ function renderPulseSectorChart() {
   };
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-    legend: { data: ["ผลตอบแทน 1M %", "% หุ้นเหนือ SMA200"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+    legend: { data: ["ผลตอบแทน 1M %", "% หุ้นเหนือ SMA200"], textStyle: { color: "#a1a1a6", fontSize: 11 }, top: 0 },
     grid: { left: 82, right: 20, top: 28, bottom: 26 },
     xAxis: [
-      { type: "value", name: "1M%", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      { type: "value", name: "1M%", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       { type: "value", name: "Breadth", min: 0, max: 100, show: false },
     ],
-    yAxis: { type: "category", data: sorted.map((s) => secShort[s.id] || `${s.etf} ${s.name_en.split(" ")[0]}`), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+    yAxis: { type: "category", data: sorted.map((s) => secShort[s.id] || `${s.etf} ${s.name_en.split(" ")[0]}`), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
     series: [
       {
         name: "ผลตอบแทน 1M %",
         type: "bar",
         xAxisIndex: 0,
-        data: sorted.map((s) => ({ value: s.chg_1m, itemStyle: { color: s.chg_1m >= 0 ? "#10b981" : "#f43f5e", borderRadius: [0, 3, 3, 0] } })),
+        data: sorted.map((s) => ({ value: s.chg_1m, itemStyle: { color: s.chg_1m >= 0 ? "#4cc38a" : "#e5484d", borderRadius: [0, 3, 3, 0] } })),
       },
       {
         name: "% หุ้นเหนือ SMA200",
@@ -10816,8 +10816,8 @@ function renderPulseSectorChart() {
         xAxisIndex: 1,
         smooth: true,
         symbolSize: 6,
-        lineStyle: { color: "#38bdf8", width: 2 },
-        itemStyle: { color: "#38bdf8" },
+        lineStyle: { color: "#58b4eb", width: 2 },
+        itemStyle: { color: "#58b4eb" },
         data: sorted.map((s) => s.above_sma200_pct),
       },
     ],
@@ -10835,7 +10835,7 @@ async function loadMarketPulseNews({ topic = null, query = null, force = false }
   });
 
   if ($("pulse-news-grid")) {
-    $("pulse-news-grid").innerHTML = `<div style="color:var(--text-muted);font-size:12.5px;padding:12px;">⏳ กำลังดึงข่าวสดจาก Google News Finance RSS และวิเคราะห์ Sentiment...</div>`;
+    $("pulse-news-grid").innerHTML = `<div style="color:var(--text-muted);font-size:12.5px;padding:12px;">กำลังดึงข่าวสดจาก Google News Finance RSS และวิเคราะห์ Sentiment...</div>`;
   }
 
   try {
@@ -10924,26 +10924,26 @@ function renderPulseConsensus() {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontSize: 11.5 },
       formatter: (params) => {
         const idx = params?.[0]?.dataIndex ?? 0;
         const r = rows[idx];
         if (!r) return "";
         const holders = (r.strategies || []).slice(0, 4).map((h) => `${h.name_en}: ${h.weight_pct}%`).join("<br/>");
-        return `<strong>${r.ticker}</strong><br/>ถือครองโดย ${r.strategy_count}/${con.n_strategies_sampled} กลยุทธ์ (${r.pct_of_top_strategies}%)<br/>น้ำหนักเฉลี่ย: ${r.avg_weight_pct}% (สูงสุด ${r.max_weight_pct}%)<hr style="margin:4px 0;border-color:#334155"/>${holders}`;
+        return `<strong>${r.ticker}</strong><br/>ถือครองโดย ${r.strategy_count}/${con.n_strategies_sampled} กลยุทธ์ (${r.pct_of_top_strategies}%)<br/>น้ำหนักเฉลี่ย: ${r.avg_weight_pct}% (สูงสุด ${r.max_weight_pct}%)<hr style="margin:4px 0;border-color:rgba(237,237,237,0.14)"/>${holders}`;
       },
     },
     grid: { left: 76, right: 32, top: 14, bottom: 26 },
-    xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-    yAxis: { type: "category", data: rows.map((r) => `${r.ticker} (${r.strategy_count}x)`), axisLabel: { color: "#e2e8f0", fontSize: 11 } },
+    xAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+    yAxis: { type: "category", data: rows.map((r) => `${r.ticker} (${r.strategy_count}x)`), axisLabel: { color: "#ededed", fontSize: 11 } },
     series: [
       {
         name: "Consensus %",
         type: "bar",
-        data: rows.map((r) => ({ value: r.pct_of_top_strategies, itemStyle: { color: r.avg_weight_pct >= 0 ? "#22d3ee" : "#f43f5e", borderRadius: [0, 4, 4, 0] } })),
-        label: { show: true, position: "right", formatter: ({ dataIndex }) => `avg ${rows[dataIndex].avg_weight_pct}%`, color: "#94a3b8", fontSize: 10 },
+        data: rows.map((r) => ({ value: r.pct_of_top_strategies, itemStyle: { color: r.avg_weight_pct >= 0 ? "#22d3ee" : "#e5484d", borderRadius: [0, 4, 4, 0] } })),
+        label: { show: true, position: "right", formatter: ({ dataIndex }) => `avg ${rows[dataIndex].avg_weight_pct}%`, color: "#8b8d96", fontSize: 10 },
       },
     ],
   }, true);
@@ -11028,15 +11028,15 @@ function renderPulseArena() {
   if (eqCh) {
     eqCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-      legend: { type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+      legend: { type: "scroll", textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 48, right: 16, top: 34, bottom: 26 },
-      xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: {
         type: STATE.pulseArenaScale === "log" ? "log" : "value",
         scale: true,
-        axisLabel: { color: "#94a3b8", fontSize: 10 },
-        splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+        axisLabel: { color: "#8b8d96", fontSize: 10 },
+        splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
       },
       series: selected.map((s, idx) => ({
         name: s.name_en,
@@ -11054,11 +11054,11 @@ function renderPulseArena() {
   if (ddCh) {
     ddCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-      legend: { type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+      legend: { type: "scroll", textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 46, right: 16, top: 34, bottom: 26 },
-      xAxis: { type: "category", data: dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", max: 0, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", max: 0, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: selected.map((s, idx) => ({
         name: s.name_en,
         type: "line",
@@ -11078,19 +11078,19 @@ function renderPulseArena() {
       backgroundColor: "transparent",
       tooltip: {
         position: "top",
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 11.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 11.5 },
         formatter: (p) => `${selected[p.value[0]].name_en} vs ${selected[p.value[1]].name_en}<br/>Corr = <strong>${p.value[2]}</strong>`,
       },
       grid: { left: 96, right: 16, top: 14, bottom: 48 },
-      xAxis: { type: "category", data: shortNames, axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 22 } },
-      yAxis: { type: "category", data: shortNames, axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      xAxis: { type: "category", data: shortNames, axisLabel: { color: "#a1a1a6", fontSize: 9.5, rotate: 22 } },
+      yAxis: { type: "category", data: shortNames, axisLabel: { color: "#a1a1a6", fontSize: 9.5 } },
       visualMap: {
         min: -0.5,
         max: 1.0,
         show: false,
-        inRange: { color: ["#10b981", "#1e293b", "#f59e0b", "#f43f5e"] },
+        inRange: { color: ["#4cc38a", "#22242a", "#e5a93c", "#e5484d"] },
       },
       series: [
         {
@@ -11253,22 +11253,22 @@ function renderAlphaRegenDashboard() {
 
   $("regen-kpi-grid").innerHTML = `
     <div class="kpi-card gov-kpi-red-card">
-      <div class="kpi-label">🔴/🟡 กลยุทธ์ที่รอฟื้นฟู / ทดแทน</div>
+      <div class="kpi-label">กลยุทธ์ที่รอฟื้นฟู / ทดแทน</div>
       <div class="kpi-value text-rose">${sm.red_count || 0} <span style="font-size:15px;color:var(--amber);">RED / ${sm.yellow_count || 0} YEL</span></div>
       <div class="kpi-sub">Recalibrate OK: ${sm.recalibrate_ok_count || 0} • Challenger Wins: ${sm.challenger_win_count || 0}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">⚡ Self-Healing OOS Sharpe Gain</div>
+      <div class="kpi-label">Self-Healing OOS Sharpe Gain</div>
       <div class="kpi-value ${(ap.oos_sharpe_gain ?? 0) >= 0 ? "text-emerald" : "text-amber"}">${fmtSigned(ap.oos_sharpe_gain, 2)}</div>
       <div class="kpi-sub">Full SR: ${fmtNum(sh.static_basket?.full?.sharpe, 2)} → ${fmtNum(sh.self_healing?.full?.sharpe, 2)} (${fmtSigned(ap.sharpe_gain, 2)})</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">🛡️ Self-Healing MaxDD Protection</div>
+      <div class="kpi-label">Self-Healing MaxDD Protection</div>
       <div class="kpi-value text-cyan">${fmtNum(sh.self_healing?.full?.max_dd_pct, 1, "%")}</div>
       <div class="kpi-sub">Static RED DD: ${fmtNum(sh.static_basket?.full?.max_dd_pct, 1, "%")} (Δ ${fmtSigned(ap.dd_saved_pct, 2, "%")})</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">🔁 จำนวนการสลับอัตโนมัติ (Causal)</div>
+      <div class="kpi-label">จำนวนการสลับอัตโนมัติ (Causal)</div>
       <div class="kpi-value text-indigo">${ap.n_switches || 0} <span style="font-size:14px;color:var(--text-muted);">ครั้ง</span></div>
       <div class="kpi-sub">CAGR: ${fmtNum(sh.static_basket?.full?.cagr_pct, 1, "%")} → ${fmtNum(sh.self_healing?.full?.cagr_pct, 1, "%")}</div>
     </div>
@@ -11282,15 +11282,15 @@ function renderAlphaRegenDashboard() {
   if (healCh && cv.dates?.length) {
     healCh.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11.5 } },
-      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10.5 }, data: ["Self-Healing Auto-Replace", "Static RED Basket", "SPY"] },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11.5 } },
+      legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 }, data: ["Self-Healing Auto-Replace", "Static RED Basket", "SPY"] },
       grid: { left: 48, right: 16, top: 30, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Self-Healing Auto-Replace", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#10b981" }, data: cv.healing_eq },
-        { name: "Static RED Basket", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#f43f5e", type: "dashed" }, data: cv.static_eq },
-        { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.3, color: "#94a3b8", type: "dotted" }, data: cv.spy_eq },
+        { name: "Self-Healing Auto-Replace", type: "line", showSymbol: false, lineStyle: { width: 2.4, color: "#4cc38a" }, data: cv.healing_eq },
+        { name: "Static RED Basket", type: "line", showSymbol: false, lineStyle: { width: 1.8, color: "#e5484d", type: "dashed" }, data: cv.static_eq },
+        { name: "SPY", type: "line", showSymbol: false, lineStyle: { width: 1.3, color: "#8b8d96", type: "dotted" }, data: cv.spy_eq },
       ],
     }, true);
   }
@@ -11325,7 +11325,7 @@ function renderAlphaRegenDashboard() {
       return rb - ra || (a.oos_sharpe ?? 0) - (b.oos_sharpe ?? 0);
     });
     sel.innerHTML = ordered.map((s) => {
-      const tag = redSet.has(s.id) ? "🔴" : (yelSet.has(s.id) ? "🟡" : "🟢");
+      const tag = redSet.has(s.id) ? "[RED]" : (yelSet.has(s.id) ? "[WARN]" : "[OK]");
       return `<option value="${_escHtml(s.id)}">${tag} ${_escHtml(s.name_en)} (${s.id})</option>`;
     }).join("");
     if (STATE.regenSelectedId) sel.value = STATE.regenSelectedId;
@@ -11335,8 +11335,7 @@ function renderAlphaRegenDashboard() {
     $("regen-red-chips").innerHTML = (ar.red_ids || []).map((sid) => {
       const p = ar.plans?.[sid];
       const lbl = p?.name_en ? p.name_en.split("(")[0].trim().slice(0, 22) : sid;
-      const act = p?.primary_action === "RECALIBRATE" ? "🧪" : (p?.primary_action === "SYNTHESIZE" ? "🚀" : "🔄");
-      return `<button type="button" class="regen-chip ${sid === STATE.regenSelectedId ? "active" : ""}" data-rsid="${_escHtml(sid)}">${act} ${_escHtml(lbl)}</button>`;
+      return `<button type="button" class="regen-chip ${sid === STATE.regenSelectedId ? "active" : ""}" data-rsid="${_escHtml(sid)}">${_escHtml(lbl)}</button>`;
     }).join("");
   }
 
@@ -11366,7 +11365,7 @@ function renderRegenActivePlan(plan) {
   STATE.regenActivePlan = plan || null;
   if (!$("regen-recommendation-banner")) return;
   if (!plan) {
-    $("regen-recommendation-banner").textContent = "กดปุ่ม '🧬 สแกน 3 ขั้นตอนสด' เพื่อค้นหาพารามิเตอร์ใหม่และผู้ท้าชิงรุ่นใหม่สำหรับกลยุทธ์นี้";
+    $("regen-recommendation-banner").textContent = "กดปุ่ม 'สแกน 3 ขั้นตอนสด' เพื่อค้นหาพารามิเตอร์ใหม่และผู้ท้าชิงรุ่นใหม่สำหรับกลยุทธ์นี้";
     $("regen-stage1-body").innerHTML = "-";
     $("regen-stage2-body").innerHTML = "-";
     $("regen-stage3-body").innerHTML = "-";
@@ -11421,14 +11420,14 @@ function renderRegenActivePlan(plan) {
     if (cmpCh && eqCmp.dates?.length) {
       cmpCh.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, data: ["เดิม", "ใหม่ (Re-Cal)"] },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10 }, data: ["เดิม", "ใหม่ (Re-Cal)"] },
         grid: { left: 40, right: 10, top: 24, bottom: 20 },
-        xAxis: { type: "category", data: eqCmp.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-        yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        xAxis: { type: "category", data: eqCmp.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+        yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         series: [
-          { name: "เดิม", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.5, type: "dashed" }, data: eqCmp.before_eq },
-          { name: "ใหม่ (Re-Cal)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, data: eqCmp.after_eq },
+          { name: "เดิม", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.5, type: "dashed" }, data: eqCmp.before_eq },
+          { name: "ใหม่ (Re-Cal)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2 }, data: eqCmp.after_eq },
         ],
       }, true);
     }
@@ -11455,7 +11454,7 @@ function renderRegenActivePlan(plan) {
         <span>Corr ${fmtSigned(r.corr_with_old, 2)}</span>
       </div>
       <div class="inline-actions" style="flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary btn-xs" onclick="swapRegenIntoHrp('${_escHtml(plan.strategy_id)}', '${_escHtml(r.id)}')">🔄 สลับเข้า HRP Factory</button>
+        <button type="button" class="btn btn-primary btn-xs" onclick="swapRegenIntoHrp('${_escHtml(plan.strategy_id)}', '${_escHtml(r.id)}')">สลับเข้า HRP Factory</button>
         <button type="button" class="btn btn-outline btn-xs" onclick="openStrategyModal('${_escHtml(r.id)}', 'robustness')">เจาะลึก</button>
       </div>
     </div>
@@ -11475,9 +11474,9 @@ function renderRegenActivePlan(plan) {
         <span class="text-cyan">CAGR ${fmtNum(c.cagr_pct, 1, "%")}</span>
         <span class="text-rose">MDD ${fmtNum(c.max_dd_pct, 1, "%")}</span>
       </div>
-      <button type="button" class="btn btn-outline btn-xs" onclick="promoteRegenChallenger('${_escHtml(plan.strategy_id)}', ${idx})">🚀 สร้าง &amp; บรรจุเข้า Strategy Stock</button>
+      <button type="button" class="btn btn-outline btn-xs" onclick="promoteRegenChallenger('${_escHtml(plan.strategy_id)}', ${idx})">สร้าง &amp; บรรจุเข้า Strategy Stock</button>
     </div>
-  `).join("") : `<div style="color:var(--text-muted);">กดปุ่ม '🧬 สแกน 3 ขั้นตอนสด' เพื่อสังเคราะห์สถาปัตยกรรมรุ่นใหม่บนสินทรัพย์ชุดเดียวกับตัวเดิม</div>`;
+  `).join("") : `<div style="color:var(--text-muted);">กดปุ่ม 'สแกน 3 ขั้นตอนสด' เพื่อสังเคราะห์สถาปัตยกรรมรุ่นใหม่บนสินทรัพย์ชุดเดียวกับตัวเดิม</div>`;
 
   resizeVisibleCharts();
 }
@@ -11487,7 +11486,7 @@ async function runDeepRegenScan(sid) {
   const btn = $("btn-regen-scan");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังสแกน 3 ขั้นตอน...";
+    btn.textContent = "กำลังสแกน 3 ขั้นตอน...";
   }
   STATE._interactiveBusy = true;
   try {
@@ -11508,7 +11507,7 @@ async function runDeepRegenScan(sid) {
     STATE._interactiveBusy = false;
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "🧬 สแกน 3 ขั้นตอนสด";
+      btn.textContent = "สแกน 3 ขั้นตอนสด";
     }
   }
 }
@@ -11518,7 +11517,7 @@ async function applyRegenParams() {
   const bestParams = plan?.stage1_recalibration?.best_params;
   if (!plan || !bestParams) return;
   const btn = $("btn-regen-apply-params");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังบันทึก & ตรวจ Robustness..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังบันทึก & ตรวจ Robustness..."; }
   STATE._interactiveBusy = true;
   try {
     const res = await apiFetch("/api/alpha-regen/apply", {
@@ -11540,7 +11539,7 @@ async function applyRegenParams() {
     showToast(`ไม่สามารถบันทึกได้: ${err.message}`);
   } finally {
     STATE._interactiveBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = "💾 บันทึกพารามิเตอร์ใหม่แทนตัวเก่า"; }
+    if (btn) { btn.disabled = false; btn.textContent = "บันทึกพารามิเตอร์ใหม่แทนตัวเก่า"; }
   }
 }
 
@@ -11580,7 +11579,7 @@ window.promoteRegenChallenger = async function promoteRegenChallenger(sid, idx) 
     renderOverview();
     renderGovernanceDashboard();
     await loadAlphaRegenOverview(true);
-    showToast(`บรรจุกลยุทธ์รุ่นใหม่ ${ch.name_en} เข้าคลังเรียบร้อยแล้ว!`);
+    showToast(`บรรจุกลยุทธ์รุ่นใหม่ ${ch.name_en} เข้าคลังเรียบร้อยแล้ว`);
   } catch (err) {
     showToast(`บรรจุกลยุทธ์ใหม่ไม่สำเร็จ: ${err.message}`);
   } finally {
@@ -11640,11 +11639,11 @@ $("btn-regen-revert-params")?.addEventListener("click", revertRegenParams);
 // Alpha Regeneration: Walk-Forward Re-Optimization Cadence Lab
 // ===========================================================================
 const CADENCE_LINE_STYLE = {
-  static: { label: "Static (ไม่เปลี่ยน)", color: "#94a3b8", width: 2.0, dashed: true },
-  "1M":   { label: "1M (รายเดือน)", color: "#f43f5e", width: 1.5, dashed: false },
-  "3M":   { label: "3M (รายไตรมาส)", color: "#f59e0b", width: 1.6, dashed: false },
-  "1Y":   { label: "1Y (รายปี)", color: "#10b981", width: 2.3, dashed: false },
-  "3Y":   { label: "3Y (ทุก 3 ปี)", color: "#38bdf8", width: 2.1, dashed: false },
+  static: { label: "Static (ไม่เปลี่ยน)", color: "#8b8d96", width: 2.0, dashed: true },
+  "1M":   { label: "1M (รายเดือน)", color: "#e5484d", width: 1.5, dashed: false },
+  "3M":   { label: "3M (รายไตรมาส)", color: "#e5a93c", width: 1.6, dashed: false },
+  "1Y":   { label: "1Y (รายปี)", color: "#4cc38a", width: 2.3, dashed: false },
+  "3Y":   { label: "3Y (ทุก 3 ปี)", color: "#58b4eb", width: 2.1, dashed: false },
   "5Y":   { label: "5Y (ทุก 5 ปี)", color: "#a855f7", width: 1.9, dashed: false },
 };
 
@@ -11669,7 +11668,7 @@ function _populateCadenceStrategySelect(snap) {
   const instantIds = new Set(snap.available_instant_ids || snap.benchmark_ids || []);
   const allStrats = STATE.overview?.strategies || [];
   const prev = sel.value || "ALL";
-  const opts = [`<option value="ALL">📊 ภาพรวมเฉลี่ย ${instantIds.size || 8} กลยุทธ์ (Cross-Strategy Proof)</option>`];
+  const opts = [`<option value="ALL">ภาพรวมเฉลี่ย ${instantIds.size || 8} กลยุทธ์ (Cross-Strategy Proof)</option>`];
   const instItems = [];
   const otherItems = [];
   (allStrats.length ? allStrats : Array.from(instantIds).map((id) => ({ id, name_en: id }))).forEach((s) => {
@@ -11677,13 +11676,13 @@ function _populateCadenceStrategySelect(snap) {
     else otherItems.push(s);
   });
   if (instItems.length) {
-    opts.push(`<optgroup label="⚡ โหลดทันที (Instant on Local & Cloud)">` +
-      instItems.map((s) => `<option value="${_escHtml(s.id)}">⚡ ${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
+    opts.push(`<optgroup label="โหลดทันที (Instant on Local & Cloud)">` +
+      instItems.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
       `</optgroup>`);
   }
   if (otherItems.length) {
-    opts.push(`<optgroup label="🧪 คำนวณสดบน Local (69 กลยุทธ์)">` +
-      otherItems.map((s) => `<option value="${_escHtml(s.id)}">🧪 ${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
+    opts.push(`<optgroup label="คำนวณสดบน Local (69 กลยุทธ์)">` +
+      otherItems.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(String(s.name_en || s.id).slice(0, 38))} (${_escHtml(s.id)})</option>`).join("") +
       `</optgroup>`);
   }
   sel.innerHTML = opts.join("");
@@ -11765,7 +11764,7 @@ function renderCadencePanel(res) {
           const isBest = r.id === res.best_cadence_id;
           const isStat = r.id === "static";
           return `
-            <tr style="${isBest ? "background:rgba(16,185,129,0.12);" : (isStat ? "background:rgba(148,163,184,0.06);" : "")}">
+            <tr style="${isBest ? "background:rgba(76,195,138,0.12);" : (isStat ? "background:rgba(237,237,237,0.06);" : "")}">
               <td><strong>${_escHtml(r.label)}</strong> ${isBest ? `<span class="badge badge-pass" style="font-size:9px;padding:1px 5px;">BEST</span>` : ""}</td>
               <td class="num">${fmtNum(r.cagr_pct, 2, "%")}</td>
               <td class="num ${(r.delta_cagr_pct ?? 0) > 0 ? "text-emerald" : ((r.delta_cagr_pct ?? 0) < 0 ? "text-rose" : "")}">${isStat ? "-" : fmtSigned(r.delta_cagr_pct, 2, "%")}</td>
@@ -11889,7 +11888,7 @@ function renderCadenceRobustnessTab(res) {
           const isBestRob = r.id === res.best_rob_cadence_id;
           const isStat = r.id === "static";
           return `
-            <tr style="${isBestRob ? "background:rgba(16,185,129,0.12);" : ""}">
+            <tr style="${isBestRob ? "background:rgba(76,195,138,0.12);" : ""}">
               <td><strong>${_escHtml(r.label)}</strong> ${isBestRob ? `<span class="badge badge-pass" style="font-size:9px;padding:1px 4px;">TOP</span>` : ""}</td>
               <td class="num"><strong>${fmtNum(r.wf_rob_score, 1)}</strong> <span class="badge badge-branch" style="font-size:9.5px;">${_escHtml(r.wf_rob_grade || "-")}</span></td>
               <td>${ovBadge(r.overfit_verdict)}</td>
@@ -11913,16 +11912,16 @@ function renderCadenceRobustnessTab(res) {
   if (ch) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["WF Robustness (0–100)", "DSR %", "WFE % (cap 120)", "PBO Overfit %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["WF Robustness (0–100)", "DSR %", "WFE % (cap 120)", "PBO Overfit %"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 16, top: 32, bottom: 26 },
-      xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
-      yAxis: { type: "value", min: 0, max: 120, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+      yAxis: { type: "value", min: 0, max: 120, axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "WF Robustness (0–100)", type: "bar", barMaxWidth: 18, itemStyle: { color: "#10b981" }, data: rows.map((r) => r.wf_rob_score) },
-        { name: "DSR %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#38bdf8" }, data: rows.map((r) => r.dsr_pct) },
+        { name: "WF Robustness (0–100)", type: "bar", barMaxWidth: 18, itemStyle: { color: "#4cc38a" }, data: rows.map((r) => r.wf_rob_score) },
+        { name: "DSR %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#58b4eb" }, data: rows.map((r) => r.dsr_pct) },
         { name: "WFE % (cap 120)", type: "bar", barMaxWidth: 18, itemStyle: { color: "#a855f7" }, data: rows.map((r) => (r.wfe_pct != null ? Math.max(0, Math.min(120, r.wfe_pct)) : 0)) },
-        { name: "PBO Overfit %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#f43f5e" }, data: rows.map((r) => (r.pbo_pct != null ? r.pbo_pct : 0)) },
+        { name: "PBO Overfit %", type: "bar", barMaxWidth: 18, itemStyle: { color: "#e5484d" }, data: rows.map((r) => (r.pbo_pct != null ? r.pbo_pct : 0)) },
       ],
     }, true);
   }
@@ -11935,7 +11934,7 @@ function renderCadenceFullQuantTab(res) {
 
   // [sectionTitle, [[label, key, format, higherIsBetter], ...]]
   const groups = [
-    ["📈 Return & Risk-Adjusted", [
+    ["Return & Risk-Adjusted", [
       ["CAGR (%)", "cagr_pct", "pct2", true],
       ["Total Return (%)", "total_return_pct", "pct1", true],
       ["OOS CAGR 2020+ (%)", "oos_cagr_pct", "pct2", true],
@@ -11950,7 +11949,7 @@ function renderCadenceFullQuantTab(res) {
       ["Ulcer Performance Index (UPI)", "upi", "num2", true],
       ["Pain Ratio", "pain_ratio", "num2", true],
     ]],
-    ["🛡️ Tail Risk & Drawdown", [
+    ["Tail Risk & Drawdown", [
       ["Max Drawdown (%)", "max_dd_pct", "pct2", true],
       ["OOS Max Drawdown (%)", "oos_max_dd_pct", "pct2", true],
       ["Max Underwater (เดือน)", "max_dd_months", "int", false],
@@ -11962,7 +11961,7 @@ function renderCadenceFullQuantTab(res) {
       ["Skewness", "skewness", "sig2", true],
       ["Excess Kurtosis", "excess_kurtosis", "num2", false],
     ]],
-    ["🎯 Relative to S&P 500 (SPY)", [
+    ["Relative to S&P 500 (SPY)", [
       ["Correlation vs SPY", "corr_spy", "num2", false],
       ["Beta vs SPY", "beta_spy", "num2", false],
       ["CAPM Alpha (%/ปี)", "alpha_ann_pct", "spct2", true],
@@ -11973,7 +11972,7 @@ function renderCadenceFullQuantTab(res) {
       ["Downside Capture (%)", "downside_capture_pct", "pct1", false],
       ["Beat SPY Months (%)", "win_vs_spy_pct", "pct1", true],
     ]],
-    ["🔥 Consistency & Crisis Stress", [
+    ["Consistency & Crisis Stress", [
       ["Winning Months (%)", "win_month_pct", "pct1", true],
       ["Profit Factor", "profit_factor", "num2", true],
       ["Positive Years (%)", "pos_years_pct", "pct1", true],
@@ -12001,7 +12000,7 @@ function renderCadenceFullQuantTab(res) {
   let metricCount = 0;
   let bodyHtml = "";
   groups.forEach(([secTitle, items]) => {
-    bodyHtml += `<tr style="background:rgba(56,189,248,0.10);"><td colspan="${rows.length + 1}" style="font-weight:700;color:#38bdf8;font-size:11px;padding:6px 8px;">${_escHtml(secTitle)}</td></tr>`;
+    bodyHtml += `<tr style="background:rgba(88,180,235,0.10);"><td colspan="${rows.length + 1}" style="font-weight:700;color:#58b4eb;font-size:11px;padding:6px 8px;">${_escHtml(secTitle)}</td></tr>`;
     items.forEach(([lbl, key, kind, hiGood]) => {
       metricCount++;
       const vals = rows.map((r) => {
@@ -12015,7 +12014,7 @@ function renderCadenceFullQuantTab(res) {
         <td style="font-size:11.5px;white-space:nowrap;">${_escHtml(lbl)}</td>
         ${vals.map((v) => {
           const isBest = v !== null && bestVal !== null && Math.abs(v - bestVal) < 1e-9;
-          return `<td class="num" style="${isBest ? "background:rgba(16,185,129,0.14);color:#34d399;font-weight:700;" : ""}">${fmtFq(v, kind)}</td>`;
+          return `<td class="num" style="${isBest ? "background:rgba(76,195,138,0.14);color:#34d399;font-weight:700;" : ""}">${fmtFq(v, kind)}</td>`;
         }).join("")}
       </tr>`;
     });
@@ -12045,7 +12044,7 @@ function renderCadenceEquityChart(res) {
   ids.forEach((cid) => {
     const arr = src[cid];
     if (!Array.isArray(arr) || !arr.length) return;
-    const st = CADENCE_LINE_STYLE[cid] || { label: cid, color: "#94a3b8", width: 1.5, dashed: false };
+    const st = CADENCE_LINE_STYLE[cid] || { label: cid, color: "#8b8d96", width: 1.5, dashed: false };
     legendData.push(st.label);
     series.push({
       name: st.label,
@@ -12059,18 +12058,18 @@ function renderCadenceEquityChart(res) {
     backgroundColor: "transparent",
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontSize: 11 },
       valueFormatter: (v) => (isDD ? `${Number(v).toFixed(2)}%` : Number(v).toFixed(1)),
     },
-    legend: { data: legendData, type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    legend: { data: legendData, type: "scroll", textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 48, right: 12, top: 30, bottom: 24 },
-    xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+    xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
     yAxis: {
       type: "value",
-      axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series,
   }, true);
@@ -12082,18 +12081,18 @@ function renderCadenceBarsChart(res) {
   if (!ch || !rows.length) return;
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-    legend: { data: ["Full Sharpe", "OOS Sharpe (2020+)", "% ชนะ Static"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+    legend: { data: ["Full Sharpe", "OOS Sharpe (2020+)", "% ชนะ Static"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 42, right: 44, top: 30, bottom: 24 },
-    xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
+    xAxis: { type: "category", data: rows.map((r) => r.id.toUpperCase()), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
     yAxis: [
-      { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      { type: "value", min: 0, max: 100, axisLabel: { color: "#38bdf8", fontSize: 9.5, formatter: "{value}%" }, splitLine: { show: false } },
+      { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      { type: "value", min: 0, max: 100, axisLabel: { color: "#58b4eb", fontSize: 9.5, formatter: "{value}%" }, splitLine: { show: false } },
     ],
     series: [
-      { name: "Full Sharpe", type: "bar", barMaxWidth: 20, itemStyle: { color: "#10b981" }, data: rows.map((r) => r.sharpe) },
+      { name: "Full Sharpe", type: "bar", barMaxWidth: 20, itemStyle: { color: "#4cc38a" }, data: rows.map((r) => r.sharpe) },
       { name: "OOS Sharpe (2020+)", type: "bar", barMaxWidth: 20, itemStyle: { color: "#a855f7" }, data: rows.map((r) => r.oos_sharpe) },
-      { name: "% ชนะ Static", type: "line", yAxisIndex: 1, smooth: false, symbolSize: 7, lineStyle: { color: "#38bdf8", width: 2 }, itemStyle: { color: "#38bdf8" }, data: rows.map((r) => (r.post_change_beat_static_pct != null ? r.post_change_beat_static_pct : null)) },
+      { name: "% ชนะ Static", type: "line", yAxisIndex: 1, smooth: false, symbolSize: 7, lineStyle: { color: "#58b4eb", width: 2 }, itemStyle: { color: "#58b4eb" }, data: rows.map((r) => (r.post_change_beat_static_pct != null ? r.post_change_beat_static_pct : null)) },
     ],
   }, true);
 }
@@ -12114,9 +12113,9 @@ function renderCadencePostChangeLedger(res, freq) {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "axis",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11 },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
           formatter: (ps) => {
             const p = ps[0];
             const w = wins[p.dataIndex];
@@ -12127,8 +12126,8 @@ function renderCadencePostChangeLedger(res, freq) {
           },
         },
         grid: { left: 48, right: 12, top: 20, bottom: 26 },
-        xAxis: { type: "category", data: wins.map((w) => w.reopt_date), axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        xAxis: { type: "category", data: wins.map((w) => w.reopt_date), axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         series: [{
           name: "Forward Δ vs Static (%)",
           type: "bar",
@@ -12136,7 +12135,7 @@ function renderCadencePostChangeLedger(res, freq) {
           data: wins.map((w) => ({
             value: w.fwd_delta_pct,
             itemStyle: {
-              color: w.switched ? (w.fwd_delta_pct >= 0 ? "#10b981" : "#f43f5e") : "rgba(148,163,184,0.45)",
+              color: w.switched ? (w.fwd_delta_pct >= 0 ? "#4cc38a" : "#e5484d") : "rgba(237,237,237,0.45)",
               borderRadius: w.fwd_delta_pct >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
             },
           })),
@@ -12169,7 +12168,7 @@ function renderCadencePostChangeLedger(res, freq) {
 
 async function runCadenceStudy() {
   const btn = $("btn-cadence-run");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังคำนวณ..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังคำนวณ..."; }
   STATE._interactiveBusy = true;
   try {
     const res = await apiFetch("/api/alpha-regen/cadence-study", {
@@ -12197,7 +12196,7 @@ async function runCadenceStudy() {
     showToast(`รันเทียบความถี่ไม่สำเร็จ: ${err.message}`);
   } finally {
     STATE._interactiveBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = "🧪 รันเทียบความถี่"; }
+    if (btn) { btn.disabled = false; btn.textContent = "รันเทียบความถี่"; }
   }
 }
 
@@ -12265,11 +12264,11 @@ function renderDsrSensitivityAndWfm(dsr, wfm) {
   if (ch && curve.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 42, right: 44, top: 24, bottom: 28 },
-      xAxis: { type: "category", data: curve.map((c) => `N=${c.n_trials}`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: curve.map((c) => `N=${c.n_trials}`), axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: [
-        { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", min: 0, max: 100, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         { type: "value", axisLabel: { color: "#fbbf24", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
@@ -12277,7 +12276,7 @@ function renderDsrSensitivityAndWfm(dsr, wfm) {
           name: "DSR %",
           type: "bar",
           barMaxWidth: 26,
-          data: curve.map((c) => ({ value: c.dsr_pct, itemStyle: { color: c.passed ? "#10b981" : (c.dsr_pct >= 75 ? "#f59e0b" : "#f43f5e"), borderRadius: [4, 4, 0, 0] } })),
+          data: curve.map((c) => ({ value: c.dsr_pct, itemStyle: { color: c.passed ? "#4cc38a" : (c.dsr_pct >= 75 ? "#e5a93c" : "#e5484d"), borderRadius: [4, 4, 0, 0] } })),
         },
         {
           name: "SR0 Hurdle",
@@ -12391,7 +12390,7 @@ $("factory-corr-tabs")?.addEventListener("click", (e) => {
 // ===========================================================================
 async function runPortfolioOverlaySim() {
   const btn = $("btn-run-overlay");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลอง Overlay..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังจำลอง Overlay..."; }
   try {
     const selected = Array.from(STATE.factorySelectedIds || []);
     const payload = {
@@ -12422,7 +12421,7 @@ async function runPortfolioOverlaySim() {
   } catch (err) {
     showToast(`จำลอง Overlay ไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "⚡ จำลอง Breaker + Profit-Sweep"; }
+    if (btn) { btn.disabled = false; btn.textContent = "จำลอง Breaker + Profit-Sweep"; }
   }
 }
 
@@ -12465,16 +12464,16 @@ function renderFactoryOverlayResult(ov) {
   if (ch && (c.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Raw Compounding", "Sweep Only", "Breaker Only", "Combined Total", "Vault Balance"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Raw Compounding", "Sweep Only", "Breaker Only", "Combined Total", "Vault Balance"], textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 62, right: 16, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${(v / 1000).toFixed(0)}k` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${(v / 1000).toFixed(0)}k` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Raw Compounding", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.5, type: "dashed" }, data: c.raw },
         { name: "Sweep Only", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 1.6 }, data: c.sweep_only },
-        { name: "Breaker Only", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: c.breaker_only },
-        { name: "Combined Total", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: c.combined },
+        { name: "Breaker Only", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6 }, data: c.breaker_only },
+        { name: "Combined Total", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: c.combined },
         { name: "Vault Balance", type: "line", showSymbol: false, areaStyle: { color: "rgba(129,140,248,0.16)" }, lineStyle: { color: "#818cf8", width: 1.4 }, data: c.combined_vault },
       ],
     }, true);
@@ -12566,17 +12565,17 @@ function renderExnessMarginStress(stress, titleNote = "") {
   if (ch) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 48, right: 14, top: 20, bottom: 52 },
-      xAxis: { type: "category", data: scs.map((s) => s.id === "all_sl" ? "All SL" : (s.id === "swing_15" ? "1.5 ATR" : (s.id === "spike_3atr" ? "3 ATR" : (s.id === "hmr_vol2x" ? "HMR ×2" : "5 ATR")))), axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: scs.map((s) => s.id === "all_sl" ? "All SL" : (s.id === "swing_15" ? "1.5 ATR" : (s.id === "spike_3atr" ? "3 ATR" : (s.id === "hmr_vol2x" ? "HMR ×2" : "5 ATR")))), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [{
         name: "Loss % of Equity",
         type: "bar",
         barMaxWidth: 32,
         data: scs.map((s) => ({
           value: s.loss_pct_equity,
-          itemStyle: { color: s.stop_out_triggered ? "#f43f5e" : (s.margin_call_triggered ? "#fb923c" : (s.status === "WARNING" ? "#fbbf24" : "#10b981")), borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: s.stop_out_triggered ? "#e5484d" : (s.margin_call_triggered ? "#fb923c" : (s.status === "WARNING" ? "#fbbf24" : "#4cc38a")), borderRadius: [4, 4, 0, 0] },
         })),
       }],
     }, true);
@@ -12588,7 +12587,7 @@ async function runMultiEngineExnessStress() {
   const checked = Array.from(document.querySelectorAll(".ex-multi-chk:checked")).map((el) => el.value);
   if (!checked.length) { showToast("กรุณาเลือกอย่างน้อย 1 Engine"); return; }
   const btn = $("btn-ex-multi-stress");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลอง..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังจำลอง..."; }
   try {
     const res = await apiFetch("/api/exness-planner/multi-stress", {
       method: "POST",
@@ -12611,7 +12610,7 @@ async function runMultiEngineExnessStress() {
   } catch (err) {
     showToast(`Stress-Test รวมไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "⚡ Stress-Test รวมหลาย Engine"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Stress-Test รวมหลาย Engine"; }
   }
 }
 
@@ -12626,8 +12625,8 @@ function renderPulseRegimeAllocation() {
   if (!ra || !ra.computed || !$("pulse-ralloc-matrix")) return;
   if ($("pulse-ralloc-badge")) {
     $("pulse-ralloc-badge").textContent = `${ra.current_regime_label} (${ra.current_regime_id})`;
-    $("pulse-ralloc-badge").style.borderColor = ra.current_regime_color || "#10b981";
-    $("pulse-ralloc-badge").style.color = ra.current_regime_color || "#10b981";
+    $("pulse-ralloc-badge").style.borderColor = ra.current_regime_color || "#4cc38a";
+    $("pulse-ralloc-badge").style.color = ra.current_regime_color || "#4cc38a";
   }
   const sg = ra.signals || {};
   if ($("pulse-ralloc-signals")) {
@@ -12646,7 +12645,7 @@ function renderPulseRegimeAllocation() {
       ${(ra.matrix || []).map((row) => `
         <tr class="${row.is_active ? "regime-row-active" : ""}">
           <td>
-            <strong style="color:${row.color};">${row.is_active ? "▶ " : ""}${_escHtml(row.label)}</strong>
+            <strong style="color:${row.color};">${row.is_active ? "• " : ""}${_escHtml(row.label)}</strong>
             <div style="font-size:10px;color:var(--text-dim);">${fmtNum(row.hist_pct, 0, "%")} ของเวลา • ${_escHtml(row.rule_th)}</div>
           </td>
           ${bks.map((k) => `<td class="num">${fmtNum((row.weights_pct || {})[k], 0, "%")}</td>`).join("")}
@@ -12676,14 +12675,14 @@ function renderPulseRegimeAllocation() {
   if (ch && (c.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Regime-Switched", "Static Equal", "SPY"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Regime-Switched", "Static Equal", "SPY"], textStyle: { color: "#a1a1a6", fontSize: 11 }, top: 0 },
       grid: { left: 48, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Regime-Switched", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: c.regime_eq },
-        { name: "Static Equal", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: c.static_eq },
+        { name: "Regime-Switched", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: c.regime_eq },
+        { name: "Static Equal", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.7 }, data: c.static_eq },
         { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#fbbf24", width: 1.3, type: "dashed" }, data: c.spy_eq },
       ],
     }, true);
@@ -12736,12 +12735,12 @@ function renderPulseTailCorrChart() {
     }
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { position: "top", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 }, formatter: (p) => `${labels[p.value[1]]} × ${labels[p.value[0]]}: <b>${p.value[2].toFixed(2)}</b>` },
+      tooltip: { position: "top", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 }, formatter: (p) => `${labels[p.value[1]]} × ${labels[p.value[0]]}: <b>${p.value[2].toFixed(2)}</b>` },
       grid: { left: 68, right: 16, top: 14, bottom: 58 },
-      xAxis: { type: "category", data: labels, axisLabel: { color: "#94a3b8", fontSize: 10, rotate: 30 } },
-      yAxis: { type: "category", data: labels, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      visualMap: { min: -1, max: 1, orient: "horizontal", left: "center", bottom: 0, itemWidth: 10, itemHeight: 110, textStyle: { color: "#94a3b8", fontSize: 10 }, inRange: { color: ["#38bdf8", "#1e293b", "#f43f5e"] } },
-      series: [{ type: "heatmap", data, label: { show: labels.length <= 10, fontSize: 9.5, color: "#e2e8f0" } }],
+      xAxis: { type: "category", data: labels, axisLabel: { color: "#8b8d96", fontSize: 10, rotate: 30 } },
+      yAxis: { type: "category", data: labels, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      visualMap: { min: -1, max: 1, orient: "horizontal", left: "center", bottom: 0, itemWidth: 10, itemHeight: 110, textStyle: { color: "#8b8d96", fontSize: 10 }, inRange: { color: ["#58b4eb", "#22242a", "#e5484d"] } },
+      series: [{ type: "heatmap", data, label: { show: labels.length <= 10, fontSize: 9.5, color: "#ededed" } }],
     }, true);
     requestAnimationFrame(() => ch.resize());
   }
@@ -12849,7 +12848,7 @@ async function evaluateAlertsNow() {
     const box = $("alert-eval-box");
     if (box) {
       if (res.ok) {
-        box.innerHTML = `<span class="text-emerald">✓ ระบบปกติทั้งหมด</span> • Regime ปัจจุบัน: <strong>${_escHtml(res.current_regime_label || "-")}</strong> • ตรวจเมื่อ ${res.checked_at}`;
+        box.innerHTML = `<span class="text-emerald">ระบบปกติทั้งหมด</span> • Regime ปัจจุบัน: <strong>${_escHtml(res.current_regime_label || "-")}</strong> • ตรวจเมื่อ ${res.checked_at}`;
       } else {
         box.innerHTML = (res.alerts || []).map((a) => `<div style="margin-bottom:3px;"><span class="badge ${a.severity === "CRITICAL" ? "badge-fail" : "badge-rescue"}" style="font-size:10px;">${a.severity}</span> <strong>${_escHtml(a.title)}</strong> — ${_escHtml(a.message_th)}</div>`).join("");
       }
@@ -12862,7 +12861,7 @@ async function evaluateAlertsNow() {
 
 async function sendAlertTest() {
   const btn = $("btn-alert-test");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังส่ง..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังส่ง..."; }
   try {
     const res = await apiFetch("/api/alerts/test", {
       method: "POST",
@@ -12872,13 +12871,13 @@ async function sendAlertTest() {
         discord_webhook_url: $("alert-discord-url")?.value?.trim() || "",
       }),
     });
-    if (res.sent) showToast("ส่งข้อความทดสอบ Webhook สำเร็จ!");
+    if (res.sent) showToast("ส่งข้อความทดสอบ Webhook สำเร็จ");
     else showToast(`ส่งไม่สำเร็จ: ${res.error || JSON.stringify(res.results || [])}`);
     if (res.history) renderAlertHistory(res.history);
   } catch (err) {
     showToast(`ส่งทดสอบไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "📨 ส่งข้อความทดสอบ"; }
+    if (btn) { btn.disabled = false; btn.textContent = "ส่งข้อความทดสอบ"; }
   }
 }
 
@@ -12891,7 +12890,7 @@ $("btn-alert-test")?.addEventListener("click", sendAlertTest);
 // ===========================================================================
 async function loadVelocitySurgeReport() {
   if (!STATE.velocitySurgeReport && $("vel-live-banner")) {
-    $("vel-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">⏳ กำลังสแกน ~106 หุ้น &amp; ETF เพื่อคัดกรองจรวดพุ่งแรงรายวัน...</span>`;
+    $("vel-live-banner").innerHTML = `<span style="font-size:12px;color:var(--text-muted);">กำลังสแกน ~106 หุ้น &amp; ETF เพื่อคัดกรองจรวดพุ่งแรงรายวัน...</span>`;
   }
   try {
     const rep = await apiFetch("/api/velocity-surge/report");
@@ -12920,7 +12919,7 @@ function applyVelocityPreset(presetId) {
 
 async function simulateVelocitySurge(presetId = "") {
   const btn = $("btn-vel-simulate");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลองรายวัน..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังจำลองรายวัน..."; }
   try {
     const body = {
       preset_id: presetId || undefined,
@@ -12944,7 +12943,7 @@ async function simulateVelocitySurge(presetId = "") {
   } catch (err) {
     showToast(`จำลอง Velocity Surge ไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "⚡ จำลอง Velocity Surge"; }
+    if (btn) { btn.disabled = false; btn.textContent = "จำลอง Velocity Surge"; }
   }
 }
 
@@ -13064,16 +13063,16 @@ function renderVelocitySurgeReport(rep) {
   if (ch && (wc.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Velocity 2.0x", "Pure 1.0x", "QQQ", "SPY"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Velocity 2.0x", "Pure 1.0x", "QQQ", "SPY"], textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 60, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "log", min: 5000, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: wc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "log", min: 5000, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Velocity 2.0x", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2.3 }, data: wc.hyper_10k },
-        { name: "Pure 1.0x", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: wc.pure1x_10k },
-        { name: "QQQ", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5 }, data: wc.qqq_10k },
-        { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.3, type: "dashed" }, data: wc.spy_10k },
+        { name: "Pure 1.0x", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.0 }, data: wc.pure1x_10k },
+        { name: "QQQ", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.5 }, data: wc.qqq_10k },
+        { name: "SPY", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.3, type: "dashed" }, data: wc.spy_10k },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -13128,7 +13127,7 @@ function renderVelRadarTable() {
   });
   const stHtml = (r) => {
     if (r.status === "IN_PORTFOLIO") return `<span class="vel-pill-hold">IN PORT ${fmtNum(r.weight_pct, 1, "%")}</span>`;
-    if (r.status === "BREAKOUT_READY") return `<span class="vel-pill-ready">🔥 BREAKOUT</span>`;
+    if (r.status === "BREAKOUT_READY") return `<span class="vel-pill-ready">BREAKOUT</span>`;
     return `<span class="vel-pill-watch">WATCH</span>`;
   };
   tbl.innerHTML = `
@@ -13243,9 +13242,9 @@ function renderExternalGauntlet(rep) {
     return "ext-src-blog";
   };
   const stPill = (s) => {
-    if (s === "PROMOTED") return `<span class="ext-status-promoted">✓ เข้าคลังแล้ว</span>`;
-    if (s === "BORDERLINE_WATCH") return `<span class="ext-status-watch">⚠ เฉียดเกณฑ์</span>`;
-    return `<span class="ext-status-rejected">✕ คัดตก</span>`;
+    if (s === "PROMOTED") return `<span class="ext-status-promoted">เข้าคลังแล้ว</span>`;
+    if (s === "BORDERLINE_WATCH") return `<span class="ext-status-watch">เฉียดเกณฑ์</span>`;
+    return `<span class="ext-status-rejected">คัดตก</span>`;
   };
 
   tbl.innerHTML = `
@@ -13443,9 +13442,9 @@ $("btn-ck-send-brief")?.addEventListener("click", async () => {
   try {
     const res = await apiFetch("/api/cockpit/send-brief", {
       method: "POST",
-      body: JSON.stringify({ title: "📋 AlphaVault Morning Brief", message: msg }),
+      body: JSON.stringify({ title: "AlphaVault Morning Brief", message: msg }),
     });
-    showToast(res.dispatched ? "ส่ง Morning Brief เข้า Telegram/Discord สำเร็จ!" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook ในแท็บ Data Hub"));
+    showToast(res.dispatched ? "ส่ง Morning Brief เข้า Telegram/Discord สำเร็จ" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook ในแท็บ Data Hub"));
   } catch (err) {
     showToast(`ส่งไม่สำเร็จ: ${err.message}`);
   }
@@ -13483,14 +13482,14 @@ function renderCockpitEventRisk(rep) {
   if (ch && (vc.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["VIX", "VIX3M"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["VIX", "VIX3M"], textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 40, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: vc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: vc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "VIX", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2 }, data: vc.vix },
-        { name: "VIX3M", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8, type: "dashed" }, data: vc.vix3m },
+        { name: "VIX3M", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.8, type: "dashed" }, data: vc.vix3m },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -13513,7 +13512,7 @@ function renderCockpitEventRisk(rep) {
   }
   const hs = rep.halving_sim || {};
   if ($("ck-ev-halving-box") && hs.baseline) {
-    $("ck-ev-halving-box").innerHTML = `🛡️ <strong>ผลจำลอง Pre-Earnings Size-Halving (${_escHtml(hs.strategy_label || "")}):</strong> ${_escHtml(hs.rule_th || "")} → ปกติ CAGR <strong>${fmtNum(hs.baseline.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-rose">${fmtNum(hs.baseline.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.baseline.worst_day_pct, 1, "%")}</strong> vs กันชนงบ CAGR <strong>${fmtNum(hs.guarded.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-emerald">${fmtNum(hs.guarded.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.guarded.worst_day_pct, 1, "%")}</strong>`;
+    $("ck-ev-halving-box").innerHTML = `<strong>ผลจำลอง Pre-Earnings Size-Halving (${_escHtml(hs.strategy_label || "")}):</strong> ${_escHtml(hs.rule_th || "")} → ปกติ CAGR <strong>${fmtNum(hs.baseline.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-rose">${fmtNum(hs.baseline.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.baseline.worst_day_pct, 1, "%")}</strong> vs กันชนงบ CAGR <strong>${fmtNum(hs.guarded.cagr_pct, 1, "%")}</strong> / MDD <strong class="text-emerald">${fmtNum(hs.guarded.max_drawdown_pct, 1, "%")}</strong> / Worst Day <strong>${fmtNum(hs.guarded.worst_day_pct, 1, "%")}</strong>`;
   }
   renderCockpitEarningsTable();
 }
@@ -13579,7 +13578,7 @@ function renderCockpitForwardTest(rep) {
     <thead><tr><th>กลยุทธ์ (คลิกดูกรวย)</th><th class="num">วัน</th><th class="num">Live%</th><th class="num">Live/BT SR</th><th class="num">Drift Z</th><th>สถานะ</th></tr></thead>
     <tbody>
       ${rows.map((r) => `
-        <tr style="cursor:pointer;${r.strategy_id === STATE.cockpitSelectedFwdId ? "background:rgba(56,189,248,0.12);" : ""}" data-fwid="${_escHtml(r.strategy_id)}">
+        <tr style="cursor:pointer;${r.strategy_id === STATE.cockpitSelectedFwdId ? "background:rgba(88,180,235,0.12);" : ""}" data-fwid="${_escHtml(r.strategy_id)}">
           <td><strong>${_escHtml(r.name_en)}</strong><div style="font-size:10px;color:var(--text-dim);">Grade ${r.grade} • Inception ${r.inception_date}</div></td>
           <td class="num">${r.live_days}</td>
           <td class="num ${r.live_return_pct >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(r.live_return_pct, 2, "%")}</strong></td>
@@ -13598,21 +13597,21 @@ function renderCockpitForwardTest(rep) {
   });
   const sel = rows.find((r) => r.strategy_id === STATE.cockpitSelectedFwdId) || rows[0];
   if (sel) {
-    if ($("ck-fw-chart-title")) $("ck-fw-chart-title").textContent = `📈 ${sel.name_en} — Live NAV vs Expected Cone (±1σ / -2σ)`;
+    if ($("ck-fw-chart-title")) $("ck-fw-chart-title").textContent = `${sel.name_en} — Live NAV vs Expected Cone (±1σ / -2σ)`;
     const cc = sel.cone_chart || {};
     const ch = getOrCreateChart("chart-cockpit-cone");
     if (ch && (cc.dates || []).length) {
       ch.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        legend: { data: ["Live NAV", "Expected", "+1σ", "-1σ", "-2σ Alert"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { data: ["Live NAV", "Expected", "+1σ", "-1σ", "-2σ Alert"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
         grid: { left: 46, right: 16, top: 28, bottom: 26 },
-        xAxis: { type: "category", data: cc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-        yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        xAxis: { type: "category", data: cc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+        yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         series: [
-          { name: "Live NAV", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.5 }, data: cc.actual_nav },
-          { name: "Expected", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6, type: "dashed" }, data: cc.expected_nav },
-          { name: "+1σ", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1, type: "dotted" }, data: cc.upper_1s },
+          { name: "Live NAV", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.5 }, data: cc.actual_nav },
+          { name: "Expected", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6, type: "dashed" }, data: cc.expected_nav },
+          { name: "+1σ", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1, type: "dotted" }, data: cc.upper_1s },
           { name: "-1σ", type: "line", showSymbol: false, lineStyle: { color: "#fbbf24", width: 1, type: "dotted" }, data: cc.lower_1s },
           { name: "-2σ Alert", type: "line", showSymbol: false, lineStyle: { color: "#fb7185", width: 1.4, type: "dashed" }, data: cc.lower_2s },
         ],
@@ -13657,11 +13656,11 @@ function renderCockpitCrisisEpisode() {
   if (ch && (ep.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: (ep.curves || []).map((c) => c.name), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: (ep.curves || []).map((c) => c.name), textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 46, right: 14, top: 44, bottom: 26 },
-      xAxis: { type: "category", data: ep.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ep.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: (ep.curves || []).map((c) => ({ name: c.name, type: "line", showSymbol: false, lineStyle: { color: c.color, width: c.name.includes("SPY") ? 1.5 : 2, type: c.name.includes("SPY") ? "dashed" : "solid" }, data: c.data })),
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -13700,7 +13699,7 @@ function renderCockpitShock(res) {
     <div class="kpi-card"><div class="kpi-label">ผลกระทบสุทธิเป็น THB</div><div class="kpi-value ${res.thb_impact_pct >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(res.thb_impact_pct, 2, "%")}</div><div class="kpi-sub">${res.pnl_thb >= 0 ? "+" : "-"}฿${Math.abs(Math.round(res.pnl_thb || 0)).toLocaleString()}</div></div>
     <div class="kpi-card"><div class="kpi-label">กันชนจากอัตราแลกเปลี่ยน (FX)</div><div class="kpi-value ${res.fx_offset_pct >= 0 ? "text-cyan" : "text-amber"}">${fmtSigned(res.fx_offset_pct, 2, "%")}</div><div class="kpi-sub">พอร์ตหลัง Shock: ฿${Math.round(res.post_value_thb || 0).toLocaleString()}</div></div>
   `;
-  if ($("ck-sk-hedge")) $("ck-sk-hedge").textContent = `🛡️ คำแนะนำ Hedge: ${res.hedge_prescription_th || ""}`;
+  if ($("ck-sk-hedge")) $("ck-sk-hedge").textContent = `คำแนะนำ Hedge: ${res.hedge_prescription_th || ""}`;
 }
 
 $("btn-ck-run-shock")?.addEventListener("click", async () => {
@@ -13760,7 +13759,7 @@ function renderDslResult(res) {
   const o = res.out_of_sample || {};
   const ev = res.evaluation || {};
   $("dsl-result-kpis").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">ผลตรวจเกณฑ์ 5 ข้อ</div><div class="kpi-value ${ev.passed ? "text-emerald" : "text-amber"}">${ev.passed ? "✓ PASS" : "✕ FAIL"} (${ev.score ?? 0}/5)</div><div class="kpi-sub">เกรด ${ev.grade || "-"} • ${res.cloud_snapshot ? "Snapshot Preset" : "Live Python Backtest"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ผลตรวจเกณฑ์ 5 ข้อ</div><div class="kpi-value ${ev.passed ? "text-emerald" : "text-amber"}">${ev.passed ? "PASS" : "FAIL"} (${ev.score ?? 0}/5)</div><div class="kpi-sub">เกรด ${ev.grade || "-"} • ${res.cloud_snapshot ? "Snapshot Preset" : "Live Python Backtest"}</div></div>
     <div class="kpi-card"><div class="kpi-label">CAGR / OOS (2020+)</div><div class="kpi-value text-emerald">${fmtNum(f.cagr_pct, 2, "%")}</div><div class="kpi-sub">OOS CAGR: ${fmtNum(o.cagr_pct, 2, "%")}</div></div>
     <div class="kpi-card"><div class="kpi-label">Sharpe / Max Drawdown</div><div class="kpi-value text-cyan">${fmtNum(f.sharpe, 2)} <span style="font-size:14px;color:var(--rose);">/ ${fmtNum(f.max_drawdown_pct, 1, "%")}</span></div><div class="kpi-sub">OOS Sharpe: ${fmtNum(o.sharpe, 2)} • Calmar: ${fmtNum(f.calmar, 2)}</div></div>
     <div class="kpi-card"><div class="kpi-label">Zero Look-Ahead Check</div><div class="kpi-value ${res.zero_lookahead_pass ? "text-emerald" : "text-rose"}">${res.zero_lookahead_pass ? "0.0 PASS" : "LEAK"}</div><div class="kpi-sub">Cutoff 2022-06-30 • T+1 • 10 bps/side</div></div>
@@ -13770,14 +13769,14 @@ function renderDslResult(res) {
   if (ch && (ec.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["DSL Strategy", "SPY Benchmark"], textStyle: { color: "#cbd5e1", fontSize: 10.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["DSL Strategy", "SPY Benchmark"], textStyle: { color: "#a1a1a6", fontSize: 10.5 }, top: 0 },
       grid: { left: 48, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: ec.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ec.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "DSL Strategy", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: ec.strategy },
-        { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: ec.benchmark },
+        { name: "DSL Strategy", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.2 }, data: ec.strategy },
+        { name: "SPY Benchmark", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.5, type: "dashed" }, data: ec.benchmark },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -13792,7 +13791,7 @@ $("btn-dsl-parse")?.addEventListener("click", async () => {
     });
     if ($("dsl-json-box")) $("dsl-json-box").value = JSON.stringify(out.dsl_spec || {}, null, 2);
     if ($("dsl-py-preview")) $("dsl-py-preview").textContent = out.python_preview || "";
-    if ($("dsl-status-msg")) $("dsl-status-msg").textContent = `✓ แปลงสำเร็จ: ${out.rules_summary_th || ""}${(out.warnings || []).length ? " • หมายเหตุ: " + out.warnings.join(" / ") : ""}`;
+    if ($("dsl-status-msg")) $("dsl-status-msg").textContent = `แปลงสำเร็จ: ${out.rules_summary_th || ""}${(out.warnings || []).length ? " • หมายเหตุ: " + out.warnings.join(" / ") : ""}`;
   } catch (err) {
     showToast(`แปลง DSL ไม่สำเร็จ: ${err.message}`);
   }
@@ -13805,8 +13804,8 @@ $("btn-dsl-test")?.addEventListener("click", async () => {
     renderDslResult(res);
     if ($("dsl-status-msg")) {
       $("dsl-status-msg").textContent = res.cloud_snapshot
-        ? `ℹ️ แสดงผลพรีเซ็ตใกล้เคียง (${res.matched_preset_label || ""}) — รันกติกาใหม่เต็มรูปแบบได้ที่ Local Server`
-        : `✓ Backtest เสร็จ: CAGR ${fmtNum(res.full?.cagr_pct, 2, "%")} • Sharpe ${fmtNum(res.full?.sharpe, 2)} • Leak ${res.lookahead_leak}`;
+        ? `แสดงผลพรีเซ็ตใกล้เคียง (${res.matched_preset_label || ""}) — รันกติกาใหม่เต็มรูปแบบได้ที่ Local Server`
+        : `Backtest เสร็จ: CAGR ${fmtNum(res.full?.cagr_pct, 2, "%")} • Sharpe ${fmtNum(res.full?.sharpe, 2)} • Leak ${res.lookahead_leak}`;
     }
   } catch (err) {
     showToast(`รันทดสอบไม่สำเร็จ: ${err.message}`);
@@ -13828,7 +13827,7 @@ $("btn-dsl-promote")?.addEventListener("click", async () => {
       STATE.overview = res.overview;
       renderOverview();
     }
-    showToast(`🏆 บรรจุกลยุทธ์ ${res.strategy_id} เข้าคลังเรียบร้อยแล้ว!`);
+    showToast(`บรรจุกลยุทธ์ ${res.strategy_id} เข้าคลังเรียบร้อยแล้ว`);
   } catch (err) {
     showToast(`บรรจุไม่สำเร็จ: ${err.message}`);
   }
@@ -13883,21 +13882,21 @@ function renderThaiSim(sim) {
   if (ch && (ys.years || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Gross Ref (THB)", "US ETF Net (Unhedged)", "Irish UCITS Net", "FX Hedged Net"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Gross Ref (THB)", "US ETF Net (Unhedged)", "Irish UCITS Net", "FX Hedged Net"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 68, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: ys.years, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => v >= 1e6 ? `฿${(v / 1e6).toFixed(1)}M` : `฿${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ys.years, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => v >= 1e6 ? `฿${(v / 1e6).toFixed(1)}M` : `฿${(v / 1e3).toFixed(0)}k` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Gross Ref (THB)", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.4, type: "dashed" }, data: ys.gross_usd_in_thb },
-        { name: "US ETF Net (Unhedged)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 2 }, data: ys.unhedged_thb_net },
-        { name: "Irish UCITS Net", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: ys.ucits_ireland_net },
+        { name: "Gross Ref (THB)", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.4, type: "dashed" }, data: ys.gross_usd_in_thb },
+        { name: "US ETF Net (Unhedged)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 2 }, data: ys.unhedged_thb_net },
+        { name: "Irish UCITS Net", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: ys.ucits_ireland_net },
         { name: "FX Hedged Net", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 1.7 }, data: ys.hedged_thb_net },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
   }
-  if ($("ck-th-estate-warn")) $("ck-th-estate-warn").textContent = `⚠️ ${sim.estate_tax_warning_th || ""}`;
+  if ($("ck-th-estate-warn")) $("ck-th-estate-warn").textContent = `${sim.estate_tax_warning_th || ""}`;
 }
 
 $("btn-ck-run-thai")?.addEventListener("click", async () => {
@@ -13917,7 +13916,7 @@ $("btn-ck-run-thai")?.addEventListener("click", async () => {
       }),
     });
     renderThaiSim(sim);
-    showToast(`จำลองพอร์ตเงินบาท ${sim.params?.horizon_years || 10} ปีเรียบร้อย!`);
+    showToast(`จำลองพอร์ตเงินบาท ${sim.params?.horizon_years || 10} ปีเรียบร้อย`);
   } catch (err) {
     showToast(`จำลองไม่สำเร็จ: ${err.message}`);
   }
@@ -13944,10 +13943,10 @@ function renderCockpitQFLab(rep) {
   if (chCorr && (sbc.dates || []).length) {
     chCorr.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 42, right: 14, top: 20, bottom: 26 },
-      xAxis: { type: "category", data: sbc.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", min: -0.9, max: 0.9, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: sbc.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", min: -0.9, max: 0.9, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [{ name: "Corr 126d", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2 }, markLine: { silent: true, lineStyle: { color: "#f97316", type: "dashed" }, data: [{ yAxis: 0.15 }, { yAxis: 0 }] }, data: sbc.corr_126d }],
     }, true);
     requestAnimationFrame(() => chCorr.resize());
@@ -14032,7 +14031,7 @@ function renderCockpitQFLab(rep) {
   // Santa Claus Rally Audit (Part 92)
   const sa = rep.santa_audit || {};
   if ($("ck-qf-santa-box") && sa.spy_full) {
-    $("ck-qf-santa-box").innerHTML = `🎅 <strong>Part 92 Santa Claus Rally Audit:</strong> ${_escHtml(sa.rule_th || "")}<br/>• <strong>SPY (2008–2026):</strong> ${fmtSigned(sa.spy_full.santa_avg_bps, 1, " bps/d")} vs อื่นๆ ${fmtSigned(sa.spy_full.other_avg_bps, 1, " bps/d")} (t=${sa.spy_full.t_stat}, p=${sa.spy_full.p_value} — ${sa.spy_full.significant_95 ? '<span class="text-emerald">มีนัยสำคัญ</span>' : '<span class="text-amber">ไม่ผ่าน 95% (ระวัง Data Snooping)</span>'})<br/>• <strong>SPY OOS (2020–2026):</strong> ${fmtSigned(sa.spy_oos.santa_avg_bps, 1, " bps/d")} (t=${sa.spy_oos.t_stat}, p=${sa.spy_oos.p_value}) | <strong>QQQ (Full):</strong> ${fmtSigned(sa.qqq_full.santa_avg_bps, 1, " bps/d")} (t=${sa.qqq_full.t_stat}, p=${sa.qqq_full.p_value})`;
+    $("ck-qf-santa-box").innerHTML = `<strong>Part 92 Santa Claus Rally Audit:</strong> ${_escHtml(sa.rule_th || "")}<br/>• <strong>SPY (2008–2026):</strong> ${fmtSigned(sa.spy_full.santa_avg_bps, 1, " bps/d")} vs อื่นๆ ${fmtSigned(sa.spy_full.other_avg_bps, 1, " bps/d")} (t=${sa.spy_full.t_stat}, p=${sa.spy_full.p_value} — ${sa.spy_full.significant_95 ? '<span class="text-emerald">มีนัยสำคัญ</span>' : '<span class="text-amber">ไม่ผ่าน 95% (ระวัง Data Snooping)</span>'})<br/>• <strong>SPY OOS (2020–2026):</strong> ${fmtSigned(sa.spy_oos.santa_avg_bps, 1, " bps/d")} (t=${sa.spy_oos.t_stat}, p=${sa.spy_oos.p_value}) | <strong>QQQ (Full):</strong> ${fmtSigned(sa.qqq_full.santa_avg_bps, 1, " bps/d")} (t=${sa.qqq_full.t_stat}, p=${sa.qqq_full.p_value})`;
   }
 }
 
@@ -14053,14 +14052,14 @@ function renderItoCurve(res) {
   if (ch && (cv.leverages || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Net Compound g(L)", "Gross Linear Drift", "Vol Drag (-½L²σ²)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Net Compound g(L)", "Gross Linear Drift", "Vol Drag (-½L²σ²)"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 46, right: 14, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: (cv.leverages || []).map((v) => `${v}x`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: (cv.leverages || []).map((v) => `${v}x`), axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Net Compound g(L)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: cv.net_compound_pct },
-        { name: "Gross Linear Drift", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: cv.gross_drift_pct },
+        { name: "Net Compound g(L)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.4 }, data: cv.net_compound_pct },
+        { name: "Gross Linear Drift", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.5, type: "dashed" }, data: cv.gross_drift_pct },
         { name: "Vol Drag (-½L²σ²)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#fb7185", width: 1.8 }, data: cv.vol_drag_pct },
       ],
     }, true);
@@ -14132,19 +14131,19 @@ function renderCockpitTextbookLab(rep) {
     const denEvalView = (mp.denoised_eigs || []).slice(0, 12);
     chMp.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Empirical Eigenvalues", "MP Noise PDF"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Empirical Eigenvalues", "MP Noise PDF"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 40, right: 42, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: (mpc.x_bins || []).map((x) => Number(x).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9.5, interval: 3 } },
+      xAxis: { type: "category", data: (mpc.x_bins || []).map((x) => Number(x).toFixed(2)), axisLabel: { color: "#8b8d96", fontSize: 9.5, interval: 3 } },
       yAxis: [
-        { type: "value", name: "Count", nameTextStyle: { color: "#94a3b8", fontSize: 9 }, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", name: "Count", nameTextStyle: { color: "#8b8d96", fontSize: 9 }, axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         { type: "value", name: "MP PDF", nameTextStyle: { color: "#f97316", fontSize: 9 }, axisLabel: { color: "#f97316", fontSize: 9.5 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "Empirical Eigenvalues", type: "bar", data: mpc.empirical_counts, itemStyle: { color: "#38bdf8", borderRadius: [3, 3, 0, 0] } },
+        { name: "Empirical Eigenvalues", type: "bar", data: mpc.empirical_counts, itemStyle: { color: "#58b4eb", borderRadius: [3, 3, 0, 0] } },
         { name: "MP Noise PDF", type: "line", yAxisIndex: 1, smooth: true, showSymbol: false, lineStyle: { color: "#f97316", width: 2.2 }, areaStyle: { color: "rgba(249,115,22,0.14)" }, data: mpc.mp_pdf },
       ],
-      graphic: rawEvalView.length ? [{ type: "text", right: 48, top: 34, style: { text: `Top 4 Signal λ: ${(mp.top_signal_eigs || []).slice(0, 4).join(", ")}\nλ₊ Cutoff: ${mp.lam_plus}`, fill: "#cbd5e1", font: "10px monospace", backgroundColor: "rgba(15,23,42,0.75)", padding: [4, 6], borderRadius: 4 } }] : [],
+      graphic: rawEvalView.length ? [{ type: "text", right: 48, top: 34, style: { text: `Top 4 Signal λ: ${(mp.top_signal_eigs || []).slice(0, 4).join(", ")}\nλ₊ Cutoff: ${mp.lam_plus}`, fill: "#a1a1a6", font: "10px monospace", backgroundColor: "rgba(23,24,28,0.88)", padding: [4, 6], borderRadius: 4 } }] : [],
     }, true);
     requestAnimationFrame(() => chMp.resize());
   }
@@ -14156,7 +14155,7 @@ function renderCockpitTextbookLab(rep) {
 
   // 3. OU Half-Life 10-Pair Scanner
   if ($("ck-tb-ou-table")) {
-    const vBadge = (v) => v === "MEAN_REV" ? '<span class="ext-status-promoted">MEAN_REV</span>' : (v === "SLOW" ? '<span class="ext-status-watch">SLOW</span>' : '<span class="badge" style="background:rgba(244,63,94,0.16);color:#fda4af;">NO_MR</span>');
+    const vBadge = (v) => v === "MEAN_REV" ? '<span class="ext-status-promoted">MEAN_REV</span>' : (v === "SLOW" ? '<span class="ext-status-watch">SLOW</span>' : '<span class="badge" style="background:rgba(229,72,77,0.16);color:#fda4af;">NO_MR</span>');
     $("ck-tb-ou-table").innerHTML = `
       <thead><tr><th>คู่สินทรัพย์</th><th>กลุ่ม</th><th class="num">β</th><th class="num">Half-Life</th><th class="num">t-stat</th><th class="num">Z(126d)</th><th>สถานะ</th></tr></thead>
       <tbody>
@@ -14189,14 +14188,14 @@ function renderBlackLitterman(res) {
   if (ch && res.rows.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Market Prior %", "BL Posterior %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Market Prior %", "BL Posterior %"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 14, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: res.rows.map((r) => r.asset), axisLabel: { color: "#e2e8f0", fontSize: 10.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: res.rows.map((r) => r.asset), axisLabel: { color: "#ededed", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Market Prior %", type: "bar", data: res.rows.map((r) => r.prior_w_pct), itemStyle: { color: "#475569", borderRadius: [3, 3, 0, 0] } },
-        { name: "BL Posterior %", type: "bar", data: res.rows.map((r) => r.post_w_pct), itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] } },
+        { name: "BL Posterior %", type: "bar", data: res.rows.map((r) => r.post_w_pct), itemStyle: { color: "#4cc38a", borderRadius: [3, 3, 0, 0] } },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -14209,7 +14208,7 @@ function renderFundamentalLaw(res) {
     <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">IR</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtNum(res.ir, 2)}</div></div>
     <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Active Ret</div><div class="kpi-value text-emerald" style="font-size:15px;">${fmtSigned(res.active_return_pct, 1, "%")}</div></div>
     <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Hit Rate</div><div class="kpi-value text-amber" style="font-size:15px;">${fmtNum(res.hit_rate_pct, 1, "%")}</div></div>
-    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">ระดับ</div><div class="kpi-value" style="font-size:11.5px;color:#e2e8f0;line-height:1.25;">${_escHtml(res.rating || "-")}</div></div>
+    <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">ระดับ</div><div class="kpi-value" style="font-size:11.5px;color:#ededed;line-height:1.25;">${_escHtml(res.rating || "-")}</div></div>
   `;
   if ($("ck-tb-fl-note")) $("ck-tb-fl-note").textContent = res.summary_th || "";
 }
@@ -14223,22 +14222,22 @@ function renderCppiSim(res) {
       <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">CPPI CAGR</div><div class="kpi-value text-emerald" style="font-size:14px;">${fmtNum(cs.cagr_pct, 1, "%")}</div><div class="kpi-sub">B&H ${fmtNum(bs.cagr_pct, 1, "%")}</div></div>
       <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">CPPI MaxDD</div><div class="kpi-value text-cyan" style="font-size:14px;">${fmtNum(cs.max_dd_pct, 1, "%")}</div><div class="kpi-sub">B&H ${fmtNum(bs.max_dd_pct, 1, "%")}</div></div>
       <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Sharpe</div><div class="kpi-value text-amber" style="font-size:14px;">${fmtNum(cs.sharpe, 2)}</div><div class="kpi-sub">B&H ${fmtNum(bs.sharpe, 2)}</div></div>
-      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Avg Risky%</div><div class="kpi-value" style="font-size:14px;color:#e2e8f0;">${fmtNum(res.avg_risky_pct, 0, "%")}</div><div class="kpi-sub">Lock ${res.cash_lock_weeks || 0} wk</div></div>
+      <div class="kpi-card" style="padding:6px 8px;"><div class="kpi-label">Avg Risky%</div><div class="kpi-value" style="font-size:14px;color:#ededed;">${fmtNum(res.avg_risky_pct, 0, "%")}</div><div class="kpi-sub">Lock ${res.cash_lock_weeks || 0} wk</div></div>
     `;
   }
   const ch = getOrCreateChart("chart-cockpit-cppi");
   if (ch && res.dates.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: [`CPPI (${res.asset})`, `Buy & Hold`, "Floor"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: [`CPPI (${res.asset})`, `Buy & Hold`, "Floor"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 12, top: 26, bottom: 22 },
-      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: `CPPI (${res.asset})`, type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: res.cppi_nav },
+        { name: `CPPI (${res.asset})`, type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.2 }, data: res.cppi_nav },
         { name: "Buy & Hold", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.5, type: "dashed" }, data: res.bh_nav },
-        { name: "Floor", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.2 }, data: res.floor_nav },
+        { name: "Floor", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.2 }, data: res.floor_nav },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -14381,11 +14380,11 @@ function renderPortfolioAttribution(res) {
     } else {
       ch.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
         grid: { left: 48, right: 12, top: 18, bottom: 28 },
-        xAxis: { type: "category", data: rows.map((r) => r.tag.replace(/_/g, " ")), axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        series: [{ type: "bar", barMaxWidth: 36, data: rows.map((r) => ({ value: r.pnl_usd, itemStyle: { color: r.pnl_usd >= 0 ? "#10b981" : "#f43f5e", borderRadius: r.pnl_usd >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+        xAxis: { type: "category", data: rows.map((r) => r.tag.replace(/_/g, " ")), axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        series: [{ type: "bar", barMaxWidth: 36, data: rows.map((r) => ({ value: r.pnl_usd, itemStyle: { color: r.pnl_usd >= 0 ? "#4cc38a" : "#e5484d", borderRadius: r.pnl_usd >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
       }, true);
     }
     requestAnimationFrame(() => ch.resize());
@@ -14400,7 +14399,7 @@ $("btn-mp-factsheet")?.addEventListener("click", () => {
   const viewTrades = isAll ? allTrades : allTrades.filter((t) => t.portfolio_id === activeId);
   const an = computeMyPortfolioAnalytics(viewTrades, STATE.myPortfolioPrices, STATE.myPortfolioCustomPrices);
   const s = an.summary;
-  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"/><title>AlphaVault 1-Page Factsheet</title><style>body{font-family:Inter,system-ui,sans-serif;max-width:900px;margin:28px auto;color:#0f172a;padding:0 20px;}h1{margin:0 0 4px;}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12.5px;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:right;}th:first-child,td:first-child{text-align:left;}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0;}.kpi{border:1px solid #cbd5e1;border-radius:8px;padding:10px;background:#f8fafc;}.lbl{font-size:11px;color:#475569;}.val{font-size:18px;font-weight:700;margin-top:2px;}</style></head><body><h1>AlphaVault 1-Page Portfolio Factsheet</h1><div style="color:#475569;font-size:12px;">Generated: ${new Date().toISOString().slice(0, 10)} • Holdings: ${s.open_count} • 1 USD = ฿${an.fx.toFixed(2)}</div><div class="kpis"><div class="kpi"><div class="lbl">Portfolio Value</div><div class="val">$${s.total_market_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Net Cost Basis</div><div class="val">$${s.total_cost_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Total Net P&amp;L</div><div class="val">${s.total_net_pnl_usd>=0?"+":"-"}$${Math.abs(s.total_net_pnl_usd).toFixed(2)}</div></div><div class="kpi"><div class="lbl">Commissions</div><div class="val">$${s.total_fees_all_usd.toFixed(2)}</div></div></div><h3>Current Holdings</h3><table><thead><tr><th>Ticker</th><th>Qty/Lot</th><th>Avg Cost</th><th>Last Px</th><th>Value ($)</th><th>Net P&amp;L ($)</th><th>Weight%</th></tr></thead><tbody>${an.holdings.map((h)=>`<tr><td><strong>${_escHtml(h.ticker)}</strong></td><td>${Number(h.qty).toFixed(4)}</td><td>$${Number(h.avg_cost).toFixed(2)}</td><td>$${Number(h.current_px).toFixed(2)}</td><td>$${Number(h.market_usd).toFixed(2)}</td><td>${h.net_unrealized_usd>=0?"+":"-"}$${Math.abs(h.net_unrealized_usd).toFixed(2)}</td><td>${h.weight_pct.toFixed(1)}%</td></tr>`).join("")}</tbody></table></body></html>`;
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"/><title>AlphaVault 1-Page Factsheet</title><style>body{font-family:Inter,system-ui,sans-serif;max-width:900px;margin:28px auto;color:#17181c;padding:0 20px;}h1{margin:0 0 4px;}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12.5px;}th,td{border:1px solid #a1a1a6;padding:6px 8px;text-align:right;}th:first-child,td:first-child{text-align:left;}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0;}.kpi{border:1px solid #a1a1a6;border-radius:8px;padding:10px;background:#f8fafc;}.lbl{font-size:11px;color:#475569;}.val{font-size:18px;font-weight:700;margin-top:2px;}</style></head><body><h1>AlphaVault 1-Page Portfolio Factsheet</h1><div style="color:#475569;font-size:12px;">Generated: ${new Date().toISOString().slice(0, 10)} • Holdings: ${s.open_count} • 1 USD = ฿${an.fx.toFixed(2)}</div><div class="kpis"><div class="kpi"><div class="lbl">Portfolio Value</div><div class="val">$${s.total_market_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Net Cost Basis</div><div class="val">$${s.total_cost_usd.toLocaleString(undefined,{maximumFractionDigits:2})}</div></div><div class="kpi"><div class="lbl">Total Net P&amp;L</div><div class="val">${s.total_net_pnl_usd>=0?"+":"-"}$${Math.abs(s.total_net_pnl_usd).toFixed(2)}</div></div><div class="kpi"><div class="lbl">Commissions</div><div class="val">$${s.total_fees_all_usd.toFixed(2)}</div></div></div><h3>Current Holdings</h3><table><thead><tr><th>Ticker</th><th>Qty/Lot</th><th>Avg Cost</th><th>Last Px</th><th>Value ($)</th><th>Net P&amp;L ($)</th><th>Weight%</th></tr></thead><tbody>${an.holdings.map((h)=>`<tr><td><strong>${_escHtml(h.ticker)}</strong></td><td>${Number(h.qty).toFixed(4)}</td><td>$${Number(h.avg_cost).toFixed(2)}</td><td>$${Number(h.current_px).toFixed(2)}</td><td>$${Number(h.market_usd).toFixed(2)}</td><td>${h.net_unrealized_usd>=0?"+":"-"}$${Math.abs(h.net_unrealized_usd).toFixed(2)}</td><td>${h.weight_pct.toFixed(1)}%</td></tr>`).join("")}</tbody></table></body></html>`;
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -14454,7 +14453,7 @@ function renderBlenderPanel(rep) {
     const p0 = presets[0] || { strategy_ids: [], weights_pct: [] };
     const opts = `<option value="">-- ไม่เลือก --</option>` + rep.strategies.map((s) => `<option value="${_escHtml(s.id)}">${_escHtml(s.short_name)} (${_escHtml(s.grade)}, SR ${s.sharpe})</option>`).join("");
     $("blender-slot-rows").innerHTML = [0, 1, 2, 3, 4].map((i) => `
-      <div style="display:flex;gap:6px;align-items:center;background:rgba(15,23,42,0.5);padding:6px 8px;border-radius:8px;border:1px solid var(--border);">
+      <div style="display:flex;gap:6px;align-items:center;background:rgba(23,24,28,0.65);padding:6px 8px;border-radius:8px;border:1px solid var(--border);">
         <select id="bl-slot-sid-${i}" class="select-input" style="font-size:11px;flex:1;min-width:0;">${opts}</select>
         <input type="number" id="bl-slot-wt-${i}" value="${p0.weights_pct[i] ?? 0}" min="0" max="100" step="5" style="width:54px;font-size:11px;" title="น้ำหนัก %" />
       </div>
@@ -14468,16 +14467,16 @@ function renderBlenderPanel(rep) {
 }
 
 const BLENDER_BENCH_STYLE = {
-  SPY: { short: "SPY", name: "S&P 500 (SPY)", color: "#94a3b8", dashed: true },
+  SPY: { short: "SPY", name: "S&P 500 (SPY)", color: "#8b8d96", dashed: true },
   QQQ: { short: "QQQ", name: "Nasdaq-100 (QQQ)", color: "#a855f7", dashed: false },
-  BAL_60_40: { short: "60/40", name: "60/40 Balanced", color: "#f59e0b", dashed: false },
+  BAL_60_40: { short: "60/40", name: "60/40 Balanced", color: "#e5a93c", dashed: false },
   GLD: { short: "GLD", name: "Gold (GLD)", color: "#eab308", dashed: false },
   DIA: { short: "DIA", name: "Dow 30 (DIA)", color: "#ec4899", dashed: false },
   IWM: { short: "IWM", name: "Russell 2000 (IWM)", color: "#fb7185", dashed: false },
   EFA: { short: "EFA", name: "Dev Intl (EFA)", color: "#06b6d4", dashed: false },
   EEM: { short: "EEM", name: "Emerging (EEM)", color: "#f97316", dashed: false },
   TLT: { short: "TLT", name: "20Y+ Bonds (TLT)", color: "#60a5fa", dashed: false },
-  BTCUSD: { short: "BTC", name: "Bitcoin (BTC)", color: "#38bdf8", dashed: true },
+  BTCUSD: { short: "BTC", name: "Bitcoin (BTC)", color: "#58b4eb", dashed: true },
 };
 
 function renderBlenderEquityOrDDChart(res) {
@@ -14491,15 +14490,15 @@ function renderBlenderEquityOrDDChart(res) {
       name: "Blended Portfolio",
       type: "line",
       showSymbol: false,
-      lineStyle: { color: "#10b981", width: 2.5 },
-      areaStyle: isDD ? { color: "rgba(16,185,129,0.12)" } : undefined,
+      lineStyle: { color: "#4cc38a", width: 2.5 },
+      areaStyle: isDD ? { color: "rgba(76,195,138,0.12)" } : undefined,
       data: isDD ? (res.blended_dd_pct || []) : (res.blended_nav || []),
     },
   ];
   STATE.blenderBenchActive.forEach((bid) => {
     const arr = srcMap[bid] || (bid === "SPY" && !isDD ? res.spy_nav : null);
     if (!Array.isArray(arr) || !arr.length) return;
-    const st = BLENDER_BENCH_STYLE[bid] || { name: bid, color: "#94a3b8", dashed: false };
+    const st = BLENDER_BENCH_STYLE[bid] || { name: bid, color: "#8b8d96", dashed: false };
     legendData.push(st.name);
     series.push({
       name: st.name,
@@ -14514,18 +14513,18 @@ function renderBlenderEquityOrDDChart(res) {
     backgroundColor: "transparent",
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontSize: 11 },
       valueFormatter: (v) => (v == null ? "-" : (isDD ? `${Number(v).toFixed(2)}%` : Number(v).toFixed(1))),
     },
-    legend: { data: legendData, type: "scroll", textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    legend: { data: legendData, type: "scroll", textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 48, right: 12, top: 30, bottom: 24 },
-    xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+    xAxis: { type: "category", data: res.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
     yAxis: {
       type: "value",
-      axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
-      splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } },
+      axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => (isDD ? `${v}%` : v) },
+      splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
     },
     series,
   }, true);
@@ -14537,7 +14536,7 @@ function renderBlenderBenchChips(res) {
   if (!wrap) return;
   const rows = (res?.benchmark_comparison || []).filter((r) => !r.is_portfolio);
   wrap.innerHTML = rows.map((r) => {
-    const st = BLENDER_BENCH_STYLE[r.id] || { short: r.id, color: "#94a3b8" };
+    const st = BLENDER_BENCH_STYLE[r.id] || { short: r.id, color: "#8b8d96" };
     const active = STATE.blenderBenchActive.has(r.id);
     return `<button type="button" class="topic-chip bl-bchip ${active ? "active" : ""}" data-bid="${_escHtml(r.id)}" style="font-size:10.5px;padding:2px 8px;${active ? `border-color:${st.color};` : ""}">
       <span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:${st.color};margin-right:4px;"></span>${_escHtml(st.short)}
@@ -14563,19 +14562,19 @@ function renderBlenderAnnualChart(annualRows) {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      backgroundColor: "#0f172a",
-      borderColor: "#334155",
-      textStyle: { color: "#e2e8f0", fontSize: 11 },
+      backgroundColor: "#17181c",
+      borderColor: "rgba(237,237,237,0.14)",
+      textStyle: { color: "#ededed", fontSize: 11 },
       valueFormatter: (v) => (v == null ? "-" : `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`),
     },
-    legend: { data: ["Blended", "SPY", "60/40", "GLD"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    legend: { data: ["Blended", "SPY", "60/40", "GLD"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 46, right: 12, top: 28, bottom: 24 },
-    xAxis: { type: "category", data: yrs, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-    yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    xAxis: { type: "category", data: yrs, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+    yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
     series: [
-      { name: "Blended", type: "bar", barMaxWidth: 18, itemStyle: { color: "#10b981" }, data: annualRows.map((r) => r.blend) },
-      { name: "SPY", type: "bar", barMaxWidth: 14, itemStyle: { color: "#94a3b8" }, data: annualRows.map((r) => r.SPY) },
-      { name: "60/40", type: "bar", barMaxWidth: 14, itemStyle: { color: "#f59e0b" }, data: annualRows.map((r) => r.BAL_60_40) },
+      { name: "Blended", type: "bar", barMaxWidth: 18, itemStyle: { color: "#4cc38a" }, data: annualRows.map((r) => r.blend) },
+      { name: "SPY", type: "bar", barMaxWidth: 14, itemStyle: { color: "#8b8d96" }, data: annualRows.map((r) => r.SPY) },
+      { name: "60/40", type: "bar", barMaxWidth: 14, itemStyle: { color: "#e5a93c" }, data: annualRows.map((r) => r.BAL_60_40) },
       { name: "GLD", type: "bar", barMaxWidth: 14, itemStyle: { color: "#eab308" }, data: annualRows.map((r) => r.GLD) },
     ],
   }, true);
@@ -14678,7 +14677,7 @@ function renderBlenderResult(res) {
       </thead>
       <tbody>
         ${bRows.map((r) => `
-          <tr style="${r.is_portfolio ? "background:rgba(16,185,129,0.12);" : ""}">
+          <tr style="${r.is_portfolio ? "background:rgba(76,195,138,0.12);" : ""}">
             <td><strong>${_escHtml(r.label)}</strong> <span class="badge badge-branch" style="font-size:9.5px;padding:1px 5px;">${_escHtml(r.category)}</span></td>
             <td style="font-size:10.5px;color:var(--text-dim);white-space:nowrap;">${_escHtml(r.coverage || "-")}</td>
             <td class="num ${Number(r.cagr_pct) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtNum(r.cagr_pct, 2, "%")}</strong></td>
@@ -14722,15 +14721,15 @@ function renderBlenderFire(res) {
   if (ch && (res.timeline_labels || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 }, valueFormatter: (v) => `฿${(Number(v) / 1e6).toFixed(2)}M` },
-      legend: { data: ["P90 (โชคดี)", "Median (P50)", "P10 (ลำดับร้าย)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 }, valueFormatter: (v) => `฿${(Number(v) / 1e6).toFixed(2)}M` },
+      legend: { data: ["P90 (โชคดี)", "Median (P50)", "P10 (ลำดับร้าย)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 54, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: res.timeline_labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${(v / 1e6).toFixed(1)}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: res.timeline_labels, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${(v / 1e6).toFixed(1)}M` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "P90 (โชคดี)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: res.p90_path },
-        { name: "Median (P50)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: res.p50_path },
-        { name: "P10 (ลำดับร้าย)", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8 }, data: res.p10_path },
+        { name: "P90 (โชคดี)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.5, type: "dashed" }, data: res.p90_path },
+        { name: "Median (P50)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: res.p50_path },
+        { name: "P10 (ลำดับร้าย)", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.8 }, data: res.p10_path },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -14831,11 +14830,11 @@ function renderFactorQuintileChart(rep, fid) {
   if (ch && qs.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 46, right: 14, top: 22, bottom: 26 },
-      xAxis: { type: "category", data: ["Q1 (Low)", "Q2", "Q3", "Q4", "Q5 (High)"], axisLabel: { color: "#e2e8f0", fontSize: 10.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ type: "bar", barMaxWidth: 42, data: qs.map((v, idx) => ({ value: v, itemStyle: { color: idx === 4 ? "#10b981" : (idx === 0 ? "#f43f5e" : "#38bdf8"), borderRadius: v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+      xAxis: { type: "category", data: ["Q1 (Low)", "Q2", "Q3", "Q4", "Q5 (High)"], axisLabel: { color: "#ededed", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ type: "bar", barMaxWidth: 42, data: qs.map((v, idx) => ({ value: v, itemStyle: { color: idx === 4 ? "#4cc38a" : (idx === 0 ? "#e5484d" : "#58b4eb"), borderRadius: v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
     }, true);
     requestAnimationFrame(() => ch.resize());
   }
@@ -14916,11 +14915,11 @@ function renderFundingCarry(res) {
   if (ch && (res.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 52, right: 12, top: 18, bottom: 22 },
-      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${Math.round(v)}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Carry NAV ($)", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 2.2 }, areaStyle: { color: "rgba(245,158,11,0.12)" }, data: res.nav }],
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `$${Math.round(v)}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Carry NAV ($)", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 2.2 }, areaStyle: { color: "rgba(229,169,60,0.12)" }, data: res.nav }],
     }, true);
     requestAnimationFrame(() => ch.resize());
   }
@@ -14960,7 +14959,7 @@ function renderCockpitSurvivorshipDigest(rep) {
     $("surv-strategy").innerHTML = rows.map((r) => `<option value="${_escHtml(r.id)}">${_escHtml(r.name)} (${_escHtml(r.grade)})</option>`).join("");
   }
   if ($("ck-surv-table")) {
-    const vBadge = (v) => v === "SURVIVES" ? '<span class="ext-status-promoted">SURVIVES</span>' : (v === "WATCH" ? '<span class="ext-status-watch">WATCH</span>' : '<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">FRAGILE</span>');
+    const vBadge = (v) => v === "SURVIVES" ? '<span class="ext-status-promoted">SURVIVES</span>' : (v === "WATCH" ? '<span class="ext-status-watch">WATCH</span>' : '<span class="badge" style="background:rgba(229,72,77,0.18);color:#fda4af;">FRAGILE</span>');
     $("ck-surv-table").innerHTML = `
       <thead><tr><th>กลยุทธ์</th><th class="num">Base</th><th class="num">Std (-90%)</th><th class="num">Sev (-95%)</th><th class="num">SR→Std</th><th>สถานะ</th></tr></thead>
       <tbody>${rows.map((r) => `
@@ -14976,7 +14975,7 @@ function renderCockpitSurvivorshipDigest(rep) {
     $("ck-digest-chips").innerHTML = `
       <span class="badge badge-pass">คลัง ${dg.passed_strategies ?? 0}/${dg.total_strategies ?? 0}</span>
       <span class="badge ${dg.rebalance_alert ? "badge-ai" : "badge-branch"}">Rebal อีก ${dg.days_to_rebalance ?? "-"} วัน</span>
-      <span class="badge" style="background:rgba(244,63,94,0.16);color:#fda4af;">Decay RED: ${dg.red_decay_count ?? 0}</span>
+      <span class="badge" style="background:rgba(229,72,77,0.16);color:#fda4af;">Decay RED: ${dg.red_decay_count ?? 0}</span>
       <span class="badge badge-branch">Feeds: ${dg.feeds_online ?? 0}/${dg.feeds_total ?? 0}</span>
       <span class="badge badge-branch">Earnings 7d: ${dg.earnings_warnings_count ?? 0}</span>
     `;
@@ -15029,7 +15028,7 @@ $("btn-digest-send")?.addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({ digest_text: txt }),
     });
-    showToast(res.dispatched ? "ส่ง Weekly Digest เรียบร้อย!" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook"));
+    showToast(res.dispatched ? "ส่ง Weekly Digest เรียบร้อย" : (res.reason || "ยังไม่ได้ตั้งค่า Webhook"));
   } catch (err) {
     showToast(`ส่ง Digest ไม่สำเร็จ: ${err.message}`);
   }
@@ -15063,7 +15062,7 @@ function _stopAiDesk3dSpin() {
   if (sb) {
     sb.classList.remove("btn-primary");
     sb.classList.add("btn-outline");
-    sb.textContent = "🔄 หมุนอัตโนมัติ";
+    sb.textContent = "หมุนอัตโนมัติ";
   }
 }
 
@@ -15112,7 +15111,7 @@ function renderCockpitAiDesk(rep) {
             <strong style="font-size:12.5px;color:#f8fafc;">${_escHtml(sym)}</strong>
             ${_adActionBadge(fv.action)}
           </div>
-          <div style="font-family:var(--font-mono);font-size:14.5px;font-weight:700;margin:4px 0 2px;color:#e2e8f0;">
+          <div style="font-family:var(--font-mono);font-size:14.5px;font-weight:700;margin:4px 0 2px;color:#ededed;">
             ${Number(a.last_price).toLocaleString(undefined, { maximumFractionDigits: a.decimals ?? 2 })}
             <span class="${chgCls}" style="font-size:10.5px;">${fmtSigned(a.chg_1d_pct, 2, "%")}</span>
           </div>
@@ -15159,17 +15158,17 @@ function renderAiDeskCommitteeAndSmc(asset) {
   const smc = asset.smc || {};
   const dec = asset.decimals ?? 2;
 
-  if ($("aidesk-smc-title")) $("aidesk-smc-title").textContent = `📊 ${asset.symbol} Daily Candles + ICT SMC Structure`;
+  if ($("aidesk-smc-title")) $("aidesk-smc-title").textContent = `${asset.symbol} Daily Candles + ICT SMC Structure`;
   if ($("aidesk-smc-bias")) $("aidesk-smc-bias").textContent = `SMC: ${smc.bias || "-"} • ${(smc.active_fvgs || []).length} Open FVGs`;
 
   if ($("aidesk-committee-box")) {
     $("aidesk-committee-box").innerHTML = `
       <div class="panel-header-mini" style="margin-bottom:8px;">
-        <h4>🏛️ 4-Agent Quant Committee Debate (${_escHtml(asset.symbol)})</h4>
+        <h4>4-Agent Quant Committee Debate (${_escHtml(asset.symbol)})</h4>
         ${_adActionBadge(fv.action)}
       </div>
       <div class="regen-rec-banner" style="margin-bottom:10px;border-color:rgba(168,85,247,0.45);">
-        <strong>⚖️ Final Verdict:</strong> ${_escHtml(fv.headline_th || "-")}
+        <strong>Final Verdict:</strong> ${_escHtml(fv.headline_th || "-")}
         <div style="font-family:var(--font-mono);font-size:11.5px;margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;">
           <span>Entry: <strong>${Number(fv.entry).toFixed(dec)}</strong></span>
           <span class="text-rose">Stop: <strong>${Number(fv.stop).toFixed(dec)}</strong></span>
@@ -15178,28 +15177,28 @@ function renderAiDeskCommitteeAndSmc(asset) {
         </div>
       </div>
       <div style="display:grid;gap:8px;">
-        <div class="regen-item-card" style="border-left:3px solid #10b981;">
-          <div style="display:flex;justify-content:space-between;"><strong>🐂 Bull Analyst</strong><span class="text-emerald" style="font-family:var(--font-mono);font-size:11.5px;">${bull.score ?? 0}/100 (${_escHtml(bull.stance || "-")})</span></div>
-          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#cbd5e1;">${(bull.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
+        <div class="regen-item-card" style="border-left:3px solid #4cc38a;">
+          <div style="display:flex;justify-content:space-between;"><strong>Bull Analyst</strong><span class="text-emerald" style="font-family:var(--font-mono);font-size:11.5px;">${bull.score ?? 0}/100 (${_escHtml(bull.stance || "-")})</span></div>
+          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#a1a1a6;">${(bull.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
         </div>
-        <div class="regen-item-card" style="border-left:3px solid #f43f5e;">
-          <div style="display:flex;justify-content:space-between;"><strong>🐻 Bear Analyst</strong><span class="text-rose" style="font-family:var(--font-mono);font-size:11.5px;">${bear.score ?? 0}/100 (${_escHtml(bear.stance || "-")})</span></div>
-          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#cbd5e1;">${(bear.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
+        <div class="regen-item-card" style="border-left:3px solid #e5484d;">
+          <div style="display:flex;justify-content:space-between;"><strong>Bear Analyst</strong><span class="text-rose" style="font-family:var(--font-mono);font-size:11.5px;">${bear.score ?? 0}/100 (${_escHtml(bear.stance || "-")})</span></div>
+          <ul style="margin:4px 0 0 16px;padding:0;font-size:11.5px;color:#a1a1a6;">${(bear.points_th || []).map((p) => `<li>${_escHtml(p)}</li>`).join("")}</ul>
         </div>
-        <div class="regen-item-card" style="border-left:3px solid #38bdf8;">
-          <div style="display:flex;justify-content:space-between;"><strong>🛡️ Vol-Forecast Risk Officer</strong><span class="text-cyan" style="font-family:var(--font-mono);font-size:11.5px;">Size ${fmtNum(risk.size_mult, 2, "x")} • Vol ${fmtNum(risk.forecast_vol_pct, 1, "%")}</span></div>
-          <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;">${_escHtml(risk.verdict_th || "-")}</div>
+        <div class="regen-item-card" style="border-left:3px solid #58b4eb;">
+          <div style="display:flex;justify-content:space-between;"><strong>Vol-Forecast Risk Officer</strong><span class="text-cyan" style="font-family:var(--font-mono);font-size:11.5px;">Size ${fmtNum(risk.size_mult, 2, "x")} • Vol ${fmtNum(risk.forecast_vol_pct, 1, "%")}</span></div>
+          <div style="font-size:11.5px;color:#a1a1a6;margin-top:4px;">${_escHtml(risk.verdict_th || "-")}</div>
         </div>
         ${asset.options_guard ? (() => {
           const og = asset.options_guard;
-          const regCol = og.regime === "PANIC_BACKWARDATION" ? "#f43f5e" : (og.regime === "ELEVATED_FEAR" ? "#f59e0b" : "#10b981");
+          const regCol = og.regime === "PANIC_BACKWARDATION" ? "#e5484d" : (og.regime === "ELEVATED_FEAR" ? "#e5a93c" : "#4cc38a");
           return `
-        <div class="regen-item-card" id="aidesk-btc-options-guard-card" style="border-left:3px solid ${regCol};background:rgba(15,23,42,0.75);">
+        <div class="regen-item-card" id="aidesk-btc-options-guard-card" style="border-left:3px solid ${regCol};background:rgba(23,24,28,0.88);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <strong>🎯 Deribit Options Risk Guard (${_escHtml(og.currency || "BTC")})</strong>
+            <strong>Deribit Options Risk Guard (${_escHtml(og.currency || "BTC")})</strong>
             <span style="font-family:var(--font-mono);font-size:11px;color:${regCol};">${_escHtml(og.regime || "-")} • Opt ${fmtNum(og.options_size_mult, 2, "x")} → Eff ${fmtNum(og.effective_size_mult, 2, "x")}</span>
           </div>
-          <div style="font-family:var(--font-mono);font-size:10.8px;color:#e2e8f0;margin-top:5px;display:flex;gap:10px;flex-wrap:wrap;">
+          <div style="font-family:var(--font-mono);font-size:10.8px;color:#ededed;margin-top:5px;display:flex;gap:10px;flex-wrap:wrap;">
             <span>ATM 1M: <strong>${fmtNum(og.atm_iv_1m, 1, "%")}</strong> vs RV ${fmtNum(og.rv_30d_pct, 1, "%")}</span>
             <span>25d Skew: <strong class="${(og.skew_25d_1m ?? 0) < -5 ? "text-rose" : "text-cyan"}">${fmtSigned(og.skew_25d_1m, 2, "%")}</strong></span>
             <span>Term: <strong>${_escHtml(og.term_regime || "-")}</strong> (${fmtSigned(og.term_3m_minus_1w, 1, "%")})</span>
@@ -15242,32 +15241,32 @@ function renderAiDeskCommitteeAndSmc(asset) {
   const ct = asset.chart || {};
   if (ch && (ct.dates || []).length) {
     const fvgAreas = (smc.active_fvgs || []).slice(-3).map((f) => ([
-      { yAxis: f.low, itemStyle: { color: f.dir === "BULL" ? "rgba(16,185,129,0.12)" : "rgba(244,63,94,0.12)" } },
+      { yAxis: f.low, itemStyle: { color: f.dir === "BULL" ? "rgba(76,195,138,0.12)" : "rgba(229,72,77,0.12)" } },
       { yAxis: f.high },
     ]));
     const markLines = [
-      { yAxis: fv.entry, name: "Entry", lineStyle: { color: "#e2e8f0", type: "dashed", width: 1.2 }, label: { formatter: `Entry ${Number(fv.entry).toFixed(dec)}`, color: "#e2e8f0", fontSize: 9.5 } },
-      { yAxis: fv.stop, name: "Stop", lineStyle: { color: "#f43f5e", type: "dashed", width: 1.2 }, label: { formatter: `SL ${Number(fv.stop).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
-      { yAxis: fv.t1, name: "T1", lineStyle: { color: "#10b981", type: "dotted", width: 1.2 }, label: { formatter: `T1 ${Number(fv.t1).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
+      { yAxis: fv.entry, name: "Entry", lineStyle: { color: "#ededed", type: "dashed", width: 1.2 }, label: { formatter: `Entry ${Number(fv.entry).toFixed(dec)}`, color: "#ededed", fontSize: 9.5 } },
+      { yAxis: fv.stop, name: "Stop", lineStyle: { color: "#e5484d", type: "dashed", width: 1.2 }, label: { formatter: `SL ${Number(fv.stop).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
+      { yAxis: fv.t1, name: "T1", lineStyle: { color: "#4cc38a", type: "dotted", width: 1.2 }, label: { formatter: `T1 ${Number(fv.t1).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
     ];
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "cross" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: [asset.symbol, "EMA50", "EMA200"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "cross" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: [asset.symbol, "EMA50", "EMA200"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 56, right: 64, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: ct.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, boundaryGap: true },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ct.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 }, boundaryGap: true },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         {
           name: asset.symbol,
           type: "candlestick",
           data: ct.ohlc,
-          itemStyle: { color: "#10b981", color0: "#f43f5e", borderColor: "#10b981", borderColor0: "#f43f5e" },
+          itemStyle: { color: "#4cc38a", color0: "#e5484d", borderColor: "#4cc38a", borderColor0: "#e5484d" },
           markArea: { silent: true, data: fvgAreas },
           markLine: { symbol: "none", silent: true, data: markLines },
         },
-        { name: "EMA50", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: ct.ema50 },
-        { name: "EMA200", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.4, type: "dashed" }, data: ct.ema200 },
+        { name: "EMA50", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.4 }, data: ct.ema50 },
+        { name: "EMA200", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.4, type: "dashed" }, data: ct.ema200 },
       ],
     }, true);
   }
@@ -15284,7 +15283,7 @@ function _fillAiDeskReplayInputs(asset) {
 
 function renderAiDeskForecast(res, asset) {
   if (!res || res.error) return;
-  if ($("aidesk-forecast-title")) $("aidesk-forecast-title").textContent = `🔮 ${res.symbol} — ${res.n_paths} Forecast Paths (${res.horizon_days} วัน, ${res.side})`;
+  if ($("aidesk-forecast-title")) $("aidesk-forecast-title").textContent = `${res.symbol} — ${res.n_paths} Forecast Paths (${res.horizon_days} วัน, ${res.side})`;
   if ($("aidesk-forecast-verdict")) $("aidesk-forecast-verdict").textContent = res.verdict || "-";
   if ($("aidesk-forecast-note")) $("aidesk-forecast-note").textContent = res.summary_th || "";
   if ($("aidesk-forecast-kpis")) {
@@ -15303,12 +15302,12 @@ function renderAiDeskForecast(res, asset) {
     type: "line",
     showSymbol: false,
     silent: true,
-    lineStyle: { color: "rgba(148,163,184,0.18)", width: 1 },
+    lineStyle: { color: "rgba(237,237,237,0.18)", width: 1 },
     data: pts,
   }));
   series.push(
-    { name: "P90", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6, type: "dashed" }, data: res.p90 },
-    { name: "P75", type: "line", showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1 }, data: res.p75 },
+    { name: "P90", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6, type: "dashed" }, data: res.p90 },
+    { name: "P75", type: "line", showSymbol: false, lineStyle: { color: "rgba(88,180,235,0.55)", width: 1 }, data: res.p75 },
     {
       name: "P50 (Median)", type: "line", showSymbol: false,
       lineStyle: { color: "#a855f7", width: 2.5 },
@@ -15316,30 +15315,30 @@ function renderAiDeskForecast(res, asset) {
       markLine: {
         symbol: "none", silent: true,
         data: [
-          { yAxis: res.entry_px, lineStyle: { color: "#e2e8f0", type: "dashed" }, label: { formatter: `Entry ${Number(res.entry_px).toFixed(dec)}`, color: "#e2e8f0", fontSize: 9.5 } },
-          { yAxis: res.stop_px, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `SL ${Number(res.stop_px).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
-          { yAxis: res.t1_px, lineStyle: { color: "#10b981", type: "dotted" }, label: { formatter: `T1 ${Number(res.t1_px).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
-          { yAxis: res.t2_px, lineStyle: { color: "#38bdf8", type: "dotted" }, label: { formatter: `T2 ${Number(res.t2_px).toFixed(dec)}`, color: "#7dd3fc", fontSize: 9.5 } },
+          { yAxis: res.entry_px, lineStyle: { color: "#ededed", type: "dashed" }, label: { formatter: `Entry ${Number(res.entry_px).toFixed(dec)}`, color: "#ededed", fontSize: 9.5 } },
+          { yAxis: res.stop_px, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: `SL ${Number(res.stop_px).toFixed(dec)}`, color: "#fb7185", fontSize: 9.5 } },
+          { yAxis: res.t1_px, lineStyle: { color: "#4cc38a", type: "dotted" }, label: { formatter: `T1 ${Number(res.t1_px).toFixed(dec)}`, color: "#34d399", fontSize: 9.5 } },
+          { yAxis: res.t2_px, lineStyle: { color: "#58b4eb", type: "dotted" }, label: { formatter: `T2 ${Number(res.t2_px).toFixed(dec)}`, color: "#7dd3fc", fontSize: 9.5 } },
         ],
       },
     },
-    { name: "P25", type: "line", showSymbol: false, lineStyle: { color: "rgba(244,63,94,0.5)", width: 1 }, data: res.p25 },
-    { name: "P10", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.6, type: "dashed" }, data: res.p10 },
+    { name: "P25", type: "line", showSymbol: false, lineStyle: { color: "rgba(229,72,77,0.5)", width: 1 }, data: res.p25 },
+    { name: "P10", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.6, type: "dashed" }, data: res.p10 },
   );
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-    legend: { data: ["P90", "P50 (Median)", "P10"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+    legend: { data: ["P90", "P50 (Median)", "P10"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 56, right: 64, top: 28, bottom: 24 },
-    xAxis: { type: "category", data: res.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-    yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    xAxis: { type: "category", data: res.labels, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+    yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
     series,
   }, true);
 }
 
 async function runAiDeskReplay() {
   const btn = $("btn-ad-replay-run");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังจำลอง..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังจำลอง..."; }
   try {
     const res = await apiFetch("/api/cockpit/ai-desk/replay", {
       method: "POST",
@@ -15362,7 +15361,7 @@ async function runAiDeskReplay() {
   } catch (err) {
     showToast(`จำลอง 1,000 เส้นทางไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "🔮 จำลอง 1,000 เส้นทาง"; }
+    if (btn) { btn.disabled = false; btn.textContent = "จำลอง 1,000 เส้นทาง"; }
   }
 }
 
@@ -15372,8 +15371,8 @@ function renderAiDeskOrderFlow(sym) {
   const syms = rep.order_flow_symbols || Object.keys(rep.order_flow);
   if ($("aidesk-of-chips")) {
     $("aidesk-of-chips").innerHTML = syms.map((s) => {
-      const st = rep.order_flow[s]?.status === "LIVE" ? "🟢" : "⚪";
-      return `<button type="button" class="topic-chip ad-of-chip ${s === sym ? "active" : ""}" data-ofsym="${_escHtml(s)}">${st} ${_escHtml(s)}</button>`;
+      const st = rep.order_flow[s]?.status === "LIVE" ? `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#4cc38a;margin-right:4px;vertical-align:middle;"></span>` : `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#6c6e78;margin-right:4px;vertical-align:middle;"></span>`;
+      return `<button type="button" class="topic-chip ad-of-chip ${s === sym ? "active" : ""}" data-ofsym="${_escHtml(s)}">${st}${_escHtml(s)}</button>`;
     }).join("");
     $("aidesk-of-chips").querySelectorAll(".ad-of-chip").forEach((b) => {
       b.addEventListener("click", () => {
@@ -15420,14 +15419,14 @@ function renderAiDeskOrderFlow(sym) {
   if (chDepth && dp.length) {
     chDepth.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Bid Wall ($K)", "Ask Wall ($K)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Bid Wall ($K)", "Ask Wall ($K)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 48, right: 12, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: dp.map((x) => x.px), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `$${v}K` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: dp.map((x) => x.px), axisLabel: { color: "#8b8d96", fontSize: 9, rotate: 30 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `$${v}K` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Bid Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#10b981" }, data: dp.map((x) => x.bid) },
-        { name: "Ask Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#f43f5e" }, data: dp.map((x) => x.ask) },
+        { name: "Bid Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#4cc38a" }, data: dp.map((x) => x.bid) },
+        { name: "Ask Wall ($K)", type: "bar", stack: "d", itemStyle: { color: "#e5484d" }, data: dp.map((x) => x.ask) },
       ],
     }, true);
   }
@@ -15435,17 +15434,17 @@ function renderAiDeskOrderFlow(sym) {
   if (chCvd && (d.klines_dates || []).length) {
     chCvd.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["1H Delta ($M)", "CVD ($M)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["1H Delta ($M)", "CVD ($M)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 46, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: d.klines_dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: d.klines_dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", axisLabel: { color: "#38bdf8", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { show: false } },
+        { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#58b4eb", fontSize: 9.5, formatter: (v) => `${v}M` }, splitLine: { show: false } },
       ],
       series: [
-        { name: "1H Delta ($M)", type: "bar", data: (d.delta_musd || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "rgba(16,185,129,0.75)" : "rgba(244,63,94,0.75)" } })) },
-        { name: "CVD ($M)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 2.2 }, data: d.cvd_musd || [] },
+        { name: "1H Delta ($M)", type: "bar", data: (d.delta_musd || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "rgba(76,195,138,0.75)" : "rgba(229,72,77,0.75)" } })) },
+        { name: "CVD ($M)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#58b4eb", width: 2.2 }, data: d.cvd_musd || [] },
       ],
     }, true);
   }
@@ -15461,9 +15460,9 @@ $("aidesk-subtabs")?.addEventListener("click", (e) => {
 });
 $("btn-aidesk-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-aidesk-refresh");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึงข้อมูลสด..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังดึงข้อมูลสด..."; }
   await loadCockpitAiDesk(true);
-  if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Order Flow สด"; }
+  if (btn) { btn.disabled = false; btn.textContent = "รีเฟรช Order Flow สด"; }
   showToast("อัปเดต AI Trading Desk & Binance Order Flow สดเรียบร้อย");
 });
 $("btn-ad-replay-run")?.addEventListener("click", runAiDeskReplay);
@@ -15491,7 +15490,7 @@ function _ivColorRamp(t) {
       return `rgb(${r},${g},${b})`;
     }
   }
-  return "rgb(244,63,94)";
+  return "rgb(229,72,77)";
 }
 
 function _renderAiDeskMaxPainChart(d, expKey) {
@@ -15506,17 +15505,17 @@ function _renderAiDeskMaxPainChart(d, expKey) {
   const mpLabel = prof.max_pain != null ? String(Number.isInteger(prof.max_pain) ? prof.max_pain : prof.max_pain) : null;
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-    legend: { data: ["Call OI", "Put OI", "Total Payout ($M)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+    legend: { data: ["Call OI", "Put OI", "Total Payout ($M)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 52, right: 52, top: 28, bottom: 32 },
-    xAxis: { type: "category", data: st.map((x) => String(x.k)), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
+    xAxis: { type: "category", data: st.map((x) => String(x.k)), axisLabel: { color: "#8b8d96", fontSize: 9, rotate: 30 } },
     yAxis: [
-      { type: "value", name: "OI", nameTextStyle: { color: "#94a3b8", fontSize: 9 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      { type: "value", name: "OI", nameTextStyle: { color: "#8b8d96", fontSize: 9 }, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       { type: "value", name: "Pain $M", nameTextStyle: { color: "#facc15", fontSize: 9 }, axisLabel: { color: "#facc15", fontSize: 9 }, splitLine: { show: false } },
     ],
     series: [
-      { name: "Call OI", type: "bar", itemStyle: { color: "rgba(16,185,129,0.78)" }, data: st.map((x) => x.call_oi) },
-      { name: "Put OI", type: "bar", itemStyle: { color: "rgba(244,63,94,0.78)" }, data: st.map((x) => x.put_oi) },
+      { name: "Call OI", type: "bar", itemStyle: { color: "rgba(76,195,138,0.78)" }, data: st.map((x) => x.call_oi) },
+      { name: "Put OI", type: "bar", itemStyle: { color: "rgba(229,72,77,0.78)" }, data: st.map((x) => x.put_oi) },
       {
         name: "Total Payout ($M)",
         type: "line",
@@ -15528,7 +15527,7 @@ function _renderAiDeskMaxPainChart(d, expKey) {
         markLine: mpLabel ? {
           symbol: "none",
           silent: true,
-          data: [{ xAxis: mpLabel, lineStyle: { color: "#38bdf8", type: "dashed", width: 1.8 }, label: { formatter: `Max Pain\n${Number(prof.max_pain).toLocaleString()}`, color: "#7dd3fc", fontSize: 9.5 } }],
+          data: [{ xAxis: mpLabel, lineStyle: { color: "#58b4eb", type: "dashed", width: 1.8 }, label: { formatter: `Max Pain\n${Number(prof.max_pain).toLocaleString()}`, color: "#7dd3fc", fontSize: 9.5 } }],
         } : undefined,
       },
     ],
@@ -15629,7 +15628,7 @@ function renderAiDeskIv3d() {
 
   // Floor & subtle back-grid
   ctx.lineWidth = 0.8;
-  ctx.strokeStyle = "rgba(148,163,184,0.16)";
+  ctx.strokeStyle = "rgba(237,237,237,0.16)";
   for (let i = 0; i <= 4; i++) {
     const g = -1 + i * 0.5;
     const a = proj(g, -1, -0.62), b = proj(g, 1, -0.62);
@@ -15640,12 +15639,12 @@ function renderAiDeskIv3d() {
   // Vertical IV axis ribs on back corners
   const zTicks = 4;
   ctx.font = "10px monospace";
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = "#8b8d96";
   for (let i = 0; i <= zTicks; i++) {
     const ivVal = zMin + (i / zTicks) * (zMax - zMin);
     const zPos = toZ(ivVal);
     const p1 = proj(-1, 1, zPos), p2 = proj(1, 1, zPos), p3 = proj(1, -1, zPos);
-    ctx.strokeStyle = "rgba(148,163,184,0.14)";
+    ctx.strokeStyle = "rgba(237,237,237,0.14)";
     ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy); ctx.lineTo(p3.sx, p3.sy); ctx.stroke();
     ctx.textAlign = "right";
     ctx.fillText(`${ivVal.toFixed(0)}%`, p1.sx - 6, p1.sy + 3);
@@ -15697,7 +15696,7 @@ function renderAiDeskIv3d() {
     }
     ctx.strokeStyle = "#f8fafc";
     ctx.lineWidth = 2.6;
-    ctx.shadowColor = "#38bdf8";
+    ctx.shadowColor = "#58b4eb";
     ctx.shadowBlur = 8;
     ctx.stroke();
     ctx.shadowBlur = 0;
@@ -15705,7 +15704,7 @@ function renderAiDeskIv3d() {
 
   // Axis labels: Strike K/S & Tenor expiries
   ctx.font = "10px monospace";
-  ctx.fillStyle = "#cbd5e1";
+  ctx.fillStyle = "#a1a1a6";
   ctx.textAlign = "center";
   [0, Math.floor(nM / 4), atmIdx >= 0 ? atmIdx : Math.floor(nM / 2), Math.floor((3 * nM) / 4), nM - 1].forEach((mIdx) => {
     const p = proj(toX(mIdx), -1.08, -0.64);
@@ -15715,7 +15714,7 @@ function renderAiDeskIv3d() {
   ctx.fillStyle = "#7dd3fc";
   ctx.fillText("Strike / Forward (K/S)", mTitle.sx, mTitle.sy + 14);
 
-  ctx.fillStyle = "#cbd5e1";
+  ctx.fillStyle = "#a1a1a6";
   ctx.textAlign = "left";
   tenors.forEach((lbl, tIdx) => {
     if (tIdx === 0 || tIdx === nT - 1 || tIdx === Math.floor(nT / 2) || nT <= 5) {
@@ -15741,13 +15740,13 @@ function renderAiDeskIv3d() {
   ctx.fillRect(barX, barY, 12, barH);
   ctx.strokeStyle = "rgba(226,232,240,0.4)";
   ctx.strokeRect(barX, barY, 12, barH);
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#ededed";
   ctx.textAlign = "left";
   ctx.font = "10px monospace";
   ctx.fillText(`${zMax.toFixed(0)}%`, barX + 16, barY + 6);
   ctx.fillText(`${((zMax + zMin) * 0.5).toFixed(0)}%`, barX + 16, barY + barH * 0.5 + 3);
   ctx.fillText(`${zMin.toFixed(0)}%`, barX + 16, barY + barH + 3);
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = "#8b8d96";
   ctx.textAlign = "center";
   ctx.fillText("IV%", barX + 6, barY - 8);
 }
@@ -15762,8 +15761,8 @@ function renderAiDeskOptions(ccy) {
 
   if ($("aidesk-opt-chips")) {
     $("aidesk-opt-chips").innerHTML = ccys.map((c) => {
-      const st = opts[c]?.status === "LIVE" ? "🟢" : "⚪";
-      return `<button type="button" class="topic-chip ad-opt-chip ${c === ccy ? "active" : ""}" data-optccy="${_escHtml(c)}">${st} ${_escHtml(c)} Options</button>`;
+      const st = opts[c]?.status === "LIVE" ? `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#4cc38a;margin-right:4px;vertical-align:middle;"></span>` : `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#6c6e78;margin-right:4px;vertical-align:middle;"></span>`;
+      return `<button type="button" class="topic-chip ad-opt-chip ${c === ccy ? "active" : ""}" data-optccy="${_escHtml(c)}">${st}${_escHtml(c)} Options</button>`;
     }).join("");
     $("aidesk-opt-chips").querySelectorAll(".ad-opt-chip").forEach((b) => {
       b.addEventListener("click", () => {
@@ -15800,7 +15799,7 @@ function renderAiDeskOptions(ccy) {
   const tmCls = d.term_regime === "BACKWARDATION" ? "text-rose" : (d.term_regime === "CONTANGO" ? "text-emerald" : "text-amber");
   if ($("aidesk-opt-kpis")) {
     $("aidesk-opt-kpis").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">ATM IV (1M) vs RV30 / VRP</div><div class="kpi-value ${vrpCls}" style="font-size:15.5px;">${fmtNum(d.atm_iv_1m, 1, "%")} <span style="font-size:11.5px;color:#94a3b8;">vs ${fmtNum(d.rv_30d_pct, 1, "%")}</span></div><div class="kpi-sub">VRP (IV−RV): <strong>${fmtSigned(d.vrp_1m_pct, 2, "%")}</strong> • 1W ${fmtNum(d.atm_iv_1w, 1, "%")}</div></div>
+      <div class="kpi-card"><div class="kpi-label">ATM IV (1M) vs RV30 / VRP</div><div class="kpi-value ${vrpCls}" style="font-size:15.5px;">${fmtNum(d.atm_iv_1m, 1, "%")} <span style="font-size:11.5px;color:#8b8d96;">vs ${fmtNum(d.rv_30d_pct, 1, "%")}</span></div><div class="kpi-sub">VRP (IV−RV): <strong>${fmtSigned(d.vrp_1m_pct, 2, "%")}</strong> • 1W ${fmtNum(d.atm_iv_1w, 1, "%")}</div></div>
       <div class="kpi-card"><div class="kpi-label">25-Delta Skew (Call−Put)</div><div class="kpi-value ${skCls}" style="font-size:16px;">${fmtSigned(d.skew_25d_1m, 2, "%")}</div><div class="kpi-sub">1W ${fmtSigned(d.skew_25d_1w, 1, "%")} • 3M ${fmtSigned(d.skew_25d_3m, 1, "%")}</div></div>
       <div class="kpi-card"><div class="kpi-label">IV Term Structure (3M−1W)</div><div class="kpi-value ${tmCls}" style="font-size:15px;">${_escHtml(d.term_regime || "-")} (${fmtSigned(d.term_3m_minus_1w, 1, "%")})</div><div class="kpi-sub">1M−1W: ${fmtSigned(d.term_1m_minus_1w, 1, "%")} • Risk Mult <strong>${fmtNum(rg.risk_mult, 2, "×")}</strong></div></div>
       <div class="kpi-card"><div class="kpi-label">Max Pain &amp; Put/Call OI</div><div class="kpi-value text-amber" style="font-size:15px;">${d.weekly_max_pain != null ? `$${Number(d.weekly_max_pain).toLocaleString()}` : "-"} <span style="font-size:11px;">(${fmtSigned(d.weekly_max_pain_dist_pct, 1, "%")})</span></div><div class="kpi-sub">1W ${d.weekly_max_pain_exp} P/C ${fmtNum(d.weekly_pcr, 2)} • 1M ${d.monthly_max_pain != null ? `$${Number(d.monthly_max_pain).toLocaleString()}` : "-"}</div></div>
@@ -15808,12 +15807,12 @@ function renderAiDeskOptions(ccy) {
   }
 
   if ($("aidesk-opt-guard-banner")) {
-    const borderCol = rg.regime === "PANIC_BACKWARDATION" ? "rgba(244,63,94,0.65)" : (rg.regime === "ELEVATED_FEAR" ? "rgba(245,158,11,0.55)" : "rgba(16,185,129,0.5)");
+    const borderCol = rg.regime === "PANIC_BACKWARDATION" ? "rgba(229,72,77,0.65)" : (rg.regime === "ELEVATED_FEAR" ? "rgba(229,169,60,0.55)" : "rgba(76,195,138,0.5)");
     $("aidesk-opt-guard-banner").style.borderColor = borderCol;
     const warns = (rg.warnings_th || []).length
       ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:11.5px;color:#fde68a;">${rg.warnings_th.map((w) => `<li>${_escHtml(w)}</li>`).join("")}</ul>`
-      : `<div style="font-size:11px;color:#6ee7b7;margin-top:4px;">✅ ไม่พบสัญญาณตื่นตระหนกผิดปกติในโครงสร้างออปชัน Deribit สามารถใช้ขนาดไม้ปกติได้</div>`;
-    $("aidesk-opt-guard-banner").innerHTML = `<strong>🎯 Options Risk Filter:</strong> ${_escHtml(rg.summary_th || "-")}${warns}`;
+      : `<div style="font-size:11px;color:#6ee7b7;margin-top:4px;">ไม่พบสัญญาณตื่นตระหนกผิดปกติในโครงสร้างออปชัน Deribit สามารถใช้ขนาดไม้ปกติได้</div>`;
+    $("aidesk-opt-guard-banner").innerHTML = `<strong>Options Risk Filter:</strong> ${_escHtml(rg.summary_th || "-")}${warns}`;
   }
 
   if (mode === "3d") {
@@ -15825,14 +15824,14 @@ function renderAiDeskOptions(ccy) {
   const chSmile = getOrCreateChart("chart-aidesk-opt-smile");
   const scs = d.smile_curves || [];
   if (chSmile && scs.length) {
-    const colors = ["#38bdf8", "#a855f7", "#f59e0b"];
+    const colors = ["#58b4eb", "#a855f7", "#e5a93c"];
     chSmile.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: scs.map((s) => s.label), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: scs.map((s) => s.label), textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 46, right: 16, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: (scs[0].moneyness || []).map((m) => Number(m).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: (scs[0].moneyness || []).map((m) => Number(m).toFixed(2)), axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: scs.map((s, idx) => ({
         name: s.label,
         type: "line",
@@ -15840,7 +15839,7 @@ function renderAiDeskOptions(ccy) {
         lineStyle: { color: colors[idx % colors.length], width: idx === 1 ? 2.4 : 1.7 },
         itemStyle: { color: colors[idx % colors.length] },
         data: s.ivs,
-        markLine: idx === 0 ? { symbol: "none", silent: true, data: [{ xAxis: "1.00", lineStyle: { color: "rgba(226,232,240,0.45)", type: "dashed" }, label: { formatter: "ATM", color: "#cbd5e1", fontSize: 9 } }] } : undefined,
+        markLine: idx === 0 ? { symbol: "none", silent: true, data: [{ xAxis: "1.00", lineStyle: { color: "rgba(226,232,240,0.45)", type: "dashed" }, label: { formatter: "ATM", color: "#a1a1a6", fontSize: 9 } }] } : undefined,
       })),
     }, true);
   }
@@ -15851,18 +15850,18 @@ function renderAiDeskOptions(ccy) {
   if (chTerm && (tc.labels || []).length) {
     chTerm.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["ATM IV (%)", "RV30 (%)", "25d Skew (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["ATM IV (%)", "RV30 (%)", "25d Skew (%)"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 44, right: 42, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: tc.labels, axisLabel: { color: "#94a3b8", fontSize: 8.8, rotate: 28 } },
+      xAxis: { type: "category", data: tc.labels, axisLabel: { color: "#8b8d96", fontSize: 8.8, rotate: 28 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         { type: "value", axisLabel: { color: "#fb7185", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: "ATM IV (%)", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2.3 }, itemStyle: { color: "#10b981" }, data: tc.atm_ivs },
+        { name: "ATM IV (%)", type: "line", smooth: true, lineStyle: { color: "#4cc38a", width: 2.3 }, itemStyle: { color: "#4cc38a" }, data: tc.atm_ivs },
         { name: "RV30 (%)", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 1.5, type: "dashed" }, data: tc.labels.map(() => tc.rv_30d_pct) },
-        { name: "25d Skew (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(244,63,94,0.45)" }, data: tc.skews_25d },
+        { name: "25d Skew (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(229,72,77,0.45)" }, data: tc.skews_25d },
       ],
     }, true);
   }
@@ -15926,7 +15925,7 @@ $("btn-ad-opt-mode-3d")?.addEventListener("click", () => {
 
 $("btn-ad-opt-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-ad-opt-refresh");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ กำลังดึง Deribit..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "กำลังดึง Deribit..."; }
   try {
     const res = await apiFetch("/api/cockpit/ai-desk/options?refresh=1");
     if (res && res.options) {
@@ -15940,7 +15939,7 @@ $("btn-ad-opt-refresh")?.addEventListener("click", async () => {
   } catch (err) {
     showToast(`รีเฟรช Deribit ไม่สำเร็จ: ${err.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "🔄 รีเฟรช Deribit สด"; }
+    if (btn) { btn.disabled = false; btn.textContent = "รีเฟรช Deribit สด"; }
   }
 });
 
@@ -15978,7 +15977,7 @@ document.addEventListener("click", (e) => {
       STATE.aiDesk3dSpin = true;
       viewBtn.classList.add("btn-primary");
       viewBtn.classList.remove("btn-outline");
-      viewBtn.textContent = "⏸ หยุดหมุน";
+      viewBtn.textContent = "หยุดหมุน";
       const tick = () => {
         if (!STATE.aiDesk3dSpin || STATE.aiDeskSubTab !== "options" || STATE.aiDeskOptMode !== "3d") {
           _stopAiDesk3dSpin();
@@ -16030,7 +16029,7 @@ function renderCockpitMedsoopa(rep) {
   if ($("ms-kpis")) {
     const hkCls = hk.spy_contagion === "CONTAGION_ALERT" ? "text-rose" : (hk.spy_contagion === "ELEVATED" ? "text-amber" : "text-emerald");
     $("ms-kpis").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">SPY HAR-RV OOS R²</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtSigned(hk.spy_har_r2, 3)} <span style="font-size:11px;color:#94a3b8;">vs RW ${fmtSigned(hk.spy_rw_r2, 3)}</span></div><div class="kpi-sub">พยากรณ์ Vol 5d ล่วงหน้าแม่นกว่า Naive</div></div>
+      <div class="kpi-card"><div class="kpi-label">SPY HAR-RV OOS R²</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtSigned(hk.spy_har_r2, 3)} <span style="font-size:11px;color:#8b8d96;">vs RW ${fmtSigned(hk.spy_rw_r2, 3)}</span></div><div class="kpi-sub">พยากรณ์ Vol 5d ล่วงหน้าแม่นกว่า Naive</div></div>
       <div class="kpi-card"><div class="kpi-label">SPY Hawkes Crash Intensity</div><div class="kpi-value ${hkCls}" style="font-size:16px;">${fmtNum(hk.spy_hawkes_exc_x, 2, "×")} <span style="font-size:11px;">(n=${fmtNum(hk.spy_hawkes_br, 2)})</span></div><div class="kpi-sub">${_escHtml(hk.spy_contagion || "-")} • Branching Ratio α/β</div></div>
       <div class="kpi-card"><div class="kpi-label">SPY Hill Tail Index (α)</div><div class="kpi-value text-rose" style="font-size:16px;">α = ${fmtNum(hk.spy_hill_alpha, 2)}</div><div class="kpi-sub">เกิด ≥3σ: ${hk.spy_3s_count ?? 0} วัน • ≥4σ: ${hk.spy_4s_count ?? 0} วัน</div></div>
       <div class="kpi-card"><div class="kpi-label">SPY/QQQ t-Copula Tail λ<sub>L</sub></div><div class="kpi-value text-amber" style="font-size:16px;">${fmtNum(hk.spy_qqq_tail_dep_pct, 1, "%")}</div><div class="kpi-sub">Gaussian สมมติ 0.0% (พลาดตอนพัง)</div></div>
@@ -16057,7 +16056,7 @@ function renderMsHarAndProof(rep) {
           <tr>
             <td><strong>${_escHtml(r.symbol)}</strong></td>
             <td class="num text-emerald"><strong>${fmtSigned(r.har_oos_r2, 3)}</strong></td>
-            <td class="num" style="color:#94a3b8;">${fmtSigned(r.rw_oos_r2, 3)}</td>
+            <td class="num" style="color:#8b8d96;">${fmtSigned(r.rw_oos_r2, 3)}</td>
             <td class="num text-cyan"><strong>${fmtNum(r.har_fc_5d_pct, 1, "%")}</strong></td>
             <td class="num">${fmtNum(r.rv5_now_pct, 1, "%")} / ${fmtNum(r.rv22_now_pct, 1, "%")}</td>
             <td class="${casCls}">${_escHtml(r.cascade)}</td>
@@ -16077,18 +16076,18 @@ function renderMsHarAndProof(rep) {
   if (chHar && (hc.dates || []).length) {
     chHar.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["RV5 จริง (%)", "HAR-RV Forecast (%)", "Hawkes λ/μ"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["RV5 จริง (%)", "HAR-RV Forecast (%)", "Hawkes λ/μ"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 40, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         { type: "value", axisLabel: { color: "#fb7185", fontSize: 9, formatter: (v) => `${v}×` }, splitLine: { show: false } },
       ],
       series: [
-        { name: "RV5 จริง (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: hc.rv5_actual },
-        { name: "HAR-RV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: hc.har_pred },
-        { name: "Hawkes λ/μ", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(244,63,94,0.35)" }, data: hc.hawkes_exc },
+        { name: "RV5 จริง (%)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.7 }, data: hc.rv5_actual },
+        { name: "HAR-RV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.0 }, data: hc.har_pred },
+        { name: "Hawkes λ/μ", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(229,72,77,0.35)" }, data: hc.hawkes_exc },
       ],
     }, true);
   }
@@ -16101,15 +16100,15 @@ function renderMsHarAndProof(rep) {
   if (chPf && (cp.dates || []).length) {
     chPf.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["HAR-RV+Hawkes (1.0x)", "Naive VT12% (SPY)", "SPY B&H"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["HAR-RV+Hawkes (1.0x)", "Naive VT12% (SPY)", "SPY B&H"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: cp.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cp.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "HAR-RV+Hawkes (1.0x)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: cp.har_hawkes_nav },
-        { name: "Naive VT12% (SPY)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7, type: "dashed" }, data: cp.naive_nav },
-        { name: "SPY B&H", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.4 }, data: cp.spy_nav },
+        { name: "HAR-RV+Hawkes (1.0x)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.4 }, data: cp.har_hawkes_nav },
+        { name: "Naive VT12% (SPY)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.7, type: "dashed" }, data: cp.naive_nav },
+        { name: "SPY B&H", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.4 }, data: cp.spy_nav },
       ],
     }, true);
   }
@@ -16117,7 +16116,7 @@ function renderMsHarAndProof(rep) {
     $("ms-proof-table").innerHTML = `
       <thead><tr><th>กลยุทธ์ (${_escHtml(cp.window || "")}, Strict T+1, 10 bps)</th><th class="num">Full CAGR</th><th class="num">Full Vol</th><th class="num">Full SR</th><th class="num">Full MDD</th><th class="num">OOS 2020+ SR</th><th class="num">OOS MDD</th><th class="num">ปี 2020</th><th class="num">ปี 2022</th></tr></thead>
       <tbody>${cp.rows.map((r) => `
-        <tr style="${r.key === "HAR_HAWKES" ? "background:rgba(16,185,129,0.08);" : ""}">
+        <tr style="${r.key === "HAR_HAWKES" ? "background:rgba(76,195,138,0.08);" : ""}">
           <td><strong>${_escHtml(r.label)}</strong></td>
           <td class="num">${fmtNum(r.full.cagr_pct, 1, "%")}</td>
           <td class="num">${fmtNum(r.full.vol_pct, 1, "%")}</td>
@@ -16158,14 +16157,14 @@ function renderMsTailsAndCopula(rep) {
   if (chSig && (sc.labels || []).length) {
     chSig.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["เกิดจริง (SPY)", "ทำนายโดย Gaussian"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["เกิดจริง (SPY)", "ทำนายโดย Gaussian"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: sc.labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: sc.labels, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "เกิดจริง (SPY)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: sc.observed_actual },
-        { name: "ทำนายโดย Gaussian", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: sc.gaussian_expected },
+        { name: "เกิดจริง (SPY)", type: "bar", itemStyle: { color: "#e5484d", borderRadius: [4, 4, 0, 0] }, data: sc.observed_actual },
+        { name: "ทำนายโดย Gaussian", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: sc.gaussian_expected },
       ],
     }, true);
   }
@@ -16190,14 +16189,14 @@ function renderMsTailsAndCopula(rep) {
   if (chCop && tc.length) {
     chCop.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["t-Copula λL (%)", "Empirical Bottom 5% (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["t-Copula λL (%)", "Empirical Bottom 5% (%)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 16, top: 28, bottom: 32 },
-      xAxis: { type: "category", data: tc.map((r) => r.pair), axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 18 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: tc.map((r) => r.pair), axisLabel: { color: "#8b8d96", fontSize: 9, rotate: 18 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "t-Copula λL (%)", type: "bar", itemStyle: { color: "#f59e0b", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.t_lam_l_pct) },
-        { name: "Empirical Bottom 5% (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.emp_tail5_pct) },
+        { name: "t-Copula λL (%)", type: "bar", itemStyle: { color: "#e5a93c", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.t_lam_l_pct) },
+        { name: "Empirical Bottom 5% (%)", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: tc.map((r) => r.emp_tail5_pct) },
       ],
     }, true);
   }
@@ -16214,7 +16213,7 @@ function renderMsStatTests(rep) {
           <td class="num">${fmtNum(r.adf_lvl_t, 2)}</td>
           <td><span class="badge ${r.adf_lvl_nonstat ? "badge-rescue" : "badge-pass"}" style="font-size:9px;">${r.adf_lvl_nonstat ? "NON-STAT" : "STAT"}</span></td>
           <td class="num text-emerald">${fmtNum(r.adf_ret_t, 1)}</td>
-          <td><span class="badge ${r.adf_ret_stat ? "badge-pass" : "badge-fail"}" style="font-size:9px;">${r.adf_ret_stat ? "STAT ✓" : "FAIL"}</span></td>
+          <td><span class="badge ${r.adf_ret_stat ? "badge-pass" : "badge-fail"}" style="font-size:9px;">${r.adf_ret_stat ? "STAT" : "FAIL"}</span></td>
           <td class="num ${r.lb_sig ? "text-cyan" : ""}">${fmtNum(r.lb_q, 1)} (${_escHtml(r.lb_p_txt)})</td>
           <td class="num text-rose">${Number(r.jb_stat).toLocaleString()} (${_escHtml(r.jb_p_txt)})</td>
           <td class="num text-amber">${fmtNum(r.arch_lm, 1)} (${_escHtml(r.arch_p_txt)})</td>
@@ -16241,14 +16240,14 @@ function renderMsBayesian(res) {
   if (ch && (res.trial_counts || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["โอกาสเก่งจริง (%)", "โอกาสหลอก FDR (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["โอกาสเก่งจริง (%)", "โอกาสหลอก FDR (%)"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 14, top: 26, bottom: 24 },
-      xAxis: { type: "category", data: res.trial_counts.map((x) => `${x} รอบ`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: res.trial_counts.map((x) => `${x} รอบ`), axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "โอกาสเก่งจริง (%)", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2.2 }, itemStyle: { color: "#10b981" }, data: res.post_curve_pct },
-        { name: "โอกาสหลอก FDR (%)", type: "line", smooth: true, lineStyle: { color: "#f43f5e", width: 2.0, type: "dashed" }, itemStyle: { color: "#f43f5e" }, data: res.fdr_curve_pct },
+        { name: "โอกาสเก่งจริง (%)", type: "line", smooth: true, lineStyle: { color: "#4cc38a", width: 2.2 }, itemStyle: { color: "#4cc38a" }, data: res.post_curve_pct },
+        { name: "โอกาสหลอก FDR (%)", type: "line", smooth: true, lineStyle: { color: "#e5484d", width: 2.0, type: "dashed" }, itemStyle: { color: "#e5484d" }, data: res.fdr_curve_pct },
       ],
     }, true);
   }
@@ -16269,14 +16268,14 @@ function renderMsFeeDrag(res) {
   if (ch && (res.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["ทำเอง (0/0)", `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["ทำเอง (0/0)", `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 52, right: 14, top: 26, bottom: 24 },
-      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: res.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "ทำเอง (0/0)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.2 }, data: res.gross_nav },
-        { name: `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`, type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.0, type: "dashed" }, data: res.net_nav },
+        { name: "ทำเอง (0/0)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.2 }, data: res.gross_nav },
+        { name: `หลังหัก ${res.mgmt_fee_pct}/${res.perf_fee_pct} HWM`, type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 2.0, type: "dashed" }, data: res.net_nav },
       ],
     }, true);
   }
@@ -16284,7 +16283,7 @@ function renderMsFeeDrag(res) {
 
 async function runMsBayesianLive() {
   const btn = $("btn-ms-bayes-run");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  if (btn) { btn.disabled = true; btn.textContent = "..."; }
   try {
     const res = await apiFetch("/api/cockpit/medsoopa-calc", {
       method: "POST",
@@ -16306,7 +16305,7 @@ async function runMsBayesianLive() {
 
 async function runMsFeeDragLive() {
   const btn = $("btn-ms-fee-run");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  if (btn) { btn.disabled = true; btn.textContent = "..."; }
   try {
     const res = await apiFetch("/api/cockpit/medsoopa-calc", {
       method: "POST",
@@ -16403,15 +16402,15 @@ function renderGiAudit(rep) {
   if ($("gi-asset-guidance")) {
     $("gi-asset-guidance").innerHTML = (rep.asset_guidance || []).map((g) => {
       const col = g.bias === "SUPPORTIVE" || g.bias === "CONSTRUCTIVE" || g.bias === "ACCUMULATE"
-        ? "#10b981"
-        : (g.bias === "CROWDED_WATCH" || g.bias === "CAUTIOUS_DCA" ? "#f59e0b" : "#38bdf8");
+        ? "#4cc38a"
+        : (g.bias === "CROWDED_WATCH" || g.bias === "CAUTIOUS_DCA" ? "#e5a93c" : "#58b4eb");
       return `
         <div class="regen-item-card" style="border-left:3px solid ${col};">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <strong>${_escHtml(g.asset)}</strong>
             <span class="badge badge-branch" style="font-size:9.5px;color:${col};border-color:${col};">${_escHtml(g.bias)}</span>
           </div>
-          <div style="font-size:11px;color:#cbd5e1;margin-top:4px;line-height:1.45;">${_escHtml(g.note_th)}</div>
+          <div style="font-size:11px;color:#a1a1a6;margin-top:4px;line-height:1.45;">${_escHtml(g.note_th)}</div>
         </div>
       `;
     }).join("");
@@ -16421,14 +16420,14 @@ function renderGiAudit(rep) {
     $("gi-audit-table").innerHTML = `
       <thead><tr><th>แหล่งข้อมูลฟรีทั่วโลก (Zero API Key)</th><th>หมวด</th><th>ผลคัดกรอง</th><th>เกรด</th><th>สถานะ</th><th>Latency</th><th>ผลพิสูจน์เชิงปริมาณ (Empirical Proof)</th><th>เหตุผล</th></tr></thead>
       <tbody>${rows.map((r) => `
-        <tr style="${r.decision === "ADOPTED" ? "background:rgba(16,185,129,0.05);" : "opacity:0.78;"}">
+        <tr style="${r.decision === "ADOPTED" ? "background:rgba(76,195,138,0.05);" : "opacity:0.78;"}">
           <td><strong>${_escHtml(r.source)}</strong></td>
           <td style="font-size:10.5px;">${_escHtml(r.category)}</td>
           <td><span class="badge ${r.decision === "ADOPTED" ? "badge-pass" : "badge-fail"}" style="font-size:9px;">${_escHtml(r.decision)}</span></td>
           <td class="num"><strong>${_escHtml(r.grade)}</strong></td>
           <td style="font-size:10px;font-family:var(--font-mono);">${_escHtml(r.status)}</td>
           <td class="num" style="font-size:10.5px;">${_escHtml(r.latency)}</td>
-          <td style="font-size:10.5px;color:#e2e8f0;">${_escHtml(r.edge_proof_th)}</td>
+          <td style="font-size:10.5px;color:#ededed;">${_escHtml(r.edge_proof_th)}</td>
           <td style="font-size:10.5px;color:var(--text-muted);">${_escHtml(r.reason_th)}</td>
         </tr>
       `).join("")}</tbody>
@@ -16452,19 +16451,19 @@ function renderGiLiquidity(rep) {
   const chLiq = getOrCreateChart("chart-gi-liq");
   if (chLiq && (ch.dates || []).length) {
     const series = [
-      { name: "USD Net Liquidity ($T)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.4 }, data: ch.net_liq_t },
+      { name: "USD Net Liquidity ($T)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.4 }, data: ch.net_liq_t },
     ];
-    if (ch.spy_norm) series.push({ name: "SPY (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: ch.spy_norm });
-    if (ch.btc_norm) series.push({ name: "BTC (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.6, type: "dashed" }, data: ch.btc_norm });
+    if (ch.spy_norm) series.push({ name: "SPY (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.7 }, data: ch.spy_norm });
+    if (ch.btc_norm) series.push({ name: "BTC (Base 100)", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.6, type: "dashed" }, data: ch.btc_norm });
     chLiq.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: series.map((s) => s.name), textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: series.map((s) => s.name), textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 46, right: 48, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: ch.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: ch.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `$${v}T` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#4cc38a", fontSize: 9, formatter: (v) => `$${v}T` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#58b4eb", fontSize: 9 }, splitLine: { show: false } },
       ],
       series,
     }, true);
@@ -16474,14 +16473,14 @@ function renderGiLiquidity(rep) {
     if ($("gi-liq-proof-chip")) $("gi-liq-proof-chip").textContent = `n=${lp.n_days} วัน (${lp.expanding_n} ขยาย / ${lp.contracting_n} หด)`;
     chPf.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Liquidity ขยายตัว (>0%/90d)", "Liquidity หดตัว (≤0%/90d)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Liquidity ขยายตัว (>0%/90d)", "Liquidity หดตัว (≤0%/90d)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 44, right: 16, top: 30, bottom: 28 },
-      xAxis: { type: "category", data: ["SPY (60d Fwd)", "BTC (60d Fwd)"], axisLabel: { color: "#cbd5e1", fontSize: 10.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ["SPY (60d Fwd)", "BTC (60d Fwd)"], axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Liquidity ขยายตัว (>0%/90d)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_expanding_pct, lp.btc_expanding_pct] },
-        { name: "Liquidity หดตัว (≤0%/90d)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_contracting_pct, lp.btc_contracting_pct] },
+        { name: "Liquidity ขยายตัว (>0%/90d)", type: "bar", itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_expanding_pct, lp.btc_expanding_pct] },
+        { name: "Liquidity หดตัว (≤0%/90d)", type: "bar", itemStyle: { color: "#e5484d", borderRadius: [4, 4, 0, 0] }, data: [lp.spy_contracting_pct, lp.btc_contracting_pct] },
       ],
     }, true);
   }
@@ -16511,22 +16510,22 @@ function renderGiCot(rep) {
     const rev = [...ms].reverse();
     chCot.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 122, right: 20, top: 18, bottom: 26 },
-      xAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "category", data: rev.map((m) => m.label), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      xAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#8b8d96", fontSize: 9.5, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "category", data: rev.map((m) => m.label), axisLabel: { color: "#a1a1a6", fontSize: 9.5 } },
       series: [{
         type: "bar",
         barMaxWidth: 20,
         data: rev.map((m) => ({
           value: m.cot_index_3y,
-          itemStyle: { color: m.cot_index_3y >= 85 ? "#f43f5e" : (m.cot_index_3y <= 15 ? "#10b981" : "#38bdf8"), borderRadius: [0, 4, 4, 0] },
+          itemStyle: { color: m.cot_index_3y >= 85 ? "#e5484d" : (m.cot_index_3y <= 15 ? "#4cc38a" : "#58b4eb"), borderRadius: [0, 4, 4, 0] },
         })),
         markLine: {
           symbol: "none", silent: true,
           data: [
-            { xAxis: 15, lineStyle: { color: "#10b981", type: "dashed" }, label: { formatter: "15% Low", color: "#34d399", fontSize: 9 } },
-            { xAxis: 85, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "85% High", color: "#fb7185", fontSize: 9 } },
+            { xAxis: 15, lineStyle: { color: "#4cc38a", type: "dashed" }, label: { formatter: "15% Low", color: "#34d399", fontSize: 9 } },
+            { xAxis: 85, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: "85% High", color: "#fb7185", fontSize: 9 } },
           ],
         },
       }],
@@ -16559,15 +16558,15 @@ function renderGiOnchain(rep) {
     if ($("gi-hr-chip")) $("gi-hr-chip").textContent = `${mp.ribbon_status} (${mp.days_in_state}d)`;
     chHr.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Hashrate (EH/s)", "SMA 30d", "SMA 60d"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Hashrate (EH/s)", "SMA 30d", "SMA 60d"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: hc.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Hashrate (EH/s)", type: "line", showSymbol: false, lineStyle: { color: "rgba(148,163,184,0.4)", width: 1 }, data: hc.hr_eh },
-        { name: "SMA 30d", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.0 }, data: hc.sma30 },
-        { name: "SMA 60d", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8, type: "dashed" }, data: hc.sma60 },
+        { name: "Hashrate (EH/s)", type: "line", showSymbol: false, lineStyle: { color: "rgba(237,237,237,0.4)", width: 1 }, data: hc.hr_eh },
+        { name: "SMA 30d", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.0 }, data: hc.sma30 },
+        { name: "SMA 60d", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.8, type: "dashed" }, data: hc.sma60 },
       ],
     }, true);
   }
@@ -16579,17 +16578,17 @@ function renderGiOnchain(rep) {
     if ($("gi-st-chip")) $("gi-st-chip").textContent = `${df.flow_regime} (${fmtSigned(df.chg_30d_pct, 2, "%")})`;
     chSt.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Supply ($B)", "30d Flow (%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Supply ($B)", "30d Flow (%)"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 42, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: sc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: sc.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", axisLabel: { color: "#38bdf8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#4cc38a", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", axisLabel: { color: "#58b4eb", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: "Supply ($B)", type: "line", showSymbol: false, areaStyle: { color: "rgba(16,185,129,0.12)" }, lineStyle: { color: "#10b981", width: 2.2 }, data: sc.supply_b },
-        { name: "30d Flow (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: sc.chg30_pct },
+        { name: "Supply ($B)", type: "line", showSymbol: false, areaStyle: { color: "rgba(76,195,138,0.12)" }, lineStyle: { color: "#4cc38a", width: 2.2 }, data: sc.supply_b },
+        { name: "30d Flow (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(88,180,235,0.45)" }, data: sc.chg30_pct },
       ],
     }, true);
   }
@@ -16601,23 +16600,23 @@ function renderGiOnchain(rep) {
     if ($("gi-fng-chip")) $("gi-fng-chip").textContent = `30d Avg: ${st.fng_avg_30d ?? "-"}`;
     chFg.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 36, right: 16, top: 20, bottom: 24 },
-      xAxis: { type: "category", data: fc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: fc.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [{
         name: "F&G Index",
         type: "line",
         showSymbol: false,
         smooth: true,
-        lineStyle: { color: "#f59e0b", width: 2.2 },
-        areaStyle: { color: "rgba(245,158,11,0.12)" },
+        lineStyle: { color: "#e5a93c", width: 2.2 },
+        areaStyle: { color: "rgba(229,169,60,0.12)" },
         data: fc.values,
         markLine: {
           symbol: "none", silent: true,
           data: [
-            { yAxis: 20, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "20 Fear", color: "#fb7185", fontSize: 9 } },
-            { yAxis: 80, lineStyle: { color: "#10b981", type: "dashed" }, label: { formatter: "80 Greed", color: "#34d399", fontSize: 9 } },
+            { yAxis: 20, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: "20 Fear", color: "#fb7185", fontSize: 9 } },
+            { yAxis: 80, lineStyle: { color: "#4cc38a", type: "dashed" }, label: { formatter: "80 Greed", color: "#34d399", fontSize: 9 } },
           ],
         },
       }],
@@ -16654,12 +16653,12 @@ $("btn-gi-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-gi-refresh");
   if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึงข้อมูลฟรีทั่วโลก..."; }
   const res = await loadCockpitGlobalIntel(true);
-  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรชข้อมูลฟรีทั่วโลกสด"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "รีเฟรชข้อมูลฟรีทั่วโลกสด"; }
   if (!res) return;
   const lc = Number(res.live_count ?? 0);
   const ts = Number(res.total_sources ?? 6);
-  if (res.fallback || lc === 0) showToast(`⚠ Global Intel ดึงสดไม่สำเร็จ (${lc}/${ts} LIVE) — แสดงข้อมูล Snapshot ล่าสุด`, 4200);
-  else if (lc < ts) showToast(`⚠ อัปเดต Global Intel บางส่วน (${lc}/${ts} LIVE) — แหล่งที่ออฟไลน์ใช้แคชเดิม`, 4000);
+  if (res.fallback || lc === 0) showToast(`Global Intel ดึงสดไม่สำเร็จ (${lc}/${ts} LIVE) — แสดงข้อมูล Snapshot ล่าสุด`, 4200);
+  else if (lc < ts) showToast(`อัปเดต Global Intel บางส่วน (${lc}/${ts} LIVE) — แหล่งที่ออฟไลน์ใช้แคชเดิม`, 4000);
   else showToast(`อัปเดตข้อมูลฟรีทั่วโลกสดสำเร็จ (${lc}/${ts} LIVE)`);
 });
 
@@ -16752,7 +16751,7 @@ function renderWfConsensus(rep) {
 
   const renderWho = (arr) => (arr || []).map((p) => {
     const pctTxt = (p.action === "NEW_BUY" || p.pct_chg === null) ? "NEW" : `${p.pct_chg >= 0 ? "+" : ""}${p.pct_chg}%`;
-    return `<div style="font-size:10px;color:#cbd5e1;white-space:nowrap;">• <strong>${_escHtml(p.entity)}</strong>: ${_wfFmtFlowM(p.flow_m)} (${pctTxt})</div>`;
+    return `<div style="font-size:10px;color:#a1a1a6;white-space:nowrap;">• <strong>${_escHtml(p.entity)}</strong>: ${_wfFmtFlowM(p.flow_m)} (${pctTxt})</div>`;
   }).join("");
 
   if ($("wf-cons-buys-table")) {
@@ -16789,14 +16788,14 @@ function renderWfConsensus(rep) {
     ];
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 48, right: 16, top: 18, bottom: 48 },
-      xAxis: { type: "category", data: items.map((x) => x.name), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 28 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: items.map((x) => x.name), axisLabel: { color: "#a1a1a6", fontSize: 9, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [{
         type: "bar",
         barMaxWidth: 26,
-        data: items.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
+        data: items.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#4cc38a" : "#e5484d", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
       }],
     }, true);
   }
@@ -16806,8 +16805,7 @@ function renderWfEntity(rep, eid) {
   const ents = rep.entities || [];
   if ($("wf-entity-chips")) {
     $("wf-entity-chips").innerHTML = ents.map((e) => {
-      const icon = e.entity_type.includes("Central") || e.entity_type.includes("Sovereign") || e.entity_type.includes("Gov") ? "🏛️" : "🏦";
-      return `<button type="button" class="topic-chip wf-ent-chip ${e.id === eid ? "active" : ""}" data-wfeid="${_escHtml(e.id)}">${icon} ${_escHtml(e.short_name)}</button>`;
+      return `<button type="button" class="topic-chip wf-ent-chip ${e.id === eid ? "active" : ""}" data-wfeid="${_escHtml(e.id)}">${_escHtml(e.short_name)}</button>`;
     }).join("");
     $("wf-entity-chips").querySelectorAll(".wf-ent-chip").forEach((b) => {
       b.addEventListener("click", () => {
@@ -16821,7 +16819,7 @@ function renderWfEntity(rep, eid) {
   if ($("wf-entity-summary")) {
     $("wf-entity-summary").innerHTML = `<strong>${_escHtml(ent.name)}</strong> (${_escHtml(ent.entity_type)} • ${_escHtml(ent.country)}) — AUM 13F: <strong>$${fmtNum(ent.aum_b, 2)}B</strong> (${ent.n_positions} ตัว) • งวด ${ent.prev_report_date} → ${ent.report_date} (ยื่น ${ent.filing_date}) • ซื้อเพิ่ม <strong>${ent.n_buys}</strong> ตัว / ขายลด <strong>${ent.n_sells}</strong> ตัว`;
   }
-  if ($("wf-entity-chart-title")) $("wf-entity-chart-title").textContent = `📈 ${ent.short_name} — Top Buys / Sells QoQ ($M)`;
+  if ($("wf-entity-chart-title")) $("wf-entity-chart-title").textContent = `${ent.short_name} — Top Buys / Sells QoQ ($M)`;
 
   const rowHtml = (r, isBuy) => `
     <tr>
@@ -16844,11 +16842,11 @@ function renderWfEntity(rep, eid) {
     ];
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 48, right: 14, top: 18, bottom: 48 },
-      xAxis: { type: "category", data: pts.map((x) => x.name), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 28 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ type: "bar", barMaxWidth: 26, data: pts.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#10b981" : "#f43f5e", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
+      xAxis: { type: "category", data: pts.map((x) => x.name), axisLabel: { color: "#a1a1a6", fontSize: 9, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `$${v}M` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ type: "bar", barMaxWidth: 26, data: pts.map((x) => ({ value: x.val, itemStyle: { color: x.val >= 0 ? "#4cc38a" : "#e5484d", borderRadius: x.val >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })) }],
     }, true);
   }
 }
@@ -16868,12 +16866,12 @@ function renderWfSearch(q) {
     return;
   }
   box.innerHTML = hits.map((h) => `
-    <div style="padding:7px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.25);background:rgba(15,23,42,0.65);margin-bottom:6px;font-size:11px;">
+    <div style="padding:7px 10px;border-radius:8px;border:1px solid rgba(88,180,235,0.25);background:rgba(23,24,28,0.75);margin-bottom:6px;font-size:11px;">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
         <strong>${_escHtml(h.issuer)}</strong>
         <span style="font-family:var(--font-mono);">รวมถือ $${Number(h.total_val_m).toLocaleString()}M • Net Flow <strong class="${h.net_flow_m >= 0 ? "text-emerald" : "text-rose"}">${_wfFmtFlowM(h.net_flow_m)}</strong> (${h.n_holders} สถาบัน)</span>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:10.5px;color:#cbd5e1;">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:10.5px;color:#a1a1a6;">
         ${(h.holders || []).map((hl) => `<span>• <strong>${_escHtml(hl.entity)}</strong>: $${Number(hl.val_m).toLocaleString()}M (${_wfFmtFlowM(hl.flow_m)}, ${(hl.action === "NEW_BUY" || hl.pct_chg === null) ? "NEW" : `${hl.pct_chg >= 0 ? "+" : ""}${hl.pct_chg}%`})</span>`).join("")}
       </div>
     </div>
@@ -16905,9 +16903,9 @@ function renderWfBonds(rep) {
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 10.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 10.5 },
         formatter: (params) => {
           const p = Array.isArray(params) ? params[0] : params;
           if (!p || !p.data) return "";
@@ -16921,15 +16919,15 @@ function renderWfBonds(rep) {
         },
       },
       grid: { left: 108, right: 20, top: 18, bottom: 26 },
-      xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "category", data: pts.map((x) => x.country).reverse(), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
+      xAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `$${v}B` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "category", data: pts.map((x) => x.country).reverse(), axisLabel: { color: "#a1a1a6", fontSize: 9.5 } },
       series: [{
         type: "bar",
         barMaxWidth: 20,
         data: [...pts].reverse().map((x) => ({
           value: x[kB],
           pct: x[kP],
-          itemStyle: { color: x[kB] >= 0 ? "#10b981" : "#f43f5e", borderRadius: x[kB] >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] },
+          itemStyle: { color: x[kB] >= 0 ? "#4cc38a" : "#e5484d", borderRadius: x[kB] >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] },
         })),
       }],
     }, true);
@@ -16939,7 +16937,7 @@ function renderWfBonds(rep) {
     $("wf-soma-table").innerHTML = `
       <thead><tr><th>ประเภทพันธบัตร (Fed SOMA)</th><th class="num">คงเหลือ ($B)</th><th class="num">30d Δ</th><th class="num">1Y Δ</th><th>สถานะ</th></tr></thead>
       <tbody>${(soma.rows || []).map((r) => `
-        <tr style="${r.key === "total" ? "background:rgba(56,189,248,0.08);font-weight:700;" : ""}">
+        <tr style="${r.key === "total" ? "background:rgba(88,180,235,0.08);font-weight:700;" : ""}">
           <td>${_escHtml(r.label)}</td>
           <td class="num" style="font-family:var(--font-mono);">$${Number(r.cur_b).toLocaleString()}B</td>
           <td class="num ${r.chg_30d_b >= 0 ? "text-emerald" : "text-rose"}">${r.chg_30d_b >= 0 ? "+" : ""}${r.chg_30d_b}B (${fmtSigned(r.chg_30d_pct, 1, "%")})</td>
@@ -16978,14 +16976,14 @@ function renderWfCommodities(rep) {
   if (ch && cs.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Hedge Funds (4W Δ%)", "Bullion/Swap Banks (4W Δ%)"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Hedge Funds (4W Δ%)", "Bullion/Swap Banks (4W Δ%)"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 16, top: 30, bottom: 32 },
-      xAxis: { type: "category", data: cs.map((c) => c.label), axisLabel: { color: "#cbd5e1", fontSize: 9, rotate: 18 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cs.map((c) => c.label), axisLabel: { color: "#a1a1a6", fontSize: 9, rotate: 18 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Hedge Funds (4W Δ%)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.managed_money.chg_4w_pct))) },
-        { name: "Bullion/Swap Banks (4W Δ%)", type: "bar", itemStyle: { color: "#f59e0b", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.swap_dealers.chg_4w_pct))) },
+        { name: "Hedge Funds (4W Δ%)", type: "bar", itemStyle: { color: "#4cc38a", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.managed_money.chg_4w_pct))) },
+        { name: "Bullion/Swap Banks (4W Δ%)", type: "bar", itemStyle: { color: "#e5a93c", borderRadius: [3, 3, 0, 0] }, data: cs.map((c) => Math.max(-250, Math.min(250, c.swap_dealers.chg_4w_pct))) },
       ],
     }, true);
   }
@@ -17061,7 +17059,7 @@ function renderWfCrypto(rep) {
 
   const ct = (rep.crypto_treasuries || {})[coin] || {};
   const unit = coin === "bitcoin" ? "BTC" : "ETH";
-  if ($("wf-cr-tbl-title")) $("wf-cr-tbl-title").textContent = `📋 รายชื่อบริษัทมหาชนถือครอง ${coin === "bitcoin" ? "Bitcoin" : "Ethereum"} (Top 15)`;
+  if ($("wf-cr-tbl-title")) $("wf-cr-tbl-title").textContent = `รายชื่อบริษัทมหาชนถือครอง ${coin === "bitcoin" ? "Bitcoin" : "Ethereum"} (Top 15)`;
   if ($("wf-cr-tot-chip")) $("wf-cr-tot-chip").textContent = `${ct.n_companies ?? 0} บริษัท • ${ct.total_holdings ? Number(ct.total_holdings).toLocaleString(undefined, { maximumFractionDigits: 0 }) : "-"} ${unit} ($${fmtNum(ct.total_value_b, 2)}B)`;
 
   const cos = ct.companies || [];
@@ -17070,11 +17068,11 @@ function renderWfCrypto(rep) {
     const top8 = cos.slice(0, 8).reverse();
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 118, right: 20, top: 18, bottom: 26 },
-      xAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "category", data: top8.map((c) => c.name.slice(0, 18)), axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
-      series: [{ type: "bar", barMaxWidth: 20, itemStyle: { color: coin === "bitcoin" ? "#f59e0b" : "#38bdf8", borderRadius: [0, 4, 4, 0] }, data: top8.map((c) => c.holdings) }],
+      xAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "category", data: top8.map((c) => c.name.slice(0, 18)), axisLabel: { color: "#a1a1a6", fontSize: 9.5 } },
+      series: [{ type: "bar", barMaxWidth: 20, itemStyle: { color: coin === "bitcoin" ? "#e5a93c" : "#58b4eb", borderRadius: [0, 4, 4, 0] }, data: top8.map((c) => c.holdings) }],
     }, true);
   }
   if ($("wf-crypto-treasury-table")) {
@@ -17109,7 +17107,7 @@ $("btn-wf-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-wf-refresh");
   if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังอัปเดต Flows สด..."; }
   const res = await loadCockpitWhaleFlows(true);
-  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช Flows สด"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "รีเฟรช Flows สด"; }
   if (!res) return;
   const offlineFeeds = ["tic_bonds", "fed_soma", "cftc_disagg", "us_gold", "crypto_treasuries"]
     .filter((k) => {
@@ -17117,9 +17115,9 @@ $("btn-wf-refresh")?.addEventListener("click", async () => {
       return s === "OFFLINE" || s === "ERROR";
     });
   if (res.fallback || offlineFeeds.length >= 3) {
-    showToast(`⚠ Whale Flows ดึงสดไม่สำเร็จ (${offlineFeeds.length}/5 OFFLINE) — แสดงข้อมูล Snapshot/Cache ล่าสุด`, 4200);
+    showToast(`Whale Flows ดึงสดไม่สำเร็จ (${offlineFeeds.length}/5 OFFLINE) — แสดงข้อมูล Snapshot/Cache ล่าสุด`, 4200);
   } else if (offlineFeeds.length > 0) {
-    showToast(`⚠ อัปเดต Whale Flows บางส่วน — OFFLINE: ${offlineFeeds.join(", ")}`, 4000);
+    showToast(`อัปเดต Whale Flows บางส่วน — OFFLINE: ${offlineFeeds.join(", ")}`, 4000);
   } else {
     showToast("อัปเดตข้อมูล Bonds (TIC/SOMA), Commodities (CFTC/Gold) & Crypto Treasuries สดเรียบร้อย");
   }
@@ -17641,7 +17639,7 @@ function renderFqMacroStrip(rep) {
     </div>
     <div class="fq-macro-card">
       <div class="fq-macro-head"><span>OFR Stress &amp; Repo</span>${_fqStatusBadgeHtml(ofr)}</div>
-      <div class="fq-macro-main">FSI ${fmtSigned(ofr.fsi?.fsi, 3)} <span style="font-size:10px;color:#94a3b8;">(5d ${fmtSigned(ofr.fsi?.chg_5d, 2)})</span></div>
+      <div class="fq-macro-main">FSI ${fmtSigned(ofr.fsi?.fsi, 3)} <span style="font-size:10px;color:#8b8d96;">(5d ${fmtSigned(ofr.fsi?.chg_5d, 2)})</span></div>
       <div class="fq-macro-sub">DVP−TriParty ${fmtSigned(ofr.repo?.dvp_tri_spread_bps, 1, " bps")}<br/>TriP ${fmtNum(ofr.repo?.tri_party_rate, 2, "%")} ($${fmtNum(ofr.repo?.tri_party_vol_t, 2)}T) • DVP ${fmtNum(ofr.repo?.dvp_rate, 2, "%")}</div>
     </div>
     <div class="fq-macro-card">
@@ -17665,10 +17663,10 @@ function renderFqTopKpis(rep) {
   const turbCls = Number(hk.ft5_pct ?? 50) > 80 ? "text-rose" : (Number(hk.ft5_pct ?? 50) > 65 ? "text-amber" : "text-emerald");
   const riskCls = Number(hk.frontier_risk_score ?? 50) >= 60 ? "text-rose" : (Number(hk.frontier_risk_score ?? 50) >= 40 ? "text-amber" : "text-emerald");
   box.innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">ACI 95% Kupiec (SPY)</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtNum(hk.aci_spy_cov_95, 2, "%")} <span style="font-size:11px;color:#94a3b8;">(${hk.aci_pass_count ?? 0}/8 PASS)</span></div><div class="kpi-sub">Next-day Band ±${fmtNum(hk.aci_spy_width_pct, 2, "%")}</div></div>
+    <div class="kpi-card"><div class="kpi-label">ACI 95% Kupiec (SPY)</div><div class="kpi-value text-emerald" style="font-size:16px;">${fmtNum(hk.aci_spy_cov_95, 2, "%")} <span style="font-size:11px;color:#8b8d96;">(${hk.aci_pass_count ?? 0}/8 PASS)</span></div><div class="kpi-sub">Next-day Band ±${fmtNum(hk.aci_spy_width_pct, 2, "%")}</div></div>
     <div class="kpi-card"><div class="kpi-label">PSY Bubble Alerts</div><div class="kpi-value ${(hk.psy_bubble_count ?? 0) > 0 ? "text-rose" : "text-emerald"}" style="font-size:16px;">${hk.psy_bubble_count ?? 0} Active</div><div class="kpi-sub">Top: ${_escHtml(hk.psy_top_alert || "-")}</div></div>
     <div class="kpi-card"><div class="kpi-label">Turbulence FT5 / CS5</div><div class="kpi-value ${turbCls}" style="font-size:15px;">${fmtNum(hk.ft5_pct, 0, "%ile")} · CS ${fmtNum(hk.cs5_val, 2)}</div><div class="kpi-sub">${_escHtml(hk.turb_regime || "-")} • COR1M ${fmtNum(hk.live_cor1m, 2)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Frontier Risk / FFD d*</div><div class="kpi-value ${riskCls}" style="font-size:15.5px;">Risk ${fmtNum(hk.frontier_risk_score, 1)} <span style="font-size:11px;color:#38bdf8;">• d* ${fmtNum(hk.ffd_median_dstar, 2)}</span></div><div class="kpi-sub">Stress: ${_escHtml(liqArr.length ? liqArr.join(", ") : "None")} • OFR ${fmtSigned(hk.live_ofr_fsi, 2)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Frontier Risk / FFD d*</div><div class="kpi-value ${riskCls}" style="font-size:15.5px;">Risk ${fmtNum(hk.frontier_risk_score, 1)} <span style="font-size:11px;color:#58b4eb;">• d* ${fmtNum(hk.ffd_median_dstar, 2)}</span></div><div class="kpi-sub">Stress: ${_escHtml(liqArr.length ? liqArr.join(", ") : "None")} • OFR ${fmtSigned(hk.live_ofr_fsi, 2)}</div></div>
   `;
 }
 
@@ -17701,22 +17699,22 @@ function renderFqAci(rep) {
   if (chBand && (bc.dates || []).length) {
     chBand.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["ACI Band %", "Gaussian Band %", "|Daily Ret| %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["ACI Band %", "Gaussian Band %", "|Daily Ret| %"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 14, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: bc.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: bc.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "|Daily Ret| %", type: "bar", itemStyle: { color: "rgba(148,163,184,0.32)" }, data: bc.abs_ret_pct },
+        { name: "|Daily Ret| %", type: "bar", itemStyle: { color: "rgba(237,237,237,0.32)" }, data: bc.abs_ret_pct },
         { name: "ACI Band %", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.2 }, data: bc.aci_band_pct },
-        { name: "Gaussian Band %", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.6, type: "dashed" }, data: bc.gauss_band_pct },
+        { name: "Gaussian Band %", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.6, type: "dashed" }, data: bc.gauss_band_pct },
       ],
     }, true);
   }
   renderFqAciEq(rep);
   if (STATE.fqLastAciCalc) renderFqAciCalc(STATE.fqLastAciCalc);
   else if ($("fq-calc-aci-result")) {
-    $("fq-calc-aci-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">ปรับพารามิเตอร์แล้วกด <strong>▶ คำนวณ ACI สด</strong> เพื่อคำนวณ Next-day Conformal VaR band &amp; Kupiec POF</div>`;
+    $("fq-calc-aci-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">ปรับพารามิเตอร์แล้วกด <strong>คำนวณ ACI สด</strong> เพื่อคำนวณ Next-day Conformal VaR band &amp; Kupiec POF</div>`;
   }
 }
 
@@ -17744,15 +17742,15 @@ function renderFqAciEq(rep) {
   if (ch && (c.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["ACI Tail-Sized", "Gaussian VT", "Buy & Hold"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["ACI Tail-Sized", "Gaussian VT", "Buy & Hold"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 14, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: c.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "ACI Tail-Sized", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: c.aci_eq },
-        { name: "Gaussian VT", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.7, type: "dashed" }, data: c.gauss_eq },
-        { name: "Buy & Hold", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: c.bh_eq },
+        { name: "ACI Tail-Sized", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: c.aci_eq },
+        { name: "Gaussian VT", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.7, type: "dashed" }, data: c.gauss_eq },
+        { name: "Buy & Hold", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.4 }, data: c.bh_eq },
       ],
     }, true);
   }
@@ -17775,15 +17773,15 @@ function renderFqAciCalc(res) {
   if (ch && (s.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["ACI Band %", "Gauss Band %", "|Ret| %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["ACI Band %", "Gauss Band %", "|Ret| %"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 14, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "|Ret| %", type: "bar", itemStyle: { color: "rgba(148,163,184,0.3)" }, data: s.abs_ret_pct },
+        { name: "|Ret| %", type: "bar", itemStyle: { color: "rgba(237,237,237,0.3)" }, data: s.abs_ret_pct },
         { name: "ACI Band %", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.1 }, data: s.aci_band_pct },
-        { name: "Gauss Band %", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.5, type: "dashed" }, data: s.gauss_band_pct },
+        { name: "Gauss Band %", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.5, type: "dashed" }, data: s.gauss_band_pct },
       ],
     }, true);
   }
@@ -17842,7 +17840,7 @@ function renderFqPsy(rep) {
   }
   if (STATE.fqLastPsyCalc) renderFqPsyCalc(STATE.fqLastPsyCalc);
   else if ($("fq-calc-psy-result")) {
-    $("fq-calc-psy-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">เลือกสินทรัพย์และหน้าต่าง min/max แล้วกด <strong>▶ คำนวณ BSADF สด</strong></div>`;
+    $("fq-calc-psy-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">เลือกสินทรัพย์และหน้าต่าง min/max แล้วกด <strong>คำนวณ BSADF สด</strong></div>`;
   }
 }
 
@@ -17858,13 +17856,13 @@ function renderFqPsyTimeline(rep) {
   if (ch && (tl.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: [`${asset} BSADF`, "Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: [`${asset} BSADF`, "Price"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 48, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: tl.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: tl.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#58b4eb", fontSize: 9 }, splitLine: { show: false } },
       ],
       series: [
         {
@@ -17872,12 +17870,12 @@ function renderFqPsyTimeline(rep) {
           markLine: {
             symbol: "none", silent: true,
             data: [
-              { yAxis: psy.cv_95 ?? 0.584, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "95% CV", color: "#fcd34d", fontSize: 9 } },
-              { yAxis: psy.cv_99 ?? 1.207, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: "99% CV", color: "#fb7185", fontSize: 9 } },
+              { yAxis: psy.cv_95 ?? 0.584, lineStyle: { color: "#e5a93c", type: "dashed" }, label: { formatter: "95% CV", color: "#fcd34d", fontSize: 9 } },
+              { yAxis: psy.cv_99 ?? 1.207, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: "99% CV", color: "#fb7185", fontSize: 9 } },
             ],
           },
         },
-        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.4 }, data: tl.prices },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(88,180,235,0.55)", width: 1.4 }, data: tl.prices },
       ],
     }, true);
   }
@@ -17900,20 +17898,20 @@ function renderFqPsyCalc(res) {
   if (ch && (s.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["BSADF", "Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["BSADF", "Price"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 48, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#a855f7", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#58b4eb", fontSize: 9 }, splitLine: { show: false } },
       ],
       series: [
         {
           name: "BSADF", type: "line", showSymbol: false, lineStyle: { color: "#a855f7", width: 2.1 }, data: s.bsadf,
-          markLine: { symbol: "none", silent: true, data: [{ yAxis: res.cv ?? 0.584, lineStyle: { color: "#f43f5e", type: "dashed" }, label: { formatter: `CV ${fmtNum(res.cv, 2)}`, color: "#fb7185", fontSize: 9 } }] },
+          markLine: { symbol: "none", silent: true, data: [{ yAxis: res.cv ?? 0.584, lineStyle: { color: "#e5484d", type: "dashed" }, label: { formatter: `CV ${fmtNum(res.cv, 2)}`, color: "#fb7185", fontSize: 9 } }] },
         },
-        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.4 }, data: s.prices },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(88,180,235,0.55)", width: 1.4 }, data: s.prices },
       ],
     }, true);
   }
@@ -17931,19 +17929,19 @@ function renderFqTurb(rep) {
   if (ch && (s.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["FT5 Turbulence", "CS5 Corr Surprise"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["FT5 Turbulence", "CS5 Corr Surprise"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 42, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#f43f5e", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#e5484d", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#58b4eb", fontSize: 9 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "FT5 Turbulence", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.0 }, areaStyle: { color: "rgba(244,63,94,0.1)" }, data: s.ft5 },
+        { name: "FT5 Turbulence", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 2.0 }, areaStyle: { color: "rgba(229,72,77,0.1)" }, data: s.ft5 },
         {
-          name: "CS5 Corr Surprise", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.7 }, data: s.cs5,
-          markLine: { symbol: "none", silent: true, data: [{ yAxis: 1.0, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "CS=1.0", color: "#fcd34d", fontSize: 9 } }] },
+          name: "CS5 Corr Surprise", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.7 }, data: s.cs5,
+          markLine: { symbol: "none", silent: true, data: [{ yAxis: 1.0, lineStyle: { color: "#e5a93c", type: "dashed" }, label: { formatter: "CS=1.0", color: "#fcd34d", fontSize: 9 } }] },
         },
       ],
     }, true);
@@ -17955,7 +17953,7 @@ function renderFqTurb(rep) {
         <div style="font-size:11.5px;font-weight:700;color:#f1f5f9;">${_escHtml(q.quadrant)}</div>
         <div style="font-size:10px;color:var(--text-muted);margin:2px 0 6px;">${q.days} วัน (${fmtNum(q.pct_time, 1, "%")})</div>
         <div style="font-family:var(--font-mono);font-size:11px;">Vol 1d: <strong>${fmtNum(q.next_1d_vol_pct, 1, "%")}</strong> • Sh: <strong class="${(q.next_1d_sharpe ?? 0) >= 0.8 ? "text-emerald" : "text-rose"}">${fmtNum(q.next_1d_sharpe, 2)}</strong></div>
-        <div style="font-size:10px;color:#cbd5e1;">Ann Ret: ${fmtSigned(q.ann_ret_pct, 1, "%")}</div>
+        <div style="font-size:10px;color:#a1a1a6;">Ann Ret: ${fmtSigned(q.ann_ret_pct, 1, "%")}</div>
       </div>
     `).join("");
   }
@@ -17974,7 +17972,7 @@ function renderFqTurb(rep) {
         <div class="fq-res-item"><span>CBOE SKEW</span><strong class="${skew > 145 ? "text-amber" : "text-cyan"}">${fmtNum(skew, 2)}</strong></div>
         <div class="fq-res-item"><span>DVP − TriParty Repo</span><strong>${fmtSigned(dvp, 1, " bps")}</strong></div>
       </div>
-      <div style="font-size:11px;color:#cbd5e1;line-height:1.45;">
+      <div style="font-size:11px;color:#a1a1a6;line-height:1.45;">
         • Historical Peak: <strong>${fmtNum(tb.peak_ft, 2)}</strong> (${_escHtml(tb.peak_date || "-")}) • Lag-1 Autocorr: <strong>${fmtNum(tb.lag1_autocorr, 3)}</strong><br/>
         • Basket (${(tb.basket || []).length}): ${_escHtml((tb.basket || []).join(", "))}<br/>
         • ถ้า COR1M พุ่งควบคู่ OFR FSI &gt; 0 และ FT5 &gt; 80%ile = Synchronous Systemic Panic (ลด leverage ทันที)
@@ -18007,7 +18005,7 @@ function renderFqTurb(rep) {
 function renderFqMicro(rep) {
   const mc = rep.microstructure_ac || {};
   if ($("fq-micro-fx-warn")) {
-    $("fq-micro-fx-warn").innerHTML = `⚠️ <strong>FX Data-Quality Disclaimer:</strong> ${_escHtml(mc.fx_warning || "Yahoo FX daily OHLC contains artificial open-vs-prevClose gaps; Close-to-Close fallback is auto-selected for FX presets.")}`;
+    $("fq-micro-fx-warn").innerHTML = `<strong>FX Data-Quality Disclaimer:</strong> ${_escHtml(mc.fx_warning || "Yahoo FX daily OHLC contains artificial open-vs-prevClose gaps; Close-to-Close fallback is auto-selected for FX presets.")}`;
   }
   if ($("fq-micro-audit-table")) {
     $("fq-micro-audit-table").innerHTML = `
@@ -18016,7 +18014,7 @@ function renderFqMicro(rep) {
         const isFx = String(r.status || "").includes("FX");
         const stressZ = Number(r.ar_z ?? 0) > 1.5;
         return `
-          <tr style="${isFx ? "background:rgba(245,158,11,0.06);" : ""}">
+          <tr style="${isFx ? "background:rgba(229,169,60,0.06);" : ""}">
             <td><strong>${_escHtml(r.asset)}</strong></td>
             <td><span class="${isFx ? "fq-badge-warn" : "fq-badge-pass"}">${_escHtml(r.status)}</span></td>
             <td class="num">${fmtNum(r.yz_r2, 3)}</td>
@@ -18067,17 +18065,17 @@ function renderFqAcCalc(res) {
   if (chS && sched.length) {
     chS.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["Trade %", "Remaining %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["Trade %", "Remaining %"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 42, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: sched.map((s) => `S${s.slice}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: sched.map((s) => `S${s.slice}`), axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", axisLabel: { color: "#a855f7", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", min: 0, max: 100, axisLabel: { color: "#38bdf8", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+        { type: "value", axisLabel: { color: "#a855f7", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", min: 0, max: 100, axisLabel: { color: "#58b4eb", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
         { name: "Trade %", type: "bar", itemStyle: { color: "#a855f7", borderRadius: [3, 3, 0, 0] }, data: sched.map((s) => s.trade_pct) },
-        { name: "Remaining %", type: "line", yAxisIndex: 1, smooth: true, lineStyle: { color: "#38bdf8", width: 2.1 }, data: sched.map((s) => s.remaining_pct) },
+        { name: "Remaining %", type: "line", yAxisIndex: 1, smooth: true, lineStyle: { color: "#58b4eb", width: 2.1 }, data: sched.map((s) => s.remaining_pct) },
       ],
     }, true);
   }
@@ -18088,23 +18086,23 @@ function renderFqAcCalc(res) {
       backgroundColor: "transparent",
       tooltip: {
         trigger: "item",
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        textStyle: { color: "#e2e8f0", fontSize: 10.5 },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 10.5 },
         formatter: (p) => {
           const d = p.data?.meta;
           if (!d) return `${p.seriesName}: Risk ${p.value[0]} bps, IS ${p.value[1]} bps`;
           return `κT = <strong>${d.kappa_t}</strong><br/>IS Cost: <strong>${fmtNum(d.is_bps, 3)} bps</strong><br/>Timing Risk: <strong>${fmtNum(d.risk_bps, 2)} bps</strong>`;
         },
       },
-      legend: { data: ["Frontier", "Selected κT", "TWAP"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      legend: { data: ["Frontier", "Selected κT", "TWAP"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 48, right: 16, top: 28, bottom: 32 },
-      xAxis: { type: "value", name: "Risk (bps)", nameLocation: "middle", nameGap: 20, nameTextStyle: { color: "#94a3b8", fontSize: 9.5 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "value", name: "IS (bps)", scale: true, nameTextStyle: { color: "#94a3b8", fontSize: 9.5 }, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "value", name: "Risk (bps)", nameLocation: "middle", nameGap: 20, nameTextStyle: { color: "#8b8d96", fontSize: 9.5 }, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "value", name: "IS (bps)", scale: true, nameTextStyle: { color: "#8b8d96", fontSize: 9.5 }, axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Frontier", type: "line", smooth: true, lineStyle: { color: "#10b981", width: 2 }, itemStyle: { color: "#10b981" }, symbolSize: 6, data: fr.map((f) => ({ value: [f.risk_bps, f.is_bps], meta: f })) },
+        { name: "Frontier", type: "line", smooth: true, lineStyle: { color: "#4cc38a", width: 2 }, itemStyle: { color: "#4cc38a" }, symbolSize: 6, data: fr.map((f) => ({ value: [f.risk_bps, f.is_bps], meta: f })) },
         { name: "Selected κT", type: "scatter", symbolSize: 12, itemStyle: { color: "#a855f7", borderColor: "#f8fafc", borderWidth: 1.5 }, data: [[res.timing_risk_bps, res.total_is_bps]] },
-        { name: "TWAP", type: "scatter", symbol: "diamond", symbolSize: 11, itemStyle: { color: "#f59e0b" }, data: [[res.twap_risk_bps, res.twap_is_bps]] },
+        { name: "TWAP", type: "scatter", symbol: "diamond", symbolSize: 11, itemStyle: { color: "#e5a93c" }, data: [[res.twap_risk_bps, res.twap_is_bps]] },
       ],
     }, true);
   }
@@ -18160,17 +18158,17 @@ function renderFqFfd(rep) {
     renderFqFfdCalc(STATE.fqLastFfdCalc);
   } else {
     if ($("fq-calc-ffd-result")) {
-      $("fq-calc-ffd-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">กำลังแสดงค่า SPY default weights &amp; scan curve — เลือกสินทรัพย์/เลื่อน <strong>d</strong> แล้วกด <strong>▶ คำนวณ FFD สด</strong> เพื่อดู Transformed Series</div>`;
+      $("fq-calc-ffd-result").innerHTML = `<div class="fq-res-item" style="grid-column:1/-1;color:var(--text-muted);">กำลังแสดงค่า SPY default weights &amp; scan curve — เลือกสินทรัพย์/เลื่อน <strong>d</strong> แล้วกด <strong>คำนวณ FFD สด</strong> เพื่อดู Transformed Series</div>`;
     }
     const chW = getOrCreateChart("chart-fq-ffd-weights");
     const dw = ffd.default_spy_weights || [];
     if (chW && dw.length) {
       chW.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
         grid: { left: 46, right: 14, top: 20, bottom: 26 },
-        xAxis: { type: "category", data: dw.map((x) => `L${x.lag}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        xAxis: { type: "category", data: dw.map((x) => `L${x.lag}`), axisLabel: { color: "#8b8d96", fontSize: 9 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         series: [{ name: "Weight w_k", type: "bar", itemStyle: { color: "#a855f7" }, data: dw.map((x) => x.w) }],
       }, true);
     }
@@ -18180,20 +18178,20 @@ function renderFqFfd(rep) {
     if (chSc && sc.length) {
       chSc.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-        legend: { data: ["ADF t-stat", "Memory Corr %"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+        legend: { data: ["ADF t-stat", "Memory Corr %"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
         grid: { left: 42, right: 42, top: 28, bottom: 26 },
-        xAxis: { type: "category", data: sc.map((x) => Number(x.d).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 9 } },
+        xAxis: { type: "category", data: sc.map((x) => Number(x.d).toFixed(2)), axisLabel: { color: "#8b8d96", fontSize: 9 } },
         yAxis: [
-          { type: "value", axisLabel: { color: "#f43f5e", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-          { type: "value", min: 0, max: 100, axisLabel: { color: "#10b981", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
+          { type: "value", axisLabel: { color: "#e5484d", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+          { type: "value", min: 0, max: 100, axisLabel: { color: "#4cc38a", fontSize: 9, formatter: (v) => `${v}%` }, splitLine: { show: false } },
         ],
         series: [
           {
-            name: "ADF t-stat", type: "line", lineStyle: { color: "#f43f5e", width: 2 }, data: sc.map((x) => x.adf_t),
-            markLine: { symbol: "none", silent: true, data: [{ yAxis: -2.86, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "5% CV -2.86", color: "#fcd34d", fontSize: 9 } }] },
+            name: "ADF t-stat", type: "line", lineStyle: { color: "#e5484d", width: 2 }, data: sc.map((x) => x.adf_t),
+            markLine: { symbol: "none", silent: true, data: [{ yAxis: -2.86, lineStyle: { color: "#e5a93c", type: "dashed" }, label: { formatter: "5% CV -2.86", color: "#fcd34d", fontSize: 9 } }] },
           },
-          { name: "Memory Corr %", type: "line", yAxisIndex: 1, lineStyle: { color: "#10b981", width: 2 }, data: sc.map((x) => Number(((x.corr ?? 0) * 100).toFixed(1))) },
+          { name: "Memory Corr %", type: "line", yAxisIndex: 1, lineStyle: { color: "#4cc38a", width: 2 }, data: sc.map((x) => Number(((x.corr ?? 0) * 100).toFixed(1))) },
         ],
       }, true);
     }
@@ -18216,10 +18214,10 @@ function renderFqFfdCalc(res) {
   if (chW && wc.length) {
     chW.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
       grid: { left: 46, right: 14, top: 20, bottom: 26 },
-      xAxis: { type: "category", data: wc.map((x) => `L${x.lag}`), axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: wc.map((x) => `L${x.lag}`), axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [{ name: "Weight w_k", type: "bar", itemStyle: { color: "#a855f7" }, data: wc.map((x) => x.w) }],
     }, true);
   }
@@ -18229,17 +18227,17 @@ function renderFqFfdCalc(res) {
   if (chS && (s.dates || []).length) {
     chS.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10.5 } },
-      legend: { data: ["FFD Z-Score", "Log Price"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 10.5 } },
+      legend: { data: ["FFD Z-Score", "Log Price"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
       grid: { left: 42, right: 42, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      xAxis: { type: "category", data: s.dates, axisLabel: { color: "#8b8d96", fontSize: 9 } },
       yAxis: [
-        { type: "value", scale: true, axisLabel: { color: "#10b981", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", scale: true, axisLabel: { color: "#38bdf8", fontSize: 9 }, splitLine: { show: false } },
+        { type: "value", scale: true, axisLabel: { color: "#4cc38a", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", scale: true, axisLabel: { color: "#58b4eb", fontSize: 9 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "FFD Z-Score", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, data: s.zscore },
-        { name: "Log Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(56,189,248,0.55)", width: 1.5 }, data: s.log_price },
+        { name: "FFD Z-Score", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2 }, data: s.zscore },
+        { name: "Log Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "rgba(88,180,235,0.55)", width: 1.5 }, data: s.log_price },
       ],
     }, true);
   }
@@ -18269,7 +18267,7 @@ function renderFqSources(rep) {
             ${_fqStatusBadgeHtml(g)}
           </div>
           <div style="font-size:10px;color:var(--text-muted);">${_escHtml(g.source || "-")}</div>
-          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:#cbd5e1;margin-top:6px;">
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:#a1a1a6;margin-top:6px;">
             <span>as of ${_escHtml(g.as_of_date || _fqShortAsOf(g.updated_at))}</span>
             <span class="text-cyan">${ms != null ? `${ms} ms` : "-"}</span>
           </div>
@@ -18281,14 +18279,14 @@ function renderFqSources(rep) {
     $("fq-citations-grid").innerHTML = (rep.source_citations || []).map((c) => {
       const isEx = String(c.status || "").toUpperCase().includes("EXCLUDED");
       return `
-        <div class="fq-cite-card" style="${isEx ? "border-color:rgba(244,63,94,0.38);" : ""}">
+        <div class="fq-cite-card" style="${isEx ? "border-color:rgba(229,72,77,0.38);" : ""}">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
             <strong style="font-size:12px;">${_escHtml(c.method)}</strong>
             <span class="${isEx ? "fq-badge-fail" : "fq-badge-pass"}">${isEx ? "EXCLUDED" : "PASSED"}</span>
           </div>
           <div style="font-size:10.5px;color:var(--text-muted);">${_escHtml(c.authors)}</div>
-          <div style="font-size:11px;color:#e2e8f0;line-height:1.38;">${_escHtml(c.title)}</div>
-          <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">${_escHtml(c.status)}</div>
+          <div style="font-size:11px;color:#ededed;line-height:1.38;">${_escHtml(c.title)}</div>
+          <div style="font-size:10px;color:#a1a1a6;margin-top:2px;">${_escHtml(c.status)}</div>
           <a href="${_escHtml(_fqSafeUrl(c.url))}" target="_blank" rel="noopener">↗ Read Primary Paper</a>
         </div>
       `;
@@ -18305,7 +18303,7 @@ function renderFqSources(rep) {
 // --- Interactive Frontier Calc Calls (POST /api/cockpit/frontier-calc) ---
 async function runFqCalc(calcType, payload, btnId, idleTxt, onSuccess) {
   const btn = $(btnId);
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ คำนวณ..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "คำนวณ..."; }
   try {
     const res = await apiFetch("/api/cockpit/frontier-calc", {
       method: "POST",
@@ -18332,15 +18330,15 @@ $("btn-fq-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-fq-refresh");
   if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึง 5 Live Feeds..."; }
   const res = await loadCockpitFrontierQuant(true);
-  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช 5 Live Feeds"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "รีเฟรช 5 Live Feeds"; }
   if (!res) return;
   const lmf = res.live_macro_feeds || {};
   const lc = Number(lmf.live_count ?? 0);
   const tg = Number(lmf.total_groups ?? 5);
   const offline = ["cboe_vol_suite", "treasury_curves", "ofr_stress_repo", "crypto_basis_fx", "nyfed_dealers"]
     .filter((k) => String(lmf[k]?.status || "").toUpperCase() === "OFFLINE" || lmf[k]?.from_cache);
-  if (lc === 0) showToast(`⚠ Frontier Feeds ออฟไลน์ทั้งหมด (0/${tg}) — ใช้ข้อมูลแคชล่าสุด`, 4400);
-  else if (lc < tg || offline.length) showToast(`⚠ อัปเดต Frontier Quant บางส่วน (${lc}/${tg} LIVE) • Fallback: ${offline.join(", ")}`, 4200);
+  if (lc === 0) showToast(`Frontier Feeds ออฟไลน์ทั้งหมด (0/${tg}) — ใช้ข้อมูลแคชล่าสุด`, 4400);
+  else if (lc < tg || offline.length) showToast(`อัปเดต Frontier Quant บางส่วน (${lc}/${tg} LIVE) • Fallback: ${offline.join(", ")}`, 4200);
   else showToast(`อัปเดต Frontier Quant & 5 Free Live Feeds สำเร็จ (${lc}/${tg} LIVE)`);
 });
 
@@ -18380,7 +18378,7 @@ $("btn-fq-calc-aci-run")?.addEventListener("click", () => {
     coverage_pct: Number($("fq-calc-aci-cov")?.value || 95),
     gamma: Number($("fq-calc-aci-gamma")?.value || 0.01),
     window: Number($("fq-calc-aci-window")?.value || 250),
-  }, "btn-fq-calc-aci-run", "▶ คำนวณ ACI สด", (res) => {
+  }, "btn-fq-calc-aci-run", "คำนวณ ACI สด", (res) => {
     STATE.fqLastAciCalc = res;
     renderFqAciCalc(res);
   });
@@ -18393,7 +18391,7 @@ $("btn-fq-calc-psy-run")?.addEventListener("click", () => {
     max_w: Number($("fq-calc-psy-maxw")?.value || 78),
     step: Number($("fq-calc-psy-step")?.value || 4),
     cv: Number($("fq-calc-psy-cv")?.value || 0.584),
-  }, "btn-fq-calc-psy-run", "▶ คำนวณ BSADF สด", (res) => {
+  }, "btn-fq-calc-psy-run", "คำนวณ BSADF สด", (res) => {
     STATE.fqLastPsyCalc = res;
     renderFqPsyCalc(res);
   });
@@ -18407,7 +18405,7 @@ $("btn-fq-calc-ac-run")?.addEventListener("click", () => {
     horizon_days: Number($("fq-calc-ac-days")?.value || 1),
     n_slices: Number($("fq-calc-ac-slices")?.value || 10),
     kappa_t: Number($("fq-calc-ac-kappa")?.value || 2.5),
-  }, "btn-fq-calc-ac-run", "▶ คำนวณ AC สด", (res) => {
+  }, "btn-fq-calc-ac-run", "คำนวณ AC สด", (res) => {
     STATE.fqLastAcCalc = res;
     renderFqAcCalc(res);
   });
@@ -18427,7 +18425,7 @@ $("btn-fq-calc-ffd-run")?.addEventListener("click", () => {
     asset: $("fq-calc-ffd-asset")?.value || "SPY",
     d: Number($("fq-calc-ffd-d")?.value ?? 0.25),
     thresh: Number($("fq-calc-ffd-thresh")?.value || 0.0001),
-  }, "btn-fq-calc-ffd-run", "▶ คำนวณ FFD สด", (res) => {
+  }, "btn-fq-calc-ffd-run", "คำนวณ FFD สด", (res) => {
     STATE.fqLastFfdCalc = res;
     renderFqFfdCalc(res);
   });
@@ -18466,9 +18464,9 @@ function renderQuantpediaAuditPanel(rep) {
   const gBody = $("qp-gauntlet-body");
   if (gBody) {
     const stBadge = (st) => {
-      if (st === "PROMOTED") return `<span class="ext-status-promoted">✓ PROMOTED</span>`;
-      if (st === "BORDERLINE") return `<span class="ext-status-watch">⚠ BORDERLINE</span>`;
-      return `<span class="ext-status-rejected">✕ REJECTED</span>`;
+      if (st === "PROMOTED") return `<span class="ext-status-promoted">PROMOTED</span>`;
+      if (st === "BORDERLINE") return `<span class="ext-status-watch">BORDERLINE</span>`;
+      return `<span class="ext-status-rejected">REJECTED</span>`;
     };
     gBody.innerHTML = (rep.qp_benchmark_gauntlet || []).map((r) => `
       <tr>
@@ -18500,8 +18498,8 @@ function renderQuantpediaAuditPanel(rep) {
   if (ov.source_note_th && $("qp-overnight-note")) $("qp-overnight-note").textContent = ov.source_note_th;
   if ($("qp-overnight-body")) {
     const domBadge = (d) => {
-      if (d === "OVERNIGHT") return `<span class="ext-status-promoted">🌙 OVERNIGHT</span>`;
-      if (d === "INTRADAY") return `<span class="ext-status-watch">☀️ INTRADAY</span>`;
+      if (d === "OVERNIGHT") return `<span class="ext-status-promoted">OVERNIGHT</span>`;
+      if (d === "INTRADAY") return `<span class="ext-status-watch">INTRADAY</span>`;
       return `<span class="badge badge-branch">NEUTRAL</span>`;
     };
     $("qp-overnight-body").innerHTML = (ov.rows || []).map((r) => `
@@ -18518,14 +18516,14 @@ function renderQuantpediaAuditPanel(rep) {
   if (chXau && (xc.dates || []).length) {
     chXau.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["XAUUSD Overnight", "XAUUSD Intraday"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["XAUUSD Overnight", "XAUUSD Intraday"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: xc.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: xc.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "XAUUSD Overnight", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 2.2 }, data: xc.overnight_eq },
-        { name: "XAUUSD Intraday", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: xc.intraday_eq },
+        { name: "XAUUSD Intraday", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.5, type: "dashed" }, data: xc.intraday_eq },
       ],
     }, true);
     requestAnimationFrame(() => chXau.resize());
@@ -18538,7 +18536,7 @@ function renderShannonSimResult(res) {
     const premCls = Number(res.premium_pct) >= 0 ? "text-emerald" : "text-rose";
     $("qp-shannon-kpis").innerHTML = `
       <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Rebal CAGR</div><div class="kpi-value text-cyan" style="font-size:15px;">${fmtSigned(res.rebal_cagr_pct, 2, "%")}</div><div class="kpi-sub">SR ${fmtNum(res.rebal_sharpe, 2)} • MDD ${fmtNum(res.rebal_mdd_pct, 1, "%")}</div></div>
-      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Buy &amp; Hold CAGR</div><div class="kpi-value" style="font-size:15px;color:#cbd5e1;">${fmtSigned(res.bh_cagr_pct, 2, "%")}</div><div class="kpi-sub">SR ${fmtNum(res.bh_sharpe, 2)} • MDD ${fmtNum(res.bh_mdd_pct, 1, "%")}</div></div>
+      <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Buy &amp; Hold CAGR</div><div class="kpi-value" style="font-size:15px;color:#a1a1a6;">${fmtSigned(res.bh_cagr_pct, 2, "%")}</div><div class="kpi-sub">SR ${fmtNum(res.bh_sharpe, 2)} • MDD ${fmtNum(res.bh_mdd_pct, 1, "%")}</div></div>
       <div class="kpi-card" style="padding:7px 9px;"><div class="kpi-label">Rebal Premium</div><div class="kpi-value ${premCls}" style="font-size:15px;">${fmtSigned(res.premium_pct, 2, "%")}</div><div class="kpi-sub">TO ${fmtNum(res.ann_turnover_pct, 0, "%")}/ปี</div></div>
     `;
   }
@@ -18548,14 +18546,14 @@ function renderShannonSimResult(res) {
   if (ch && (cv.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Periodic Rebalance (Shannon)", "Buy & Hold (No Rebal)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Periodic Rebalance (Shannon)", "Buy & Hold (No Rebal)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 9.5 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 9.5 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Periodic Rebalance (Shannon)", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.3 }, data: cv.rebal_eq },
-        { name: "Buy & Hold (No Rebal)", type: "line", showSymbol: false, lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" }, data: cv.bh_eq },
+        { name: "Periodic Rebalance (Shannon)", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.3 }, data: cv.rebal_eq },
+        { name: "Buy & Hold (No Rebal)", type: "line", showSymbol: false, lineStyle: { color: "#8b8d96", width: 1.5, type: "dashed" }, data: cv.bh_eq },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -18658,7 +18656,7 @@ async function loadQuantAcademy() {
       });
       xSel.innerHTML = ids.map((sid) => {
         const d = rep.strategy_xray[sid];
-        return `<option value="${_escHtml(sid)}">${d.passed ? "✓" : "✕"} ${_escHtml(d.name_en.split("(")[0].trim())} (${d.grade})</option>`;
+        return `<option value="${_escHtml(sid)}">${d.passed ? "PASS" : "FAIL"} · ${_escHtml(d.name_en.split("(")[0].trim())} (${d.grade})</option>`;
       }).join("");
       if (!rep.strategy_xray[STATE.acXrayId] && ids.length) STATE.acXrayId = ids[0];
       xSel.value = STATE.acXrayId;
@@ -18681,15 +18679,15 @@ function _acMetricScorePct(sp, val) {
 
 function _acScoreColor(pct) {
   if (pct === null) return "#64748b";
-  if (pct >= 72) return "#10b981";
-  if (pct >= 42) return "#f59e0b";
-  return "#f43f5e";
+  if (pct >= 72) return "#4cc38a";
+  if (pct >= 42) return "#e5a93c";
+  return "#e5484d";
 }
 
 function _acCrisisBadgeHtml(rating) {
-  if (rating === "Yes") return `<span class="ext-status-promoted">🛡️ Crisis Hedge: YES</span>`;
-  if (rating === "Partially") return `<span class="ext-status-watch">⚖️ Crisis Hedge: PARTIAL</span>`;
-  return `<span class="ext-status-rejected">⚠️ Crisis Hedge: NO</span>`;
+  if (rating === "Yes") return `<span class="ext-status-promoted">Crisis Hedge: YES</span>`;
+  if (rating === "Partially") return `<span class="ext-status-watch">Crisis Hedge: PARTIAL</span>`;
+  return `<span class="ext-status-rejected">Crisis Hedge: NO</span>`;
 }
 
 function renderQuantAcademy(rep) {
@@ -18762,11 +18760,11 @@ function renderAcademyMetrics() {
     const valStr = val !== null && val !== undefined ? `${fmtNum(val, sp.decimals)}${sp.unit}` : "-";
     const medStr = sp.passed_median !== null && sp.passed_median !== undefined ? `${fmtNum(sp.passed_median, sp.decimals)}${sp.unit}` : "-";
     const topHtml = (sp.top3 || []).map((t) =>
-      `<button type="button" class="btn btn-ghost btn-xs" style="padding:1px 5px;font-size:9.5px;border:1px solid rgba(148,163,184,0.22);" onclick="openStrategyModal('${_escHtml(t.id)}','perf')">${_escHtml(t.name)} (${fmtNum(t.value, sp.decimals)}${sp.unit})</button>`
+      `<button type="button" class="btn btn-ghost btn-xs" style="padding:1px 5px;font-size:9.5px;border:1px solid rgba(237,237,237,0.22);" onclick="openStrategyModal('${_escHtml(t.id)}','perf')">${_escHtml(t.name)} (${fmtNum(t.value, sp.decimals)}${sp.unit})</button>`
     ).join(" ");
 
     return `
-      <div style="background:rgba(15,23,42,0.58);border:1px solid rgba(148,163,184,0.18);border-radius:11px;padding:11px;display:flex;flex-direction:column;gap:6px;">
+      <div style="background:rgba(23,24,28,0.72);border:1px solid rgba(237,237,237,0.18);border-radius:11px;padding:11px;display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
           <div>
             <div style="font-size:12.5px;font-weight:700;color:#f1f5f9;">${_escHtml(sp.name_en)}</div>
@@ -18777,13 +18775,13 @@ function renderAcademyMetrics() {
             <div style="font-size:9px;color:var(--text-dim);">PASS Med: ${medStr}</div>
           </div>
         </div>
-        <div style="height:6px;background:rgba(30,41,59,0.9);border-radius:99px;overflow:hidden;position:relative;">
+        <div style="height:6px;background:rgba(237,237,237,0.08);border-radius:99px;overflow:hidden;position:relative;">
           <div style="height:100%;width:${pct !== null ? pct.toFixed(0) : 0}%;background:${col};border-radius:99px;transition:width 0.25s;"></div>
         </div>
-        <div style="font-family:var(--font-mono);font-size:10px;color:#cbd5e1;background:rgba(2,6,23,0.45);padding:3px 6px;border-radius:6px;">${_escHtml(sp.formula)}</div>
-        <div style="font-size:10.5px;color:#cbd5e1;line-height:1.4;">${_escHtml(sp.meaning_th)}</div>
-        <div style="font-size:9.8px;color:var(--text-muted);">✅ ${_escHtml(sp.good_th)} &nbsp;|&nbsp; ⚠️ ${_escHtml(sp.bad_th)}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px;border-top:1px solid rgba(148,163,184,0.1);">
+        <div style="font-family:var(--font-mono);font-size:10px;color:#a1a1a6;background:rgba(0,0,0,0.35);padding:3px 6px;border-radius:6px;">${_escHtml(sp.formula)}</div>
+        <div style="font-size:10.5px;color:#a1a1a6;line-height:1.4;">${_escHtml(sp.meaning_th)}</div>
+        <div style="font-size:9.8px;color:var(--text-muted);"><span class="text-emerald">ดี:</span> ${_escHtml(sp.good_th)} &nbsp;|&nbsp; <span class="text-amber">ระวัง:</span> ${_escHtml(sp.bad_th)}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px;border-top:1px solid rgba(237,237,237,0.06);">
           <span style="font-size:9.5px;color:var(--text-dim);align-self:center;">Top-3:</span>${topHtml}
         </div>
       </div>`;
@@ -18799,10 +18797,10 @@ function renderAcademyQuilt(quilt) {
   for (let r = 0; r < maxRows; r++) {
     const tds = cols.map((c) => {
       const it = (c.ranked || [])[r];
-      if (!it) return `<td style="background:rgba(15,23,42,0.35);"></td>`;
+      if (!it) return `<td style="background:rgba(23,24,28,0.45);"></td>`;
       return `<td style="background:${it.color}22;border:1px solid ${it.color}66;border-radius:6px;text-align:center;padding:4px 3px;">
         <div style="font-weight:700;color:${it.color};font-size:10px;">${_escHtml(it.ticker)}</div>
-        <div style="font-family:var(--font-mono);font-size:9.5px;color:${it.ret_pct >= 0 ? "#e2e8f0" : "#fda4af"};">${fmtSigned(it.ret_pct, 1, "%")}</div>
+        <div style="font-family:var(--font-mono);font-size:9.5px;color:${it.ret_pct >= 0 ? "#ededed" : "#fda4af"};">${fmtSigned(it.ret_pct, 1, "%")}</div>
       </td>`;
     }).join("");
     bodyRows.push(`<tr>${tds}</tr>`);
@@ -18841,14 +18839,14 @@ function renderAcademyDrawdown(ddObj) {
   ch.setOption({
     backgroundColor: "transparent",
     tooltip: {
-      trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+      trigger: "item", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 },
       formatter: (p) => `${p.seriesName === "สินทรัพย์/กลยุทธ์จริง" ? `<strong>${p.data.name}</strong><br/>` : ""}Drawdown: <b>-${p.value[0]}%</b><br/>กำไรที่ต้องทำคืน: <b>+${p.value[1]}%</b>`,
     },
     grid: { left: 48, right: 20, top: 24, bottom: 38 },
-    xAxis: { type: "value", name: "Max Drawdown (%)", nameLocation: "middle", nameGap: 24, min: 0, max: 85, axisLabel: { color: "#94a3b8", formatter: (v) => `-${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-    yAxis: { type: "value", name: "Gain Needed (%)", min: 0, max: 420, axisLabel: { color: "#94a3b8", formatter: (v) => `+${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    xAxis: { type: "value", name: "Max Drawdown (%)", nameLocation: "middle", nameGap: 24, min: 0, max: 85, axisLabel: { color: "#8b8d96", formatter: (v) => `-${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+    yAxis: { type: "value", name: "Gain Needed (%)", min: 0, max: 420, axisLabel: { color: "#8b8d96", formatter: (v) => `+${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
     series: [
-      { name: "Recovery Math", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#f43f5e", width: 2.3 }, data: linePts },
+      { name: "Recovery Math", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#e5484d", width: 2.3 }, data: linePts },
       { name: "สินทรัพย์/กลยุทธ์จริง", type: "scatter", symbolSize: 11, data: scatterPts },
     ],
   }, true);
@@ -18892,7 +18890,7 @@ function renderAcademyRiskParityCustom(res) {
   if ($("ac-rp-live-out")) {
     $("ac-rp-live-out").innerHTML = `
       <div style="margin-bottom:6px;">${_escHtml(res.warning_th)}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:#cbd5e1;">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:#a1a1a6;">
         <span>Port Vol: <strong>${fmtNum(res.port_vol_pct, 2, "%")}</strong></span>
         <span>Est. Return: <strong>${fmtNum(res.port_ret_pct, 2, "%")}</strong></span>
         <span>Est. Sharpe: <strong>${fmtNum(res.est_sharpe, 2)}</strong></span>
@@ -18903,14 +18901,14 @@ function renderAcademyRiskParityCustom(res) {
   if (!ch || !(res.assets || []).length) return;
   ch.setOption({
     backgroundColor: "transparent",
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-    legend: { data: ["Capital Weight (%)", "Risk Contribution (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+    legend: { data: ["Capital Weight (%)", "Risk Contribution (%)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
     grid: { left: 42, right: 14, top: 30, bottom: 26 },
-    xAxis: { type: "category", data: res.assets, axisLabel: { color: "#e2e8f0", fontSize: 11 } },
-    yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    xAxis: { type: "category", data: res.assets, axisLabel: { color: "#ededed", fontSize: 11 } },
+    yAxis: { type: "value", axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
     series: [
-      { name: "Capital Weight (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: res.weights_pct },
-      { name: "Risk Contribution (%)", type: "bar", itemStyle: { color: "#f43f5e", borderRadius: [4, 4, 0, 0] }, data: res.risk_contrib_pct },
+      { name: "Capital Weight (%)", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: res.weights_pct },
+      { name: "Risk Contribution (%)", type: "bar", itemStyle: { color: "#e5484d", borderRadius: [4, 4, 0, 0] }, data: res.risk_contrib_pct },
     ],
   }, true);
   requestAnimationFrame(() => ch.resize());
@@ -18930,16 +18928,16 @@ function renderAcademyGraphical(gs) {
     chStrip.setOption({
       backgroundColor: "transparent",
       tooltip: {
-        trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+        trigger: "item", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 },
         formatter: (p) => `<strong>${p.data.name}</strong><br/>Sharpe: <b>${p.value[0]}</b> | CAGR: <b>${p.value[2]}%</b><br/>MaxDD: <b>${p.value[3]}%</b> (คลิกเปิด Modal)`,
       },
-      legend: { data: ["PASS 5/5", "FAIL"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      legend: { data: ["PASS 5/5", "FAIL"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 82, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "value", name: "Sharpe", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      yAxis: { type: "value", min: -0.5, max: brs.length - 0.5, interval: 1, axisLabel: { color: "#e2e8f0", fontSize: 10, formatter: (v) => brs[Math.round(v)]?.short || "" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "value", name: "Sharpe", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      yAxis: { type: "value", min: -0.5, max: brs.length - 0.5, interval: 1, axisLabel: { color: "#ededed", fontSize: 10, formatter: (v) => brs[Math.round(v)]?.short || "" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "PASS 5/5", type: "scatter", symbolSize: 9, itemStyle: { color: "#10b981" }, data: passPts },
-        { name: "FAIL", type: "scatter", symbolSize: 7, itemStyle: { color: "#f43f5e", opacity: 0.72 }, data: failPts },
+        { name: "PASS 5/5", type: "scatter", symbolSize: 9, itemStyle: { color: "#4cc38a" }, data: passPts },
+        { name: "FAIL", type: "scatter", symbolSize: 7, itemStyle: { color: "#e5484d", opacity: 0.72 }, data: failPts },
       ],
     }, true);
     chStrip.off("click");
@@ -18951,14 +18949,14 @@ function renderAcademyGraphical(gs) {
   if (chBar && brs.length) {
     chBar.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Pass Rate (%)", "Avg CAGR (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Pass Rate (%)", "Avg CAGR (%)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 14, top: 28, bottom: 42 },
-      xAxis: { type: "category", data: brs.map((b) => b.short), axisLabel: { color: "#cbd5e1", fontSize: 9.5, rotate: 20 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: brs.map((b) => b.short), axisLabel: { color: "#a1a1a6", fontSize: 9.5, rotate: 20 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Pass Rate (%)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.pass_rate_pct) },
-        { name: "Avg CAGR (%)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.avg_cagr) },
+        { name: "Pass Rate (%)", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.pass_rate_pct) },
+        { name: "Avg CAGR (%)", type: "bar", itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] }, data: brs.map((b) => b.avg_cagr) },
       ],
     }, true);
     requestAnimationFrame(() => chBar.resize());
@@ -18981,7 +18979,7 @@ function renderAcademyPhases(mp) {
             const v = p.asset_ann_ret_pct?.[a];
             return `<td class="num ${Number(v) >= 0 ? "text-emerald" : "text-rose"}"><strong>${fmtSigned(v, 1, "%")}</strong></td>`;
           }).join("")}
-          <td style="font-size:10.5px;color:#cbd5e1;">${_escHtml(p.best_archetype_th)}</td>
+          <td style="font-size:10.5px;color:#a1a1a6;">${_escHtml(p.best_archetype_th)}</td>
         </tr>`).join("")}
     </tbody>`;
 }
@@ -19037,11 +19035,11 @@ function renderModalQuantpediaTearsheet(backtest, meta) {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:10.5px;">
         <div>
           <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><span style="color:#6ee7b7;">▲ Upside Capture (vs SPY)</span><strong>${fmtNum(up, 1, "%")}</strong></div>
-          <div style="height:7px;background:#1e293b;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, up)).toFixed(0)}%;background:#10b981;"></div></div>
+          <div style="height:7px;background:#22242a;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, up)).toFixed(0)}%;background:#4cc38a;"></div></div>
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><span style="color:#fda4af;">▼ Downside Capture (ยิ่งต่ำยิ่งดี)</span><strong>${fmtNum(dn, 1, "%")}</strong></div>
-          <div style="height:7px;background:#1e293b;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, dn)).toFixed(0)}%;background:#f43f5e;"></div></div>
+          <div style="height:7px;background:#22242a;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, dn)).toFixed(0)}%;background:#e5484d;"></div></div>
         </div>
       </div>`;
   }
@@ -19063,7 +19061,7 @@ function renderModalQuantpediaTearsheet(backtest, meta) {
     const col = _acScoreColor(_acMetricScorePct(sp, v));
     const str = v !== null && v !== undefined ? `${fmtNum(v, sp.decimals)}${sp.unit}` : "-";
     return `
-      <div title="${_escHtml(sp.meaning_th || "")}" style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);border-radius:8px;padding:7px 9px;cursor:help;">
+      <div title="${_escHtml(sp.meaning_th || "")}" style="background:rgba(23,24,28,0.68);border:1px solid rgba(237,237,237,0.16);border-radius:8px;padding:7px 9px;cursor:help;">
         <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;gap:4px;"><span>${_escHtml(sp.name_en)}</span><span style="color:#64748b;">?</span></div>
         <div style="font-family:var(--font-mono);font-size:14px;font-weight:700;color:${col};margin-top:2px;">${str}</div>
       </div>`;
@@ -19181,25 +19179,25 @@ function renderAcademyEF(ef) {
   ch.setOption({
     backgroundColor: "transparent",
     tooltip: {
-      trigger: "item", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+      trigger: "item", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 },
       formatter: (p) => `${p.data?.name ? `<strong>${p.data.name}</strong><br/>` : ""}Vol: <b>${p.value[0]}%</b> | Return: <b>${p.value[1]}%</b>${p.value[2] !== undefined ? `<br/>Sharpe: <b>${p.value[2]}</b>` : ""}`,
     },
-    legend: { data: ["Random Portfolios", "Efficient Frontier", "CAL", "Assets", "Max Sharpe ★"], textStyle: { color: "#cbd5e1", fontSize: 9.5 }, top: 0 },
+    legend: { data: ["Random Portfolios", "Efficient Frontier", "CAL", "Assets", "Max Sharpe"], textStyle: { color: "#a1a1a6", fontSize: 9.5 }, top: 0 },
     grid: { left: 46, right: 16, top: 30, bottom: 34 },
-    xAxis: { type: "value", name: "Volatility (%)", nameLocation: "middle", nameGap: 22, axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-    yAxis: { type: "value", name: "Return (%)", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+    xAxis: { type: "value", name: "Volatility (%)", nameLocation: "middle", nameGap: 22, axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+    yAxis: { type: "value", name: "Return (%)", axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
     series: [
-      { name: "Random Portfolios", type: "scatter", symbolSize: 6, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: ef.cloud || [] },
-      { name: "Efficient Frontier", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#10b981", width: 2.5 }, data: ef.frontier || [] },
-      { name: "CAL", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8, type: "dashed" }, data: ef.cal || [] },
+      { name: "Random Portfolios", type: "scatter", symbolSize: 6, itemStyle: { color: "rgba(88,180,235,0.45)" }, data: ef.cloud || [] },
+      { name: "Efficient Frontier", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.5 }, data: ef.frontier || [] },
+      { name: "CAL", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.8, type: "dashed" }, data: ef.cal || [] },
       {
         name: "Assets", type: "scatter", symbolSize: 9, itemStyle: { color: "#a855f7" },
         label: { show: true, position: "top", formatter: (p) => p.data.name, color: "#d8b4fe", fontSize: 9.5 },
         data: (ef.assets || []).map((a) => ({ name: a.ticker, value: [a.vol_pct, a.ret_pct] })),
       },
       {
-        name: "Max Sharpe ★", type: "scatter", symbol: "diamond", symbolSize: 16, itemStyle: { color: "#facc15" },
-        data: [{ name: "Max Sharpe ★", value: [ef.max_sharpe.vol_pct, ef.max_sharpe.ret_pct, ef.max_sharpe.sharpe] }],
+        name: "Max Sharpe", type: "scatter", symbol: "diamond", symbolSize: 16, itemStyle: { color: "#facc15" },
+        data: [{ name: "Max Sharpe", value: [ef.max_sharpe.vol_pct, ef.max_sharpe.ret_pct, ef.max_sharpe.sharpe] }],
       },
     ],
   }, true);
@@ -19211,7 +19209,7 @@ function renderAcademyMarkov(mk) {
   const st = mk.states || [];
   if ($("ac-markov-forecast")) {
     const nxt = (mk.next_month_probs_pct || []).map((v, i) => `<strong>${st[i]}</strong>: ${fmtNum(v, 1, "%")}`).join(" &nbsp;|&nbsp; ");
-    $("ac-markov-forecast").innerHTML = `📍 สภาวะปัจจุบัน: <strong class="text-cyan">${_escHtml(mk.current_state)}</strong> (${mk.n_months} เดือนข้อมูล) → โอกาสสภาวะเดือนถัดไป: ${nxt}`;
+    $("ac-markov-forecast").innerHTML = `สภาวะปัจจุบัน: <strong class="text-cyan">${_escHtml(mk.current_state)}</strong> (${mk.n_months} เดือนข้อมูล) → โอกาสสภาวะเดือนถัดไป: ${nxt}`;
   }
   if ($("ac-markov-table")) {
     const bg = (pct) => `rgba(168,85,247,${Math.min(0.85, Math.max(0.06, pct / 100)).toFixed(2)})`;
@@ -19265,14 +19263,14 @@ function renderAcademyGarch(g) {
   if (ch && (cv.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["GARCH(1,1) Vol", "20d Realized Vol"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["GARCH(1,1) Vol", "20d Realized Vol"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "GARCH(1,1) Vol", type: "line", showSymbol: false, lineStyle: { color: "#f97316", width: 2.2 }, data: cv.garch_vol },
-        { name: "20d Realized Vol", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.5, type: "dashed" }, data: cv.rv20_vol },
+        { name: "20d Realized Vol", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.5, type: "dashed" }, data: cv.rv20_vol },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -19297,14 +19295,14 @@ function renderAcademyPca(pca) {
   if (ch && (pca.pc_labels || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Explained %", "Cumulative %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Explained %", "Cumulative %"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 36, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: pca.pc_labels, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      yAxis: { type: "value", max: 100, axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: pca.pc_labels, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      yAxis: { type: "value", max: 100, axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Explained %", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: pca.explained_var_pct },
-        { name: "Cumulative %", type: "line", lineStyle: { color: "#10b981", width: 2.2 }, data: pca.cumulative_var_pct },
+        { name: "Explained %", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: pca.explained_var_pct },
+        { name: "Cumulative %", type: "line", lineStyle: { color: "#4cc38a", width: 2.2 }, data: pca.cumulative_var_pct },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -19326,14 +19324,14 @@ function renderAcademyVrp(v) {
   if (ch && (cv.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["VIX (Implied)", "SPY RV20 (Realized)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["VIX (Implied)", "SPY RV20 (Realized)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 40, right: 14, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8" }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96" }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "VIX (Implied)", type: "line", showSymbol: false, lineStyle: { color: "#eab308", width: 2.0 }, data: cv.vix },
-        { name: "SPY RV20 (Realized)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: cv.rv20 },
+        { name: "SPY RV20 (Realized)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6 }, data: cv.rv20 },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -19359,14 +19357,14 @@ function renderAcademyBlackScholes(bs) {
   if (ch && (cv.spots || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["P&L Today (BS)", "P&L Expiry"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["P&L Today (BS)", "P&L Expiry"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 14, top: 26, bottom: 22 },
-      xAxis: { type: "category", data: cv.spots, axisLabel: { color: "#94a3b8", fontSize: 9 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.spots, axisLabel: { color: "#8b8d96", fontSize: 9 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "P&L Today (BS)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#38bdf8", width: 2.2 }, data: cv.pnl_now },
-        { name: "P&L Expiry", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8, type: "dashed" }, data: cv.pnl_exp },
+        { name: "P&L Today (BS)", type: "line", smooth: true, showSymbol: false, lineStyle: { color: "#58b4eb", width: 2.2 }, data: cv.pnl_now },
+        { name: "P&L Expiry", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.8, type: "dashed" }, data: cv.pnl_exp },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -19394,14 +19392,14 @@ function renderAcademyDca(dca) {
   if (ch && (sd.labels || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f172a", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { data: ["Lump Sum (ก้อนเดียว)", "12M DCA (ทยอย)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Lump Sum (ก้อนเดียว)", "12M DCA (ทยอย)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 42, right: 14, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: sd.labels, axisLabel: { color: "#cbd5e1", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: sd.labels, axisLabel: { color: "#a1a1a6", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Lump Sum (ก้อนเดียว)", type: "bar", itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] }, data: sd.ls },
-        { name: "12M DCA (ทยอย)", type: "bar", itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] }, data: sd.dca },
+        { name: "Lump Sum (ก้อนเดียว)", type: "bar", itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] }, data: sd.ls },
+        { name: "12M DCA (ทยอย)", type: "bar", itemStyle: { color: "#58b4eb", borderRadius: [4, 4, 0, 0] }, data: sd.dca },
       ],
     }, true);
     requestAnimationFrame(() => ch.resize());
@@ -19854,17 +19852,17 @@ function renderQlDixPane(rep) {
   if (ch && (ser.dates || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["DIX (%)", "GEX ($B)"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["DIX (%)", "GEX ($B)"], textStyle: { color: "#a1a1a6", fontSize: 11 }, top: 0 },
       grid: { left: 48, right: 48, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: ser.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: ser.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: [
-        { type: "value", name: "DIX %", scale: true, nameTextStyle: { color: "#38bdf8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", name: "GEX $B", nameTextStyle: { color: "#10b981", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+        { type: "value", name: "DIX %", scale: true, nameTextStyle: { color: "#58b4eb", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", name: "GEX $B", nameTextStyle: { color: "#4cc38a", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "DIX (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: ser.dix_pct },
-        { name: "GEX ($B)", type: "bar", yAxisIndex: 1, itemStyle: { color: (p) => (Number(p.value) < 0 ? "#f43f5e" : "rgba(16,185,129,0.55)") }, data: ser.gex_b },
+        { name: "DIX (%)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6 }, data: ser.dix_pct },
+        { name: "GEX ($B)", type: "bar", yAxisIndex: 1, itemStyle: { color: (p) => (Number(p.value) < 0 ? "#e5484d" : "rgba(76,195,138,0.55)") }, data: ser.gex_b },
       ],
     }, true);
   }
@@ -19924,14 +19922,14 @@ async function runQlRoughCalc() {
     if (ch && (fs.dates || []).length) {
       ch.setOption({
         backgroundColor: "transparent",
-        tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-        legend: { data: ["Realized Vol (%)", "RFSV Forecast (%)"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { data: ["Realized Vol (%)", "RFSV Forecast (%)"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
         grid: { left: 46, right: 16, top: 28, bottom: 24 },
-        xAxis: { type: "category", data: fs.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-        yAxis: { type: "value", axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+        xAxis: { type: "category", data: fs.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
         series: [
           { name: "Realized Vol (%)", type: "line", showSymbol: false, lineStyle: { color: "#64748b", width: 1.2 }, data: fs.realized_vol_pct },
-          { name: "RFSV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8 }, data: fs.rfsv_vol_pct },
+          { name: "RFSV Forecast (%)", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.8 }, data: fs.rfsv_vol_pct },
         ],
       }, true);
     }
@@ -19969,12 +19967,12 @@ function _renderQlPboChart(res) {
   if (ch && (h.labels || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      title: { text: `CSCV Logit Distribution — ${String(res.cohort || "").toUpperCase()} (N=${res.n_strategies}, S=${res.s_blocks}, ${res.n_splits} splits, PBO=${res.pbo_pct}%)`, textStyle: { color: "#cbd5e1", fontSize: 11, fontWeight: 500 }, left: 8, top: 2 },
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      title: { text: `CSCV Logit Distribution — ${String(res.cohort || "").toUpperCase()} (N=${res.n_strategies}, S=${res.s_blocks}, ${res.n_splits} splits, PBO=${res.pbo_pct}%)`, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 }, left: 8, top: 2 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 42, right: 16, top: 34, bottom: 26 },
-      xAxis: { type: "category", data: h.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Splits", type: "bar", data: (h.counts || []).map((v, idx) => ({ value: v, itemStyle: { color: idx < 6 ? "rgba(244,63,94,0.72)" : "rgba(16,185,129,0.72)" } })) }],
+      xAxis: { type: "category", data: h.labels, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Splits", type: "bar", data: (h.counts || []).map((v, idx) => ({ value: v, itemStyle: { color: idx < 6 ? "rgba(229,72,77,0.72)" : "rgba(76,195,138,0.72)" } })) }],
     }, true);
   }
 }
@@ -20048,17 +20046,17 @@ function _renderQlVpinChart(rep) {
   if (ch && av && (av.series?.times || []).length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["VPIN", "Price"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["VPIN", "Price"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 50, right: 54, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: av.series.times, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
+      xAxis: { type: "category", data: av.series.times, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
       yAxis: [
-        { type: "value", name: "VPIN", scale: true, nameTextStyle: { color: "#f59e0b", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", name: "Price", scale: true, nameTextStyle: { color: "#38bdf8", fontSize: 10 }, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+        { type: "value", name: "VPIN", scale: true, nameTextStyle: { color: "#e5a93c", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", name: "Price", scale: true, nameTextStyle: { color: "#58b4eb", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "VPIN", type: "line", showSymbol: false, lineStyle: { color: "#f59e0b", width: 1.8 }, areaStyle: { color: "rgba(245,158,11,0.10)" }, data: av.series.vpin },
-        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.4 }, data: av.series.price },
+        { name: "VPIN", type: "line", showSymbol: false, lineStyle: { color: "#e5a93c", width: 1.8 }, areaStyle: { color: "rgba(229,169,60,0.10)" }, data: av.series.vpin },
+        { name: "Price", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.4 }, data: av.series.price },
       ],
     }, true);
   }
@@ -20077,15 +20075,15 @@ function _renderQlAsResult(res) {
   if (ch && sc.length) {
     ch.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Reservation r(q)", "Optimal Bid", "Optimal Ask"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Reservation r(q)", "Optimal Bid", "Optimal Ask"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 54, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", name: "Inventory q", data: sc.map((r) => `q=${r.q}`), axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", name: "Inventory q", data: sc.map((r) => `q=${r.q}`), axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Reservation r(q)", type: "line", lineStyle: { color: "#f8fafc", type: "dashed", width: 1.4 }, data: sc.map((r) => r.reservation) },
-        { name: "Optimal Bid", type: "line", lineStyle: { color: "#10b981", width: 1.8 }, data: sc.map((r) => r.bid) },
-        { name: "Optimal Ask", type: "line", lineStyle: { color: "#f43f5e", width: 1.8 }, data: sc.map((r) => r.ask) },
+        { name: "Optimal Bid", type: "line", lineStyle: { color: "#4cc38a", width: 1.8 }, data: sc.map((r) => r.bid) },
+        { name: "Optimal Ask", type: "line", lineStyle: { color: "#e5484d", width: 1.8 }, data: sc.map((r) => r.ask) },
       ],
     }, true);
   }
@@ -20189,11 +20187,11 @@ $("btn-ql-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-ql-refresh");
   if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังดึง Live Feeds..."; }
   const res = await loadCockpitQuantLeak(true);
-  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "🔄 รีเฟรช Live Feeds"; }
+  if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); btn.removeAttribute("aria-busy"); btn.textContent = "รีเฟรช Live Feeds"; }
   if (!res) return;
   const lc = Number(res.live_status?.live_count ?? 0);
   const tf = Number(res.live_status?.total_feeds ?? 4);
-  if (lc < tf) showToast(`⚠ อัปเดต QuantLeak Desk บางส่วน (${lc}/${tf} LIVE)`, 4000);
+  if (lc < tf) showToast(`อัปเดต QuantLeak Desk บางส่วน (${lc}/${tf} LIVE)`, 4000);
   else showToast(`อัปเดต QuantLeak Institutional Desk สำเร็จ (${lc}/${tf} LIVE)`);
 });
 $("btn-ql-rv-calc")?.addEventListener("click", runQlRoughCalc);
@@ -20535,14 +20533,14 @@ function renderMt5aEquityPane(res) {
   if (chEq && (ed.dates || []).length) {
     chEq.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Balance", "High-Water Mark"], textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Balance", "High-Water Mark"], textStyle: { color: "#a1a1a6", fontSize: 11 }, top: 0 },
       grid: { left: 60, right: 18, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: logOn ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: logOn ? "log" : "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
-        { name: "Balance", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2 }, areaStyle: { color: "rgba(16,185,129,0.08)" }, data: ed.balance },
-        { name: "High-Water Mark", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", type: "dashed", width: 1.2 }, data: ed.hwm },
+        { name: "Balance", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2 }, areaStyle: { color: "rgba(76,195,138,0.08)" }, data: ed.balance },
+        { name: "High-Water Mark", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", type: "dashed", width: 1.2 }, data: ed.hwm },
       ],
     }, true);
   }
@@ -20550,11 +20548,11 @@ function renderMt5aEquityPane(res) {
   if (chDd && (ed.dates || []).length) {
     chDd.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 52, right: 18, top: 18, bottom: 24 },
-      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Drawdown %", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.4 }, areaStyle: { color: "rgba(244,63,94,0.16)" }, data: ed.dd_pct }],
+      xAxis: { type: "category", data: ed.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Drawdown %", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.4 }, areaStyle: { color: "rgba(229,72,77,0.16)" }, data: ed.dd_pct }],
     }, true);
   }
   const hm = chs.monthly_heatmap || {};
@@ -20562,11 +20560,11 @@ function renderMt5aEquityPane(res) {
   if (chHm && (hm.years || []).length) {
     chHm.setOption({
       backgroundColor: "transparent",
-      tooltip: { position: "top", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 }, formatter: (p) => `${hm.years[p.value[1]]} ${hm.months[p.value[0]]}: ${p.value[2] >= 0 ? "+" : ""}${p.value[2]}%` },
+      tooltip: { position: "top", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 }, formatter: (p) => `${hm.years[p.value[1]]} ${hm.months[p.value[0]]}: ${p.value[2] >= 0 ? "+" : ""}${p.value[2]}%` },
       grid: { left: 44, right: 14, top: 16, bottom: 28 },
-      xAxis: { type: "category", data: hm.months, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "category", data: hm.years, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      visualMap: { min: -10, max: 10, show: false, inRange: { color: ["#be123c", "#1e293b", "#059669"] } },
+      xAxis: { type: "category", data: hm.months, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "category", data: hm.years, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      visualMap: { min: -10, max: 10, show: false, inRange: { color: ["#be123c", "#22242a", "#059669"] } },
       series: [{ type: "heatmap", data: hm.cells || [], label: { show: true, fontSize: 9, color: "#f8fafc", formatter: (p) => `${p.value[2] > 0 ? "+" : ""}${Number(p.value[2]).toFixed(1)}` } }],
     }, true);
   }
@@ -20588,11 +20586,11 @@ function renderMt5aDistPane(res) {
   if (chH && (ph.labels || []).length) {
     chH.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 40, right: 14, top: 20, bottom: 32 },
-      xAxis: { type: "category", data: ph.labels, axisLabel: { color: "#94a3b8", fontSize: 9, rotate: 30 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Trades", type: "bar", data: (ph.counts || []).map((v, i) => ({ value: v, itemStyle: { color: ph.is_pos[i] ? "rgba(16,185,129,0.75)" : "rgba(244,63,94,0.75)" } })) }],
+      xAxis: { type: "category", data: ph.labels, axisLabel: { color: "#8b8d96", fontSize: 9, rotate: 30 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Trades", type: "bar", data: (ph.counts || []).map((v, i) => ({ value: v, itemStyle: { color: ph.is_pos[i] ? "rgba(76,195,138,0.75)" : "rgba(229,72,77,0.75)" } })) }],
     }, true);
   }
   const lst = document.querySelector("#mt5a-ls-table tbody");
@@ -20608,11 +20606,11 @@ function renderMt5aDistPane(res) {
   if (chHr && (hr.hours || []).length) {
     chHr.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 52, right: 14, top: 18, bottom: 26 },
-      xAxis: { type: "category", data: hr.hours, axisLabel: { color: "#94a3b8", fontSize: 9.5 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Net PnL", type: "bar", data: (hr.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#10b981" : "#f43f5e" } })) }],
+      xAxis: { type: "category", data: hr.hours, axisLabel: { color: "#8b8d96", fontSize: 9.5 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Net PnL", type: "bar", data: (hr.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#4cc38a" : "#e5484d" } })) }],
     }, true);
   }
   const dw = chs.dow || {};
@@ -20620,11 +20618,11 @@ function renderMt5aDistPane(res) {
   if (chDw && (dw.days || []).length) {
     chDw.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 52, right: 14, top: 18, bottom: 26 },
-      xAxis: { type: "category", data: dw.days, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Net PnL", type: "bar", data: (dw.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#38bdf8" : "#f43f5e" } })) }],
+      xAxis: { type: "category", data: dw.days, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${v}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Net PnL", type: "bar", data: (dw.net_pnl || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#58b4eb" : "#e5484d" } })) }],
     }, true);
   }
   const extTb = document.querySelector("#mt5a-extremes-table tbody");
@@ -20668,16 +20666,16 @@ function renderMt5aMcPane(res) {
   if (chF && (mf.steps || []).length) {
     chF.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Actual", "P95", "P50", "P5"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Actual", "P95", "P50", "P5"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 68, right: 16, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: mf.steps, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: mcLogOn ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: _mcAxisUsd }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: mf.steps, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: mcLogOn ? "log" : "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: _mcAxisUsd }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Actual", type: "line", showSymbol: false, lineStyle: { color: "#f8fafc", width: 2 }, data: _mcFmtArr(mf.actual) },
-        { name: "P95", type: "line", showSymbol: false, lineStyle: { color: "#10b981", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p95) },
-        { name: "P50", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.6 }, data: _mcFmtArr(mf.p50) },
-        { name: "P5", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p5) },
+        { name: "P95", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p95) },
+        { name: "P50", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.6 }, data: _mcFmtArr(mf.p50) },
+        { name: "P5", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", type: "dashed", width: 1.4 }, data: _mcFmtArr(mf.p5) },
       ],
     }, true);
   }
@@ -20686,11 +20684,11 @@ function renderMt5aMcPane(res) {
   if (chD && (md.labels || []).length) {
     chD.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 42, right: 16, top: 18, bottom: 32 },
-      xAxis: { type: "category", data: md.labels, axisLabel: { color: "#94a3b8", fontSize: 9.5, rotate: 28 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Paths", type: "bar", itemStyle: { color: "rgba(245,158,11,0.75)" }, data: md.counts }],
+      xAxis: { type: "category", data: md.labels, axisLabel: { color: "#8b8d96", fontSize: 9.5, rotate: 28 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Paths", type: "bar", itemStyle: { color: "rgba(229,169,60,0.75)" }, data: md.counts }],
     }, true);
   }
   const mtb = document.querySelector("#mt5a-mc-table tbody");
@@ -20713,17 +20711,17 @@ function renderMt5aRobustPane(res) {
   if (chR && (rl.dates || []).length) {
     chR.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Rolling Sharpe", "Win Rate %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Rolling Sharpe", "Win Rate %"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 44, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: rl.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: rl.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: [
-        { type: "value", name: "SR", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", name: "WR%", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+        { type: "value", name: "SR", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", name: "WR%", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "Rolling Sharpe", type: "line", showSymbol: false, lineStyle: { color: "#38bdf8", width: 1.8 }, data: rl.roll_sharpe },
-        { name: "Win Rate %", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#10b981", type: "dashed", width: 1.3 }, data: rl.roll_wr_pct },
+        { name: "Rolling Sharpe", type: "line", showSymbol: false, lineStyle: { color: "#58b4eb", width: 1.8 }, data: rl.roll_sharpe },
+        { name: "Win Rate %", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { color: "#4cc38a", type: "dashed", width: 1.3 }, data: rl.roll_wr_pct },
       ],
     }, true);
   }
@@ -20732,11 +20730,11 @@ function renderMt5aRobustPane(res) {
   if (chS && (io.stress_labels || []).length) {
     chS.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
       grid: { left: 58, right: 16, top: 24, bottom: 26 },
-      xAxis: { type: "category", data: io.stress_labels, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-      series: [{ name: "Net Profit ($)", type: "bar", data: (io.stress_net_profit || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#10b981" : "#f43f5e" } })) }],
+      xAxis: { type: "category", data: io.stress_labels, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `$${Number(v).toLocaleString()}` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{ name: "Net Profit ($)", type: "bar", data: (io.stress_net_profit || []).map((v) => ({ value: v, itemStyle: { color: v >= 0 ? "#4cc38a" : "#e5484d" } })) }],
     }, true);
   }
   const stb = document.querySelector("#mt5a-stats-table tbody");
@@ -20825,11 +20823,11 @@ function renderMt5aMultiPane(res) {
     if (Math.abs(n) >= 1e4) return `$${(n / 1e3).toFixed(0)}k`;
     return `$${n.toLocaleString()}`;
   };
-  const palette = ["#38bdf8", "#f59e0b", "#a78bfa", "#22d3ee", "#fb7185", "#34d399", "#f97316", "#60a5fa", "#e879f9", "#facc15"];
+  const palette = ["#58b4eb", "#e5a93c", "#a78bfa", "#22d3ee", "#fb7185", "#34d399", "#f97316", "#60a5fa", "#e879f9", "#facc15"];
   const chEq = getOrCreateChart("chart-mt5a-multi-eq");
   if (chEq && (cv.dates || []).length) {
     const series = [
-      { name: "PORTFOLIO", type: "line", showSymbol: false, lineStyle: { color: "#10b981", width: 2.6 }, data: _eqArr(cv.portfolio_eq) },
+      { name: "PORTFOLIO", type: "line", showSymbol: false, lineStyle: { color: "#4cc38a", width: 2.6 }, data: _eqArr(cv.portfolio_eq) },
       ...(cv.assets || []).map((a, idx) => ({
         name: a.symbol,
         type: "line",
@@ -20840,11 +20838,11 @@ function renderMt5aMultiPane(res) {
     ];
     chEq.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["PORTFOLIO", ...(cv.assets || []).map((a) => a.symbol)], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["PORTFOLIO", ...(cv.assets || []).map((a) => a.symbol)], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 64, right: 16, top: 30, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
-      yAxis: { type: meqLog ? "log" : "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: _usdAxis }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: meqLog ? "log" : "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10, formatter: _usdAxis }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series,
     }, true);
   }
@@ -20866,11 +20864,11 @@ function renderMt5aMultiPane(res) {
   if (chCorr && clabs.length) {
     chCorr.setOption({
       backgroundColor: "transparent",
-      tooltip: { position: "top", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 }, formatter: (p) => `${clabs[p.value[1]]} vs ${clabs[p.value[0]]}: ${p.value[2]}` },
+      tooltip: { position: "top", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 }, formatter: (p) => `${clabs[p.value[1]]} vs ${clabs[p.value[0]]}: ${p.value[2]}` },
       grid: { left: 68, right: 18, top: 24, bottom: 38 },
-      xAxis: { type: "category", data: clabs, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      yAxis: { type: "category", data: clabs, axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#0284c7", "#1e293b", "#e11d48"] } },
+      xAxis: { type: "category", data: clabs, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      yAxis: { type: "category", data: clabs, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#0284c7", "#22242a", "#e11d48"] } },
       series: [{ type: "heatmap", data: hcells.map((c) => [c[0], c[1], Number(c[2])]), label: { show: true, color: "#f8fafc", fontSize: 11, formatter: (p) => Number(p.value[2]).toFixed(2) } }],
     }, true);
   }
@@ -20888,17 +20886,17 @@ function renderMt5aMultiPane(res) {
     });
     chDe.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Portfolio DD%", "Open Positions"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Portfolio DD%", "Open Positions"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 48, right: 44, top: 28, bottom: 24 },
-      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#94a3b8", fontSize: 10 } },
+      xAxis: { type: "category", data: cv.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
       yAxis: [
-        { type: "value", name: "DD%", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
-        { type: "value", name: "Pos", axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { show: false } },
+        { type: "value", name: "DD%", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", name: "Pos", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
-        { name: "Portfolio DD%", type: "line", showSymbol: false, lineStyle: { color: "#f43f5e", width: 1.8 }, areaStyle: { color: "rgba(244,63,94,0.14)" }, data: cv.portfolio_dd },
-        { name: "Open Positions", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(56,189,248,0.45)" }, data: expAligned },
+        { name: "Portfolio DD%", type: "line", showSymbol: false, lineStyle: { color: "#e5484d", width: 1.8 }, areaStyle: { color: "rgba(229,72,77,0.14)" }, data: cv.portfolio_dd },
+        { name: "Open Positions", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(88,180,235,0.45)" }, data: expAligned },
       ],
     }, true);
   }
@@ -20909,15 +20907,15 @@ function renderMt5aMultiPane(res) {
   if (chCt && ct.length) {
     chCt.setOption({
       backgroundColor: "transparent",
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#0f131c", borderColor: "#334155", textStyle: { color: "#e6edf5", fontSize: 11 } },
-      legend: { data: ["Weight %", "Risk Contrib %", "PnL Contrib %"], textStyle: { color: "#cbd5e1", fontSize: 10 }, top: 0 },
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      legend: { data: ["Weight %", "Risk Contrib %", "PnL Contrib %"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
       grid: { left: 46, right: 16, top: 28, bottom: 26 },
-      xAxis: { type: "category", data: ct.map((r) => r.symbol), axisLabel: { color: "#cbd5e1", fontSize: 10 } },
-      yAxis: { type: "value", axisLabel: { color: "#94a3b8", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "#1e293b", type: "dashed" } } },
+      xAxis: { type: "category", data: ct.map((r) => r.symbol), axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+      yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
       series: [
         { name: "Weight %", type: "bar", itemStyle: { color: "#64748b" }, data: ct.map((r) => r.weight_pct) },
-        { name: "Risk Contrib %", type: "bar", itemStyle: { color: "#f59e0b" }, data: ct.map((r) => r.risk_contrib_pct) },
-        { name: "PnL Contrib %", type: "bar", itemStyle: { color: "#10b981" }, data: ct.map((r) => r.pnl_contrib_pct) },
+        { name: "Risk Contrib %", type: "bar", itemStyle: { color: "#e5a93c" }, data: ct.map((r) => r.risk_contrib_pct) },
+        { name: "PnL Contrib %", type: "bar", itemStyle: { color: "#4cc38a" }, data: ct.map((r) => r.pnl_contrib_pct) },
       ],
     }, true);
   }
