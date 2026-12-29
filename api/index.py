@@ -20,6 +20,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import cockpit_pure
+import internet_frontier_desk
 import mt5_report_analyzer
 import news_sentiment
 import webhook_alerts
@@ -1954,6 +1955,25 @@ class handler(BaseHTTPRequestHandler):
             self._send_json({"error": "QuantLeak Institutional Desk snapshot unavailable"}, status=503)
             return
 
+        if path == "/api/cockpit/sys19-desk":
+            force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
+            if not force:
+                raw, gz = _load_snap_bytes("sys19_desk.json")
+                if raw is not None:
+                    self._send_bytes(raw, "application/json; charset=utf-8", gz_body=gz)
+                    return
+            base = _load_snap("sys19_desk.json") or {}
+            live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+            if base.get("engines"):
+                merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+                self._send_json(merged)
+                return
+            if (live.get("live_status") or {}).get("live_count", 0) > 0:
+                self._send_json({"live_status": live.get("live_status"), "fallback": True})
+                return
+            self._send_json({"error": "System 19 Global Frontier snapshot unavailable"}, status=503)
+            return
+
         if path == "/api/cockpit/ai-desk/options":
             force = ((qs.get("refresh") or ["0"])[0]).strip() == "1"
             desk = _load_snap("ai_trading_desk.json") or {}
@@ -2353,6 +2373,18 @@ class handler(BaseHTTPRequestHandler):
                 return
             try:
                 out = cockpit_pure.run_quantleak_calc_pure(snap, body)
+                self._send_json(out)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+            return
+
+        if path == "/api/cockpit/sys19-calc":
+            snap = _load_snap("sys19_desk.json") or {}
+            if not snap.get("_calc_returns"):
+                self._send_json({"error": "System 19 Global Frontier snapshot unavailable"}, status=503)
+                return
+            try:
+                out = internet_frontier_desk.run_sys19_calc_pure(snap, body)
                 self._send_json(out)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)

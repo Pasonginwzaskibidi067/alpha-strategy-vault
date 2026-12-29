@@ -55,6 +55,7 @@ import institutional_flow_tracker
 import base64
 import frontier_quant_lab
 import quantleak_desk_lab
+import internet_frontier_desk
 import mt5_report_analyzer
 import broker_planner
 import clenow_adaptive
@@ -124,6 +125,7 @@ _GLOBAL_INTEL_CACHE: dict[str, Any] = {}
 _WHALE_FLOWS_CACHE: dict[str, Any] = {}
 _FRONTIER_QUANT_CACHE: dict[str, Any] = {}
 _QUANTLEAK_DESK_CACHE: dict[str, Any] = {}
+_SYS19_DESK_CACHE: dict[str, Any] = {}
 
 
 def _invalidate_report_caches() -> None:
@@ -163,6 +165,7 @@ def _invalidate_report_caches() -> None:
     _WHALE_FLOWS_CACHE.clear()
     _FRONTIER_QUANT_CACHE.clear()
     _QUANTLEAK_DESK_CACHE.clear()
+    _SYS19_DESK_CACHE.clear()
 
 
 sync_manager.register_post_sync_callback(_invalidate_report_caches)
@@ -1934,6 +1937,64 @@ class AiTradingDeskReplayHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 def _ensure_medsoopa_sync(force: bool = False) -> dict[str, Any]:
     if not force and "default" in _MEDSOOPA_CACHE:
         return _MEDSOOPA_CACHE["default"]
@@ -1992,6 +2053,64 @@ class MedSoopaCalcHandler(BaseAPIHandler):
                 alpha_pct=float(body.get("alpha_pct") if body.get("alpha_pct") is not None else 5.0),
                 n_trials=int(body.get("n_trials") or 50),
             )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -2126,6 +2245,64 @@ class FrontierCalcHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 def _ensure_quantleak_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
     base = _QUANTLEAK_DESK_CACHE.get("default")
     if base is None:
@@ -2178,6 +2355,64 @@ class QuantLeakCalcHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class MT5AnalyzeHandler(BaseAPIHandler):
     async def post(self) -> None:
         body = self.parse_json_body()
@@ -2215,6 +2450,64 @@ class MT5AnalyzeHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class MT5ParseAssetHandler(BaseAPIHandler):
     async def post(self) -> None:
         body = self.parse_json_body()
@@ -2237,6 +2530,64 @@ class MT5ParseAssetHandler(BaseAPIHandler):
                 if len(raw_bytes) > 4 * 1024 * 1024:
                     raise ValueError("ขนาดไฟล์เกิน 4 MB")
             return {"asset": mt5_report_analyzer.parse_mt5_asset_bytes(raw_bytes, filename=filename, extra_cost_per_lot=extra_cost)}
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -2268,6 +2619,64 @@ class MT5PortfolioHandler(BaseAPIHandler):
                 extra_cost_per_lot=float(body.get("extra_cost_per_lot") or 0.0),
                 is_demo=is_demo,
             )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -4118,6 +4527,64 @@ class PortfolioOverlaySimulateHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class ExnessMultiStressHandler(BaseAPIHandler):
     """Combined margin & stop-out stress test across multiple Exness engines."""
 
@@ -4135,6 +4602,64 @@ class ExnessMultiStressHandler(BaseAPIHandler):
                 else:
                     snap = _ensure_exness_tracker_snapshot(force=False)
             return exness_trade_planner.calculate_multi_engine_exness_stress(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
 
         try:
             self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
@@ -4234,6 +4759,64 @@ class AlertTestHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
+    base = _SYS19_DESK_CACHE.get("default")
+    if base is None:
+        snap = _hydrate_from_snapshot("sys19_desk.json")
+        if snap and snap.get("engines"):
+            base = snap
+            _SYS19_DESK_CACHE["default"] = base
+        else:
+            disk = internet_frontier_desk.load_cached_sys19_desk()
+            if disk is not None:
+                base = disk
+                _SYS19_DESK_CACHE["default"] = base
+    if not force and base is not None:
+        return base
+    if force and not full and base is not None:
+        live = internet_frontier_desk.fetch_all_live_feeds(timeout=6.0)
+        merged = internet_frontier_desk.merge_sys19_live_pure(base, live)
+        _SYS19_DESK_CACHE["default"] = merged
+        try:
+            raw_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            internet_frontier_desk.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            internet_frontier_desk.CACHE_PATH.write_text(raw_json, encoding="utf-8")
+        except Exception:
+            pass
+        return merged
+    rep = internet_frontier_desk.build_sys19_desk_snapshot(fetch_live=True, write_cache=True, timeout=6.0)
+    _SYS19_DESK_CACHE["default"] = rep
+    return rep
+
+
+class Sys19DeskHandler(BaseAPIHandler):
+    async def get(self) -> None:
+        force = self.get_argument("refresh", "0") == "1"
+        full = self.get_argument("full", "0") == "1"
+        loop = asyncio.get_running_loop()
+        self.write_json(
+            await loop.run_in_executor(
+                INTERACTIVE_EXECUTOR if (force and not full) else EXECUTOR,
+                lambda: _ensure_sys19_desk_sync(force=force, full=full),
+            )
+        )
+
+
+class Sys19CalcHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            snap = _ensure_sys19_desk_sync(force=False)
+            return internet_frontier_desk.run_sys19_calc_pure(snap, body)
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 class AlertHistoryHandler(BaseAPIHandler):
     def get(self) -> None:
         self.write_json({"history": db.list_alert_history(limit=30)})
@@ -4303,6 +4886,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/cockpit/frontier-calc", FrontierCalcHandler),
             (r"/api/cockpit/quantleak-desk", QuantLeakDeskHandler),
             (r"/api/cockpit/quantleak-calc", QuantLeakCalcHandler),
+            (r"/api/cockpit/sys19-desk", Sys19DeskHandler),
+            (r"/api/cockpit/sys19-calc", Sys19CalcHandler),
             (r"/api/mt5-analyzer/analyze", MT5AnalyzeHandler),
             (r"/api/mt5-analyzer/parse-asset", MT5ParseAssetHandler),
             (r"/api/mt5-analyzer/portfolio", MT5PortfolioHandler),

@@ -100,7 +100,7 @@
           <span class="nav-dot" style="background:#e5a93c;"></span>
           <span class="nav-text-full">Live Cockpit</span>
           <span class="nav-text-short">เทรดจริง</span>
-          <span class="nav-badge" style="background:rgba(229,169,60,0.12);color:#e5a93c;">18 tools</span>
+          <span class="nav-badge" style="background:rgba(229,169,60,0.12);color:#e5a93c;">19 tools</span>
         </button>
         <button class="nav-tab" data-view="academy">
           <span class="nav-dot" style="background:#58b4eb;"></span>
@@ -3312,7 +3312,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
             <div>
               <h2 style="margin:0;">Live Trading Cockpit</h2>
-              <p class="panel-sub" style="margin:3px 0 0;">18 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–17) • MT5 Excel Analyzer (18) • 6-Pillar Consensus</p>
+              <p class="panel-sub" style="margin:3px 0 0;">19 ระบบปฏิบัติการระดับกองทุน • Execution &amp; Risk • Quant Labs (7–11) • Live Intelligence (12–19) • 6-Pillar Consensus</p>
             </div>
             <div class="badge-group">
               <span class="badge badge-pass" id="cockpit-regime-badge">กำลังโหลด...</span>
@@ -3372,10 +3372,10 @@
         <div class="cockpit-desk-dock" id="cockpit-desk-dock" role="region" aria-label="Cockpit desk navigation">
           <div class="cockpit-desk-top">
             <div class="cockpit-desk-tabs" id="cockpit-desk-tabs">
-              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (18)</button>
+              <button type="button" class="cockpit-desk-btn active" data-cdesk="all">ทั้งหมด (19)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="exec">Execution &amp; Risk (1–6)</button>
               <button type="button" class="cockpit-desk-btn" data-cdesk="quant">Quant Labs (7–11)</button>
-              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–18)</button>
+              <button type="button" class="cockpit-desk-btn" data-cdesk="intel">Live Intelligence (12–19)</button>
             </div>
             <button type="button" class="cockpit-focus-btn" id="btn-cockpit-focus" aria-pressed="false" title="แสดงทีละ 1 ระบบเพื่อให้โฟกัสและเลื่อนน้อยลง">โหมดโฟกัสทีละระบบ: ปิด</button>
           </div>
@@ -3398,6 +3398,7 @@
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-frontier-panel">16. Frontier Quant Lab</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-quantleak-panel">17. QuantLeak Desk</button>
             <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-mt5audit-panel">18. MT5 Excel Analyzer</button>
+            <button type="button" class="cockpit-jump-pill is-highlight" data-cjump="#cockpit-sys19-panel" data-group="intel">19. Global Frontier</button>
           </div>
         </div>
 
@@ -5501,6 +5502,459 @@
                     </table>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SYSTEM 19: GLOBAL SIGNAL & STATISTICAL FRONTIER DESK -->
+        <div class="panel-card cockpit-card s19-panel" id="cockpit-sys19-panel" style="margin-top:18px;">
+          <div class="panel-header">
+            <div>
+              <div class="badge-group" style="margin-bottom:4px;">
+                <span class="badge badge-pass">System 19 · Global Frontier</span>
+                <span class="badge badge-branch" id="s19-live-badge">กำลังโหลด...</span>
+                <span class="badge badge-branch" id="s19-updated-badge">as of -</span>
+              </div>
+              <h3>Global Signal &amp; Statistical Frontier Desk — Prediction Odds, Credit Stress, E-Values, BOCPD, Spillover &amp; RMT</h3>
+              <p class="panel-sub">รวมสัญญาณสดไร้ API key (Polymarket, Kalshi, FRED credit/stress, US Treasury auctions, FINRA Reg SHO, DefiLlama, Hyperliquid, Mempool) ผสานโมเดลสถิติ pure Python stdlib 5 เครื่องมือ (E-Values, robust BOCPD, Diebold-Yilmaz GFEVD, Wasserstein-1, Marchenko-Pastur &amp; BBP RIE)</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-s19-refresh">รีเฟรช Live Feeds</button>
+            </div>
+          </div>
+
+          <div class="s19-kpi-grid" id="s19-kpi-grid">
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Keyless live feeds</div>
+              <div class="fq-kpi-val num">—</div>
+              <div class="fq-kpi-sub">กำลังโหลดสถานะฟีด...</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Top macro odds</div>
+              <div class="fq-kpi-val num text-cyan">—</div>
+              <div class="fq-kpi-sub">Polymarket &amp; Kalshi</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Credit &amp; stress</div>
+              <div class="fq-kpi-val num text-amber">—</div>
+              <div class="fq-kpi-sub">HY OAS &amp; Sahm Rule</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">E-value leader</div>
+              <div class="fq-kpi-val num">—</div>
+              <div class="fq-kpi-sub">GROW safe t-test (E &gt;= 20)</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">Spillover TCI</div>
+              <div class="fq-kpi-val num text-cyan">—</div>
+              <div class="fq-kpi-sub">Diebold-Yilmaz GFEVD</div>
+            </div>
+            <div class="fq-kpi-card">
+              <div class="fq-kpi-label">RMT signal modes</div>
+              <div class="fq-kpi-val num">—</div>
+              <div class="fq-kpi-sub">Marchenko-Pastur &amp; RIE</div>
+            </div>
+          </div>
+
+          <div class="fq-subtabs" id="s19-subtabs" role="tablist" aria-label="Global Frontier Desk Tabs">
+            <button type="button" class="fq-tab-btn active" data-s19tab="macro" role="tab" aria-selected="true">1. Prediction Odds &amp; Markets</button>
+            <button type="button" class="fq-tab-btn" data-s19tab="stress" role="tab" aria-selected="false">2. Credit, Short &amp; On-Chain</button>
+            <button type="button" class="fq-tab-btn" data-s19tab="seq" role="tab" aria-selected="false">3. E-Values &amp; BOCPD</button>
+            <button type="button" class="fq-tab-btn" data-s19tab="spill" role="tab" aria-selected="false">4. Spillover &amp; Wasserstein</button>
+            <button type="button" class="fq-tab-btn" data-s19tab="rmt" role="tab" aria-selected="false">5. RMT Denoising &amp; Citations</button>
+          </div>
+
+          <!-- Sub-Tab 1: Prediction Odds & Markets -->
+          <div id="s19-pane-macro" class="s19-pane">
+            <div class="ql-split-2">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Polymarket macro, rates &amp; crypto probabilities</h4>
+                  <span class="badge badge-branch">Gamma API</span>
+                </div>
+                <div class="echarts-box" id="chart-s19-poly" style="height:285px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Polymarket active events snapshot</h4>
+                  <span class="badge badge-branch">Real-time odds</span>
+                </div>
+                <div class="table-wrap" style="max-height:285px;">
+                  <table class="data-table compact" id="s19-poly-table">
+                    <thead>
+                      <tr>
+                        <th>Category</th>
+                        <th>Event</th>
+                        <th>Top outcome</th>
+                        <th class="num">Prob</th>
+                        <th class="num">24h vol</th>
+                        <th class="num">Total vol</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Kalshi CFTC-regulated macro probability distributions (FOMC, CPI, GDP)</h4>
+                <span class="badge badge-branch">Trade API v2</span>
+              </div>
+              <div class="table-wrap" style="max-height:340px;">
+                <table class="data-table compact" id="s19-kalshi-table">
+                  <thead>
+                    <tr>
+                      <th>Series</th>
+                      <th>Contract</th>
+                      <th>Outcome</th>
+                      <th class="num">Bid</th>
+                      <th class="num">Ask</th>
+                      <th class="num">Mid %</th>
+                      <th class="num">Volume</th>
+                      <th class="num">OI</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: Credit, Short & On-Chain -->
+          <div id="s19-pane-stress" class="s19-pane hidden">
+            <div class="ql-split-2">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>FRED credit, stress, term premium &amp; recession bundle</h4>
+                  <span class="badge badge-branch">Public CSV</span>
+                </div>
+                <div class="table-wrap" style="max-height:300px;">
+                  <table class="data-table compact" id="s19-fred-table">
+                    <thead>
+                      <tr>
+                        <th>Series</th>
+                        <th>Indicator</th>
+                        <th class="num">Latest</th>
+                        <th>Date</th>
+                        <th class="num">Delta</th>
+                        <th>Signal</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>FRED credit &amp; financial stress trend</h4>
+                  <span class="badge badge-branch">HY OAS / STLFSI4 / Sahm</span>
+                </div>
+                <div class="echarts-box" id="chart-s19-fred" style="height:285px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>US Treasury auction demand &amp; rollover funding cost</h4>
+                <span class="badge badge-branch">Fiscal Data API</span>
+              </div>
+              <div class="s19-rate-strip" id="s19-rates-strip"></div>
+              <div class="table-wrap" style="margin-top:10px;max-height:260px;">
+                <table class="data-table compact" id="s19-auction-table">
+                  <thead>
+                    <tr>
+                      <th>Issue date</th>
+                      <th>Security</th>
+                      <th class="num">Bid-to-cover</th>
+                      <th class="num">High yield</th>
+                      <th class="num">Indirect %</th>
+                      <th class="num">Issued ($B)</th>
+                      <th>Demand</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="ql-split-2" style="margin-top:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>FINRA Reg SHO daily short volume ratio (%)</h4>
+                  <span class="badge badge-branch">cdn.finra.org</span>
+                </div>
+                <div class="echarts-box" id="chart-s19-finra" style="height:255px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>FINRA Reg SHO short &amp; short-exempt breakdown</h4>
+                  <span class="badge badge-branch">Equity / ETF</span>
+                </div>
+                <div class="table-wrap" style="max-height:255px;">
+                  <table class="data-table compact" id="s19-finra-table">
+                    <thead>
+                      <tr>
+                        <th>Ticker</th>
+                        <th>Date</th>
+                        <th class="num">Short %</th>
+                        <th class="num">Short vol</th>
+                        <th class="num">Total vol</th>
+                        <th class="num">Exempt</th>
+                        <th>Flag</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Bitcoin mempool &amp; blockspace congestion</h4>
+                <span class="badge badge-branch">mempool.space</span>
+              </div>
+              <div class="s19-rate-strip" id="s19-mempool-strip"></div>
+            </div>
+
+            <div class="ql-split-2" style="margin-top:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>DefiLlama stablecoin de-peg monitor &amp; L1/L2 TVL rotation</h4>
+                  <span class="badge badge-branch">DefiLlama API</span>
+                </div>
+                <div class="table-wrap" style="max-height:290px;">
+                  <table class="data-table compact" id="s19-defi-table">
+                    <thead>
+                      <tr>
+                        <th>Group</th>
+                        <th>Asset / chain</th>
+                        <th class="num">Price / TVL</th>
+                        <th class="num">Dev / share</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Hyperliquid 235-perp OI &amp; funding dispersion</h4>
+                  <span class="badge badge-branch">metaAndAssetCtxs</span>
+                </div>
+                <div class="table-wrap" style="max-height:290px;">
+                  <table class="data-table compact" id="s19-hl-table">
+                    <thead>
+                      <tr>
+                        <th>Coin</th>
+                        <th class="num">OI ($M)</th>
+                        <th class="num">24h vol ($M)</th>
+                        <th class="num">Funding ann %</th>
+                        <th>Skew</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: E-Values & BOCPD -->
+          <div id="s19-pane-seq" class="s19-pane hidden">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>Anytime-valid e-values (GROW safe t-test &amp; ONS betting process)</h4>
+                <span class="badge badge-branch">Ville inequality · E &gt;= 20 (alpha = 0.05)</span>
+              </div>
+              <div class="ql-calc-form">
+                <label>Ticker
+                  <select id="s19-ev-ticker" class="select-input select-xs">
+                    <option value="SPY">SPY</option>
+                    <option value="QQQ">QQQ</option>
+                    <option value="GLD">GLD</option>
+                    <option value="TLT">TLT</option>
+                    <option value="BTCUSD">BTCUSD</option>
+                    <option value="UUP">UUP</option>
+                  </select>
+                </label>
+                <label>Target SR
+                  <input type="number" id="s19-ev-sr" class="select-input select-xs" value="0.75" min="0.10" max="3.00" step="0.05" />
+                </label>
+                <label>Window (d)
+                  <input type="number" id="s19-ev-days" class="select-input select-xs" value="500" min="60" max="2000" step="20" />
+                </label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-s19-ev-calc">คำนวณ E-Value</button>
+              </div>
+              <div id="s19-ev-summary" class="ql-calc-out"></div>
+              <div class="echarts-box" id="chart-s19-evalue" style="height:285px;"></div>
+              <div class="table-wrap" style="margin-top:10px;max-height:240px;">
+                <table class="data-table compact" id="s19-ev-table">
+                  <thead>
+                    <tr>
+                      <th>Ticker</th>
+                      <th class="num">Days</th>
+                      <th class="num">Safe t E-val</th>
+                      <th class="num">Peak E-val</th>
+                      <th class="num">Anytime p</th>
+                      <th class="num">ONS E-val</th>
+                      <th>Verdict</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Outlier-robust log-space daily BOCPD (Adams-MacKay + Altamirano IMQ)</h4>
+                <span class="badge badge-branch">2-day confirmation</span>
+              </div>
+              <div class="ql-calc-form">
+                <label>Ticker
+                  <select id="s19-bocpd-ticker" class="select-input select-xs">
+                    <option value="SPY">SPY</option>
+                    <option value="QQQ">QQQ</option>
+                    <option value="GLD">GLD</option>
+                    <option value="TLT">TLT</option>
+                    <option value="BTCUSD">BTCUSD</option>
+                  </select>
+                </label>
+                <label>Hazard (d)
+                  <input type="number" id="s19-bocpd-haz" class="select-input select-xs" value="125" min="20" max="500" step="5" />
+                </label>
+                <label>Robust c
+                  <input type="number" id="s19-bocpd-c" class="select-input select-xs" value="4.0" min="1.0" max="15.0" step="0.5" />
+                </label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-s19-bocpd-calc">คำนวณ BOCPD</button>
+              </div>
+              <div id="s19-bocpd-summary" class="ql-calc-out"></div>
+              <div class="echarts-box" id="chart-s19-bocpd" style="height:285px;"></div>
+              <div class="table-wrap" style="margin-top:10px;max-height:240px;">
+                <table class="data-table compact" id="s19-bocpd-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Ticker</th>
+                      <th class="num">P(r &lt;= 5)</th>
+                      <th class="num">E[r_t]</th>
+                      <th class="num">Return %</th>
+                      <th>Break type</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Spillover & Wasserstein -->
+          <div id="s19-pane-spill" class="s19-pane hidden">
+            <div class="ql-split-2">
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Diebold-Yilmaz GFEVD spillover heatmap (%)</h4>
+                  <span class="badge badge-branch">Order-invariant VAR(1)</span>
+                </div>
+                <div class="echarts-box" id="chart-s19-dy-heat" style="height:310px;"></div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini">
+                  <h4>Net shock transmitters vs receivers (TO − FROM)</h4>
+                  <span class="badge badge-branch">Adjusted TCI</span>
+                </div>
+                <div class="echarts-box" id="chart-s19-dy-net" style="height:310px;"></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>1D Wasserstein-1 rolling regime distance</h4>
+                <span class="badge badge-branch">Empirical quantile transport</span>
+              </div>
+              <div class="s19-rate-strip" id="s19-wass-strip"></div>
+              <div class="echarts-box" id="chart-s19-wass" style="height:270px;margin-top:10px;"></div>
+            </div>
+
+            <div class="subcard" style="margin-top:12px;">
+              <div class="panel-header-mini">
+                <h4>Cross-asset connectedness statistics</h4>
+                <span class="badge badge-branch">Pesaran-Shin 1998</span>
+              </div>
+              <div class="table-wrap" style="max-height:280px;">
+                <table class="data-table compact" id="s19-dy-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th class="num">TO others %</th>
+                      <th class="num">FROM others %</th>
+                      <th class="num">Own %</th>
+                      <th class="num">NET %</th>
+                      <th>Role</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 5: RMT Denoising & Citations -->
+          <div id="s19-pane-rmt" class="s19-pane hidden">
+            <div class="subcard">
+              <div class="panel-header-mini">
+                <h4>Marchenko-Pastur &amp; BBP optimal RIE correlation denoiser</h4>
+                <span class="badge badge-branch">Pure-stdlib Jacobi + PAV</span>
+              </div>
+              <div class="ql-calc-form">
+                <label>Window (d)
+                  <input type="number" id="s19-rmt-win" class="select-input select-xs" value="252" min="60" max="1000" step="21" />
+                </label>
+                <label>Method
+                  <select id="s19-rmt-method" class="select-input select-xs">
+                    <option value="rie">BBP optimal RIE</option>
+                    <option value="mp">Marchenko-Pastur clip</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-s19-rmt-calc">คำนวณ RMT</button>
+              </div>
+              <div id="s19-rmt-summary" class="ql-calc-out"></div>
+              <div class="ql-split-2">
+                <div>
+                  <div class="panel-header-mini" style="margin-bottom:6px;"><h4>Eigenvalue scree plot vs MP noise edge</h4></div>
+                  <div class="echarts-box" id="chart-s19-rmt-scree" style="height:290px;"></div>
+                </div>
+                <div>
+                  <div class="panel-header-mini" style="margin-bottom:6px;"><h4>Denoised cross-asset correlation matrix</h4></div>
+                  <div class="echarts-box" id="chart-s19-rmt-corr" style="height:290px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ql-split-2" style="margin-top:12px;">
+              <div class="subcard">
+                <div class="panel-header-mini"><h4>Feed verification &amp; pure-stdlib audit</h4></div>
+                <div class="table-wrap" style="max-height:320px;">
+                  <table class="data-table compact" id="s19-audit-table">
+                    <thead>
+                      <tr>
+                        <th>Feed / module</th>
+                        <th>Status</th>
+                        <th>Cadence</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard">
+                <div class="panel-header-mini"><h4>Primary academic citations &amp; DOIs</h4></div>
+                <div class="s19-cite-grid" id="s19-citations-grid"></div>
               </div>
             </div>
           </div>

@@ -61,6 +61,9 @@ const STATE = {
   cockpitQuantLeak: null,
   qlSubTab: "dix",
   qlRenderedTabs: {},
+  cockpitSys19: null,
+  s19SubTab: "macro",
+  s19RenderedTabs: {},
   qlVpinSym: "BTCUSDT",
   qlFfFilter: "all",
   mt5AuditResult: null,
@@ -1599,6 +1602,7 @@ async function applyCriteria() {
 
 async function rerunAllBacktests() {
   const btn = $("btn-rerun-all");
+  const origHtml = btn.innerHTML;
   btn.disabled = true;
   btn.classList.add("is-loading");
   btn.setAttribute("aria-busy", "true");
@@ -1618,7 +1622,7 @@ async function rerunAllBacktests() {
     btn.disabled = false;
     btn.classList.remove("is-loading");
     btn.removeAttribute("aria-busy");
-    btn.textContent = "รันทดสอบ Python ใหม่";
+    btn.innerHTML = origHtml;
   }
 }
 
@@ -13312,7 +13316,7 @@ $("btn-jump-dsl-from-research")?.addEventListener("click", () => {
 
 document.querySelectorAll(".cockpit-jump-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
-    const sel = pill.dataset.cjump;
+    const sel = pill.dataset.cjump || pill.dataset.cockpitTarget;
     if (!sel) return;
     if (typeof window._avJumpToCockpitPanel === "function") {
       window._avJumpToCockpitPanel(sel);
@@ -13351,6 +13355,7 @@ async function loadLiveCockpitAll(force = false) {
     loadCockpitWhaleFlows(),
     loadCockpitFrontierQuant(),
     loadCockpitQuantLeak(),
+    loadCockpitSys19(),
   ]);
   _cockpitConsensusSettled = true;
   renderCockpitConsensus();
@@ -19453,6 +19458,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     { sel: "#cockpit-frontier-panel", desk: "intel", label: "16. Frontier Quant Lab (ACI / PSY / AC / FFD)", meta: "Live Intel" },
     { sel: "#cockpit-quantleak-panel", desk: "intel", label: "17. QuantLeak Institutional Desk (DIX/GEX, Rough Vol, PBO, VPIN, AS)", meta: "Live Intel" },
     { sel: "#cockpit-mt5audit-panel", desk: "intel", label: "18. MT5 Excel Backtest Analyzer (48 Metrics & 10 Charts)", meta: "MT5 Audit" },
+    { sel: "#cockpit-sys19-panel", desk: "intel", label: "19. Global Frontier Desk (Polymarket, Kalshi, FRED, E-Values, BOCPD, Spillover, RMT)", meta: "Global Frontier" },
   ];
 
   const PRIMARY_VIEWS = [
@@ -19464,7 +19470,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     { view: "factory", label: "Quant Factory (โรงงานพอร์ต & เฝ้าระวัง)", meta: "View" },
     { view: "portfolio", label: "My Portfolio (พอร์ตของฉัน)", meta: "View" },
     { view: "pulse", label: "Market Pulse (ตลาดสด & จับคู่กลยุทธ์)", meta: "View" },
-    { view: "cockpit", label: "Live Cockpit (ห้องควบคุมเทรดจริง 16 ระบบ)", meta: "View" },
+    { view: "cockpit", label: "Live Cockpit (ห้องควบคุมเทรดจริง 19 ระบบ)", meta: "View" },
     { view: "academy", label: "Quant Academy (คู่มือ 30 Metrics & Infographics)", meta: "View" },
   ];
 
@@ -19603,7 +19609,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     });
     COCKPIT_SYSTEMS.forEach((s) => {
       items.push({
-        group: "Live Cockpit Systems (1–16)",
+        group: "Live Cockpit Systems (1–19)",
         label: s.label,
         meta: s.meta,
         search: `${s.sel} ${s.desk} ${s.label} ${s.meta}`.toLowerCase(),
@@ -19611,6 +19617,13 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       });
     });
     items.push(
+      {
+        group: "Quick Actions",
+        label: "Refresh Global Frontier Desk (Sys 19 — Polymarket, Kalshi, FRED, E-Values, BOCPD, RMT)",
+        meta: "Action",
+        search: "refresh global frontier polymarket kalshi fred finra defillama hyperliquid mempool evalue bocpd spillover wasserstein rmt sys 19 รีเฟรช",
+        run: () => { jumpToCockpitPanel("#cockpit-sys19-panel", true); setTimeout(() => $("btn-s19-refresh")?.click(), 180); },
+      },
       {
         group: "Quick Actions",
         label: "Refresh QuantLeak Live Feeds (Sys 17 — DIX/GEX, BXM/PUT, VPIN)",
@@ -21033,3 +21046,1188 @@ $("mt5a-score-cats")?.addEventListener("click", (e) => {
   if (STATE.mt5AuditResult) _renderMt5aScorecard(STATE.mt5AuditResult);
 });
 $("mt5a-ledger-search")?.addEventListener("input", () => { if (STATE.mt5AuditResult) _renderMt5aLedger(STATE.mt5AuditResult); });
+
+// ===========================================================================
+// System 19: Global Signal & Statistical Frontier Desk
+// (Keyless Feeds + Pure-Stdlib E-Values, BOCPD, GFEVD, Wasserstein-1, RMT)
+// ===========================================================================
+let _s19SelectedFredId = null;
+let _s19EvActiveTicker = null;
+let _s19BocpdActiveTicker = null;
+
+function _s19SafeUrl(raw) {
+  const u = String(raw || "").trim();
+  if (/^https?:\/\//i.test(u)) return u;
+  return "";
+}
+
+function _s19FmtUsd(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "-";
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(0)}`;
+}
+
+function _s19FmtInt(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "-";
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function _s19SigBadge(status) {
+  const raw = String(status || "-");
+  const up = raw.toUpperCase();
+  let cls = "badge-branch";
+  if (/^(OK|LIVE|ACTIVE|PASS|STRONG|HEALTHY|NORMAL|PEGGED|PEG_OK|STABLE|BULL|LOW|CALM|CONFIRMED_ALPHA|REJECT_H0|ADOPTED|200|NET_TRANSMITTER|TRANSMITTER|ANCHORED|EXPANDING)/.test(up) || up.includes("PASS") || up.includes("STRONG") || up.includes("BULL") || up === "LOW") {
+    cls = "badge-pass";
+  } else if (/^(OFFLINE|FAIL|ERROR|DEPEG|CRISIS|STRESS|HIGH|ALERT|BREACH|WEAK|CONGESTED|BREAK|SHIFT|DEAD|BLOCKED|402|403|404|503)/.test(up) || up.includes("DEPEG") || up.includes("STRESS") || up.includes("ALERT") || up.includes("BREAK") || up.includes("CRISIS")) {
+    cls = "badge-fail";
+  } else if (/^(WARN|ELEVATED|WATCH|CAUTION|CHOP|MODERATE|MIXED|PARTIAL|NEAR|STALE|RECEIVER|SKIP|DUPLICATE|TIGHT)/.test(up)) {
+    return `<span class="badge" style="background:rgba(229,169,60,0.12);border:1px solid rgba(229,169,60,0.38);color:#e5a93c;">${_escHtml(raw)}</span>`;
+  }
+  return `<span class="badge ${cls}">${_escHtml(raw)}</span>`;
+}
+
+function _s19EmptyRow(tbody, cols, text) {
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="${cols}" style="text-align:center;color:#8b8d96;padding:14px 10px;">${_escHtml(text)}</td></tr>`;
+}
+
+function _s19Trunc(str, maxLen = 42) {
+  const s = String(str || "");
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}...` : s;
+}
+
+async function loadCockpitSys19(forceRefresh = false) {
+  try {
+    const url = forceRefresh ? "/api/cockpit/sys19-desk?refresh=1" : "/api/cockpit/sys19-desk";
+    const rep = await apiFetch(url);
+    STATE.cockpitSys19 = rep;
+    STATE.s19RenderedTabs = {};
+    renderCockpitSys19(rep);
+    return rep;
+  } catch (err) {
+    const b = $("s19-live-badge");
+    if (b) {
+      b.className = "badge badge-fail";
+      b.textContent = "OFFLINE";
+    }
+    const ub = $("s19-updated-badge");
+    if (ub) ub.textContent = "unavailable";
+    showToast(`โหลด System 19 Global Frontier ไม่สำเร็จ: ${err.message}`, 4000);
+    return null;
+  }
+}
+
+function renderCockpitSys19(rep) {
+  if (!rep || typeof rep !== "object") return;
+  const ls = rep.live_status || {};
+  const hk = rep.headline_kpis || {};
+
+  const lc = Number(hk.live_feed_count ?? ls.live_count ?? 0);
+  const tf = Number(hk.total_feeds ?? ls.total_feeds ?? 8);
+  const lb = $("s19-live-badge");
+  if (lb) {
+    lb.className = lc >= tf && tf > 0 ? "badge badge-pass" : (lc > 0 ? "badge badge-branch" : "badge badge-fail");
+    lb.textContent = `${lc}/${tf} LIVE`;
+  }
+  const ub = $("s19-updated-badge");
+  if (ub) ub.textContent = `as of ${rep.as_of_date || "-"}`;
+
+  const grid = $("s19-kpi-grid");
+  if (grid) {
+    const hy = Number(hk.hy_oas_pct);
+    const hyCls = Number.isFinite(hy) ? (hy >= 4.5 ? "text-rose" : (hy >= 3.5 ? "text-amber" : "text-emerald")) : "";
+    const evPass = Number(hk.evalue_pass_count ?? 0);
+    const evTot = Number(hk.evalue_total ?? 0);
+    const bAlert = Number(hk.bocpd_alert_count ?? 0);
+    const kpis = [
+      {
+        label: "Keyless live feeds",
+        val: `${lc}/${tf} live`,
+        cls: lc >= tf && tf > 0 ? "text-emerald" : (lc > 0 ? "text-amber" : "text-rose"),
+        sub: ls.total_ms != null ? `Latency ${Math.round(Number(ls.total_ms))} ms · ${(ls.feeds || []).length} sources` : "Polymarket, Kalshi, FRED, FINRA, DefiLlama, HL",
+      },
+      {
+        label: "Top macro odds",
+        val: hk.fed_top_prob_pct != null ? fmtNum(hk.fed_top_prob_pct, 1, "%") : "—",
+        cls: "text-cyan",
+        sub: hk.fed_top_label || "Polymarket & Kalshi",
+      },
+      {
+        label: "Credit & stress",
+        val: hk.hy_oas_pct != null ? `HY ${fmtNum(hk.hy_oas_pct, 2, "%")}` : "—",
+        cls: hyCls,
+        sub: hk.sahm_rule != null ? `Sahm ${fmtSigned(hk.sahm_rule, 2, "")} (trigger >= 0.50)` : "HY OAS & Sahm Rule",
+      },
+      {
+        label: "E-value leader",
+        val: evTot > 0 ? `${evPass}/${evTot} pass` : "—",
+        cls: evPass > 0 ? "text-emerald" : "text-amber",
+        sub: `BOCPD alerts: ${bAlert} · Safe t (E >= 20)`,
+      },
+      {
+        label: "Spillover TCI",
+        val: hk.dy_tci_adj_pct != null ? fmtNum(hk.dy_tci_adj_pct, 1, "%") : "—",
+        cls: "text-cyan",
+        sub: `${hk.wass_regime || "-"} · W1 ${fmtNum(hk.wass_dist_bps, 0, " bps/d")}`,
+      },
+      {
+        label: "RMT signal modes",
+        val: hk.rmt_effective_rank != null ? `ER ${fmtNum(hk.rmt_effective_rank, 2, "")}` : "—",
+        cls: "",
+        sub: `HL OI $${fmtNum(hk.hl_total_oi_b, 2, "B")} · DEX $${fmtNum(hk.dex_24h_vol_b, 2, "B")}`,
+      },
+    ];
+    grid.innerHTML = kpis.map((k) => `
+      <div class="fq-kpi-card">
+        <div class="fq-kpi-label">${_escHtml(k.label)}</div>
+        <div class="fq-kpi-val num ${_escHtml(k.cls)}">${_escHtml(k.val)}</div>
+        <div class="fq-kpi-sub">${_escHtml(k.sub)}</div>
+      </div>`).join("");
+  }
+
+  _syncS19SubTabs(true);
+}
+
+function _syncS19SubTabs(forceActiveRender = false) {
+  const active = STATE.s19SubTab || "macro";
+  document.querySelectorAll("#s19-subtabs .fq-tab-btn").forEach((b) => {
+    const isAct = b.dataset.s19tab === active;
+    b.classList.toggle("active", isAct);
+    b.setAttribute("aria-selected", isAct ? "true" : "false");
+  });
+  ["macro", "stress", "seq", "spill", "rmt"].forEach((t) => {
+    const pane = $(`s19-pane-${t}`);
+    if (pane) pane.classList.toggle("hidden", t !== active);
+  });
+  const rep = STATE.cockpitSys19;
+  if (!rep) return;
+  if (forceActiveRender || !STATE.s19RenderedTabs[active]) {
+    STATE.s19RenderedTabs[active] = true;
+    try {
+      if (active === "macro") renderS19MacroPane(rep);
+      else if (active === "stress") renderS19StressPane(rep);
+      else if (active === "seq") renderS19SeqPane(rep);
+      else if (active === "spill") renderS19SpillPane(rep);
+      else if (active === "rmt") renderS19RmtPane(rep);
+    } catch (err) {
+      showToast(`แสดงผลแท็บ ${active} ของ System 19 ไม่สำเร็จ: ${err.message}`, 3600);
+    }
+  }
+  requestAnimationFrame(() => resizeVisibleCharts());
+}
+
+function renderS19MacroPane(rep) {
+  const poly = rep.polymarket || {};
+  const polyEvents = Array.isArray(poly.events) ? poly.events : [];
+  const ch = getOrCreateChart("chart-s19-poly");
+  if (ch) {
+    if (polyEvents.length) {
+      const top = polyEvents.slice(0, 10).slice().reverse();
+      ch.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
+          formatter: (params) => {
+            const p = params && params[0];
+            if (!p) return "";
+            const ev = top[p.dataIndex] || {};
+            return `${_escHtml(ev.title || "")}<br/>Outcome: ${_escHtml(ev.outcome_label || "-")}<br/>Prob: ${fmtNum(ev.prob_pct, 1, "%")} · 24h Vol: ${_s19FmtUsd(ev.volume_24h_usd)}<br/>Total Vol: ${_s19FmtUsd(ev.volume_usd)}`;
+          },
+        },
+        grid: { left: 168, right: 42, top: 14, bottom: 26 },
+        xAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
+        },
+        yAxis: {
+          type: "category",
+          data: top.map((e) => _s19Trunc(`${e.title || ""} (${e.outcome_label || ""})`, 30)),
+          axisLabel: { color: "#a1a1a6", fontSize: 10 },
+          axisLine: { lineStyle: { color: "rgba(237,237,237,0.14)" } },
+        },
+        series: [{
+          name: "Probability %",
+          type: "bar",
+          barMaxWidth: 16,
+          label: { show: true, position: "right", color: "#ededed", fontSize: 10, formatter: (p) => `${Number(p.value || 0).toFixed(1)}%` },
+          data: top.map((e) => {
+            const pv = Number(e.prob_pct || 0);
+            return {
+              value: pv,
+              itemStyle: { color: pv >= 65 ? "#4cc38a" : (pv <= 15 ? "#8b8d96" : "#58b4eb") },
+            };
+          }),
+        }],
+      }, true);
+    } else {
+      ch.clear();
+    }
+  }
+
+  const ptb = document.querySelector("#s19-poly-table tbody");
+  if (ptb) {
+    if (!polyEvents.length) {
+      _s19EmptyRow(ptb, 6, "ไม่มีข้อมูล Polymarket ชั่วคราว (อาจอยู่ระหว่างรีเฟรชหรือถูกจำกัดเครือข่าย)");
+    } else {
+      ptb.innerHTML = polyEvents.map((e) => {
+        const href = _s19SafeUrl(e.url);
+        const titleHtml = href
+          ? `<a href="${_escHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#ededed;text-decoration:none;">${_escHtml(e.title || "-")}</a>`
+          : _escHtml(e.title || "-");
+        return `
+          <tr>
+            <td><span class="badge badge-branch">${_escHtml(e.category || "-")}</span></td>
+            <td>${titleHtml}</td>
+            <td style="color:#a1a1a6;">${_escHtml(e.outcome_label || "-")}</td>
+            <td class="num text-cyan">${fmtNum(e.prob_pct, 1, "%")}</td>
+            <td class="num">${_escHtml(_s19FmtUsd(e.volume_24h_usd))}</td>
+            <td class="num">${_escHtml(_s19FmtUsd(e.volume_usd))}</td>
+          </tr>`;
+      }).join("");
+    }
+  }
+
+  const kal = rep.kalshi || {};
+  const kalEvents = Array.isArray(kal.events) ? kal.events : [];
+  const ktb = document.querySelector("#s19-kalshi-table tbody");
+  if (ktb) {
+    if (!kalEvents.length) {
+      _s19EmptyRow(ktb, 8, "ไม่มีข้อมูล Kalshi ชั่วคราว");
+    } else {
+      ktb.innerHTML = kalEvents.map((k) => `
+        <tr>
+          <td><span class="badge badge-branch">${_escHtml(k.series_ticker || "-")}</span></td>
+          <td>${_escHtml(k.title || k.event_ticker || "-")}</td>
+          <td style="color:#a1a1a6;">${_escHtml(k.strike_label || k.subtitle || "-")}</td>
+          <td class="num">${k.yes_bid != null ? fmtNum(Number(k.yes_bid) * 100, 1, "%") : "-"}</td>
+          <td class="num">${k.yes_ask != null ? fmtNum(Number(k.yes_ask) * 100, 1, "%") : "-"}</td>
+          <td class="num text-cyan">${fmtNum(k.prob_pct, 1, "%")}</td>
+          <td class="num">${_escHtml(_s19FmtInt(k.volume))}</td>
+          <td class="num">${_escHtml(_s19FmtInt(k.open_interest))}</td>
+        </tr>`).join("");
+    }
+  }
+}
+
+function _renderS19FredChart(fredSeries) {
+  const ch = getOrCreateChart("chart-s19-fred");
+  if (!ch) return;
+  const list = Array.isArray(fredSeries) ? fredSeries : [];
+  if (!list.length) {
+    ch.clear();
+    return;
+  }
+  const picked = _s19SelectedFredId ? list.find((s) => s.id === _s19SelectedFredId) : null;
+  if (picked && (picked.trend_dates || []).length) {
+    ch.setOption({
+      backgroundColor: "transparent",
+      title: { text: `${picked.id} — ${picked.label || ""}`, left: 8, top: 2, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 } },
+      tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+      grid: { left: 52, right: 18, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: picked.trend_dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      series: [{
+        name: picked.id,
+        type: "line",
+        showSymbol: false,
+        itemStyle: { color: "#58b4eb" },
+        lineStyle: { color: "#58b4eb", width: 1.8 },
+        areaStyle: { color: "rgba(88,180,235,0.08)" },
+        data: picked.trend_values || [],
+      }],
+    }, true);
+    return;
+  }
+
+  const sHy = list.find((s) => s.id === "BAMLH0A0HYM2") || list[0];
+  const sStl = list.find((s) => s.id === "STLFSI4") || list.find((s) => s.id === "SAHMREALTIME") || list[1];
+  const dates = (sHy && Array.isArray(sHy.trend_dates) && sHy.trend_dates.length) ? sHy.trend_dates : ((sStl && sStl.trend_dates) || []);
+  if (!dates.length) {
+    ch.clear();
+    return;
+  }
+  const alignedStl = (sStl && (sStl.trend_dates || []).length)
+    ? alignBenchSeries(dates, sStl.trend_dates, sStl.trend_values || [], false)
+    : null;
+  const series = [];
+  if (sHy && (sHy.trend_values || []).length) {
+    series.push({
+      name: sHy.id,
+      type: "line",
+      showSymbol: false,
+      itemStyle: { color: "#e5a93c" },
+      lineStyle: { color: "#e5a93c", width: 1.8 },
+      data: sHy.trend_values,
+    });
+  }
+  if (sStl && alignedStl) {
+    series.push({
+      name: sStl.id,
+      type: "line",
+      yAxisIndex: 1,
+      showSymbol: false,
+      itemStyle: { color: "#58b4eb" },
+      lineStyle: { color: "#58b4eb", width: 1.6 },
+      data: alignedStl,
+    });
+  }
+  ch.setOption({
+    backgroundColor: "transparent",
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+    legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
+    grid: { left: 48, right: 48, top: 30, bottom: 26 },
+    xAxis: { type: "category", data: dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+    yAxis: [
+      { type: "value", name: sHy ? sHy.id : "", scale: true, nameTextStyle: { color: "#e5a93c", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      { type: "value", name: sStl ? sStl.id : "", scale: true, nameTextStyle: { color: "#58b4eb", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
+    ],
+    series,
+  }, true);
+}
+
+function renderS19StressPane(rep) {
+  const fredList = Array.isArray((rep.fred_macro || {}).series) ? rep.fred_macro.series : [];
+  const ftb = document.querySelector("#s19-fred-table tbody");
+  if (ftb) {
+    if (!fredList.length) {
+      _s19EmptyRow(ftb, 6, "ไม่มีข้อมูล FRED ชั่วคราว");
+    } else {
+      ftb.innerHTML = fredList.map((s) => {
+        const isSel = _s19SelectedFredId === s.id;
+        const unitSuffix = s.unit === "%" ? "%" : (s.unit === "k" ? "k" : "");
+        const unitDigits = s.unit === "k" ? 1 : 2;
+        return `
+          <tr class="${isSel ? "is-selected" : ""}" data-s19fred="${_escHtml(s.id || "")}" style="cursor:pointer;" title="คลิกเพื่อดูกราฟเฉพาะตัวชี้วัดนี้">
+            <td class="num text-cyan">${_escHtml(s.id || "-")}</td>
+            <td>${_escHtml(s.label || "-")}</td>
+            <td class="num">${fmtNum(s.latest, unitDigits, unitSuffix)}</td>
+            <td class="num" style="color:#8b8d96;">${_escHtml(s.as_of_date || "-")}</td>
+            <td class="num ${Number(s.delta) > 0 ? "text-amber" : "text-emerald"}">${fmtSigned(s.delta, unitDigits, unitSuffix === "k" ? "k" : "")}</td>
+            <td>${_s19SigBadge(s.signal)}</td>
+          </tr>`;
+      }).join("");
+    }
+  }
+  _renderS19FredChart(fredList);
+
+  const ta = rep.treasury_auctions || {};
+  const rates = Array.isArray(ta.avg_rates) ? ta.avg_rates : [];
+  const rStrip = $("s19-rates-strip");
+  if (rStrip) {
+    rStrip.innerHTML = rates.length
+      ? rates.map((r) => `
+          <div class="s19-rate-chip">
+            <div class="s19-rate-chip-label">${_escHtml(r.security_desc || "-")}</div>
+            <div class="s19-rate-chip-val">${fmtNum(r.avg_rate_pct, 3, "%")}</div>
+            <div class="s19-rate-chip-sub">${_escHtml(r.record_date || "-")}</div>
+          </div>`).join("")
+      : `<div class="s19-empty" style="width:100%;">ไม่มีข้อมูล Treasury avg interest rates</div>`;
+  }
+
+  const auctions = Array.isArray(ta.auctions) ? ta.auctions : [];
+  const atb = document.querySelector("#s19-auction-table tbody");
+  if (atb) {
+    if (!auctions.length) {
+      _s19EmptyRow(atb, 7, "ไม่มีข้อมูลการประมูล US Treasury ชั่วคราว");
+    } else {
+      atb.innerHTML = auctions.map((a) => `
+        <tr>
+          <td class="num">${_escHtml(a.issue_date || "-")}</td>
+          <td>${_escHtml(`${a.security_term || ""} ${a.security_type || ""}`.trim() || "-")}</td>
+          <td class="num">${fmtNum(a.bid_to_cover, 2, "x")}</td>
+          <td class="num text-cyan">${fmtNum(a.high_yield_pct, 3, "%")}</td>
+          <td class="num">${fmtNum(a.indirect_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(a.total_accepted_b, 2, "")}</td>
+          <td>${_s19SigBadge(a.signal)}</td>
+        </tr>`).join("");
+    }
+  }
+
+  const finra = rep.finra_regsho || {};
+  const frows = Array.isArray(finra.rows) ? finra.rows : [];
+  const chFinra = getOrCreateChart("chart-s19-finra");
+  if (chFinra) {
+    if (frows.length) {
+      chFinra.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
+          formatter: (params) => {
+            const p = params && params[0];
+            if (!p) return "";
+            const r = frows[p.dataIndex] || {};
+            return `${_escHtml(r.symbol || "")} (${_escHtml(finra.trade_date || "-")})<br/>Short %: ${fmtNum(r.short_pct, 1, "%")}<br/>Short Vol: ${_s19FmtInt(r.short_volume)} / ${_s19FmtInt(r.total_volume)}<br/>Exempt: ${_s19FmtInt(r.short_exempt_volume)} (ratio ${fmtNum(r.exempt_surge_ratio, 2, "x")})`;
+          },
+        },
+        grid: { left: 44, right: 16, top: 20, bottom: 28 },
+        xAxis: { type: "category", data: frows.map((r) => r.symbol), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` },
+          splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } },
+        },
+        series: [{
+          name: "Short %",
+          type: "bar",
+          barMaxWidth: 26,
+          markLine: {
+            silent: true,
+            symbol: "none",
+            lineStyle: { color: "#e5a93c", type: "dashed", width: 1 },
+            label: { color: "#e5a93c", fontSize: 10, formatter: "50%" },
+            data: [{ yAxis: 50 }],
+          },
+          data: frows.map((r) => {
+            const pct = Number(r.short_pct || 0);
+            return { value: pct, itemStyle: { color: pct >= 60 ? "#e5484d" : (pct >= 45 ? "#e5a93c" : "#58b4eb") } };
+          }),
+        }],
+      }, true);
+    } else {
+      chFinra.clear();
+    }
+  }
+  const finraTb = document.querySelector("#s19-finra-table tbody");
+  if (finraTb) {
+    if (!frows.length) {
+      _s19EmptyRow(finraTb, 7, "ไม่มีข้อมูล FINRA Reg SHO ชั่วคราว");
+    } else {
+      finraTb.innerHTML = frows.map((r) => `
+        <tr>
+          <td class="num text-cyan">${_escHtml(r.symbol || "-")}</td>
+          <td class="num" style="color:#8b8d96;">${_escHtml(finra.trade_date || "-")}</td>
+          <td class="num ${Number(r.short_pct) >= 60 ? "text-rose" : (Number(r.short_pct) >= 45 ? "text-amber" : "")}">${fmtNum(r.short_pct, 1, "%")}</td>
+          <td class="num">${_escHtml(_s19FmtInt(r.short_volume))}</td>
+          <td class="num">${_escHtml(_s19FmtInt(r.total_volume))}</td>
+          <td class="num">${_escHtml(_s19FmtInt(r.short_exempt_volume))}</td>
+          <td>${_s19SigBadge(r.signal)}</td>
+        </tr>`).join("");
+    }
+  }
+
+  const mp = rep.mempool || {};
+  const mpStrip = $("s19-mempool-strip");
+  if (mpStrip) {
+    if (mp.fastest_fee_sat_vb != null || mp.tx_count != null) {
+      mpStrip.innerHTML = [
+        { k: "Fastest fee", v: `${fmtNum(mp.fastest_fee_sat_vb, 0, "")} sat/vB`, s: `30m: ${fmtNum(mp.half_hour_fee_sat_vb, 0, "")} · 1h: ${fmtNum(mp.hour_fee_sat_vb, 0, "")}` },
+        { k: "Pending txs", v: _s19FmtInt(mp.tx_count), s: `Min fee ${fmtNum(mp.minimum_fee_sat_vb, 0, "")} sat/vB` },
+        { k: "Mempool vsize", v: `${fmtNum(mp.vsize_mb, 1, "")} MB`, s: `Total fee ${fmtNum(mp.total_fee_btc, 3, "")} BTC` },
+        { k: "Congestion", v: String(mp.congestion || "-"), s: mp.updated_utc ? String(mp.updated_utc).slice(0, 19) : "mempool.space" },
+      ].map((c) => `
+        <div class="s19-rate-chip">
+          <div class="s19-rate-chip-label">${_escHtml(c.k)}</div>
+          <div class="s19-rate-chip-val">${_escHtml(c.v)}</div>
+          <div class="s19-rate-chip-sub">${_escHtml(c.s)}</div>
+        </div>`).join("");
+    } else {
+      mpStrip.innerHTML = `<div class="s19-empty" style="width:100%;">ไม่มีข้อมูล Bitcoin mempool ชั่วคราว</div>`;
+    }
+  }
+
+  const defi = rep.defi_onchain || {};
+  const stables = Array.isArray(defi.stablecoins) ? defi.stablecoins : [];
+  const chains = Array.isArray(defi.chains) ? defi.chains : [];
+  const dex = defi.dex_summary || {};
+  const defiTb = document.querySelector("#s19-defi-table tbody");
+  if (defiTb) {
+    const out = [];
+    stables.forEach((s) => {
+      out.push(`
+        <tr>
+          <td><span class="badge badge-branch">Peg</span></td>
+          <td>${_escHtml(`${s.symbol || "-"}`)} <span style="color:#8b8d96;font-size:10.5px;">$${fmtNum(s.circulating_b, 1, "B")}</span></td>
+          <td class="num">$${fmtNum(s.price_usd, 4, "")}</td>
+          <td class="num ${Math.abs(Number(s.peg_dev_bps || 0)) >= 30 ? "text-rose" : "text-emerald"}">${fmtSigned(s.peg_dev_bps, 1, " bps")}</td>
+          <td>${_s19SigBadge(s.peg_status)}</td>
+        </tr>`);
+    });
+    if (dex.total_24h_b != null) {
+      out.push(`
+        <tr>
+          <td><span class="badge badge-branch">DEX</span></td>
+          <td>24h total DEX vol</td>
+          <td class="num text-cyan">$${fmtNum(dex.total_24h_b, 2, "B")}</td>
+          <td class="num ${Number(dex.change_1d_pct) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(dex.change_1d_pct, 1, "%")} 1d</td>
+          <td>${_s19SigBadge(Number(dex.change_7d_pct) >= 0 ? "EXPANDING" : "COOLING")}</td>
+        </tr>`);
+    }
+    chains.slice(0, 8).forEach((c) => {
+      out.push(`
+        <tr>
+          <td><span class="badge badge-branch">Chain</span></td>
+          <td>${_escHtml(c.name || "-")}</td>
+          <td class="num">$${fmtNum(c.tvl_b, 2, "B")}</td>
+          <td class="num">${fmtNum(c.share_pct, 1, "%")}</td>
+          <td>${_s19SigBadge("TVL")}</td>
+        </tr>`);
+    });
+    if (!out.length) _s19EmptyRow(defiTb, 5, "ไม่มีข้อมูล DefiLlama ชั่วคราว");
+    else defiTb.innerHTML = out.join("");
+  }
+
+  const hl = rep.hyperliquid || {};
+  const hlRows = Array.isArray(hl.top_oi) ? hl.top_oi : [];
+  const hlTb = document.querySelector("#s19-hl-table tbody");
+  if (hlTb) {
+    if (!hlRows.length) {
+      _s19EmptyRow(hlTb, 5, "ไม่มีข้อมูล Hyperliquid ชั่วคราว");
+    } else {
+      hlTb.innerHTML = hlRows.map((r) => {
+        const fund = Number(r.funding_ann_pct || 0);
+        return `
+          <tr>
+            <td class="num text-cyan">${_escHtml(r.coin || "-")}</td>
+            <td class="num">${fmtNum(r.oi_usd_m, 1, "")}</td>
+            <td class="num">${fmtNum(r.vol_24h_m, 1, "")}</td>
+            <td class="num ${fund < 0 ? "text-rose" : (fund > 20 ? "text-amber" : "text-emerald")}">${fmtSigned(fund, 2, "%")}</td>
+            <td>${_s19SigBadge(r.skew_tag)}</td>
+          </tr>`;
+      }).join("");
+    }
+  }
+}
+
+function _renderS19EvalueChart(ticker, dates, safeCurve, onsCurve, thresholdE = 20) {
+  const ch = getOrCreateChart("chart-s19-evalue");
+  if (!ch) return;
+  const ds = Array.isArray(dates) ? dates : [];
+  const sArr = Array.isArray(safeCurve) ? safeCurve : [];
+  const oArr = Array.isArray(onsCurve) ? onsCurve : [];
+  if (!ds.length) {
+    ch.clear();
+    return;
+  }
+  const allVals = [...sArr, ...oArr].map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
+  const maxVal = allVals.length ? Math.max(...allVals, thresholdE) : thresholdE;
+  const useLog = maxVal > 120;
+  const safePlot = useLog ? sArr.map((v) => Math.max(0.1, Number(v) || 0.1)) : sArr;
+  const onsPlot = useLog ? oArr.map((v) => Math.max(0.1, Number(v) || 0.1)) : oArr;
+
+  ch.setOption({
+    backgroundColor: "transparent",
+    title: { text: `${ticker || ""} — Anytime-Valid E-Process${useLog ? " (log scale)" : ""}`, left: 8, top: 2, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 } },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+    legend: { top: 0, right: 12, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
+    grid: { left: 52, right: 20, top: 34, bottom: 26 },
+    xAxis: { type: "category", data: ds, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+    yAxis: useLog
+      ? { type: "log", min: 0.1, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } }
+      : { type: "value", min: 0, max: Math.max(24, Math.ceil(maxVal * 1.1)), axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+    series: [
+      {
+        name: "GROW Safe t E_t",
+        type: "line",
+        showSymbol: false,
+        itemStyle: { color: "#58b4eb" },
+        lineStyle: { color: "#58b4eb", width: 2 },
+        data: safePlot,
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: "#e5a93c", type: "dashed", width: 1.4 },
+          label: { color: "#e5a93c", fontSize: 10, position: "insideEndTop", formatter: `E = ${thresholdE} (alpha = 0.05)` },
+          data: [{ yAxis: thresholdE }],
+        },
+      },
+      {
+        name: "ONS Betting E_t",
+        type: "line",
+        showSymbol: false,
+        itemStyle: { color: "#4cc38a" },
+        lineStyle: { color: "#4cc38a", width: 1.6 },
+        data: onsPlot,
+      },
+    ],
+  }, true);
+}
+
+function _renderS19EvalueSummaryBox(row, thE = 20) {
+  const box = $("s19-ev-summary");
+  if (!box) return;
+  if (!row) {
+    box.textContent = "ไม่มีข้อมูล E-Value";
+    return;
+  }
+  box.innerHTML = `${_escHtml(row.ticker || "-")} (${_escHtml(String(row.n_obs || "-"))}d) · Ann SR ${fmtSigned(row.ann_sharpe, 2, "")} · Safe t E_t = <span class="${Number(row.e_safe_t_sup ?? row.e_safe_t) >= thE ? "text-emerald" : "text-cyan"}">${fmtNum(row.e_safe_t, 2, "")}</span> (Peak ${fmtNum(row.e_safe_t_sup, 2, "")}, p_any = ${fmtNum(row.p_any_safe_t, 4, "")}) · ONS E_t = ${fmtNum(row.e_ons, 2, "")} · Verdict: ${_s19SigBadge(row.verdict)}`;
+}
+
+function _renderS19BocpdChart(ticker, dates, runLenArr, cpProbArr) {
+  const ch = getOrCreateChart("chart-s19-bocpd");
+  if (!ch) return;
+  const ds = Array.isArray(dates) ? dates : [];
+  if (!ds.length) {
+    ch.clear();
+    return;
+  }
+  ch.setOption({
+    backgroundColor: "transparent",
+    color: ["#58b4eb", "#e5484d"],
+    title: { text: `${ticker || ""} — Expected Run-Length E[r_t] & Changepoint P(r_t <= 5)`, left: 8, top: 2, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 } },
+    tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+    legend: { top: 0, right: 12, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
+    grid: { left: 48, right: 48, top: 34, bottom: 26 },
+    xAxis: { type: "category", data: ds, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+    yAxis: [
+      { type: "value", name: "E[r_t] (d)", nameTextStyle: { color: "#58b4eb", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+      { type: "value", name: "P(r<=5)", min: 0, max: 1, nameTextStyle: { color: "#e5484d", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
+    ],
+    series: [
+      { name: "E[r_t]", type: "line", showSymbol: false, itemStyle: { color: "#58b4eb" }, lineStyle: { color: "#58b4eb", width: 1.8 }, data: runLenArr || [] },
+      {
+        name: "P(r_t <= 5)",
+        type: "bar",
+        yAxisIndex: 1,
+        itemStyle: { color: (p) => (Number(p.value) >= 0.35 ? "#e5484d" : "rgba(229,169,60,0.45)") },
+        data: cpProbArr || [],
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: "#e5a93c", type: "dashed", width: 1 },
+          label: { color: "#e5a93c", fontSize: 10, formatter: "0.35" },
+          data: [{ yAxis: 0.35 }],
+        },
+      },
+    ],
+  }, true);
+}
+
+function _renderS19BocpdBreaksTable(ticker, dates, runLenArr, breaksList, allCurves = {}) {
+  const tb = document.querySelector("#s19-bocpd-table tbody");
+  if (!tb) return;
+  const rows = [];
+  const pushFromCurve = (tk, ds, erl, brks) => {
+    const idxMap = new Map();
+    (ds || []).forEach((d, i) => idxMap.set(d, i));
+    (brks || []).forEach((b) => {
+      const idx = idxMap.has(b.date) ? idxMap.get(b.date) : -1;
+      rows.push({
+        date: b.date || "-",
+        ticker: tk,
+        prob: b.cp_prob_le5,
+        erl: idx >= 0 && Array.isArray(erl) ? erl[idx] : null,
+        ret: b.ret_pct,
+        type: Number(b.cp_prob_le5) >= 0.5 ? "CONFIRMED_BREAK" : "REGIME_SHIFT",
+      });
+    });
+  };
+  if (Array.isArray(breaksList) && breaksList.length) {
+    pushFromCurve(ticker, dates, runLenArr, breaksList);
+  } else {
+    Object.keys(allCurves || {}).forEach((tk) => {
+      const cv = allCurves[tk] || {};
+      pushFromCurve(tk, cv.dates, cv.expected_run_length, cv.confirmed_breaks);
+    });
+  }
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!rows.length) {
+    _s19EmptyRow(tb, 6, "ไม่พบ confirmed structural breaks ในช่วงข้อมูลนี้");
+    return;
+  }
+  tb.innerHTML = rows.slice(0, 40).map((r) => `
+    <tr>
+      <td class="num">${_escHtml(r.date)}</td>
+      <td class="num text-cyan">${_escHtml(r.ticker)}</td>
+      <td class="num text-rose">${fmtNum(r.prob, 3, "")}</td>
+      <td class="num">${fmtNum(r.erl, 1, " d")}</td>
+      <td class="num ${Number(r.ret) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.ret, 2, "%")}</td>
+      <td>${_s19SigBadge(r.type)}</td>
+    </tr>`).join("");
+}
+
+function renderS19SeqPane(rep) {
+  const ev = (rep.engines || {}).evalues || {};
+  const evSum = Array.isArray(ev.summary) ? ev.summary : [];
+  const evCurves = ev.curves || {};
+  const thE = Number(ev.threshold_e ?? 20);
+  const evTk = _s19EvActiveTicker || ev.default_ticker || (evSum[0] && evSum[0].ticker) || "SPY";
+  _s19EvActiveTicker = evTk;
+  if ($("s19-ev-ticker")) $("s19-ev-ticker").value = evTk;
+
+  const evRow = evSum.find((r) => r.ticker === evTk) || evSum[0] || null;
+  _renderS19EvalueSummaryBox(evRow, thE);
+  const evCv = evCurves[evTk] || evCurves[ev.default_ticker] || {};
+  _renderS19EvalueChart(evTk, evCv.dates, evCv.e_safe_t, evCv.e_ons, thE);
+
+  const evTb = document.querySelector("#s19-ev-table tbody");
+  if (evTb) {
+    if (!evSum.length) {
+      _s19EmptyRow(evTb, 7, "ไม่มีข้อมูล E-Value");
+    } else {
+      evTb.innerHTML = evSum.map((r) => `
+        <tr class="${r.ticker === evTk ? "is-selected" : ""}" data-s19ev="${_escHtml(r.ticker || "")}" style="cursor:pointer;">
+          <td class="num text-cyan">${_escHtml(r.ticker || "-")}</td>
+          <td class="num">${_escHtml(String(r.n_obs ?? "-"))}</td>
+          <td class="num">${fmtNum(r.e_safe_t, 2, "")}</td>
+          <td class="num ${Number(r.e_safe_t_sup) >= thE ? "text-emerald" : ""}">${fmtNum(r.e_safe_t_sup, 2, "")}</td>
+          <td class="num">${fmtNum(r.p_any_safe_t, 4, "")}</td>
+          <td class="num">${fmtNum(r.e_ons, 2, "")}</td>
+          <td>${_s19SigBadge(r.verdict)}</td>
+        </tr>`).join("");
+    }
+  }
+
+  const bp = (rep.engines || {}).bocpd || {};
+  const bpSum = Array.isArray(bp.summary) ? bp.summary : [];
+  const bpCurves = bp.curves || {};
+  const bpTk = _s19BocpdActiveTicker || bp.default_ticker || (bpSum[0] && bpSum[0].ticker) || "SPY";
+  _s19BocpdActiveTicker = bpTk;
+  if ($("s19-bocpd-ticker")) $("s19-bocpd-ticker").value = bpTk;
+
+  const bpRow = bpSum.find((r) => r.ticker === bpTk) || bpSum[0] || null;
+  if ($("s19-bocpd-summary")) {
+    $("s19-bocpd-summary").innerHTML = bpRow
+      ? `${_escHtml(bpRow.ticker || "-")} (${_escHtml(String(bpRow.n_obs ?? "-"))}d, as of ${_escHtml(bpRow.latest_date || "-")}) · E[r_t] = <span class="text-cyan">${fmtNum(bpRow.expected_run_length, 1, " d")}</span> · P(r_t <= 5) = ${fmtNum(bpRow.cp_prob_le5, 3, "")} · Confirmed breaks: ${_escHtml(String(bpRow.confirmed_breaks_count ?? 0))} · Status: ${_s19SigBadge(bpRow.status)}`
+      : "ไม่มีข้อมูล BOCPD";
+  }
+  const bpCv = bpCurves[bpTk] || bpCurves[bp.default_ticker] || {};
+  _renderS19BocpdChart(bpTk, bpCv.dates, bpCv.expected_run_length, bpCv.cp_prob_le5);
+  _renderS19BocpdBreaksTable(bpTk, bpCv.dates, bpCv.expected_run_length, bpCv.confirmed_breaks, bpCurves);
+}
+
+async function runS19EvCalc() {
+  const btn = $("btn-s19-ev-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const ticker = $("s19-ev-ticker")?.value || "SPY";
+    const sr_target = Number($("s19-ev-sr")?.value || 0.75);
+    const lookback_days = Number($("s19-ev-days")?.value || 500);
+    const res = await apiFetch("/api/cockpit/sys19-calc", {
+      method: "POST",
+      body: JSON.stringify({ mode: "evalue", ticker, sr_target, lookback_days }),
+    });
+    _s19EvActiveTicker = res.ticker || ticker;
+    _renderS19EvalueSummaryBox(res, Number(res.threshold_e ?? 20));
+    _renderS19EvalueChart(res.ticker || ticker, res.dates, res.e_safe_t_curve, res.e_ons_curve, Number(res.threshold_e ?? 20));
+    showToast(`คำนวณ E-Value ${res.ticker || ticker}: Safe t = ${fmtNum(res.e_safe_t, 2, "")} (${res.verdict || "-"})`, 2800);
+  } catch (err) {
+    showToast(`คำนวณ E-Value ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+async function runS19BocpdCalc() {
+  const btn = $("btn-s19-bocpd-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const ticker = $("s19-bocpd-ticker")?.value || "SPY";
+    const hazard_days = Number($("s19-bocpd-haz")?.value || 125);
+    const outlier_c = Number($("s19-bocpd-c")?.value || 4.0);
+    const res = await apiFetch("/api/cockpit/sys19-calc", {
+      method: "POST",
+      body: JSON.stringify({ mode: "bocpd", ticker, hazard_days, outlier_c, lookback_days: 500 }),
+    });
+    _s19BocpdActiveTicker = res.ticker || ticker;
+    if ($("s19-bocpd-summary")) {
+      $("s19-bocpd-summary").innerHTML = `${_escHtml(res.ticker || ticker)} (${_escHtml(String(res.n_obs ?? "-"))}d, hazard ${res.hazard_days}d, c=${res.outlier_c}) · E[r_t] = <span class="text-cyan">${fmtNum(res.expected_run_length, 1, " d")}</span> · P(r_t <= 5) = ${fmtNum(res.cp_prob_le5, 3, "")} · Confirmed breaks: ${_escHtml(String(res.confirmed_breaks_count ?? 0))} · Status: ${_s19SigBadge(res.status)}`;
+    }
+    _renderS19BocpdChart(res.ticker || ticker, res.dates, res.expected_run_length_curve, res.cp_prob_le5_curve);
+    _renderS19BocpdBreaksTable(res.ticker || ticker, res.dates, res.expected_run_length_curve, res.confirmed_breaks || [], {});
+    showToast(`คำนวณ BOCPD ${res.ticker || ticker}: ${res.confirmed_breaks_count ?? 0} confirmed breaks`, 2800);
+  } catch (err) {
+    showToast(`คำนวณ BOCPD ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+function renderS19SpillPane(rep) {
+  const dy = (rep.engines || {}).diebold_yilmaz || {};
+  const assets = Array.isArray(dy.assets) ? dy.assets : [];
+  const mat = Array.isArray(dy.matrix_pct) ? dy.matrix_pct : [];
+  const dyRows = Array.isArray(dy.rows) ? dy.rows : [];
+
+  const chHeat = getOrCreateChart("chart-s19-dy-heat");
+  if (chHeat) {
+    if (assets.length && mat.length) {
+      const heatData = [];
+      let maxVal = 0;
+      for (let i = 0; i < assets.length; i++) {
+        for (let j = 0; j < assets.length; j++) {
+          const val = Number((mat[i] || [])[j] ?? 0);
+          if (i !== j && val > maxVal) maxVal = val;
+          heatData.push([j, assets.length - 1 - i, Number(val.toFixed(1))]);
+        }
+      }
+      chHeat.setOption({
+        backgroundColor: "transparent",
+        title: { text: `GFEVD Spillover % (H=${dy.horizon_h ?? 10}, Adj TCI=${fmtNum(dy.tci_adj_pct, 1, "%")})`, left: 8, top: 2, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 } },
+        tooltip: {
+          position: "top",
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
+          formatter: (p) => {
+            const j = p.value[0];
+            const i = assets.length - 1 - p.value[1];
+            return `From ${_escHtml(assets[j])} → To ${_escHtml(assets[i])}: ${p.value[2]}%`;
+          },
+        },
+        grid: { left: 56, right: 20, top: 32, bottom: 52 },
+        xAxis: { type: "category", data: assets, axisLabel: { color: "#a1a1a6", fontSize: 10 }, splitArea: { show: false } },
+        yAxis: { type: "category", data: assets.slice().reverse(), axisLabel: { color: "#a1a1a6", fontSize: 10 }, splitArea: { show: false } },
+        visualMap: {
+          min: 0,
+          max: Math.max(25, Math.ceil(maxVal)),
+          orient: "horizontal",
+          left: "center",
+          bottom: 0,
+          itemWidth: 10,
+          itemHeight: 110,
+          textStyle: { color: "#8b8d96", fontSize: 9.5 },
+          inRange: { color: ["#17181c", "#22242a", "#58b4eb", "#e5a93c", "#e5484d"] },
+        },
+        series: [{
+          name: "Spillover %",
+          type: "heatmap",
+          data: heatData,
+          label: { show: true, color: "#ededed", fontSize: 9.5, formatter: (p) => `${Number(p.value[2]).toFixed(0)}` },
+        }],
+      }, true);
+    } else {
+      chHeat.clear();
+    }
+  }
+
+  const chNet = getOrCreateChart("chart-s19-dy-net");
+  if (chNet) {
+    if (dyRows.length) {
+      const sorted = dyRows.slice().sort((a, b) => Number(a.net_pct || 0) - Number(b.net_pct || 0));
+      chNet.setOption({
+        backgroundColor: "transparent",
+        title: { text: `Net Spillover (TO - FROM) · Spectral radius ${fmtNum(dy.spectral_radius, 3, "")}`, left: 8, top: 2, textStyle: { color: "#a1a1a6", fontSize: 11, fontWeight: 500 } },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
+        },
+        grid: { left: 62, right: 32, top: 34, bottom: 26 },
+        xAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        yAxis: { type: "category", data: sorted.map((r) => r.asset), axisLabel: { color: "#a1a1a6", fontSize: 10.5 } },
+        series: [{
+          name: "NET %",
+          type: "bar",
+          barMaxWidth: 18,
+          data: sorted.map((r) => {
+            const v = Number(r.net_pct || 0);
+            return { value: v, itemStyle: { color: v >= 0 ? "#4cc38a" : "#e5484d" } };
+          }),
+        }],
+      }, true);
+    } else {
+      chNet.clear();
+    }
+  }
+
+  const wass = (rep.engines || {}).wasserstein || {};
+  const wp = wass.weights_pct || {};
+  const wd = wass.distances_bps || {};
+  const wStrip = $("s19-wass-strip");
+  if (wStrip) {
+    if (wass.current_regime) {
+      wStrip.innerHTML = [
+        { k: "Nearest regime", v: String(wass.current_regime || "-"), s: `${wass.target_ticker || "SPY"} · ${wass.rolling_window || 63}d window` },
+        { k: "Min W1 distance", v: `${fmtNum(wass.current_dist_bps, 1, "")} bps/d`, s: `Vol-norm: ${fmtNum(wass.current_dist_vol_norm, 3, "")}` },
+        { k: "Bull probability", v: `${fmtNum(wp.bull ?? wp.Bull, 1, "%")}`, s: `Dist ${fmtNum(wd.bull ?? wd.Bull, 1, "")} bps/d` },
+        { k: "Chop probability", v: `${fmtNum(wp.chop ?? wp.Chop, 1, "%")}`, s: `Dist ${fmtNum(wd.chop ?? wd.Chop, 1, "")} bps/d` },
+        { k: "Crisis probability", v: `${fmtNum(wp.crisis ?? wp.Crisis, 1, "%")}`, s: `Dist ${fmtNum(wd.crisis ?? wd.Crisis, 1, "")} bps/d` },
+      ].map((c) => `
+        <div class="s19-rate-chip">
+          <div class="s19-rate-chip-label">${_escHtml(c.k)}</div>
+          <div class="s19-rate-chip-val">${_escHtml(c.v)}</div>
+          <div class="s19-rate-chip-sub">${_escHtml(c.s)}</div>
+        </div>`).join("");
+    } else {
+      wStrip.innerHTML = `<div class="s19-empty" style="width:100%;">ไม่มีข้อมูล Wasserstein-1</div>`;
+    }
+  }
+
+  const chWass = getOrCreateChart("chart-s19-wass");
+  const ws = wass.series || {};
+  if (chWass) {
+    if ((ws.dates || []).length) {
+      chWass.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
+        grid: { left: 50, right: 16, top: 30, bottom: 26 },
+        xAxis: { type: "category", data: ws.dates, axisLabel: { color: "#8b8d96", fontSize: 10 } },
+        yAxis: { type: "value", name: "W1 bps/d", nameTextStyle: { color: "#8b8d96", fontSize: 10 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        series: [
+          { name: "vs Bull", type: "line", showSymbol: false, itemStyle: { color: "#4cc38a" }, lineStyle: { color: "#4cc38a", width: 1.6 }, data: ws.bull_bps || [] },
+          { name: "vs Chop", type: "line", showSymbol: false, itemStyle: { color: "#e5a93c" }, lineStyle: { color: "#e5a93c", width: 1.6 }, data: ws.chop_bps || [] },
+          { name: "vs Crisis", type: "line", showSymbol: false, itemStyle: { color: "#e5484d" }, lineStyle: { color: "#e5484d", width: 1.6 }, data: ws.crisis_bps || [] },
+        ],
+      }, true);
+    } else {
+      chWass.clear();
+    }
+  }
+
+  const dyTb = document.querySelector("#s19-dy-table tbody");
+  if (dyTb) {
+    if (!dyRows.length) {
+      _s19EmptyRow(dyTb, 6, "ไม่มีข้อมูล Diebold-Yilmaz");
+    } else {
+      dyTb.innerHTML = dyRows.map((r) => `
+        <tr>
+          <td class="num text-cyan">${_escHtml(r.asset || "-")}</td>
+          <td class="num">${fmtNum(r.to_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.from_pct, 1, "%")}</td>
+          <td class="num">${fmtNum(r.own_pct, 1, "%")}</td>
+          <td class="num ${Number(r.net_pct) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(r.net_pct, 1, "%")}</td>
+          <td>${_s19SigBadge(r.role)}</td>
+        </tr>`).join("");
+    }
+  }
+}
+
+function _renderS19RmtPayload(rmt) {
+  if (!rmt) return;
+  const ds = rmt.diff_summary || {};
+  const box = $("s19-rmt-summary");
+  if (box) {
+    box.innerHTML = `Window ${rmt.window_days ?? "-"}d · Method: ${_escHtml(String(rmt.shrink_method || "rie").toUpperCase())} · q = N/T = ${fmtNum(rmt.q_ratio, 3, "")} · MP edge lambda_+ = <span class="text-cyan">${fmtNum(rmt.lambda_plus, 3, "")}</span> (${rmt.n_signal_eigs ?? 0} signal / ${rmt.n_noise_eigs ?? 0} noise modes) · EffRank: raw ${fmtNum(rmt.effective_rank_raw, 2, "")} → denoised <span class="text-emerald">${fmtNum(rmt.effective_rank_denoised, 2, "")}</span> (MP ${fmtNum(rmt.effective_rank_mp, 2, "")}, RIE ${fmtNum(rmt.effective_rank_rie, 2, "")}) · Frobenius diff ${fmtNum(ds.frobenius_diff, 3, "")} (max |diff| ${fmtNum(ds.max_abs_diff, 3, "")})${rmt.fallback_lw ? " · Ledoit-Wolf fallback active" : ""}`;
+  }
+
+  const rawE = Array.isArray(rmt.raw_eigs) ? rmt.raw_eigs : [];
+  const mpE = Array.isArray(rmt.mp_eigs) ? rmt.mp_eigs : [];
+  const rieE = Array.isArray(rmt.rie_eigs) ? rmt.rie_eigs : [];
+  const chScree = getOrCreateChart("chart-s19-rmt-scree");
+  if (chScree) {
+    if (rawE.length) {
+      chScree.setOption({
+        backgroundColor: "transparent",
+        tooltip: { trigger: "axis", backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
+        legend: { top: 0, textStyle: { color: "#a1a1a6", fontSize: 10.5 } },
+        grid: { left: 46, right: 22, top: 32, bottom: 26 },
+        xAxis: { type: "category", data: rawE.map((_, idx) => `L${idx + 1}`), axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+        yAxis: { type: "value", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        series: [
+          {
+            name: "Raw eigenvalues",
+            type: "bar",
+            barMaxWidth: 22,
+            itemStyle: { color: "#8b8d96" },
+            data: rawE.map((v) => Number(Number(v).toFixed(3))),
+            markLine: rmt.lambda_plus != null ? {
+              silent: true,
+              symbol: "none",
+              lineStyle: { color: "#58b4eb", type: "dashed", width: 1.4 },
+              label: { color: "#58b4eb", fontSize: 10, position: "insideEndTop", formatter: `MP+ ${fmtNum(rmt.lambda_plus, 2, "")}` },
+              data: [{ yAxis: Number(rmt.lambda_plus) }],
+            } : undefined,
+          },
+          { name: "MP clipped", type: "line", symbolSize: 5, lineStyle: { color: "#e5a93c", width: 1.7 }, itemStyle: { color: "#e5a93c" }, data: mpE.map((v) => Number(Number(v).toFixed(3))) },
+          { name: "BBP RIE shrunk", type: "line", symbolSize: 6, lineStyle: { color: "#4cc38a", width: 2 }, itemStyle: { color: "#4cc38a" }, data: rieE.map((v) => Number(Number(v).toFixed(3))) },
+        ],
+      }, true);
+    } else {
+      chScree.clear();
+    }
+  }
+
+  const assets = Array.isArray(rmt.assets) ? rmt.assets : [];
+  const dCorr = Array.isArray(rmt.denoised_corr) ? rmt.denoised_corr : [];
+  const rCorr = Array.isArray(rmt.raw_corr) ? rmt.raw_corr : [];
+  const chCorr = getOrCreateChart("chart-s19-rmt-corr");
+  if (chCorr) {
+    if (assets.length && dCorr.length) {
+      const heatData = [];
+      for (let i = 0; i < assets.length; i++) {
+        for (let j = 0; j < assets.length; j++) {
+          const val = Number((dCorr[i] || [])[j] ?? 0);
+          heatData.push([j, assets.length - 1 - i, Number(val.toFixed(2))]);
+        }
+      }
+      chCorr.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          position: "top",
+          backgroundColor: "#17181c",
+          borderColor: "rgba(237,237,237,0.14)",
+          textStyle: { color: "#ededed", fontSize: 11 },
+          formatter: (p) => {
+            const j = p.value[0];
+            const i = assets.length - 1 - p.value[1];
+            const rawVal = Number((rCorr[i] || [])[j] ?? 0);
+            const diff = p.value[2] - rawVal;
+            return `${_escHtml(assets[i])} / ${_escHtml(assets[j])}<br/>Denoised: ${p.value[2].toFixed(2)}<br/>Raw: ${rawVal.toFixed(2)} (diff ${diff >= 0 ? "+" : ""}${diff.toFixed(2)})`;
+          },
+        },
+        grid: { left: 56, right: 20, top: 14, bottom: 52 },
+        xAxis: { type: "category", data: assets, axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+        yAxis: { type: "category", data: assets.slice().reverse(), axisLabel: { color: "#a1a1a6", fontSize: 10 } },
+        visualMap: {
+          min: -1,
+          max: 1,
+          orient: "horizontal",
+          left: "center",
+          bottom: 0,
+          itemWidth: 10,
+          itemHeight: 110,
+          textStyle: { color: "#8b8d96", fontSize: 9.5 },
+          inRange: { color: ["#e5484d", "#17181c", "#4cc38a"] },
+        },
+        series: [{
+          name: "Denoised Corr",
+          type: "heatmap",
+          data: heatData,
+          label: { show: true, color: "#ededed", fontSize: 9.5, formatter: (p) => Number(p.value[2]).toFixed(2) },
+        }],
+      }, true);
+    } else {
+      chCorr.clear();
+    }
+  }
+}
+
+function renderS19RmtPane(rep) {
+  const rmt = (rep.engines || {}).rmt || {};
+  if ($("s19-rmt-win") && rmt.window_days) $("s19-rmt-win").value = rmt.window_days;
+  if ($("s19-rmt-method") && rmt.shrink_method) $("s19-rmt-method").value = rmt.shrink_method;
+  _renderS19RmtPayload(rmt);
+
+  const audit = rep.audit || {};
+  const auditFeeds = Array.isArray(audit.feeds) ? audit.feeds : [];
+  const liveFeeds = Array.isArray((rep.live_status || {}).feeds) ? rep.live_status.feeds : [];
+  const stratDisc = audit.strategy_discovery || null;
+  const atb = document.querySelector("#s19-audit-table tbody");
+  if (atb) {
+    const rows = [];
+    liveFeeds.forEach((f) => {
+      rows.push(`
+        <tr>
+          <td>${_escHtml(f.label || f.id || "-")}</td>
+          <td>${_s19SigBadge(f.status)}</td>
+          <td class="num" style="white-space:nowrap;">${f.latency_ms != null ? `${Math.round(Number(f.latency_ms))} ms` : "-"}</td>
+          <td style="font-size:11px;color:#a1a1a6;">${_escHtml(f.note || `${f.items ?? 0} items`)}</td>
+        </tr>`);
+    });
+    auditFeeds.forEach((f) => {
+      rows.push(`
+        <tr>
+          <td>${_escHtml(f.name || "-")}</td>
+          <td>${_s19SigBadge(f.status)}</td>
+          <td class="num" style="white-space:nowrap;">${_escHtml(f.http_code != null ? String(f.http_code) : "-")}</td>
+          <td style="font-size:11px;color:#a1a1a6;">${_escHtml(f.note || "-")}</td>
+        </tr>`);
+    });
+    if (stratDisc && stratDisc.candidate) {
+      rows.push(`
+        <tr>
+          <td>Strategy: ${_escHtml(stratDisc.candidate)}</td>
+          <td>${_s19SigBadge(stratDisc.status)}</td>
+          <td class="num" style="white-space:nowrap;">T+1</td>
+          <td style="font-size:11px;color:#a1a1a6;">${_escHtml(stratDisc.note || "-")}</td>
+        </tr>`);
+    }
+    if (!rows.length) _s19EmptyRow(atb, 4, "ไม่มีรายการ audit");
+    else atb.innerHTML = rows.join("");
+  }
+
+  const cits = Array.isArray(audit.citations) ? audit.citations : [];
+  const cg = $("s19-citations-grid");
+  if (cg) {
+    if (!cits.length) {
+      cg.innerHTML = `<div class="s19-empty">ไม่มีรายการอ้างอิง</div>`;
+    } else {
+      cg.innerHTML = cits.map((c) => {
+        const href = _s19SafeUrl(c.url);
+        const tag = href ? "a" : "div";
+        const attrs = href ? ` href="${_escHtml(href)}" target="_blank" rel="noopener noreferrer"` : "";
+        return `
+          <${tag} class="s19-cite-card"${attrs}>
+            <div class="s19-cite-title">${_escHtml(c.title || "-")}</div>
+            <div class="s19-cite-meta">${_escHtml(c.authors || "-")} (${_escHtml(String(c.year ?? "-"))}) · ${_escHtml(c.tag || "-")}</div>
+            <div class="s19-cite-note">${_escHtml(c.venue || "")}${c.id ? ` · ${_escHtml(c.id)}` : ""}</div>
+          </${tag}>`;
+      }).join("");
+    }
+  }
+}
+
+async function runS19RmtCalc() {
+  const btn = $("btn-s19-rmt-calc");
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    const window_days = Number($("s19-rmt-win")?.value || 252);
+    const shrink_method = $("s19-rmt-method")?.value || "rie";
+    const res = await apiFetch("/api/cockpit/sys19-calc", {
+      method: "POST",
+      body: JSON.stringify({ mode: "rmt", window_days, shrink_method }),
+    });
+    _renderS19RmtPayload(res);
+    showToast(`คำนวณ RMT (${String(res.shrink_method || shrink_method).toUpperCase()}, ${res.window_days}d): EffRank ${fmtNum(res.effective_rank_denoised, 2, "")}`, 2800);
+  } catch (err) {
+    showToast(`คำนวณ RMT ไม่สำเร็จ: ${err.message}`, 3600);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+$("s19-subtabs")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".fq-tab-btn");
+  if (!btn || !btn.dataset.s19tab) return;
+  STATE.s19SubTab = btn.dataset.s19tab;
+  _syncS19SubTabs();
+});
+$("btn-s19-refresh")?.addEventListener("click", async () => {
+  const btn = $("btn-s19-refresh");
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "กำลังดึง Live Feeds...";
+  }
+  const res = await loadCockpitSys19(true);
+  if (btn) {
+    btn.disabled = false;
+    btn.classList.remove("is-loading");
+    btn.removeAttribute("aria-busy");
+    btn.textContent = "รีเฟรช Live Feeds";
+  }
+  if (!res) return;
+  const lc = Number(res.live_status?.live_count ?? 0);
+  const tf = Number(res.live_status?.total_feeds ?? 8);
+  showToast(`อัปเดต System 19 Global Frontier สำเร็จ (${lc}/${tf} LIVE)`, 3200);
+});
+$("s19-fred-table")?.addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-s19fred]");
+  if (!tr || !STATE.cockpitSys19) return;
+  const fid = tr.dataset.s19fred;
+  _s19SelectedFredId = _s19SelectedFredId === fid ? null : fid;
+  const fredList = Array.isArray((STATE.cockpitSys19.fred_macro || {}).series) ? STATE.cockpitSys19.fred_macro.series : [];
+  document.querySelectorAll("#s19-fred-table tbody tr").forEach((r) => r.classList.toggle("is-selected", r.dataset.s19fred === _s19SelectedFredId));
+  _renderS19FredChart(fredList);
+});
+$("s19-ev-table")?.addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-s19ev]");
+  if (!tr || !STATE.cockpitSys19) return;
+  _s19EvActiveTicker = tr.dataset.s19ev;
+  renderS19SeqPane(STATE.cockpitSys19);
+});
+$("btn-s19-ev-calc")?.addEventListener("click", runS19EvCalc);
+$("btn-s19-bocpd-calc")?.addEventListener("click", runS19BocpdCalc);
+$("btn-s19-rmt-calc")?.addEventListener("click", runS19RmtCalc);
