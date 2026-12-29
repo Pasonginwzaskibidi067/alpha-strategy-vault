@@ -57,6 +57,7 @@ import frontier_quant_lab
 import quantleak_desk_lab
 import internet_frontier_desk
 import mt5_report_analyzer
+import mt5_alpha_recovery
 import broker_planner
 import clenow_adaptive
 import exness_nexus
@@ -2626,6 +2627,51 @@ class MT5PortfolioHandler(BaseAPIHandler):
             self.write_json({"error": str(exc)}, status=400)
 
 
+class MT5AlphaLabHandler(BaseAPIHandler):
+    async def post(self) -> None:
+        body = self.parse_json_body()
+        loop = asyncio.get_running_loop()
+
+        def _work() -> dict[str, Any]:
+            raw_bytes = None
+            filename = str(body.get("filename") or "report.xlsx")
+            is_demo = bool(body.get("demo"))
+            is_demo_multi = bool(body.get("demo_multi"))
+            assets = body.get("assets")
+            if not is_demo and not is_demo_multi and not (isinstance(assets, list) and len(assets) >= 2):
+                b64 = str(body.get("file_b64") or "").strip()
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                if not b64:
+                    raise ValueError("กรุณาอัปโหลดไฟล์รายงาน MT5 หรือโหลดตัวอย่างก่อนรัน Alpha Recovery Lab")
+                raw_bytes = base64.b64decode(b64, validate=False)
+                if len(raw_bytes) > 4 * 1024 * 1024:
+                    raise ValueError("ขนาดไฟล์เกิน 4 MB")
+            return mt5_alpha_recovery.run_mt5_alpha_recovery_lab(
+                raw_bytes=raw_bytes,
+                filename=filename,
+                demo=is_demo,
+                demo_multi=is_demo_multi,
+                assets=assets if isinstance(assets, list) else None,
+                shared_capital=float(body.get("shared_capital") or 10000.0),
+                combine_mode=str(body.get("combine_mode") or "auto"),
+                weight_scheme=str(body.get("weight_scheme") or "custom"),
+                overlap_only=bool(body.get("overlap_only")),
+                leverage=float(body.get("leverage") or 200.0),
+                train_months=int(body.get("train_months") if body.get("train_months") is not None else 24),
+                objective=str(body.get("objective") or "sharpe_dd"),
+                hysteresis=float(body.get("hysteresis") if body.get("hysteresis") is not None else 0.08),
+                switch_cost_bps=float(body.get("switch_cost_bps") if body.get("switch_cost_bps") is not None else 10.0),
+                n_boot=int(body.get("n_boot") or 300),
+                extra_cost_per_lot=float(body.get("extra_cost_per_lot") or 0.0),
+            )
+
+        try:
+            self.write_json(await loop.run_in_executor(INTERACTIVE_EXECUTOR, _work))
+        except Exception as exc:
+            self.write_json({"error": str(exc)}, status=400)
+
+
 def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str, Any]:
     base = _SYS19_DESK_CACHE.get("default")
     if base is None:
@@ -4891,6 +4937,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/mt5-analyzer/analyze", MT5AnalyzeHandler),
             (r"/api/mt5-analyzer/parse-asset", MT5ParseAssetHandler),
             (r"/api/mt5-analyzer/portfolio", MT5PortfolioHandler),
+            (r"/api/mt5-analyzer/alpha-lab", MT5AlphaLabHandler),
             (r"/api/cockpit/expansion-calc", ExpansionCalcHandler),
             (r"/api/cockpit/weekly-digest/send", WeeklyDigestSendHandler),
             (r"/api/quantpedia/screener", QuantpediaScreenerHandler),

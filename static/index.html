@@ -5257,6 +5257,7 @@
               <button type="button" class="fq-tab-btn" data-mt5atab="robust" role="tab">4. Rolling Decay, IS/OOS &amp; Stress</button>
               <button type="button" class="fq-tab-btn" data-mt5atab="ledger" role="tab">5. Full 48 Metrics &amp; Trade Ledger</button>
               <button type="button" class="fq-tab-btn" data-mt5atab="multi" role="tab" id="mt5a-tab-multi">6. Multi-Asset &amp; Correlation</button>
+              <button type="button" class="fq-tab-btn" data-mt5atab="wf" role="tab" id="mt5a-tab-wf">7. Alpha Recovery &amp; WF Cadence</button>
             </div>
 
             <!-- Tab 1: Equity, Drawdown & Monthly Heatmap -->
@@ -5501,6 +5502,148 @@
                       <tbody></tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 7: MT5 Alpha Recovery Center & Walk-Forward Cadence Lab -->
+            <div id="mt5a-pane-wf" class="hidden">
+              <div class="ql-calc-form mt5a-params" style="margin-bottom:12px;">
+                <label>Train Window
+                  <select id="mt5a-wf-train" class="select-input select-xs">
+                    <option value="12">12M Rolling</option>
+                    <option value="24" selected>24M Rolling</option>
+                    <option value="36">36M Rolling</option>
+                    <option value="0">Expanding</option>
+                  </select>
+                </label>
+                <label>Objective
+                  <select id="mt5a-wf-obj" class="select-input select-xs">
+                    <option value="sharpe_dd" selected>Sharpe - DD Penalty</option>
+                    <option value="sharpe">Sharpe</option>
+                    <option value="calmar">Calmar</option>
+                    <option value="pf">Profit Factor</option>
+                    <option value="upi">Ulcer UPI</option>
+                  </select>
+                </label>
+                <label>Hysteresis <input type="number" id="mt5a-wf-hyst" class="select-input select-xs" value="0.08" min="0" max="1" step="0.02" /></label>
+                <label>Switch Cost (bps) <input type="number" id="mt5a-wf-cost" class="select-input select-xs" value="10" min="0" max="100" step="5" /></label>
+                <button type="button" class="btn btn-primary btn-xs" id="btn-mt5a-wf-run">รันกู้คืน Alpha &amp; WF Cadence</button>
+              </div>
+
+              <div class="mt5a-synergy-grid" id="mt5a-wf-kpis"></div>
+
+              <div class="mt5a-wf-verdict" id="mt5a-wf-verdict" style="margin-top:12px;"></div>
+              <div class="mt5a-forensics-grid" id="mt5a-wf-forensics" style="margin-top:10px;"></div>
+
+              <div class="ql-split-2" style="margin-top:12px;">
+                <div class="subcard">
+                  <div class="panel-header-mini">
+                    <h4>Multi-Cadence Walk-Forward Equity (Static vs 1M–5Y)</h4>
+                    <div class="inline-actions">
+                      <button type="button" class="btn btn-ghost btn-xs active" id="btn-mt5a-wf-lin">Linear</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="btn-mt5a-wf-log">Log</button>
+                    </div>
+                  </div>
+                  <div class="echarts-box" id="chart-mt5a-wf-nav" style="height:275px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>WF Robustness Score vs Overfit PBO % &amp; Sharpe</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-wf-rob" style="height:275px;"></div>
+                </div>
+              </div>
+
+              <div class="ql-split-2" style="margin-top:12px;">
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Alpha Decay CUSUM, Anytime-Valid E-Value &amp; BOCPD</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-wf-decay" style="height:265px;"></div>
+                </div>
+                <div class="subcard">
+                  <div class="panel-header-mini"><h4>Causal Recovery Overlay Candidates (OOS Sharpe &amp; MDD)</h4></div>
+                  <div class="echarts-box" id="chart-mt5a-wf-cands" style="height:265px;"></div>
+                </div>
+              </div>
+
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini"><h4>Walk-Forward Cadence Robustness &amp; Overfitting Scorecard</h4></div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="mt5a-wf-cadence-table">
+                    <thead>
+                      <tr>
+                        <th>Cadence</th>
+                        <th class="num">Sw</th>
+                        <th class="num">CAGR%</th>
+                        <th class="num">SR</th>
+                        <th class="num">ΔSR</th>
+                        <th class="num">MDD%</th>
+                        <th class="num">WFE%</th>
+                        <th class="num">Emp PBO</th>
+                        <th class="num">CSCV</th>
+                        <th class="num">DSR%</th>
+                        <th class="num">E-Sup</th>
+                        <th class="num">Boot P</th>
+                        <th class="num">2× SR</th>
+                        <th class="num">Reg%</th>
+                        <th class="num">Rob</th>
+                        <th>Verdict</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini"><h4>Causal Recovery Policies &amp; Guardrail Rules (Zero Look-Ahead)</h4></div>
+                <div class="table-wrap">
+                  <table class="data-table compact" id="mt5a-wf-cand-table">
+                    <thead>
+                      <tr>
+                        <th>Policy</th>
+                        <th class="num">Active%</th>
+                        <th class="num">Ret%</th>
+                        <th class="num">SR</th>
+                        <th class="num">ΔSR</th>
+                        <th class="num">MDD%</th>
+                        <th class="num">Calmar</th>
+                        <th class="num">PF</th>
+                        <th class="num">DSR%</th>
+                        <th>Rule</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="subcard" style="margin-top:12px;">
+                <div class="panel-header-mini">
+                  <h4>Window-by-Window Walk-Forward Switch Ledger</h4>
+                  <select id="mt5a-wf-win-cad" class="select-input select-xs" style="width:160px;">
+                    <option value="1m">1M (Monthly)</option>
+                    <option value="3m">3M (Quarterly)</option>
+                    <option value="6m">6M (Semi-Annual)</option>
+                    <option value="1y" selected>1Y (Annual)</option>
+                    <option value="3y">3Y (Triennial)</option>
+                    <option value="5y">5Y (5-Year)</option>
+                  </select>
+                </div>
+                <div class="table-wrap" style="max-height:340px;">
+                  <table class="data-table compact" id="mt5a-wf-windows-table">
+                    <thead>
+                      <tr>
+                        <th>Window</th>
+                        <th>Action</th>
+                        <th>Selected Policy</th>
+                        <th class="num">Train SR</th>
+                        <th class="num">Fwd Ret%</th>
+                        <th class="num">Static%</th>
+                        <th class="num">Alpha%</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
                 </div>
               </div>
             </div>

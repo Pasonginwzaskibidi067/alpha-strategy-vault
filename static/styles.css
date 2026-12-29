@@ -5713,3 +5713,44 @@ button.is-loading::before {
 @media (max-width: 720px) {
   .s19-kpi-grid { grid-template-columns: 1fr; }
 }
+
+.mt5a-wf-verdict {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: 12.5px;
+}
+.mt5a-wf-verdict.is-adopt { border-color: rgba(76, 195, 138, 0.36); }
+.mt5a-wf-verdict.is-static { border-color: rgba(229, 169, 60, 0.32); }
+.mt5a-wf-code {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: #111215;
+  border: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: var(--radius-sm);
+  color: #a1a1a6;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+.mt5a-forensics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.mt5a-forensic-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+.mt5a-forensic-card.is-high { border-left: 2px solid #e5484d; }
+.mt5a-forensic-card.is-med { border-left: 2px solid #e5a93c; }
+.mt5a-forensic-card.is-low { border-left: 2px solid #4cc38a; }
+@media (max-width: 720px) {
+  .mt5a-forensics-grid { grid-template-columns: 1fr; }
+}
