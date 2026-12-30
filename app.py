@@ -700,9 +700,13 @@ class IndexHandler(tornado.web.RequestHandler):
         index_file = STATIC_DIR / "index.html"
         css_ver = int((STATIC_DIR / "styles.css").stat().st_mtime) if (STATIC_DIR / "styles.css").exists() else 1
         js_ver = int((STATIC_DIR / "app.js").stat().st_mtime) if (STATIC_DIR / "app.js").exists() else 1
+        gl_ver = int((STATIC_DIR / "system_glossary.js").stat().st_mtime) if (STATIC_DIR / "system_glossary.js").exists() else js_ver
+        sg_ver = int((STATIC_DIR / "system_guide.js").stat().st_mtime) if (STATIC_DIR / "system_guide.js").exists() else js_ver
         html = index_file.read_text(encoding="utf-8")
         html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_ver}"')
         html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_ver}"')
+        html = html.replace('src="/static/system_glossary.js"', f'src="/static/system_glossary.js?v={gl_ver}"')
+        html = html.replace('src="/static/system_guide.js"', f'src="/static/system_guide.js?v={sg_ver}"')
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.write(html)

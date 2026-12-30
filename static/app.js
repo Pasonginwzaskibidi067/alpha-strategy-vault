@@ -19041,15 +19041,22 @@ function renderAcademyMetrics() {
       `<button type="button" class="btn btn-ghost btn-xs" style="padding:1px 5px;font-size:9.5px;border:1px solid rgba(237,237,237,0.22);" onclick="openStrategyModal('${_escHtml(t.id)}','perf')">${_escHtml(t.name)} (${fmtNum(t.value, sp.decimals)}${sp.unit})</button>`
     ).join(" ");
 
+    const termId = (window.AV_QUANT_GLOSSARY && window.AV_QUANT_GLOSSARY.metricToTerm && window.AV_QUANT_GLOSSARY.metricToTerm[sp.key]) || "";
+    const termObj = termId ? (window.AV_QUANT_GLOSSARY.terms || []).find((x) => x.id === termId) : null;
+    const exText = termObj && termObj.example ? String(termObj.example) : "";
+    const learnBtn = termId
+      ? `<button type="button" class="sg-term-chip ac-metric-learn-btn" data-sg-term="${_escHtml(termId)}" data-sg-from="view-academy">อ่านละเอียด →</button>`
+      : "";
+
     return `
       <div style="background:rgba(23,24,28,0.72);border:1px solid rgba(237,237,237,0.18);border-radius:11px;padding:11px;display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
           <div>
-            <div style="font-size:12.5px;font-weight:700;color:#f1f5f9;">${_escHtml(sp.name_en)}</div>
+            <div style="font-size:12.5px;font-weight:600;color:#f1f5f9;">${_escHtml(sp.name_en)}</div>
             <div style="font-size:10.5px;color:#7dd3fc;">${_escHtml(sp.name_th)}</div>
           </div>
           <div style="text-align:right;white-space:nowrap;">
-            <div style="font-family:var(--font-mono);font-size:15px;font-weight:700;color:${col};">${valStr}</div>
+            <div style="font-family:var(--font-mono);font-size:15px;font-weight:600;color:${col};">${valStr}</div>
             <div style="font-size:9px;color:var(--text-dim);">PASS Med: ${medStr}</div>
           </div>
         </div>
@@ -19057,10 +19064,12 @@ function renderAcademyMetrics() {
           <div style="height:100%;width:${pct !== null ? pct.toFixed(0) : 0}%;background:${col};border-radius:99px;transition:width 0.25s;"></div>
         </div>
         <div style="font-family:var(--font-mono);font-size:10px;color:#a1a1a6;background:rgba(0,0,0,0.35);padding:3px 6px;border-radius:6px;">${_escHtml(sp.formula)}</div>
-        <div style="font-size:10.5px;color:#a1a1a6;line-height:1.4;">${_escHtml(sp.meaning_th)}</div>
+        <div style="font-size:10.8px;color:#cbd5e1;line-height:1.45;">${_escHtml(sp.meaning_th)}</div>
+        ${exText ? `<div class="ac-metric-example"><strong>ตัวอย่าง:</strong> ${_escHtml(exText)}</div>` : ""}
         <div style="font-size:9.8px;color:var(--text-muted);"><span class="text-emerald">ดี:</span> ${_escHtml(sp.good_th)} &nbsp;|&nbsp; <span class="text-amber">ระวัง:</span> ${_escHtml(sp.bad_th)}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px;border-top:1px solid rgba(237,237,237,0.06);">
-          <span style="font-size:9.5px;color:var(--text-dim);align-self:center;">Top-3:</span>${topHtml}
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px;border-top:1px solid rgba(237,237,237,0.06);align-items:center;">
+          <span style="font-size:9.5px;color:var(--text-dim);">Top-3:</span>${topHtml}
+          ${learnBtn}
         </div>
       </div>`;
   }).join("");
@@ -19814,6 +19823,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
   }
 
   window._avJumpToCockpitPanel = (sel) => jumpToCockpitPanel(sel, false);
+  window._avGetActiveCockpitSel = () => focusedSel;
 
   document.querySelectorAll("#cockpit-desk-tabs .cockpit-desk-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -19935,6 +19945,20 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
           if (tab && !tab.classList.contains("active")) tab.click();
           $("btn-cockpit-focus")?.click();
         },
+      },
+      {
+        group: "Quick Actions",
+        label: "เปิดคู่มืออธิบายครบ 44 ระบบ & ตัวอย่างการใช้งานจริง (System Guide)",
+        meta: "Guide ?",
+        search: "guide manual help คู่มือ อธิบาย ตัวอย่าง ใช้งาน 44 ระบบ playbook",
+        run: () => window.openSystemGuide?.(),
+      },
+      {
+        group: "Quick Actions",
+        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 90 คำ (Glossary)",
+        meta: "90 Terms",
+        search: "glossary dictionary terms คำศัพท์ พจนานุกรม sharpe dsr pbo bocpd e-value lot martingale",
+        run: () => window.openQuantGlossary?.(),
       },
       {
         group: "Quick Actions",

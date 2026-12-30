@@ -1685,8 +1685,14 @@ class handler(BaseHTTPRequestHandler):
             if css_p.exists():
                 ver = str(int(css_p.stat().st_mtime))
             js_ver = str(int(js_p.stat().st_mtime)) if js_p.exists() else ver
+            gl_p = STATIC_DIR / "system_glossary.js"
+            gl_ver = str(int(gl_p.stat().st_mtime)) if gl_p.exists() else js_ver
+            sg_p = STATIC_DIR / "system_guide.js"
+            sg_ver = str(int(sg_p.stat().st_mtime)) if sg_p.exists() else js_ver
             html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={ver}"')
             html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_ver}"')
+            html = html.replace('src="/static/system_glossary.js"', f'src="/static/system_glossary.js?v={gl_ver}"')
+            html = html.replace('src="/static/system_guide.js"', f'src="/static/system_guide.js?v={sg_ver}"')
             self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
             return
 
