@@ -7502,6 +7502,272 @@ body.sg-modal-open {
   font-size: 10.5px;
 }
 
+/* ---------- MT5 Internet Strategy Research Lab (Graphite Flat) ---------- */
+.mil-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mil-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #17181c;
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.mil-tier-card:hover {
+  border-color: var(--border-bright);
+  background: #1a1b20;
+}
+
+.mil-tier-card.active {
+  border-color: #ededed;
+  background: #1f2127;
+}
+
+.mil-tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.mil-tier-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ededed;
+}
+
+.mil-tier-ruin {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #4cc38a;
+  font-variant-numeric: tabular-nums;
+}
+
+.mil-tier-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.mil-tier-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: #b7bcc6;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.mil-tier-stats strong {
+  color: #ededed;
+  font-weight: 600;
+}
+
+.mil-tier-meta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+#mil-strat-table tbody tr {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+#mil-strat-table tbody tr:hover {
+  background: #1c1e24;
+}
+
+#mil-strat-table tbody tr.mil-row-active {
+  background: #1e242c;
+}
+
+.mil-cell-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.mil-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mil-detail-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mil-svg-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.mil-svg {
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+  display: block;
+}
+
+.mil-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mil-rule-box {
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: #0c0d0f;
+  border: 1px solid #22242a;
+}
+
+.mil-rule-box p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #c8ccd4;
+}
+
+.mil-rule-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: #58b4eb;
+}
+
+.mil-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mil-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mil-sc-group {
+  padding: 10px;
+  border-radius: 8px;
+  background: #0c0d0f;
+  border: 1px solid #22242a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mil-sc-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #ededed;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #22242a;
+}
+
+.mil-sc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.mil-sc-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #9ecae8;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mil-sc-link:hover {
+  color: #ededed;
+  text-decoration: underline;
+}
+
+.mil-sc-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #ededed;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mil-st {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+
+.mil-st-pass { color: #4cc38a; border-color: rgba(76, 195, 138, 0.35); background: rgba(76, 195, 138, 0.08); }
+.mil-st-warn { color: #e5a93c; border-color: rgba(229, 169, 60, 0.35); background: rgba(229, 169, 60, 0.08); }
+.mil-st-info { color: #9ea3ae; border-color: #2b303a; background: #17181c; }
+
+.mil-reject-box {
+  border-color: rgba(229, 72, 77, 0.25);
+}
+
+.mil-reject-reason {
+  font-size: 11.5px;
+  color: #c8ccd4;
+  min-width: 220px;
+}
+
+@media (max-width: 1180px) {
+  .mil-tier-grid,
+  .mil-rules-grid,
+  .mil-scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mil-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .mil-tier-grid,
+  .mil-rules-grid,
+  .mil-scorecard-grid,
+  .mil-charts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mil-sc-link {
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .mil-tier-card {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 390px) {
   #btn-sys-guide,
   #btn-cmd-palette,

@@ -1,4 +1,4 @@
-/* AlphaVault Quant Lab - Deep 44-System Encyclopedia, 5 Usage Playbooks & 72-Term Cross-Linked Glossary Controller */
+/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 90-Term Cross-Linked Glossary Controller */
 /* Flat Graphite aesthetic aligned with heydamir/unslop (no emojis, no em-dashes, no prose exclamation marks). */
 (function () {
   "use strict";
@@ -319,14 +319,14 @@
       groupLabel: "หน้าหลัก (Main Tabs)",
       title: "Quant Academy (คู่มือ 30 ค่าวัดผล, 12 Infographics & 72 คำศัพท์)",
       location: "แท็บหลักที่ 10",
-      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 44 ระบบ พจนานุกรม 72 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
+      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 90 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
       howItWorks: "เชื่อมตรงกับข้อมูลผล Backtest จริงของคลัง 69 กลยุทธ์ ให้คุณเลือกฉาย X-Ray ดูจุดแข็ง/จุดอ่อนครบ 30 ค่าวัดผลของกลยุทธ์ใดก็ได้เทียบค่ากลางคลัง",
       inputsOutputs: "Input: เลือกกลยุทธ์ใน X-Ray, ค้นหาคำศัพท์ หรือลองเปลี่ยนตัวแปรในเครื่องคิดเลข | Output: เกจวัดคะแนนทั้ง 30 ตัวและกราฟเข้าใจง่าย",
       when: "เปิดเมื่ออ่านตัวเลขในหน้าอื่นแล้วอยากเข้าใจความหมายลึกๆ หรืออยากส่อง X-Ray กลยุทธ์ทีละตัว",
       example: "1) เปิด Panel 0 ค้นคำศัพท์ที่ไม่คุ้น เช่น PBO, GEX หรือ Martingale\n2) เลือกกลยุทธ์ใน Panel 1 X-Ray เพื่อเทียบ Sortino, Ulcer และ DSR กับค่ากลางคลัง\n3) ลองกดเครื่องคิดเลข Lump Sum vs DCA ใน Panel 12",
       readout: "อย่าดู Sharpe ตัวเดียว ลองดูคู่ Sortino, Ulcer Index และ Tail Risk ไปพร้อมกันเสมอ",
       subtabs: [
-        { name: "Panel 0: 44 Systems + 5 Playbooks + 72 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
+        { name: "Panel 0: 45 Systems + 5 Playbooks + 90 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
         { name: "Panel 1: 30-Metric X-Ray", desc: "ฉายคะแนน 30 ค่าวัดผลของกลยุทธ์ที่เลือกเทียบค่ากลางคลังและเกณฑ์สถาบัน" },
         { name: "Panel 2-6: Quilt, DD, Risk Parity, Screener, Lifecycle", desc: "Asset Quilt 15 ปี กฎฟื้นตัว DD และแผนภาพ 4 สภาวะตลาด" },
         { name: "Panel 7-12: EF, Markov, GARCH, PCA, VRP & DCA", desc: "โมเดลคณิตศาสตร์และเครื่องคิดเลข Lump Sum vs DCA" }
@@ -352,6 +352,22 @@
       keyTerms: ["acct_types", "freeroll_antistack", "martingale_comp", "ea_tester", "lot_contract"],
       keywords: "mt5 bot exness mq5 ea standard cent guarded raw xauusd btcusd",
       target: { view: "factory", selector: "#mt5-bot-panel" }
+    },
+    {
+      id: "mt5-internet-lab-panel",
+      category: "factory",
+      groupLabel: "Quant Factory (16 เครื่องมือ)",
+      title: "วิจัยบอท MT5 ใหม่จากอินเทอร์เน็ต (10 กลยุทธ์ × 4 DD Tiers)",
+      location: "Quant Factory > #mt5-internet-lab-panel",
+      what: "รวบรวม 14 กลยุทธ์ดังจากงานวิจัยและตำราทั่วอินเทอร์เน็ต ทดสอบ T+1 ไร้ Look-Ahead บนข้อมูล Exness OHLC 2008-2026 คัด 10 กลยุทธ์ที่รอดจริงมาเทียบ 4 ระดับ Drawdown (Fortress / Balanced / Growth / Turbo No-Ruin) พร้อม Infographic SVG ประจำสูตร กราฟ 3 ตัว ค่าวัดผล 24+ รายการ และโค้ด MQL5 (.mq5 / .set) พร้อมใช้",
+      howItWorks: "ปรับขนาดไม้แบบ Compounding Volatility Targeting (Yang-Zhang / Close-to-Close) ควบคู่ 3-Stage DD Brake, Hard Margin Cap และ OrderCalcProfit / OrderCalcMargin ใน MQL5 เพื่อทบต้นต่อเนื่องโดยคุม MC Ruin ให้เป็น 0%",
+      inputsOutputs: "Input: เลือกระดับ DD, ทุน (USD), ประเภทบัญชี (Standard/Cent), Leverage และกลยุทธ์ | Output: ตาราง 10 กลยุทธ์, Infographic SVG, กราฟ 4-Tier Frontier/Equity/Yearly, ค่าวัดผล 24+ ตัว, ตาราง 4 กลยุทธ์ที่คัดตก และไฟล์ .mq5 / .set",
+      when: "ใช้เมื่อต้องการเลือกสไตล์บอท MT5 ใหม่ให้ตรงกับระดับ Drawdown ที่ใจรับไหวและต้องการโค้ด EA ทบต้นที่ไม่แตกพอร์ต",
+      example: "1) เลือกระดับ DD เช่น Balanced หรือ Turbo No-Ruin\n2) คลิกเลือก Hull HMA(55) บน BTCUSD หรือ Gold Dual-Momentum + TOM บน XAUUSD\n3) ตรวจ Infographic, MC P95 DD และ 2x Cost Stress\n4) กดดาวน์โหลด .mq5 ไปวางใน MetaEditor (F4 -> F7) แล้วนำไฟล์ผล .xlsx ไปตรวจซ้ำใน System 18",
+      readout: "เลือก Tier ที่ MC P95 DD ยังอยู่ในระดับที่คุณถือผ่านได้จริง ไม่ใช่เลือกแค่ CAGR สูงสุดอย่างเดียว",
+      keyTerms: ["cagr", "max_dd", "sharpe", "dsr_psr", "monte_carlo", "lev_margin_so", "ea_tester"],
+      keywords: "mt5 internet lab hull kama ehlers keltner cppi supertrend ibs tom mql5 4 dd tiers",
+      target: { view: "factory", selector: "#mt5-internet-lab-panel" }
     },
     {
       id: "exness-trade-planner-panel",
@@ -899,10 +915,10 @@
   ];
 
   const CATEGORY_LABELS = {
-    all: "ทั้งหมด (44)",
+    all: "ทั้งหมด (45)",
     playbooks: "สูตรใช้งาน 5 เส้นทาง",
     main: "10 หน้าหลัก",
-    factory: "15 โรงงานพอร์ต",
+    factory: "16 โรงงานพอร์ต",
     cockpit: "19 Live Cockpit",
     glossary: "คำศัพท์ทั้งหมด (90)"
   };

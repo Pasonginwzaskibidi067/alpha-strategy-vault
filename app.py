@@ -62,6 +62,7 @@ import broker_planner
 import clenow_adaptive
 import exness_nexus
 import exness_mt5_bots
+import mt5_internet_lab
 import cockpit_pure
 import crisis_and_thai_lab
 import event_risk_guard
@@ -702,11 +703,13 @@ class IndexHandler(tornado.web.RequestHandler):
         js_ver = int((STATIC_DIR / "app.js").stat().st_mtime) if (STATIC_DIR / "app.js").exists() else 1
         gl_ver = int((STATIC_DIR / "system_glossary.js").stat().st_mtime) if (STATIC_DIR / "system_glossary.js").exists() else js_ver
         sg_ver = int((STATIC_DIR / "system_guide.js").stat().st_mtime) if (STATIC_DIR / "system_guide.js").exists() else js_ver
+        mil_ver = int((STATIC_DIR / "mt5_internet_lab.js").stat().st_mtime) if (STATIC_DIR / "mt5_internet_lab.js").exists() else js_ver
         html = index_file.read_text(encoding="utf-8")
         html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={css_ver}"')
         html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_ver}"')
         html = html.replace('src="/static/system_glossary.js"', f'src="/static/system_glossary.js?v={gl_ver}"')
         html = html.replace('src="/static/system_guide.js"', f'src="/static/system_guide.js?v={sg_ver}"')
+        html = html.replace('src="/static/mt5_internet_lab.js"', f'src="/static/mt5_internet_lab.js?v={mil_ver}"')
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.write(html)
@@ -3503,6 +3506,41 @@ class MT5BotsDownloadHandler(tornado.web.RequestHandler):
         self.write(content)
 
 
+class MT5InternetLabReportHandler(tornado.web.RequestHandler):
+    async def get(self) -> None:
+        force = self.get_argument("force", "0").strip().lower() in ("1", "true", "yes")
+        loop = asyncio.get_running_loop()
+        rep = await loop.run_in_executor(EXECUTOR, lambda: mt5_internet_lab.load_or_build_report(force=force))
+        self.set_header("Content-Type", "application/json; charset=utf-8")
+        self.set_header("Cache-Control", "no-store")
+        self.write(json.dumps(rep, ensure_ascii=False, allow_nan=False))
+
+
+class MT5InternetLabDownloadHandler(tornado.web.RequestHandler):
+    async def get(self) -> None:
+        strat = self.get_argument("strategy", "hull_hma_btc").strip()
+        tier = self.get_argument("tier", "balanced").strip().lower()
+        capital = max(float(self.get_argument("capital", "1000") or 1000.0), 50.0)
+        account_type = self.get_argument("account_type", "standard").strip().lower()
+        leverage = int(max(float(self.get_argument("leverage", "200") or 200.0), 10.0))
+        swap_free = self.get_argument("swap_free", "1").strip().lower() not in ("0", "false", "no")
+        magic = int(self.get_argument("magic", "202700") or 202700)
+        kind = self.get_argument("kind", "mq5").strip().lower()
+        if kind == "set":
+            content, fname = mt5_internet_lab.generate_strategy_set(
+                strat, tier_id=tier, leverage=leverage, swap_free=swap_free, magic=magic
+            )
+        else:
+            content, fname = mt5_internet_lab.generate_strategy_mql5(
+                strat, tier_id=tier, capital=capital, account_type=account_type,
+                leverage=leverage, swap_free=swap_free, magic=magic
+            )
+        self.set_header("Content-Type", "text/plain; charset=utf-8")
+        self.set_header("Content-Disposition", f'attachment; filename="{fname}"')
+        self.set_header("Cache-Control", "no-store")
+        self.write(content)
+
+
 def _fetch_yahoo_splits_for_symbol(yf_sym: str, min_date: str = "2015-01-01") -> list[list[Any]]:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(yf_sym)}?range=10y&interval=3mo&events=split"
     try:
@@ -4963,6 +5001,8 @@ def make_app() -> tornado.web.Application:
             (r"/api/mt5-bots/report", MT5BotsReportHandler),
             (r"/api/mt5-bots/simulate", MT5BotsSimulateHandler),
             (r"/api/mt5-bots/download", MT5BotsDownloadHandler),
+            (r"/api/mt5-internet-lab/report", MT5InternetLabReportHandler),
+            (r"/api/mt5-internet-lab/download", MT5InternetLabDownloadHandler),
             (r"/api/portfolio-prices", PortfolioPricesHandler),
             (r"/api/portfolio-prices/quote", PortfolioQuoteHandler),
             (r"/api/market-pulse", MarketPulseHandler),

@@ -23,6 +23,7 @@ import cockpit_pure
 import internet_frontier_desk
 import mt5_report_analyzer
 import mt5_alpha_recovery
+import mt5_internet_lab
 import news_sentiment
 import webhook_alerts
 
@@ -106,6 +107,7 @@ _SNAPSHOT_ROUTES = {
     "/api/broker-planner/meta": "broker_planner_meta.json",
     "/api/exness-planner/meta": "exness_planner_meta.json",
     "/api/mt5-bots/report": "mt5_bots.json",
+    "/api/mt5-internet-lab/report": "mt5_internet_lab.json",
     "/api/portfolio-prices": "latest_prices.json",
     "/api/market-pulse": "market_pulse.json",
     "/api/alpha-regen/overview": "alpha_regen.json",
@@ -1689,10 +1691,13 @@ class handler(BaseHTTPRequestHandler):
             gl_ver = str(int(gl_p.stat().st_mtime)) if gl_p.exists() else js_ver
             sg_p = STATIC_DIR / "system_guide.js"
             sg_ver = str(int(sg_p.stat().st_mtime)) if sg_p.exists() else js_ver
+            mil_p = STATIC_DIR / "mt5_internet_lab.js"
+            mil_ver = str(int(mil_p.stat().st_mtime)) if mil_p.exists() else js_ver
             html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={ver}"')
             html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={js_ver}"')
             html = html.replace('src="/static/system_glossary.js"', f'src="/static/system_glossary.js?v={gl_ver}"')
             html = html.replace('src="/static/system_guide.js"', f'src="/static/system_guide.js?v={sg_ver}"')
+            html = html.replace('src="/static/mt5_internet_lab.js"', f'src="/static/mt5_internet_lab.js?v={mil_ver}"')
             self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
             return
 
@@ -1794,6 +1799,34 @@ class handler(BaseHTTPRequestHandler):
                 if snap_news:
                     res = {**snap_news, "snapshot_fallback": True}
             self._send_json(res)
+            return
+
+        if path == "/api/mt5-internet-lab/download":
+            strat = ((qs.get("strategy") or ["hull_hma_btc"])[0]).strip()
+            tier = ((qs.get("tier") or ["balanced"])[0]).strip().lower()
+            capital = max(float((qs.get("capital") or ["1000"])[0] or 1000.0), 50.0)
+            account_type = ((qs.get("account_type") or ["standard"])[0]).strip().lower()
+            leverage = int(max(float((qs.get("leverage") or ["200"])[0] or 200.0), 10.0))
+            swap_free = ((qs.get("swap_free") or ["1"])[0]).strip().lower() not in ("0", "false", "no")
+            magic = int((qs.get("magic") or ["202700"])[0] or 202700)
+            kind = ((qs.get("kind") or ["mq5"])[0]).strip().lower()
+            if kind == "set":
+                text, fname = mt5_internet_lab.generate_strategy_set(
+                    strat, tier_id=tier, leverage=leverage, swap_free=swap_free, magic=magic
+                )
+            else:
+                text, fname = mt5_internet_lab.generate_strategy_mql5(
+                    strat, tier_id=tier, capital=capital, account_type=account_type,
+                    leverage=leverage, swap_free=swap_free, magic=magic
+                )
+            raw_b = text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(raw_b)))
+            self.end_headers()
+            self.wfile.write(raw_b)
             return
 
         if path == "/api/mt5-bots/download":

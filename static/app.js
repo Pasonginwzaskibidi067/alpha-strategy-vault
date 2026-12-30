@@ -19955,6 +19955,16 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
+        label: "เปิดวิจัยบอท MT5 ใหม่ (10 กลยุทธ์ × 4 ระดับ Drawdown + MQL5)",
+        meta: "MT5 Lab",
+        search: "mt5 internet lab hull kama keltner ehlers cppi supertrend drawdown mql5 บอท",
+        run: () => {
+          document.querySelector('.nav-tab[data-view="factory"]')?.click();
+          setTimeout(() => $("btn-jump-mil")?.click(), 160);
+        },
+      },
+      {
+        group: "Quick Actions",
         label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 90 คำ (Glossary)",
         meta: "90 Terms",
         search: "glossary dictionary terms คำศัพท์ พจนานุกรม sharpe dsr pbo bocpd e-value lot martingale",
