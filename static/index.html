@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#080c14" />
+  <meta name="theme-color" content="#111215" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AlphaVault Quant Lab — คลังกลยุทธ์วิจัย &amp; ห้องทดสอบ Python</title>
@@ -23,27 +23,27 @@
           <div class="brand-logo"><svg class="unslop-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L20 7.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M8.5 14.5 12 8l3.5 6.5"/><path d="M9.8 12.6h4.4"/></svg></div>
           <div>
             <h1 class="brand-title">AlphaVault Quant Lab</h1>
-            <p class="brand-subtitle">งานวิจัยกลยุทธ์ฟรี • ทดสอบ T+1 ไร้ Look-Ahead • คลัง Strategy Stock</p>
+            <p class="brand-subtitle hide-mobile">งานวิจัยกลยุทธ์ฟรี • ทดสอบ T+1 ไร้ Look-Ahead • คลัง Strategy Stock</p>
           </div>
         </div>
 
         <div class="topbar-actions">
           <button type="button" class="cmd-trigger-btn" id="btn-cmd-palette" title="ค้นหา / ข้ามระบบ (Ctrl+K)" aria-label="เปิดค้นหา Ctrl+K">
             <svg class="unslop-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <span>ค้นหา</span>
-            <kbd>Ctrl K</kbd>
+            <span class="hide-mobile">ค้นหา</span>
+            <kbd class="hide-mobile">Ctrl K</kbd>
           </button>
-          <button type="button" class="auto-sync-pill" id="auto-sync-pill" title="คลิกเพื่อตั้งค่าการอัปเดตข้อมูลอัตโนมัติ (Data Hub)">
+          <button type="button" class="auto-sync-pill hide-mobile" id="auto-sync-pill" title="คลิกเพื่อตั้งค่าการอัปเดตข้อมูลอัตโนมัติ (Data Hub)">
             <span class="pulse-dot" id="auto-sync-dot"></span>
             <span id="auto-sync-pill-text">Auto-Sync ON</span>
           </button>
-          <div class="data-pill" id="data-status-pill" title="ช่วงข้อมูลที่ใช้ทดสอบ">
+          <div class="data-pill hide-mobile" id="data-status-pill" title="ช่วงข้อมูลที่ใช้ทดสอบ">
             <span class="pulse-dot"></span>
             <span id="data-range-text">กำลังโหลดข้อมูล...</span>
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-rerun-all" title="รัน Python Backtest ทั้งหมดใหม่" style="display:inline-flex;align-items:center;gap:6px;">
+          <button class="btn btn-primary btn-sm" id="btn-rerun-all" title="รัน Python Backtest ทั้งหมดใหม่" aria-label="รันทดสอบ Python ใหม่">
             <svg class="unslop-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-            รันทดสอบ Python ใหม่
+            <span class="hide-mobile">รันทดสอบ Python ใหม่</span>
           </button>
         </div>
       </div>
@@ -251,7 +251,7 @@
           <!-- Quantpedia Multi-Filter Screener Bar -->
           <div id="qp-screener-bar" style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);border-radius:12px;padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px;">
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:center;">
-              <input type="text" id="qp-search-input" class="select-input" placeholder="ค้นหาชื่อ, Ticker, #QP" style="grid-column:span 2;min-width:180px;" />
+              <input type="text" id="qp-search-input" class="select-input mob-span-full" placeholder="ค้นหาชื่อ, Ticker, #QP" style="grid-column:span 2;" />
               <select id="lab-branch-filter" class="select-input">
                 <option value="all">ทุกแขนง (All Branches)</option>
               </select>
@@ -368,9 +368,9 @@
           </div>
 
           <!-- Block B: 2-Column Live Anomaly Labs -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;">
             <!-- Left: #0701 Crypto Rebalancing Premium Simulator -->
-            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(56,189,248,0.22);border-radius:12px;padding:12px;">
+            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(56,189,248,0.22);border-radius:12px;padding:12px;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
                 <div>
                   <div style="font-size:12.5px;font-weight:600;color:#7dd3fc;">Quantpedia #0701: Crypto Rebalancing Premium (Shannon's Demon)</div>
@@ -404,13 +404,13 @@
                 </label>
                 <button type="button" class="btn btn-primary btn-xs" id="btn-qp-shannon-sim">จำลองสด</button>
               </div>
-              <div id="qp-shannon-kpis" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;"></div>
+              <div id="qp-shannon-kpis" class="mob-grid-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;"></div>
               <div id="qp-shannon-note" style="font-size:10.5px;color:#cbd5e1;margin-bottom:6px;line-height:1.45;"></div>
               <div id="chart-qp-shannon" class="echarts-box" style="height:230px;"></div>
             </div>
 
             <!-- Right: #0661 Overnight vs Intraday Session Anomaly Radar -->
-            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(234,179,8,0.22);border-radius:12px;padding:12px;">
+            <div style="background:rgba(15,23,42,0.52);border:1px solid rgba(234,179,8,0.22);border-radius:12px;padding:12px;min-width:0;">
               <div style="margin-bottom:8px;">
                 <div style="font-size:12.5px;font-weight:600;color:#fde047;">Quantpedia #0661: Overnight vs Intraday Anomaly Radar</div>
                 <div style="font-size:10.5px;color:var(--text-muted);" id="qp-overnight-note">เปรียบเทียบผลตอบแทนช่วงข้ามคืน (Open/Prev Close) vs ในวัน (Close/Open) จากแท่ง 18 ปีจริง</div>
@@ -726,7 +726,7 @@
               <input type="checkbox" id="sync-auto-papers-toggle" checked />
               <span>ดึงกลยุทธ์และงานวิจัยใหม่จาก 10 แหล่งฟรี (YouTube/Google/Blogs/GitHub/OA) อัตโนมัติ</span>
             </label>
-            <label class="field-box" style="min-width: 180px;">
+            <label class="field-box mob-full-w" style="min-width: 180px;">
               <span>ความถี่ในการซิงค์อัตโนมัติ</span>
               <select id="sync-interval-select" class="select-input">
                 <option value="0.25">ทุก 15 นาที</option>
@@ -1554,7 +1554,7 @@
                   <button type="button" class="tracker-pill" data-vi-filter="PASS">ผ่านเกณฑ์ VI (<span id="vi-cnt-pass">0</span>)</button>
                   <button type="button" class="tracker-pill" data-vi-filter="TRAP">คัดทิ้ง Value Trap (<span id="vi-cnt-trap">0</span>)</button>
                 </div>
-                <input type="text" id="vi-screener-search" class="search-input select-xs" placeholder="ค้นหา Ticker / กลุ่ม / เหตุผล" style="min-width: 170px;" />
+                <input type="text" id="vi-screener-search" class="search-input select-xs mob-full-w" placeholder="ค้นหา Ticker / กลุ่ม / เหตุผล" style="min-width: 170px;" />
               </div>
             </div>
             <div class="table-wrap" style="max-height: 360px; overflow-y: auto; margin-top: 10px;">
@@ -2036,7 +2036,7 @@
               </div>
               <div class="inline-actions">
                 <select id="ex-hist-year" class="select-input select-xs"></select>
-                <input type="text" id="ex-hist-search" class="search-input select-xs" placeholder="ค้นหา เช่น XAUUSD, BTCUSD" style="min-width: 150px;" />
+                <input type="text" id="ex-hist-search" class="search-input select-xs mob-full-w" placeholder="ค้นหา เช่น XAUUSD, BTCUSD" style="min-width: 150px;" />
               </div>
             </div>
             <div class="table-wrap" style="max-height: 390px; overflow-y: auto; margin-top: 8px;">
@@ -2501,7 +2501,7 @@
                 <p class="panel-sub" style="font-size:11.5px;">คลิกเลือกกลยุทธ์โซน RED/YELLOW แล้วสั่งสแกน 3 ขั้นตอนสด เพื่อบันทึกพารามิเตอร์ใหม่, สลับเข้า HRP Factory หรือบรรจุ Challenger รุ่นใหม่เข้าคลัง</p>
               </div>
               <div class="inline-actions" style="flex-wrap:wrap;">
-                <select id="regen-strategy-select" class="select-input" style="min-width: 240px;"></select>
+                <select id="regen-strategy-select" class="select-input mob-full-w" style="min-width: 240px;"></select>
                 <button type="button" class="btn btn-primary btn-sm" id="btn-regen-scan">สแกน 3 ขั้นตอนสด</button>
               </div>
             </div>
@@ -2550,7 +2550,7 @@
             </div>
 
             <div class="exness-controls-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;">
-              <label class="field-box" id="cadence-strat-wrap" style="grid-column:span 2;min-width:210px;">
+              <label class="field-box mob-span-full" id="cadence-strat-wrap" style="grid-column:span 2;">
                 <span>กลยุทธ์ที่ทดสอบ</span>
                 <select id="cadence-strategy-select" class="select-input"></select>
               </label>
@@ -2721,7 +2721,7 @@
             <div class="inline-actions" style="flex-wrap:wrap;gap:6px;" id="blender-preset-btns"></div>
           </div>
 
-          <div id="blender-slot-rows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:12px;"></div>
+          <div id="blender-slot-rows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-bottom:12px;"></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
             <button type="button" class="btn btn-primary btn-sm" id="btn-blender-run">คำนวณพอร์ตผสม</button>
             <span id="blender-summary-note" style="font-size:12px;color:#cbd5e1;"></span>
@@ -2969,7 +2969,7 @@
               <p class="panel-sub">คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนัก (Weighted Avg Cost), มูลค่าปัจจุบัน, การเปลี่ยนแปลงจากราคาซื้อ (%), กำไร/ขาดทุนสุทธิหลังหักค่าคอม และสัดส่วนพอร์ต • คลิกปุ่ม <strong>แก้ไข</strong> หรือคลิกตัวเลขในตารางเพื่อแก้ราคาซื้อ/จำนวน/ค่าคอมได้ทันที</p>
             </div>
             <div class="inline-actions">
-              <label class="field-box" style="min-width: 210px;">
+              <label class="field-box mob-full-w" style="min-width: 210px;">
                 <span>เทียบสัดส่วนพอร์ตจริงกับกลยุทธ์ระบบ</span>
                 <select id="mp-compare-strategy" class="select-input select-xs">
                   <option value="none">ไม่เทียบสัดส่วนเป้าหมาย</option>
@@ -3020,7 +3020,7 @@
               <p class="panel-sub">แยกแยะว่าผลตอบแทนที่ต่างจากระบบมาจาก <strong>Signal ของโมเดล</strong> หรือมาจาก <strong>พฤติกรรมเทรด (FOMO / Panic Cut / Late Fill)</strong></p>
             </div>
             <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
-              <select id="mp-attr-model" class="select-input" style="min-width:210px;"></select>
+              <select id="mp-attr-model" class="select-input mob-full-w" style="min-width:210px;"></select>
               <button type="button" class="btn btn-primary btn-sm" id="btn-mp-attr-run">คำนวณ Attribution</button>
             </div>
           </div>
@@ -3056,7 +3056,7 @@
                 <option value="cfd">เฉพาะ Exness CFD</option>
                 <option value="SPLIT">เฉพาะ แตกพาร์ (SPLIT)</option>
               </select>
-              <input type="text" id="mp-filter-search" class="search-input select-xs" placeholder="ค้นหา Ticker / หมายเหตุ" style="min-width: 150px;" />
+              <input type="text" id="mp-filter-search" class="search-input select-xs mob-full-w" placeholder="ค้นหา Ticker / หมายเหตุ" style="min-width: 150px;" />
             </div>
           </div>
           <div class="table-wrap" style="max-height: 420px; overflow-y: auto;">
@@ -3213,7 +3213,7 @@
               <p class="panel-sub" id="pulse-news-meta">ดึงพาดหัวข่าวตลาดโลก เฟด ทองคำ ฟอเร็กซ์ คริปโต และหุ้น AI แบบสดฟรี 100% พร้อมให้คะแนน Bullish / Neutral / Bearish</p>
             </div>
             <form id="pulse-news-form" class="inline-actions" style="flex-wrap:wrap;">
-              <input type="text" id="pulse-news-search" class="search-input select-xs" placeholder="ค้นหา Ticker หรือข่าว" style="min-width: 210px;" />
+              <input type="text" id="pulse-news-search" class="search-input select-xs mob-full-w" placeholder="ค้นหา Ticker หรือข่าว" style="min-width: 210px;" />
               <button type="submit" class="btn btn-primary btn-xs" id="btn-pulse-news-search">ดึงข่าว</button>
               <button type="button" class="btn btn-ghost btn-xs" id="btn-pulse-news-clear">ล้างค้นหา</button>
             </form>
@@ -3725,7 +3725,7 @@
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
                 <h4 style="margin:0;font-size:13px;">Part 64: Itô Vol-Drag Curve (g = μ − ½L²σ²)</h4>
-                <select id="qf-ito-strategy" class="select-input" style="max-width:220px;font-size:11px;"></select>
+                <select id="qf-ito-strategy" class="select-input mob-full-w" style="max-width:220px;font-size:11px;"></select>
               </div>
               <div id="ck-qf-ito-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
               <div id="chart-cockpit-ito" style="width:100%;height:240px;"></div>
@@ -3787,7 +3787,7 @@
             </div>
             <div>
               <h4 style="margin:0 0 6px;font-size:13px;">Marchenko-Pastur RMT Covariance Denoising (López de Prado)</h4>
-              <div id="ck-tb-rmt-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;"></div>
+              <div id="ck-tb-rmt-kpis" class="kpi-grid mob-grid-2" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;"></div>
               <div id="ck-tb-rmt-note" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px;"></div>
               <div id="chart-cockpit-mp" style="width:100%;height:245px;"></div>
             </div>
@@ -3813,7 +3813,7 @@
                     <button type="button" class="btn btn-primary btn-xs" id="btn-tb-fl-calc" style="width:100%;">คำนวณ IR</button>
                   </div>
                 </div>
-                <div id="ck-tb-fl-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
+                <div id="ck-tb-fl-kpis" class="kpi-grid mob-grid-2" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
                 <div id="ck-tb-fl-note" style="font-size:11px;color:#cbd5e1;"></div>
               </div>
               <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(16,185,129,0.25);">
@@ -3826,7 +3826,7 @@
                     <button type="button" class="btn btn-primary btn-xs" id="btn-tb-cppi-calc">จำลอง</button>
                   </div>
                 </div>
-                <div id="ck-tb-cppi-kpis" class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
+                <div id="ck-tb-cppi-kpis" class="kpi-grid mob-grid-2" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px;"></div>
                 <div id="chart-cockpit-cppi" style="width:100%;height:210px;"></div>
               </div>
             </div>
@@ -3852,7 +3852,7 @@
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
                 <h4 style="margin:0;font-size:13px;">Quintile Annualized Returns (Q1–Q5) &amp; Q5−Q1 Spread</h4>
-                <select id="flab-factor-select" class="select-input" style="max-width:210px;font-size:11px;"></select>
+                <select id="flab-factor-select" class="select-input mob-full-w" style="max-width:210px;font-size:11px;"></select>
               </div>
               <div id="chart-cockpit-factor-q" style="width:100%;height:250px;"></div>
             </div>
@@ -3863,7 +3863,7 @@
                 <button type="button" class="btn btn-primary btn-xs" id="btn-flab-combine">คำนวณ Composite Factor</button>
                 <span id="ck-flab-comb-note" style="font-size:11px;color:#cbd5e1;"></span>
               </div>
-              <div class="kpi-grid" id="ck-flab-comb-kpis" style="grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;"></div>
+              <div class="kpi-grid mob-grid-2" id="ck-flab-comb-kpis" style="grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;"></div>
               <div class="table-wrap" style="max-height:190px;overflow:auto;">
                 <table class="data-table compact" id="ck-flab-top10-table"></table>
               </div>
@@ -3934,7 +3934,7 @@
                   <button type="button" class="btn btn-primary btn-xs" id="btn-surv-stress-calc" style="width:100%;">ทดสอบ Shock</button>
                 </div>
               </div>
-              <div class="kpi-grid" id="ck-surv-kpis" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;"></div>
+              <div class="kpi-grid mob-grid-2" id="ck-surv-kpis" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;"></div>
               <div id="ck-surv-note" style="font-size:11px;color:#cbd5e1;margin-bottom:8px;"></div>
               <div class="table-wrap" style="max-height:240px;overflow:auto;">
                 <table class="data-table compact" id="ck-surv-table"></table>
@@ -4256,7 +4256,7 @@
                     <button type="button" class="btn btn-primary btn-xs" id="btn-ms-bayes-run" style="width:100%;">คำนวณ</button>
                   </div>
                 </div>
-                <div class="kpi-grid" id="ms-bayes-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
+                <div class="kpi-grid mob-grid-2" id="ms-bayes-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
                 <div id="ms-bayes-note" class="regen-rec-banner" style="font-size:11.5px;margin-bottom:8px;">-</div>
                 <div id="chart-ms-bayes" class="echarts-box" style="height:230px;"></div>
               </div>
@@ -4283,7 +4283,7 @@
                     <button type="button" class="btn btn-primary btn-xs" id="btn-ms-fee-run" style="width:100%;">จำลอง</button>
                   </div>
                 </div>
-                <div class="kpi-grid" id="ms-fee-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
+                <div class="kpi-grid mob-grid-2" id="ms-fee-kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>
                 <div id="ms-fee-note" class="regen-rec-banner" style="font-size:11.5px;margin-bottom:8px;">-</div>
                 <div id="chart-ms-fee" class="echarts-box" style="height:230px;"></div>
               </div>
@@ -4318,7 +4318,7 @@
 
           <!-- Sub-Tab 1: 11-Source Audit Scorecard & Asset-Class Guidance -->
           <div id="gi-pane-audit">
-            <div id="gi-asset-guidance" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px;"></div>
+            <div id="gi-asset-guidance" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin-bottom:12px;"></div>
             <div class="table-wrap">
               <table class="data-table compact" id="gi-audit-table"></table>
             </div>
@@ -4463,7 +4463,7 @@
             <div class="subcard" style="margin-bottom:12px;">
               <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
                 <strong style="font-size:12px;color:#fcd34d;">ค้นหารายหุ้น / ETF ข้ามทุกสถาบัน:</strong>
-                <input type="text" id="wf-stock-search" class="select-input" placeholder="ค้นหาชื่อหุ้น เช่น NVDA, AAPL, META, MSTR" style="min-width:290px;flex:1;font-size:12px;" />
+                <input type="text" id="wf-stock-search" class="select-input mob-full-w" placeholder="ค้นหาชื่อหุ้น เช่น NVDA, AAPL, META, MSTR" style="min-width:290px;flex:1;font-size:12px;" />
               </div>
               <div id="wf-search-results" style="margin-top:8px;"></div>
             </div>
@@ -5417,7 +5417,7 @@
               <div class="subcard" style="margin-top:12px;">
                 <div class="panel-header-mini">
                   <h4>Parsed Closed Trades Ledger (ล่าสุด 300 ไม้)</h4>
-                  <input type="text" id="mt5a-ledger-search" class="select-input select-xs" placeholder="ค้นหา Symbol, BUY/SELL, Comment" style="width:240px;" />
+                  <input type="text" id="mt5a-ledger-search" class="select-input select-xs mob-full-w" placeholder="ค้นหา Symbol, BUY/SELL, Comment" style="width:240px;" />
                 </div>
                 <div class="table-wrap" style="max-height:380px;">
                   <table class="data-table compact" id="mt5a-ledger-table">
@@ -5619,7 +5619,7 @@
               <div class="subcard" style="margin-top:12px;">
                 <div class="panel-header-mini">
                   <h4>Window-by-Window Walk-Forward Switch Ledger</h4>
-                  <select id="mt5a-wf-win-cad" class="select-input select-xs" style="width:160px;">
+                  <select id="mt5a-wf-win-cad" class="select-input select-xs mob-full-w" style="width:160px;">
                     <option value="1m">1M (Monthly)</option>
                     <option value="3m">3M (Quarterly)</option>
                     <option value="6m">6M (Semi-Annual)</option>
@@ -6142,7 +6142,7 @@
             </div>
             <div class="inline-actions" style="flex-wrap:wrap;gap:6px;">
               <label style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:5px;">X-Ray กลยุทธ์:
-                <select id="ac-xray-strategy" class="select-input" style="max-width:250px;font-size:11px;"></select>
+                <select id="ac-xray-strategy" class="select-input mob-full-w" style="max-width:250px;font-size:11px;"></select>
               </label>
             </div>
           </div>
@@ -6156,9 +6156,9 @@
               <button type="button" class="btn btn-outline btn-xs ac-pillar-pill" data-ac-pillar="benchmark_crisis">Crisis/Alpha (7)</button>
               <button type="button" class="btn btn-outline btn-xs ac-pillar-pill" data-ac-pillar="sizing_stat">Sizing/Stat (8)</button>
             </div>
-            <input type="text" id="ac-metric-search" class="select-input" placeholder="ค้นหาค่าวัดผล (Sortino, Ulcer, Kelly)" style="min-width:220px;font-size:11.5px;" />
+            <input type="text" id="ac-metric-search" class="select-input mob-full-w" placeholder="ค้นหาค่าวัดผล (Sortino, Ulcer, Kelly)" style="min-width:220px;font-size:11.5px;" />
           </div>
-          <div id="ac-metrics-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;"></div>
+          <div id="ac-metrics-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px;"></div>
         </div>
 
         <!-- PANEL 2: 15-Year Periodic Table of Asset Class Returns (Quilt Chart) -->
@@ -6185,13 +6185,13 @@
               <p class="panel-sub">ขาดทุน -50% ต้องทำกำไรคืน +100% — เปรียบเทียบกับ Max DD จริงของกลยุทธ์ในคลังและสินทรัพย์ตลาด พร้อมเครื่องคิดเลขเวลาฟื้นตัว</p>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
             <div>
               <div id="chart-ac-dd" class="echarts-box" style="height:270px;"></div>
             </div>
             <div style="background:rgba(15,23,42,0.55);border:1px solid rgba(244,63,94,0.22);border-radius:12px;padding:12px;">
               <div style="font-size:12.5px;font-weight:600;color:#fda4af;margin-bottom:8px;">เครื่องคิดเลขฟื้นตัวจาก Drawdown (Live Pure-Python)</div>
-              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;font-size:11px;">
+              <div class="mob-grid-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;font-size:11px;">
                 <label style="display:flex;flex-direction:column;gap:3px;color:var(--text-muted);">Drawdown (%)
                   <input type="number" id="ac-dd-input" class="select-input" value="-25" min="-90" max="-1" step="5" />
                 </label>
@@ -6220,7 +6220,7 @@
           <div class="table-wrap" style="margin-bottom:12px;">
             <table class="data-table compact" id="ac-rp-table"></table>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
             <div>
               <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:4px;">เทียบน้ำหนักเงินทุน (Capital Weight) vs ส่วนแบ่งความผันผวน (Risk Contribution %)</div>
               <div id="chart-ac-rp" class="echarts-box" style="height:260px;"></div>
@@ -6247,8 +6247,8 @@
               <p class="panel-sub">ถอดแบบหน้า /charts/risk ของ Quantpedia: คลิกที่จุดกลยุทธ์ใดก็ได้เพื่อเปิดหน้าวิเคราะห์ Tear-Sheet แบบเจาะลึก</p>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;">
-            <div>
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;">
+            <div style="min-width:0;">
               <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:4px;">การกระจาย Sharpe Ratio รายกลยุทธ์ตามแขนง (เขียว = PASS, แดง = FAIL)</div>
               <div id="chart-ac-branch-strip" class="echarts-box" style="height:280px;"></div>
             </div>
@@ -6268,7 +6268,7 @@
             </div>
             <span class="badge badge-pass" id="ac-current-phase-badge">Current Phase: -</span>
           </div>
-          <div style="overflow-x:auto;margin-bottom:14px;padding:8px 0;">
+          <div class="mob-scroll-x" style="overflow-x:auto;margin-bottom:14px;padding:8px 0;">
             <svg viewBox="0 0 1050 118" style="width:100%;min-width:780px;height:auto;display:block;" role="img" aria-label="7-Stage Institutional Quant Research Pipeline">
               <rect id="qpPipeGrad" x="4" y="6" width="1042" height="106" rx="12" fill="#141519" stroke="rgba(237,237,237,0.1)"/>
               <g font-family="Noto Sans Thai, Inter, sans-serif" text-anchor="middle">
@@ -6329,7 +6329,7 @@
             </div>
           </div>
           <div id="ac-ef-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;"></div>
-          <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:14px;align-items:start;">
             <div id="chart-ac-ef" class="echarts-box" style="height:290px;"></div>
             <div class="table-wrap">
               <div style="font-size:11.5px;font-weight:600;color:#7dd3fc;margin-bottom:4px;">น้ำหนักพอร์ต Max-Sharpe Tangency</div>
@@ -6347,9 +6347,9 @@
             </div>
           </div>
           <div id="ac-markov-forecast" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(15,23,42,0.65);border:1px solid rgba(168,85,247,0.28);font-size:11.5px;color:#e2e8f0;"></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
-            <div class="table-wrap"><table class="data-table compact" id="ac-markov-table" style="font-size:11px;text-align:center;"></table></div>
-            <div class="table-wrap"><table class="data-table compact" id="ac-markov-eq" style="font-size:11px;"></table></div>
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
+            <div class="table-wrap" style="min-width:0;"><table class="data-table compact" id="ac-markov-table" style="font-size:11px;text-align:center;"></table></div>
+            <div class="table-wrap" style="min-width:0;"><table class="data-table compact" id="ac-markov-eq" style="font-size:11px;"></table></div>
           </div>
         </div>
 
@@ -6361,12 +6361,12 @@
               <p class="panel-sub">ความผันผวนจับตัวเป็นกลุ่ม และวันที่ตลาดลงแรงกระตุ้น Vol มากกว่าวันที่ขึ้นแรง — พร้อม Lo-MacKinlay Variance Ratio (Part 3 กฎ √T)</p>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
             <div>
               <div id="ac-garch-note" style="font-size:11px;color:#cbd5e1;margin-bottom:4px;"></div>
               <div id="chart-ac-garch" class="echarts-box" style="height:240px;"></div>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap" style="min-width:0;">
               <table class="data-table compact" id="ac-garch-table" style="font-size:11px;"></table>
             </div>
           </div>
@@ -6381,9 +6381,9 @@
             </div>
           </div>
           <div id="ac-pca-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;"></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
             <div id="chart-ac-pca" class="echarts-box" style="height:240px;"></div>
-            <div class="table-wrap" style="max-height:250px;overflow:auto;">
+            <div class="table-wrap" style="min-width:0;max-height:250px;overflow:auto;">
               <table class="data-table compact" id="ac-pca-table" style="font-size:11px;"></table>
             </div>
           </div>
@@ -6397,9 +6397,9 @@
               <p class="panel-sub">ด้านซ้าย: ความกลัวในตลาด (VIX) เทียบความผันผวนจริง 20 วันของ SPY | ด้านขวา: คำนวณ Option Price, Greeks &amp; Put-Call Parity สดบน Pure-Python</p>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;align-items:start;">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;align-items:start;">
             <div>
-              <div id="ac-vrp-kpis" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px;"></div>
+              <div id="ac-vrp-kpis" class="mob-grid-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px;"></div>
               <div id="ac-vrp-note" style="font-size:11px;color:#cbd5e1;margin-bottom:4px;"></div>
               <div id="chart-ac-vrp" class="echarts-box" style="height:240px;"></div>
             </div>
@@ -6411,14 +6411,14 @@
                   <option value="put">PUT Option</option>
                 </select>
               </div>
-              <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px;font-size:10.5px;">
+              <div class="mob-grid-2" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px;font-size:10.5px;">
                 <label style="color:var(--text-muted);">Spot S<input type="number" id="ac-bs-spot" class="select-input" value="100" step="5" style="width:100%;font-size:11px;" /></label>
                 <label style="color:var(--text-muted);">Strike K<input type="number" id="ac-bs-strike" class="select-input" value="100" step="5" style="width:100%;font-size:11px;" /></label>
                 <label style="color:var(--text-muted);">DTE (วัน)<input type="number" id="ac-bs-days" class="select-input" value="45" step="15" style="width:100%;font-size:11px;" /></label>
                 <label style="color:var(--text-muted);">IV (%)<input type="number" id="ac-bs-vol" class="select-input" value="20" step="5" style="width:100%;font-size:11px;" /></label>
               </div>
               <button type="button" class="btn btn-primary btn-xs" id="btn-ac-bs-calc" style="margin-bottom:8px;">คำนวณ Option &amp; Greeks</button>
-              <div id="ac-bs-greeks" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:6px;font-size:10.5px;"></div>
+              <div id="ac-bs-greeks" class="mob-grid-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:6px;font-size:10.5px;"></div>
               <div id="ac-bs-note" style="font-size:10.2px;color:#cbd5e1;margin-bottom:4px;line-height:1.4;"></div>
               <div id="chart-ac-bs" class="echarts-box" style="height:210px;"></div>
             </div>
@@ -6433,8 +6433,8 @@
               <p class="panel-sub">ทดสอบหน้าต่างเลื่อน 12 เดือนจริง (2008–2026) — เปรียบเทียบโอกาสชนะ (Win Rate) กับการลดความเสียหายกรณีโชคร้ายสุด (P5 Crash Reduction)</p>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:14px;align-items:start;">
-            <div class="table-wrap">
+          <div class="mob-grid-1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:14px;align-items:start;">
+            <div class="table-wrap" style="min-width:0;">
               <table class="data-table compact" id="ac-dca-table" style="font-size:11px;"></table>
             </div>
             <div>
@@ -7341,6 +7341,138 @@
 
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
+
+  <!-- Mobile Bottom Navigation Bar (shown <= 768px via CSS) -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mob-nav-btn active" data-mob-tab="stock">
+      <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span class="mob-nav-label">คลัง</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="factory">
+      <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+      <span class="mob-nav-label">โรงงาน</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="portfolio">
+      <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M16 14h2"/></svg>
+      <span class="mob-nav-label">พอร์ต</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="cockpit">
+      <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12l4-4"/><path d="M8 16h8"/></svg>
+      <span class="mob-nav-label">Cockpit</span>
+    </button>
+    <button type="button" class="mob-nav-btn" id="btn-mob-more" data-mob-action="more" aria-expanded="false" aria-controls="mobile-more-sheet">
+      <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/></svg>
+      <span class="mob-nav-label">อื่นๆ</span>
+    </button>
+  </nav>
+
+  <!-- Mobile "More" Tab Sheet Drawer (all 10 tabs + quick actions) -->
+  <div id="mobile-more-backdrop" class="mobile-more-backdrop hidden" aria-hidden="true"></div>
+  <div id="mobile-more-sheet" class="mobile-more-sheet hidden" role="dialog" aria-modal="true" aria-label="เมนูทั้งหมด">
+    <div class="mob-sheet-handle" aria-hidden="true"></div>
+    <div class="mob-sheet-header">
+      <div>
+        <h3 class="mob-sheet-title">เมนูทั้งหมด (10 หน้า)</h3>
+        <p class="mob-sheet-sub">เลือกสลับหน้าหรือสั่งงานหลักได้ด้วยนิ้วเดียว</p>
+      </div>
+      <button type="button" class="modal-close" id="btn-close-mob-more" aria-label="ปิดเมนู">×</button>
+    </div>
+    <div id="mobile-more-grid" class="mob-more-grid">
+      <button type="button" class="mob-more-item active" data-mob-sheet-tab="stock">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Strategy Stock</span>
+          <span class="mob-more-sub">คลังกลยุทธ์ที่ผ่านเกณฑ์</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-stock-count">0</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="lab">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Validation Lab</span>
+          <span class="mob-more-sub">แล็บคัดกรอง &amp; Robustness</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-lab-count">0</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="tiers">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="13" width="4" height="7" rx="1"/><rect x="10" y="9" width="4" height="11" rx="1"/><rect x="16" y="4" width="4" height="16" rx="1"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Risk Tiers</span>
+          <span class="mob-more-sub">เมทริกซ์ 6 ระดับความเสี่ยง</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-tiers-count">50</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="research">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Research Papers</span>
+          <span class="mob-more-sub">ค้นคว้างานวิจัย 10 แหล่ง</span>
+        </span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="sources">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Data Hub</span>
+          <span class="mob-more-sub">ซิงค์ข้อมูล &amp; Auto-Sync</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-sources-count">14</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="factory">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Quant Factory</span>
+          <span class="mob-more-sub">โรงงาน HRP &amp; บอท MT5</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-factory-badge">HRP</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="portfolio">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M16 14h2"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">My Portfolio</span>
+          <span class="mob-more-sub">บันทึกพอร์ต &amp; กำไรขาดทุน</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-portfolio-count">0</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="pulse">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Market Pulse</span>
+          <span class="mob-more-sub">ภาวะตลาด &amp; ข่าวเด่น</span>
+        </span>
+        <span class="mob-more-badge" data-mob-badge="nav-pulse-badge">LIVE</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="cockpit">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12l4-4"/><path d="M8 16h8"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Live Cockpit</span>
+          <span class="mob-more-sub">เครื่องมือเทรดจริง 19 ระบบ</span>
+        </span>
+        <span class="mob-more-badge">19 tools</span>
+      </button>
+      <button type="button" class="mob-more-item" data-mob-sheet-tab="academy">
+        <svg class="mob-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10l10-5 10 5-10 5-10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>
+        <span class="mob-more-meta">
+          <span class="mob-more-title">Quant Academy</span>
+          <span class="mob-more-sub">คู่มือ &amp; 30 ค่าวัดผล</span>
+        </span>
+        <span class="mob-more-badge">30 metrics</span>
+      </button>
+    </div>
+    <div id="mobile-more-actions" class="mob-more-actions">
+      <button type="button" class="btn btn-outline btn-sm" data-mob-action="search">
+        <svg class="mob-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>ค้นหาด่วน</span>
+      </button>
+      <button type="button" class="btn btn-outline btn-sm" data-mob-action="sources">
+        <svg class="mob-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg>
+        <span>Auto-Sync</span>
+      </button>
+      <button type="button" class="btn btn-primary btn-sm" data-mob-action="rerun">
+        <svg class="mob-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        <span>รันทดสอบ</span>
+      </button>
+    </div>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

@@ -314,6 +314,115 @@ function isCompactViewport() {
   return window.innerWidth <= 768 || (window.innerWidth <= 1024 && window.innerHeight <= 540);
 }
 
+function isNarrowPhone() {
+  return window.innerWidth <= 640;
+}
+
+function _centerTabPill(el) {
+  if (!isCompactViewport() || !el || typeof el.scrollIntoView !== "function") return;
+  try {
+    el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  } catch (_) {}
+}
+
+function _compactWfCandLabel(label, compact) {
+  const raw = String(label || "").trim();
+  if (!compact) return raw.length > 22 ? raw.replace(/\s*\([^)]*\)\s*$/, "").trim().slice(0, 22) : raw;
+  const map = {
+    "Static Equal Weight (1/N)": "Static 1/N",
+    "Causal Inverse-Vol": "Inv-Vol",
+    "Causal Risk-Parity (ERC)": "ERC",
+    "Causal Sharpe-Tilt": "Sharpe-Tilt",
+    "Drop-Worst-Bot (Top N-1)": "Drop-Worst",
+    "ERC + Equity-Curve MA Half": "ERC+EqMA",
+    "ERC + Vol-Target Scaling": "ERC+VolTgt",
+  };
+  if (map[raw]) return map[raw];
+  const stripped = raw.replace(/\s*\([^)]*\)\s*$/, "").replace(/\s+/g, " ").trim();
+  if (stripped.length <= 13) return stripped;
+  const words = stripped.split(" ");
+  let out = "";
+  for (const w of words) {
+    const next = out ? `${out} ${w}` : w;
+    if (next.length > 13) break;
+    out = next;
+  }
+  return out || stripped.slice(0, 12);
+}
+
+function _applyMobileChartOption(opt) {
+  if (!opt || typeof opt !== "object" || Array.isArray(opt)) return opt;
+  const compact = isCompactViewport();
+  if (!compact) return opt;
+  const narrow = isNarrowPhone();
+  const finalOpt = { ...opt };
+
+  if (finalOpt.tooltip && typeof finalOpt.tooltip === "object" && !Array.isArray(finalOpt.tooltip)) {
+    const tip = { ...finalOpt.tooltip, confine: true };
+    if (narrow) {
+      const mobileWrapCss = "max-width:min(88vw,310px);white-space:normal;word-break:break-word;";
+      tip.extraCssText = tip.extraCssText ? `${tip.extraCssText};${mobileWrapCss}` : mobileWrapCss;
+    }
+    finalOpt.tooltip = tip;
+  }
+
+  let hasVisibleLegend = false;
+  if (finalOpt.legend && typeof finalOpt.legend === "object" && !Array.isArray(finalOpt.legend)) {
+    hasVisibleLegend = finalOpt.legend.show !== false;
+    const leg = { ...finalOpt.legend, type: "scroll" };
+    if (narrow) {
+      leg.pageIconSize = 10;
+      leg.pageTextStyle = { color: "#8b8d96", fontSize: 10, ...(leg.pageTextStyle || {}) };
+      if (leg.textStyle && typeof leg.textStyle === "object") {
+        const fs = Number(leg.textStyle.fontSize);
+        if (!Number.isFinite(fs) || fs > 10) leg.textStyle = { ...leg.textStyle, fontSize: 10 };
+      }
+    }
+    finalOpt.legend = leg;
+  }
+
+  const hasDualNamedY = Array.isArray(finalOpt.yAxis) && finalOpt.yAxis.some((y) => y && y.name);
+  let origGridLeft = 0;
+  if (finalOpt.grid && typeof finalOpt.grid === "object" && !Array.isArray(finalOpt.grid)) {
+    const g = { ...finalOpt.grid };
+    origGridLeft = Number(g.left) || 0;
+    if (g.containLabel === undefined) g.containLabel = true;
+    if (narrow) {
+      if (typeof g.left === "number" && g.left > 14 && g.containLabel) g.left = 8;
+      if (typeof g.right === "number" && g.right > 44) g.right = 36;
+      if (hasVisibleLegend && typeof g.top === "number" && g.top < 34) g.top = 34;
+      if (hasVisibleLegend && hasDualNamedY && typeof g.top === "number" && g.top < 48) g.top = 48;
+    }
+    finalOpt.grid = g;
+  }
+
+  if (narrow && finalOpt.yAxis && typeof finalOpt.yAxis === "object" && !Array.isArray(finalOpt.yAxis)) {
+    if (finalOpt.yAxis.type === "category" && origGridLeft >= 90) {
+      const yLbl = { ...(finalOpt.yAxis.axisLabel || {}) };
+      if (yLbl.width === undefined) {
+        yLbl.width = 104;
+        yLbl.overflow = "truncate";
+        yLbl.ellipsis = "...";
+      }
+      finalOpt.yAxis = { ...finalOpt.yAxis, axisLabel: yLbl };
+    }
+  }
+
+  if (narrow && finalOpt.xAxis && typeof finalOpt.xAxis === "object" && !Array.isArray(finalOpt.xAxis)) {
+    if (finalOpt.xAxis.type === "category" && Array.isArray(finalOpt.xAxis.data) && finalOpt.xAxis.data.length > 8) {
+      const xLbl = { ...(finalOpt.xAxis.axisLabel || {}) };
+      if (xLbl.interval !== 0) {
+        if (xLbl.hideOverlap === undefined) xLbl.hideOverlap = true;
+        const xfs = Number(xLbl.fontSize);
+        if (!Number.isFinite(xfs) || xfs > 9.5) xLbl.fontSize = 9.5;
+        finalOpt.xAxis = { ...finalOpt.xAxis, axisLabel: xLbl };
+      }
+    }
+  }
+
+  return finalOpt;
+}
+
 function getOrCreateChart(domId) {
   const el = $(domId);
   if (!el || typeof echarts === "undefined") return null;
@@ -323,20 +432,7 @@ function getOrCreateChart(domId) {
   const chart = echarts.init(el, null, { renderer: "canvas" });
   const origSetOption = chart.setOption;
   chart.setOption = function mobileAwareSetOption(opt, ...rest) {
-    let finalOpt = opt;
-    if (isCompactViewport() && opt && typeof opt === "object" && !Array.isArray(opt)) {
-      finalOpt = { ...opt };
-      if (finalOpt.tooltip && typeof finalOpt.tooltip === "object" && !Array.isArray(finalOpt.tooltip)) {
-        finalOpt.tooltip = { ...finalOpt.tooltip, confine: true };
-      }
-      if (finalOpt.legend && typeof finalOpt.legend === "object" && !Array.isArray(finalOpt.legend) && !finalOpt.legend.type) {
-        finalOpt.legend = { ...finalOpt.legend, type: "scroll" };
-      }
-      if (finalOpt.grid && typeof finalOpt.grid === "object" && !Array.isArray(finalOpt.grid) && finalOpt.grid.containLabel === undefined) {
-        finalOpt.grid = { ...finalOpt.grid, containLabel: true };
-      }
-    }
-    return origSetOption.call(chart, finalOpt, ...rest);
+    return origSetOption.call(chart, _applyMobileChartOption(opt), ...rest);
   };
   STATE.charts[domId] = chart;
   return chart;
@@ -354,8 +450,28 @@ function resizeVisibleCharts() {
   });
 }
 
-window.addEventListener("resize", resizeVisibleCharts);
-window.addEventListener("orientationchange", () => setTimeout(resizeVisibleCharts, 250));
+let _resizeChartsTimer = null;
+let _lastNarrowBand = isNarrowPhone();
+window.addEventListener("resize", () => {
+  clearTimeout(_resizeChartsTimer);
+  _resizeChartsTimer = setTimeout(() => {
+    const nowNarrow = isNarrowPhone();
+    if (nowNarrow !== _lastNarrowBand) {
+      _lastNarrowBand = nowNarrow;
+      if (STATE.mt5AuditWfResult && STATE.mt5AuditSubTab === "wf" && $("view-cockpit")?.classList.contains("active")) {
+        try { renderMt5aWfPane(STATE.mt5AuditWfResult); } catch (_) {}
+      }
+    }
+    resizeVisibleCharts();
+  }, 120);
+});
+window.addEventListener("orientationchange", () => setTimeout(() => {
+  _lastNarrowBand = isNarrowPhone();
+  if (STATE.mt5AuditWfResult && STATE.mt5AuditSubTab === "wf" && $("view-cockpit")?.classList.contains("active")) {
+    try { renderMt5aWfPane(STATE.mt5AuditWfResult); } catch (_) {}
+  }
+  resizeVisibleCharts();
+}, 260));
 
 // ===========================================================================
 // Navigation Tabs
@@ -433,11 +549,151 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
       }, 60);
     }
     resizeVisibleCharts();
+    syncMobileNav(view);
+    _centerTabPill(btn);
     if (isCompactViewport()) {
-      window.scrollTo({ top: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   });
 });
+
+// Mobile Bottom Navigation & "More" Sheet Drawer (wired to single .nav-tab source of truth)
+const _MOB_PRIMARY_TABS = new Set(["stock", "factory", "portfolio", "cockpit"]);
+let _mobPrevBodyOverflow = "";
+let _mobScrollLocked = false;
+
+function _getActiveMainView() {
+  return document.querySelector(".nav-tab.active")?.dataset.view || "stock";
+}
+
+function _syncMobileSheetBadges() {
+  document.querySelectorAll("#mobile-more-sheet .mob-more-badge[data-mob-badge]").forEach((el) => {
+    const src = $(el.dataset.mobBadge);
+    const txt = src ? String(src.textContent || "").trim() : "";
+    el.textContent = txt;
+    el.classList.toggle("hidden", !txt);
+  });
+}
+
+function syncMobileNav(activeView) {
+  const view = activeView || _getActiveMainView();
+  document.querySelectorAll("#mobile-bottom-nav .mob-nav-btn[data-mob-tab]").forEach((b) => {
+    const isAct = b.dataset.mobTab === view;
+    b.classList.toggle("active", isAct);
+    if (isAct) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  const moreBtn = $("btn-mob-more");
+  if (moreBtn) {
+    moreBtn.classList.toggle("active", !_MOB_PRIMARY_TABS.has(view));
+  }
+  document.querySelectorAll("#mobile-more-sheet .mob-more-item[data-mob-sheet-tab]").forEach((b) => {
+    const isAct = b.dataset.mobSheetTab === view;
+    b.classList.toggle("active", isAct);
+    if (isAct) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  _syncMobileSheetBadges();
+}
+
+function _isMobileMoreOpen() {
+  const sheet = $("mobile-more-sheet");
+  return Boolean(sheet && !sheet.classList.contains("hidden"));
+}
+
+function openMobileMoreSheet() {
+  const sheet = $("mobile-more-sheet");
+  const backdrop = $("mobile-more-backdrop");
+  if (!sheet || !backdrop) return;
+  syncMobileNav(_getActiveMainView());
+  backdrop.classList.remove("hidden");
+  backdrop.setAttribute("aria-hidden", "false");
+  sheet.classList.remove("hidden");
+  $("btn-mob-more")?.setAttribute("aria-expanded", "true");
+  document.body.classList.add("mob-sheet-open");
+  if (!_mobScrollLocked) {
+    _mobPrevBodyOverflow = document.body.style.overflow || "";
+    document.body.style.overflow = "hidden";
+    _mobScrollLocked = true;
+  }
+}
+
+function closeMobileMoreSheet(restoreFocus = false) {
+  const sheet = $("mobile-more-sheet");
+  const backdrop = $("mobile-more-backdrop");
+  if (sheet) sheet.classList.add("hidden");
+  if (backdrop) {
+    backdrop.classList.add("hidden");
+    backdrop.setAttribute("aria-hidden", "true");
+  }
+  const moreBtn = $("btn-mob-more");
+  if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("mob-sheet-open");
+  if (_mobScrollLocked) {
+    document.body.style.overflow = _mobPrevBodyOverflow;
+    _mobScrollLocked = false;
+  }
+  if (restoreFocus && moreBtn && typeof moreBtn.focus === "function") {
+    try { moreBtn.focus(); } catch (_) {}
+  }
+}
+
+function _activateMainView(view) {
+  if (!view) return;
+  const tabBtn = document.querySelector(`.nav-tab[data-view="${view}"]`);
+  if (tabBtn) tabBtn.click();
+}
+
+$("mobile-bottom-nav")?.addEventListener("click", (e) => {
+  const tabBtn = e.target.closest(".mob-nav-btn[data-mob-tab]");
+  if (tabBtn) {
+    closeMobileMoreSheet(false);
+    _activateMainView(tabBtn.dataset.mobTab);
+    return;
+  }
+  const moreBtn = e.target.closest("#btn-mob-more, [data-mob-action='more']");
+  if (moreBtn) {
+    if (_isMobileMoreOpen()) closeMobileMoreSheet(false);
+    else openMobileMoreSheet();
+  }
+});
+
+$("mobile-more-backdrop")?.addEventListener("click", () => closeMobileMoreSheet(true));
+$("btn-close-mob-more")?.addEventListener("click", () => closeMobileMoreSheet(true));
+
+$("mobile-more-sheet")?.addEventListener("click", (e) => {
+  const sheetTab = e.target.closest(".mob-more-item[data-mob-sheet-tab]");
+  if (sheetTab) {
+    closeMobileMoreSheet(false);
+    _activateMainView(sheetTab.dataset.mobSheetTab);
+    return;
+  }
+  const actBtn = e.target.closest("[data-mob-action]");
+  if (!actBtn) return;
+  const act = actBtn.dataset.mobAction;
+  closeMobileMoreSheet(false);
+  if (act === "search") {
+    window._avOpenCommandPalette?.();
+  } else if (act === "sources") {
+    _activateMainView("sources");
+  } else if (act === "rerun") {
+    $("btn-rerun-all")?.click();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && _isMobileMoreOpen()) {
+    closeMobileMoreSheet(true);
+  }
+});
+
+window.addEventListener("resize", () => {
+  if (window.innerWidth > 768 && _isMobileMoreOpen()) {
+    closeMobileMoreSheet(false);
+  }
+});
+
+syncMobileNav(_getActiveMainView());
 
 document.querySelectorAll(".factory-jump-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
@@ -445,6 +701,7 @@ document.querySelectorAll(".factory-jump-pill").forEach((pill) => {
     const target = sel ? document.querySelector(sel) : null;
     if (!target) return;
     document.querySelectorAll(".factory-jump-pill").forEach((p) => p.classList.toggle("active", p === pill));
+    _centerTabPill(pill);
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 });
@@ -1241,7 +1498,10 @@ function switchModalTab(tabName) {
 }
 
 document.querySelectorAll(".modal-tab").forEach((btn) => {
-  btn.addEventListener("click", () => switchModalTab(btn.dataset.tab));
+  btn.addEventListener("click", () => {
+    switchModalTab(btn.dataset.tab);
+    _centerTabPill(btn);
+  });
 });
 
 $("btn-close-strategy-modal").addEventListener("click", () => {
@@ -1609,7 +1869,9 @@ async function rerunAllBacktests() {
   btn.disabled = true;
   btn.classList.add("is-loading");
   btn.setAttribute("aria-busy", "true");
-  btn.textContent = "กำลังรัน Python...";
+  const txtSpan = btn.querySelector(".hide-mobile");
+  if (txtSpan) txtSpan.textContent = "กำลังรัน Python...";
+  else btn.textContent = "กำลังรัน Python...";
   try {
     const cost_bps = parseFloat($("crit-cost-bps").value || "10");
     STATE.overview = await apiFetch("/api/backtest/run-all", {
@@ -3229,7 +3491,7 @@ function renderPortfolioBuildResult(res) {
     const pct = Number(w) * 100.0;
     const label = namesMap[sid] ? namesMap[sid].split("(")[0].trim().slice(0, 26) : sid;
     return `
-      <div class="weight-bar-row" style="grid-template-columns: 165px 1fr 56px;">
+      <div class="weight-bar-row" style="grid-template-columns: min(165px, 44%) minmax(40px, 1fr) 48px;">
         <span title="${namesMap[sid] || sid}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${label}</span>
         <div class="weight-bar-track"><div class="weight-bar-fill" style="width:${Math.min(pct, 100).toFixed(1)}%"></div></div>
         <span style="text-align:right">${pct.toFixed(1)}%</span>
@@ -11411,15 +11673,17 @@ function renderRegenActivePlan(plan) {
         <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">สแกน ${s1.candidates_tested || 0} ชุด</span>
       </div>
       <p style="margin:4px 0 8px;">${_escHtml(s1.verdict_th || "")}</p>
-      <table class="data-table compact" style="margin-bottom:6px;">
-        <thead><tr><th>ตัวชี้วัด</th><th class="num">เดิม</th><th class="num">ใหม่</th><th class="num">Δ</th></tr></thead>
-        <tbody>
-          <tr><td>OOS Sharpe</td><td class="num">${fmtNum(bm.oos_sharpe, 2)}</td><td class="num text-emerald">${fmtNum(am.oos_sharpe, 2)}</td><td class="num ${(dlt.oos_sharpe ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(dlt.oos_sharpe, 2)}</td></tr>
-          <tr><td>CAGR %</td><td class="num">${fmtNum(bm.cagr_pct, 1, "%")}</td><td class="num">${fmtNum(am.cagr_pct, 1, "%")}</td><td class="num">${fmtSigned(dlt.cagr_pct, 1, "%")}</td></tr>
-          <tr><td>CUSUM / Tier</td><td class="num">${fmtNum(bm.cusum, 2)} (${bm.tier})</td><td class="num">${fmtNum(am.cusum, 2)} (${am.tier})</td><td class="num">${fmtSigned(dlt.cusum, 2)}</td></tr>
-          <tr><td>WFER</td><td class="num">${fmtNum(bm.wfer, 2)}</td><td class="num">${fmtNum(am.wfer, 2)}</td><td class="num">${fmtSigned((am.wfer ?? 0) - (bm.wfer ?? 0), 2)}</td></tr>
-        </tbody>
-      </table>
+      <div class="table-wrap" style="margin-bottom:6px;">
+        <table class="data-table compact">
+          <thead><tr><th>ตัวชี้วัด</th><th class="num">เดิม</th><th class="num">ใหม่</th><th class="num">Δ</th></tr></thead>
+          <tbody>
+            <tr><td>OOS Sharpe</td><td class="num">${fmtNum(bm.oos_sharpe, 2)}</td><td class="num text-emerald">${fmtNum(am.oos_sharpe, 2)}</td><td class="num ${(dlt.oos_sharpe ?? 0) >= 0 ? "text-emerald" : "text-rose"}">${fmtSigned(dlt.oos_sharpe, 2)}</td></tr>
+            <tr><td>CAGR %</td><td class="num">${fmtNum(bm.cagr_pct, 1, "%")}</td><td class="num">${fmtNum(am.cagr_pct, 1, "%")}</td><td class="num">${fmtSigned(dlt.cagr_pct, 1, "%")}</td></tr>
+            <tr><td>CUSUM / Tier</td><td class="num">${fmtNum(bm.cusum, 2)} (${bm.tier})</td><td class="num">${fmtNum(am.cusum, 2)} (${am.tier})</td><td class="num">${fmtSigned(dlt.cusum, 2)}</td></tr>
+            <tr><td>WFER</td><td class="num">${fmtNum(bm.wfer, 2)}</td><td class="num">${fmtNum(am.wfer, 2)}</td><td class="num">${fmtSigned((am.wfer ?? 0) - (bm.wfer ?? 0), 2)}</td></tr>
+          </tbody>
+        </table>
+      </div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;">${paramPills}</div>
     `;
     const eqCmp = s1.equity_comparison || {};
@@ -12241,6 +12505,7 @@ $("cadence-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.cadenceSubTab = btn.dataset.cstab;
   _syncCadenceSubTabs();
+  _centerTabPill(btn);
   if (STATE.cadenceActiveRes) {
     if (STATE.cadenceSubTab === "robustness") renderCadenceRobustnessTab(STATE.cadenceActiveRes);
     if (STATE.cadenceSubTab === "fullquant") renderCadenceFullQuantTab(STATE.cadenceActiveRes);
@@ -12662,7 +12927,7 @@ function renderPulseRegimeAllocation() {
   `;
   if ($("pulse-ralloc-weights")) {
     $("pulse-ralloc-weights").innerHTML = (ra.live_engine_weights || []).map((w) => `
-      <div class="weight-bar-row" style="grid-template-columns: 185px 1fr 54px;">
+      <div class="weight-bar-row" style="grid-template-columns: min(185px, 46%) minmax(40px, 1fr) 48px;">
         <span title="${_escHtml(w.name_en)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;">
           <strong style="color:${w.color};">${_escHtml(w.bucket_label.split(" ")[0])}</strong>: ${_escHtml(w.name_en.split("(")[0].trim().slice(0, 18))}
         </span>
@@ -15218,7 +15483,7 @@ function renderAiDeskCommitteeAndSmc(asset) {
         </div>`;
         })() : ""}
       </div>
-      <div style="margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;text-align:center;">
+      <div class="mob-grid-2" style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:6px;font-size:11px;text-align:center;">
         <div class="sim-metric-box"><div class="mini-metric-label">Setup Score</div><div class="mini-metric-val text-cyan">${fv.setup_score ?? "-"}/100</div></div>
         <div class="sim-metric-box"><div class="mini-metric-label">Confluence</div><div class="mini-metric-val text-emerald">${fv.confluence ?? 0}/5</div></div>
         <div class="sim-metric-box"><div class="mini-metric-label">RSI(14)</div><div class="mini-metric-val">${fmtNum(asset.rsi14, 1)}</div></div>
@@ -15464,6 +15729,7 @@ $("aidesk-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.aiDeskSubTab = btn.dataset.adtab;
   _syncAiDeskSubTabs();
+  _centerTabPill(btn);
   requestAnimationFrame(() => resizeVisibleCharts());
 });
 $("btn-aidesk-refresh")?.addEventListener("click", async () => {
@@ -16338,6 +16604,7 @@ $("ms-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.msSubTab = btn.dataset.mstab;
   _syncMedsoopaSubTabs();
+  _centerTabPill(btn);
   requestAnimationFrame(() => resizeVisibleCharts());
 });
 $("btn-ms-bayes-run")?.addEventListener("click", runMsBayesianLive);
@@ -16654,6 +16921,7 @@ $("gi-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.giSubTab = btn.dataset.gitab;
   _syncGlobalIntelSubTabs();
+  _centerTabPill(btn);
   requestAnimationFrame(() => resizeVisibleCharts());
 });
 
@@ -17104,6 +17372,7 @@ $("wf-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.wfSubTab = btn.dataset.wftab;
   _syncWhaleFlowsSubTabs();
+  _centerTabPill(btn);
   requestAnimationFrame(() => resizeVisibleCharts());
 });
 $("wf-stock-search")?.addEventListener("input", (e) => renderWfSearch(e.target.value));
@@ -17974,7 +18243,7 @@ function renderFqTurb(rep) {
     const corCls = cor1m > 30 ? "text-rose" : (cor1m > 20 ? "text-amber" : "text-emerald");
     const fsiCls = fsi > 0 ? "text-rose" : (fsi < -1 ? "text-emerald" : "text-amber");
     $("fq-turb-crosscheck").innerHTML = `
-      <div class="fq-inline-result" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px;">
+      <div class="fq-inline-result" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));margin-bottom:8px;">
         <div class="fq-res-item"><span>CBOE COR1M (Implied Corr)</span><strong class="${corCls}">${fmtNum(cor1m, 2)}</strong></div>
         <div class="fq-res-item"><span>OFR Financial Stress Index</span><strong class="${fsiCls}">${fmtSigned(fsi, 3)} (5d ${fmtSigned(fsi5d, 2)})</strong></div>
         <div class="fq-res-item"><span>CBOE SKEW</span><strong class="${skew > 145 ? "text-amber" : "text-cyan"}">${fmtNum(skew, 2)}</strong></div>
@@ -18332,6 +18601,7 @@ $("fq-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.fqSubTab = btn.dataset.fqtab;
   _syncFqSubTabs();
+  _centerTabPill(btn);
 });
 
 $("btn-fq-refresh")?.addEventListener("click", async () => {
@@ -19040,7 +19310,7 @@ function renderModalQuantpediaTearsheet(backtest, meta) {
   const dn = Number(vals.down_capture_pct ?? 0);
   if (capBox) {
     capBox.innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:10.5px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;font-size:10.5px;">
         <div>
           <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><span style="color:#6ee7b7;">▲ Upside Capture (vs SPY)</span><strong>${fmtNum(up, 1, "%")}</strong></div>
           <div style="height:7px;background:#22242a;border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.max(0, Math.min(100, up)).toFixed(0)}%;background:#4cc38a;"></div></div>
@@ -19539,7 +19809,7 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
     }
     const pill = document.querySelector(`.cockpit-jump-pill[data-cjump="${sel}"]`);
     if (pill && pill.scrollIntoView) {
-      pill.scrollIntoView({ behavior: "auto", inline: "nearest", block: "nearest" });
+      pill.scrollIntoView({ behavior: isCompactViewport() ? "smooth" : "auto", inline: isCompactViewport() ? "center" : "nearest", block: "nearest" });
     }
   }
 
@@ -20198,6 +20468,7 @@ $("ql-subtabs")?.addEventListener("click", (e) => {
   if (!btn) return;
   STATE.qlSubTab = btn.dataset.qltab;
   _syncQlSubTabs();
+  _centerTabPill(btn);
 });
 $("btn-ql-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-ql-refresh");
@@ -21039,6 +21310,7 @@ $("mt5a-subtabs")?.addEventListener("click", (e) => {
   if (!b) return;
   STATE.mt5AuditSubTab = b.dataset.mt5atab;
   _syncMt5aSubTabs();
+  _centerTabPill(b);
 });
 $("btn-mt5a-scale-lin")?.addEventListener("click", () => { STATE.mt5AuditLogScale = false; if (STATE.mt5AuditResult) renderMt5aEquityPane(STATE.mt5AuditResult); });
 $("btn-mt5a-scale-log")?.addEventListener("click", () => { STATE.mt5AuditLogScale = true; if (STATE.mt5AuditResult) renderMt5aEquityPane(STATE.mt5AuditResult); });
@@ -21211,7 +21483,24 @@ function renderMt5aWfPane(wf) {
           showSymbol: false,
           itemStyle: { color: "#58b4eb" },
           lineStyle: { color: "#58b4eb", width: 2 },
-          markLine: { silent: true, symbol: "none", lineStyle: { color: "#4cc38a", type: "dashed" }, label: { formatter: "E=20 (p=0.05)", color: "#4cc38a", position: "insideEndTop", fontSize: 10 }, data: [{ yAxis: 20 }] },
+          markLine: {
+            silent: true,
+            symbol: "none",
+            lineStyle: { color: "#4cc38a", type: "dashed" },
+            label: {
+              formatter: "E=20 (p=0.05)",
+              color: "#4cc38a",
+              position: "insideStartTop",
+              fontSize: 10,
+              distance: 4,
+              backgroundColor: "rgba(17,18,21,0.88)",
+              borderColor: "rgba(76,195,138,0.35)",
+              borderWidth: 1,
+              borderRadius: 4,
+              padding: [2, 6],
+            },
+            data: [{ yAxis: 20 }],
+          },
           data: (ev.e_safe_t_curve || []).map((v) => Math.max(Number(v) || 0.01, 0.01)),
         },
         {
@@ -21230,16 +21519,31 @@ function renderMt5aWfPane(wf) {
   const cb = lab.candidates_board || [];
   const chCnd = getOrCreateChart("chart-mt5a-wf-cands");
   if (chCnd && cb.length) {
+    const narrowCnd = isNarrowPhone();
     chCnd.setOption({
       backgroundColor: "transparent",
       color: ["#58b4eb", "#e5484d"],
-      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: "#17181c", borderColor: "rgba(237,237,237,0.14)", textStyle: { color: "#ededed", fontSize: 11 } },
-      legend: { data: ["OOS Sharpe", "|MaxDD %|"], textStyle: { color: "#a1a1a6", fontSize: 10 }, top: 0 },
-      grid: { left: 42, right: 44, top: 30, bottom: 52 },
-      xAxis: { type: "category", data: cb.map((r) => r.label.slice(0, 16)), axisLabel: { color: "#a1a1a6", fontSize: 9.5, rotate: 24 } },
+      tooltip: {
+        trigger: "axis",
+        confine: true,
+        axisPointer: { type: "shadow" },
+        backgroundColor: "#17181c",
+        borderColor: "rgba(237,237,237,0.14)",
+        textStyle: { color: "#ededed", fontSize: 11 },
+        formatter: (params) => {
+          const arr = Array.isArray(params) ? params : [params];
+          const idx = arr[0]?.dataIndex ?? 0;
+          const title = _escHtml(cb[idx]?.label || arr[0]?.name || "");
+          const lines = arr.map((p) => `${p.marker || ""}${_escHtml(p.seriesName)}: <strong>${Number(p.value ?? 0).toFixed(2)}</strong>`).join("<br/>");
+          return `<strong>${title}</strong><br/>${lines}`;
+        },
+      },
+      legend: { data: ["OOS Sharpe", "|MaxDD %|"], textStyle: { color: "#a1a1a6", fontSize: narrowCnd ? 10 : 10.5 }, top: 0, itemWidth: 14, itemHeight: 10 },
+      grid: { left: narrowCnd ? 10 : 42, right: narrowCnd ? 10 : 44, top: 48, bottom: narrowCnd ? 44 : 52, containLabel: true },
+      xAxis: { type: "category", data: cb.map((r) => _compactWfCandLabel(r.label, narrowCnd)), axisLabel: { color: "#a1a1a6", fontSize: narrowCnd ? 9.5 : 10, rotate: narrowCnd ? 28 : 20, interval: 0 } },
       yAxis: [
-        { type: "value", name: "SR", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
-        { type: "value", name: "DD%", axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
+        { type: "value", name: "SR", nameGap: 10, nameTextStyle: { color: "#8b8d96", fontSize: 9.5 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { lineStyle: { color: "rgba(237,237,237,0.06)", type: "dashed" } } },
+        { type: "value", name: "DD%", nameGap: 10, nameTextStyle: { color: "#8b8d96", fontSize: 9.5 }, axisLabel: { color: "#8b8d96", fontSize: 10 }, splitLine: { show: false } },
       ],
       series: [
         { name: "OOS Sharpe", type: "bar", itemStyle: { color: "#58b4eb" }, data: cb.map((r) => r.sharpe) },
@@ -22482,6 +22786,7 @@ $("s19-subtabs")?.addEventListener("click", (e) => {
   if (!btn || !btn.dataset.s19tab) return;
   STATE.s19SubTab = btn.dataset.s19tab;
   _syncS19SubTabs();
+  _centerTabPill(btn);
 });
 $("btn-s19-refresh")?.addEventListener("click", async () => {
   const btn = $("btn-s19-refresh");
