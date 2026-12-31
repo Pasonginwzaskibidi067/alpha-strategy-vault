@@ -184,6 +184,10 @@
       .join("");
   }
 
+  function isOmniHyb(s) {
+    return Boolean(s && s.origin === "omni_swapfree_hyb");
+  }
+
   function isNonStockMacro(s) {
     return Boolean(s && s.origin === "nonstock_macro_4p");
   }
@@ -209,6 +213,9 @@
   }
 
   function originBadgeHtml(origin, fullLabel) {
+    if (origin === "omni_swapfree_hyb") {
+      return '<span class="mil-origin-omni">Omni Multi-Engine</span>';
+    }
     if (origin === "nonstock_macro_4p") {
       return '<span class="mil-origin-macro">FX+Energy Macro</span>';
     }
@@ -235,6 +242,7 @@
     const wrap = $("mil-style-filters");
     if (!wrap || !STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nOmni = all.filter(isOmniHyb).length;
     const nMacro = all.filter(isNonStockMacro).length;
     const nDna = all.filter(isAuditDna).length;
     const nOrig = all.filter(isOriginal).length;
@@ -244,6 +252,7 @@
     const bySym = (sym) => all.filter((s) => s.symbol === sym).length;
     const opts = [
       ["all", `ทั้งหมด (${all.length})`],
+      ["omni_hyb", `Omni Multi-Engine (${nOmni})`],
       ["nonstock_macro", `FX+Energy ไร้หุ้น (${nMacro})`],
       ["audit_dna", `Multi-Asset DNA (${nDna})`],
       ["pyramid", `Pyramid เร่งกำไร (${nPyr})`],
@@ -297,6 +306,7 @@
     const list = STATE.report.strategies.filter((s) => {
       const okStyle =
         STATE.styleFilter === "all" ||
+        (STATE.styleFilter === "omni_hyb" && s.origin === "omni_swapfree_hyb") ||
         (STATE.styleFilter === "nonstock_macro" && s.origin === "nonstock_macro_4p") ||
         (STATE.styleFilter === "audit_dna" && s.origin === "audit_dna_portfolio") ||
         (STATE.styleFilter === "pyramid" && s.origin === "pyramid_turbo") ||
@@ -680,6 +690,10 @@
   function syncDynamicCounts() {
     if (!STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nOmni =
+      STATE.report.total_omni_hyb != null
+        ? Number(STATE.report.total_omni_hyb)
+        : all.filter(isOmniHyb).length;
     const nMacro =
       STATE.report.total_nonstock_macro != null
         ? Number(STATE.report.total_nonstock_macro)
@@ -721,6 +735,7 @@
       nPyr > 0 ? `${nPyr} Pyramid` : "",
       nDna > 0 ? `${nDna} Multi-Asset DNA` : "",
       nMacro > 0 ? `${nMacro} FX+Energy ไร้หุ้น` : "",
+      nOmni > 0 ? `${nOmni} Omni Multi-Engine` : "",
     ].filter(Boolean);
     const subParts = [
       nNet > 0 ? `${nNet} สูตรงานวิจัยสากล` : "",
@@ -729,6 +744,7 @@
       nPyr > 0 ? `${nPyr} สูตร Pyramid Accelerators` : "",
       nDna > 0 ? `${nDna} สูตร Audit-DNA Multi-Asset & New-Asset` : "",
       nMacro > 0 ? `${nMacro} สูตร Non-Stock 4-Pillar FX+Energy Macro` : "",
+      nOmni > 0 ? `${nOmni} สูตร Omni Multi-Engine Swap-Free Hybrids` : "",
     ].filter(Boolean);
 
     const badge = $("mil-status-badge");
@@ -738,7 +754,7 @@
     }
     const panelTitle = $("mil-panel-title");
     if (panelTitle) {
-      const titleSuffix = nMacro > 0 ? "Multi-Asset DNA & FX+Energy Macro" : (nDna > 0 ? "All-Regime, Pyramid & Multi-Asset DNA" : (nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite"));
+      const titleSuffix = nOmni > 0 ? "FX+Energy Macro & Omni Multi-Engine" : (nMacro > 0 ? "Multi-Asset DNA & FX+Energy Macro" : (nDna > 0 ? "All-Regime, Pyramid & Multi-Asset DNA" : (nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite")));
       panelTitle.textContent = `โรงงานวิจัยและคิดค้นบอท MT5 หลาย Timeframe, ${titleSuffix} (${nPassed} กลยุทธ์ × ${nTiers} ระดับ Drawdown)`;
     }
     const panelSub = $("mil-panel-sub");

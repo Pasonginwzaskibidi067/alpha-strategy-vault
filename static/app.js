@@ -19955,9 +19955,9 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดวิจัยและคิดค้นบอท MT5 (48 กลยุทธ์ M30-W1, Multi-Asset DNA & FX+Energy ไร้หุ้น × 6 DD Tiers + MQL5)",
+        label: "เปิดวิจัยและคิดค้นบอท MT5 (54 กลยุทธ์ M30-W1, FX+Energy & Omni Multi-Engine × 6 DD Tiers + MQL5)",
         meta: "MT5 MTF Lab",
-        search: "mt5 multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short hull squeeze hyper kelly apex 70 drawdown mql5 บอท all-regime pyramid freeroll house-money multi asset audit dna ethusd nvda lly forex energy ukoil brent usdjpy non-stock ไร้หุ้น",
+        search: "mt5 multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short hull squeeze hyper kelly apex 70 drawdown mql5 บอท all-regime pyramid freeroll house-money multi asset audit dna ethusd nvda lly forex energy ukoil brent usdjpy non-stock ไร้หุ้น omni multi engine swap free hybrid trend mean reversion",
         run: () => {
           document.querySelector('.nav-tab[data-view="factory"]')?.click();
           setTimeout(() => $("btn-jump-mil")?.click(), 160);
@@ -19965,8 +19965,8 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 117 คำ (Glossary)",
-        meta: "117 Terms",
+        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 121 คำ (Glossary)",
+        meta: "121 Terms",
         search: "glossary dictionary terms คำศัพท์ พจนานุกรม sharpe dsr pbo bocpd e-value lot martingale",
         run: () => window.openQuantGlossary?.(),
       },

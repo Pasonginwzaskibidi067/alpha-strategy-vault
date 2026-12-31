@@ -1,4 +1,4 @@
-/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 117-Term Cross-Linked Glossary Controller */
+/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 121-Term Cross-Linked Glossary Controller */
 /* Flat Graphite aesthetic aligned with heydamir/unslop (no emojis, no em-dashes, no prose exclamation marks). */
 (function () {
   "use strict";
@@ -319,14 +319,14 @@
       groupLabel: "หน้าหลัก (Main Tabs)",
       title: "Quant Academy (คู่มือ 30 ค่าวัดผล, 12 Infographics & 72 คำศัพท์)",
       location: "แท็บหลักที่ 10",
-      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 117 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
+      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 121 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
       howItWorks: "เชื่อมตรงกับข้อมูลผล Backtest จริงของคลัง 69 กลยุทธ์ ให้คุณเลือกฉาย X-Ray ดูจุดแข็ง/จุดอ่อนครบ 30 ค่าวัดผลของกลยุทธ์ใดก็ได้เทียบค่ากลางคลัง",
       inputsOutputs: "Input: เลือกกลยุทธ์ใน X-Ray, ค้นหาคำศัพท์ หรือลองเปลี่ยนตัวแปรในเครื่องคิดเลข | Output: เกจวัดคะแนนทั้ง 30 ตัวและกราฟเข้าใจง่าย",
       when: "เปิดเมื่ออ่านตัวเลขในหน้าอื่นแล้วอยากเข้าใจความหมายลึกๆ หรืออยากส่อง X-Ray กลยุทธ์ทีละตัว",
       example: "1) เปิด Panel 0 ค้นคำศัพท์ที่ไม่คุ้น เช่น PBO, GEX หรือ Martingale\n2) เลือกกลยุทธ์ใน Panel 1 X-Ray เพื่อเทียบ Sortino, Ulcer และ DSR กับค่ากลางคลัง\n3) ลองกดเครื่องคิดเลข Lump Sum vs DCA ใน Panel 12",
       readout: "อย่าดู Sharpe ตัวเดียว ลองดูคู่ Sortino, Ulcer Index และ Tail Risk ไปพร้อมกันเสมอ",
       subtabs: [
-        { name: "Panel 0: 45 Systems + 5 Playbooks + 117 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
+        { name: "Panel 0: 45 Systems + 5 Playbooks + 121 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
         { name: "Panel 1: 30-Metric X-Ray", desc: "ฉายคะแนน 30 ค่าวัดผลของกลยุทธ์ที่เลือกเทียบค่ากลางคลังและเกณฑ์สถาบัน" },
         { name: "Panel 2-6: Quilt, DD, Risk Parity, Screener, Lifecycle", desc: "Asset Quilt 15 ปี กฎฟื้นตัว DD และแผนภาพ 4 สภาวะตลาด" },
         { name: "Panel 7-12: EF, Markov, GARCH, PCA, VRP & DCA", desc: "โมเดลคณิตศาสตร์และเครื่องคิดเลข Lump Sum vs DCA" }
@@ -949,7 +949,7 @@
     main: "10 หน้าหลัก",
     factory: "16 โรงงานพอร์ต",
     cockpit: "19 Live Cockpit",
-    glossary: "คำศัพท์ทั้งหมด (117)"
+    glossary: "คำศัพท์ทั้งหมด (121)"
   };
 
   const ACADEMY_PANEL_GUIDES = {
@@ -958,7 +958,7 @@
       howToRead: [
         "เลือกกลยุทธ์จากช่อง X-Ray มุมขวาบน เพื่อเปลี่ยนตัวเลขและแถบสีเกจ (เขียว = ดี, เหลือง = กลาง, แดง = ควรระวัง) ทั้ง 30 การ์ดพร้อมกัน",
         "ใช้ปุ่มกรอง 5 เสาหลัก (ผลตอบแทน / Drawdown / Tail Risk / Crisis & Alpha / Sizing & Stat) เพื่อดูเฉพาะมุมที่ต้องการ",
-        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 117 คำศัพท์"
+        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 121 คำศัพท์"
       ],
       example: "ลองเลือก Apex Cash Compounder 1.0x แล้วดูเทียบกับ SPY หรือกลยุทธ์สายอื่น สังเกตว่าตัวที่เก่งจริงไม่ได้เด่นแค่ Sharpe สูง แต่ต้องได้ PSR/DSR แน่น และ Downside Capture ต่ำกว่า Upside Capture ชัดเจน",
       terms: ["sharpe", "omega_ratio", "gain_to_pain", "martin_ratio", "smart_sharpe", "min_trl"]
@@ -2085,17 +2085,69 @@
     }
   ];
 
+  const OMNI_HYB_GLOSSARY_GROUP = {
+    id: "omni_hyb",
+    label: "12. Omni Multi-Engine Swap-Free Hybrids (4)"
+  };
+
+  const OMNI_HYB_GLOSSARY_TERMS = [
+    {
+      id: "omni_multi_engine",
+      group: "omni_hyb",
+      term: "Omni Multi-Engine Hybrid (Trend + MR + Squeeze + Crash Short)",
+      plain: "รวมเครื่องยนต์เทรดคนละนิสัยไว้ในบอทไฟล์เดียว ทั้งตามเทรนด์ ย่อซื้อ/เด้งชอร์ต (Mean Reversion) ระเบิดกรอบ และชอร์ตวิกฤต",
+      detail: "แทนที่จะพึ่งพา Trend Following เพียงอย่างเดียวซึ่งมักนิ่งหรือโดนสับหลอกช่วงไซด์เวย์ ระบบ Omni จะหลอมรวมสัญญาณจาก 3 แหล่งขึ้นไปในสินทรัพย์เดียวกัน เช่น บน BTCUSD D1 ผสาน 4-Layer Squeeze Trend + Dual-Hull Volatility Squeeze + Dip-Reclaim/Dead-Cat Fade MR และเมื่อรวมเข้าด้วยกันหลายสินทรัพย์จะได้ PF สูงขึ้นและ Equity R2 เรียบเนียนขึ้น",
+      benchmark: "omni_5pillar_v2_d1 Balanced: CAGR 63.4%, MaxDD -20.1%, SR 1.46, DSR 99.4% | omni_7eng_h2h4d1_mtf: 5/5 ปีบวก, MC95 -39.2%",
+      example: "ช่วง BTCUSD อยู่เหนือ SMA200 และย่อแรงจน RSI(2) < 12 หรือ IBS < 0.18 เครื่องยนต์ MR จะเติมน้ำหนัก +0.85 เสริมให้เครื่องยนต์ Trend โดยไม่ต้องเปิดหลายกราฟ",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "omni multi engine hybrid trend mean reversion squeeze crash short single chart btc xau ustec"
+    },
+    {
+      id: "omni_alpha_risk_wt",
+      group: "omni_hyb",
+      term: "Alpha-Weighted Variance Budgeting (g_slvWt)",
+      plain: "การจัดงบความผันผวนแบบถ่วงน้ำหนักรายขา (wt / L2 norm) แทนการหารเท่า เพื่อไม่ให้ขาใดขาหนึ่งกินความเสี่ยงพอร์ตเกินครึ่ง",
+      detail: "จากผลทดสอบ MT5 จริงของ fxen_5pillar_allweather_d1 (mt5_audit_btcusd.json) พบว่า USTEC กินส่วนแบ่งความเสี่ยงสูงถึง 52.4% เพราะขนาดสัญญาณดิบใหญ่กว่าขาอื่น การใช้ตัวแปร risk_wt คู่กับสูตร sl_vol = TargetVol * (wt / sqrt(sum(wt^2))) และปรับขนาดสัญญาณ USTEC ให้สมดุลขึ้น ช่วยลด Risk Concentration และกด MaxDD ลงได้อย่างมีนัยสำคัญ",
+      benchmark: "แก้ไขการกระจุกตัวความเสี่ยง 52.4% บน USTEC ให้สมดุลระหว่าง BTCUSD, XAUUSD, USTEC, USDJPY และ UKOIL",
+      example: "ใน omni_5pillar_v2_d1 ตั้ง risk_wt = 1.15 (BTC), 1.00 (XAU), 0.95 (USTEC), 0.50 (USDJPY), 0.50 (UKOIL) เพื่อให้ขา Satellite เสริมการป้องกันวิกฤตโดยไม่เจือจางผลตอบแทนหลัก",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "alpha weighted variance budgeting g_slvwt risk_wt l2 norm risk contribution concentration ustec"
+    },
+    {
+      id: "omni_regime_gated_mr",
+      group: "omni_hyb",
+      term: "Regime-Gated Mean Reversion (MR ที่กรองแนวโน้มใหญ่)",
+      plain: "กฎเหล็กของ Mean Reversion: ย่อซื้อเฉพาะเหนือแนวโน้มใหญ่ และเด้งชอร์ตเฉพาะใต้แนวโน้มใหญ่ ห้ามสวนเทรนด์ตาบอด",
+      detail: "การสวนราคาแบบไม่กรองเทรนด์หรือเล่น MR ดิบบน H4 อย่าง omni_btc_mr_h4_raw แม้ Win Rate สูงถึง 61.9% แต่โดนลากสวนรอบใหญ่จน Sharpe ติดลบ (-0.92) ในทางกลับกัน การเปิดโหมด MR เฉพาะทิศเดียวกับ SMA200/EMA360 หรือกรอบ CHOP>=46 & ADX<=30 บนทองคำ H2 จะเพิ่ม Expectancy และลด Drawdown ได้จริง",
+      benchmark: "Blind BTC H4 MR: WR 61.9% แต่ SR -0.92 (คัดตก) | Regime-Gated USTEC/BTC MR: ช่วยดัน Sharpe และ Win Rate พร้อมกัน",
+      example: "ใน omni_ustec_hybrid_d1 ระบบใช้ Connors IBS/RSI2 ย่อซื้อเหนือ SMA200 และเปิด Bear Crash Short Booster เมื่อหลุดใต้ SMA200 & EMA10 < EMA30",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "regime gated mean reversion blind mr btc h4 wr trap sma200 chop adx"
+    },
+    {
+      id: "omni_exness_swapfree",
+      group: "omni_hyb",
+      term: "Exness Extended Swap-Free Asset Universe",
+      plain: "จักรวาลสินทรัพย์ที่ Exness ยกเว้นค่า Swap ข้ามคืนครบทั้งหมด เพื่อให้ถือคลื่น D1/H4 ได้โดยไม่โดนดอกเบี้ยกัดกินกำไร",
+      detail: "อ้างอิงหน้า Exness Help Center (สถานะปลอดสวอป): กลุ่มที่ฟรี Swap ได้แก่ FX Majors/Minors (เช่น USDJPY), โลหะมีค่าหลัก (XAUUSD, XAGUSD, XPTUSD), น้ำมัน (USOIL, UKOIL), คริปโตทั้งหมด (BTCUSD, ETHUSD) และดัชนีทั้งหมด (USTEC, US500) ส่วนหุ้นรายตัวจะถูกคิด Swap จึงคัดออกจากชุด Omni 100%",
+      benchmark: "ฟรี Swap ข้ามคืนเมื่อบัญชีรักษาสถานะ Qualified | ไม่ต้องปิดหนี Swap ทุกวันเหมือน M30 ที่แพ้ Spread",
+      example: "ทุกขาของ omni_5pillar_v2_d1, omni_7eng_h2h4d1_mtf และ omni_7eng_mtf_2018 อยู่ในรายการ Exness Swap-Free ทั้งหมด (และคัดตก XPTUSD แพลทินัมที่ผลทดสอบติดลบ)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "exness extended swap free qualified xauusd btcusd ethusd ustec usdjpy ukoil xptusd zero stock"
+    }
+  ];
+
   function registerAllRegimeGlossary() {
     if (!window.AV_QUANT_GLOSSARY) return;
     const gl = window.AV_QUANT_GLOSSARY;
     if (!Array.isArray(gl.groups)) gl.groups = [];
     if (!Array.isArray(gl.terms)) gl.terms = [];
-    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP, AUDIT_DNA_GLOSSARY_GROUP, NONSTOCK_MACRO_GLOSSARY_GROUP].forEach((grp) => {
+    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP, AUDIT_DNA_GLOSSARY_GROUP, NONSTOCK_MACRO_GLOSSARY_GROUP, OMNI_HYB_GLOSSARY_GROUP].forEach((grp) => {
       if (!gl.groups.some((g) => g.id === grp.id)) {
         gl.groups.push(grp);
       }
     });
-    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS, AUDIT_DNA_GLOSSARY_TERMS, NONSTOCK_MACRO_GLOSSARY_TERMS).forEach((entry) => {
+    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS, AUDIT_DNA_GLOSSARY_TERMS, NONSTOCK_MACRO_GLOSSARY_TERMS, OMNI_HYB_GLOSSARY_TERMS).forEach((entry) => {
       if (!gl.terms.some((t) => t.id === entry.id)) {
         gl.terms.push(entry);
       }

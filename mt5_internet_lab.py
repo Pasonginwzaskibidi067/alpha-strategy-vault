@@ -51,6 +51,7 @@ SPREAD_BPS = {
     "XNGUSD": 12.0,
     "NVDA": 4.0,
     "LLY": 3.5,
+    "XPTUSD": 10.0,
     "MULTI": 4.5,
 }
 
@@ -59,6 +60,7 @@ CONTRACT_NOTES = {
     "ETHUSD": "1.0 Lot = 1 ETH (Exness Crypto CFD)",
     "XRPUSD": "1.0 Lot = 100 XRP (Exness Crypto CFD)",
     "XAUUSD": "1.0 Lot = 100 oz (Exness Gold)",
+    "XPTUSD": "1.0 Lot = 100 oz (Exness Platinum Swap-Free)",
     "USTEC": "1.0 Lot = 1 Index Contract (Nasdaq 100)",
     "US500": "1.0 Lot = 1 Index Contract (S&P 500)",
     "EURUSD": "1.0 Lot = 100,000 EUR",
@@ -76,6 +78,7 @@ MAX_SPREAD_PTS = {
     "ETHUSD": 600,
     "XRPUSD": 250,
     "XAUUSD": 600,
+    "XPTUSD": 400,
     "USTEC": 350,
     "US500": 150,
     "EURUSD": 80,
@@ -1462,7 +1465,7 @@ MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
         "summary_th": "เรือธงสาย All-Weather ไร้หุ้นรายตัว 100% ที่รวมครบ 5 เสาหลักมหภาคโลก (Forex + ดัชนีหุ้นสหรัฐฯ + น้ำมัน Brent + คริปโต + ทองคำ) บนกราฟ D1 ให้ผลตอบแทนและคุณภาพเชิงสถิติใกล้เคียงพอร์ตหุ้นรายตัวแต่ปลอด Single-Stock Bias โดยสิ้นเชิง",
         "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(5) และ Lev Cap = MaxLev / 5^0.35 | 5 ขา D1: USDJPY (1:200) + USTEC (1:100) + UKOIL (1:50) + BTCUSD (1:50) + XAUUSD TOM (1:100) | คุม Global 3-Stage DD Brake + Hard SL + Inertia 25%",
         "strengths_th": "โดดเด่นที่สุดในสายไร้หุ้น: Balanced CAGR 58.7% (DD -23.0%, SR 1.36, DSR 98.1%, R² 0.961, Div 1.99x, Corr +0.007, ปีบวก 8/9, 2022 +5.7%) และ Apex70 ทะลุ 195.6% CAGR (15,051.2x) โดย Dynamic Blow-Up 0.00%",
-        "risks_th": "เป็น EA 5 สัญลักษณ์ ต้องเปิด Market Watch ครบทุกตัวบน Exness (USDJPY, USTEC, UKOIL, BTCUSD, XAUUSD) และเผื่อ Margin ช่วงวันศุกร์/ข่าวแรงที่ HMR ลด Leverage ชั่วคราว",
+        "risks_th": "เป็น EA 5 สัญลักษณ์ ต้องเปิด Market Watch ครบทุกตัวบน Exness (USDJPY, USTEC, UKOIL, BTCUSD, XAUUSD) และเผื่อ Margin ช่วงวันศุกร์/ข่าวแรงที่ HMR ลด Leverage ชั่วคราว | หมายเหตุประวัติกราฟ: บน Exness MT5 ข้อมูล USTEC เริ่มราวปี 2020 และ UKOIL เริ่มราวปี 2021 ดังนั้นช่วงทับซ้อนครบ 5 ขาจริงคือ 2021-2026",
         "infographic_steps": [
             {"stage": "1. FX+Idx", "title": "USDJPY + USTEC", "sub": "Rate-Cycle + Dip-Pyr"},
             {"stage": "2. Energy", "title": "UKOIL Brent D1", "sub": "15/8 Donchian (1:50)"},
@@ -1505,9 +1508,197 @@ MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
             {"stage": "4. Green", "title": "7/7 Yr+ · MC95 -42.8%", "sub": "Div 1.99x · 2022 +13.1%"},
         ],
     },
+    # 6 Omni Multi-Engine Swap-Free Hybrids (Trend + Mean Reversion + Squeeze + Bear Crash Short, 100% Exness Swap-Free)
+    {
+        "id": "omni_5pillar_v2_d1",
+        "origin": "omni_swapfree_hyb",
+        "is_multi_asset": True,
+        "name": "Omni 5-Pillar V2 Swap-Free D1 (Risk-Balanced Multi-Engine)",
+        "name_th": "เรือธง Omni 5 เสาหลัก V2 ปลอดสวอป (Trend+MR+Squeeze ปรับสมดุล Risk)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "Omni 5-Pillar V2 Hybrid",
+        "source_ref": "Omni Swap-Free Lab (Direct V2 Upgrade of MT5-Audited fxen_5pillar_allweather_d1, Alpha-Weighted risk_wt)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.2,
+        "trail_atr": 3.6,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "omni_btc_hybrid_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.15, "label": "BTCUSD D1 Omni Hybrid"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.00, "label": "XAUUSD D1 TOM Hybrid"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.50, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.50, "label": "UKOIL D1 Brent 15/8"},
+        ],
+        "params": {"k": 5, "alpha_weighted": True},
+        "summary_th": "อัปเกรดตรงรุ่นของ fxen_5pillar_allweather_d1 ที่คุณนำไปรันจริงบน Exness MT5 ($1,000 -> $24.6M, R2 0.983): แก้จุดอ่อน USTEC กินความเสี่ยง 52.4% ด้วย Alpha-Weighted Variance Budgeting (g_slvWt) พร้อมหลอมรวม Trend Following + Mean Reversion + Squeeze + Bear Short ในขา BTC และ USTEC บนสินทรัพย์ปลอดสวอป 100%",
+        "rules_th": "จัดงบความผันผวนด้วย wt / sqrt(sum(wt^2)): BTC Omni (1.15, 1:50) + XAU TOM (1.00, 1:100) + USTEC Omni (0.95, 1:100) + USDJPY Rate (0.50, 1:200) + UKOIL Brent (0.50, 1:50) | ทุกขาปลอดสวอป Exness 100% ไร้หุ้นรายตัว",
+        "strengths_th": "ยกระดับทั้งผลตอบแทนและ Drawdown เหนือ V1: Balanced CAGR 63.4%, MaxDD ลดเหลือ -20.1% (จาก -23.0%), Sharpe 1.46 (OOS 1.46), DSR 99.4%, MC95 -42.5%, ปีบวก 8/9 (2022 +6.0%) และ Apex70 216.6% (27,695x, DD -51.9%, Calmar 4.18, Blow-Up 0.00%)",
+        "risks_th": "รันบนกราฟ D1 5 สัญลักษณ์ ต้องเปิด Market Watch ครบทั้ง 5 ตัว (BTCUSD, XAUUSD, USTEC, USDJPY, UKOIL) และตรวจสอบสถานะ Qualified Extended Swap-Free ในบัญชี Exness | หมายเหตุประวัติกราฟ: บน Exness MT5 ข้อมูล USTEC เริ่มราวปี 2020 และ UKOIL เริ่มราวปี 2021 ดังนั้นช่วงทับซ้อนครบ 5 ขาจริงคือ 2021-2026",
+        "infographic_steps": [
+            {"stage": "1. Core Hyb", "title": "BTC + USTEC Omni", "sub": "Trend + MR + Squeeze + Bear"},
+            {"stage": "2. Metal", "title": "XAUUSD TOM D1", "sub": "Dual Mom + Turn-of-Month"},
+            {"stage": "3. Satellite", "title": "USDJPY + UKOIL", "sub": "wt=0.50 Crisis Hedge"},
+            {"stage": "4. V2 Edge", "title": "DD -20.1% · SR 1.46", "sub": "A70 216.6% / Cal 4.18"},
+        ],
+    },
+    {
+        "id": "omni_7eng_h2h4d1_mtf",
+        "origin": "omni_swapfree_hyb",
+        "is_multi_asset": True,
+        "name": "Omni 7-Engine 3-TF Swap-Free (H2+H4+D1 Trend+MR+Breakout)",
+        "name_th": "พอร์ต Omni 7 เครื่องยนต์ 3 Timeframe (H2+H4+D1 ครบ Trend+MR ปลอดสวอป)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Omni 3-TF Multi-Engine",
+        "source_ref": "Omni Swap-Free Lab (BTC D1+H4, XAU H4+H2 Keltner MR, USTEC Omni, FX+Brent, 5/5 All-Green)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2022-01-01",
+        "sleeves": [
+            {"id": "omni_btc_hybrid_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.05, "label": "BTCUSD D1 Omni Hybrid"},
+            {"id": "pyr_housemoney_allregime_btc_h4", "symbol": "BTCUSD", "tf": "H4", "sl_atr": 3.5, "risk_wt": 0.80, "label": "BTCUSD H4 Flagship"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "risk_wt": 1.10, "label": "XAUUSD H4 Fractal Dip"},
+            {"id": "ar_keltner_chop_xau_h2", "symbol": "XAUUSD", "tf": "H2", "sl_atr": 3.6, "risk_wt": 0.80, "label": "XAUUSD H2 Keltner MR"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.45, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.45, "label": "UKOIL D1 Brent 15/8"},
+        ],
+        "params": {"k": 7, "alpha_weighted": True},
+        "summary_th": "สถาปัตยกรรม 3 Timeframe (H2+H4+D1) ที่ตรงโจทย์ที่สุด: ในบอท Master EA 1 ไฟล์เดียวรวมครบทั้ง Trend Following, Keltner Chop Mean-Reversion (ทองคำ H2), Dip-Reclaim MR, All-Regime 4-Layer H4 และ Crisis Breakout บนสินทรัพย์ Exness ปลอดสวอป 100%",
+        "rules_th": "7 ขาถ่วงน้ำหนักด้วย g_slvWt: BTC D1 Omni (1.05) + BTC H4 Flagship (0.80) + XAU H4 Fractal (1.10) + XAU H2 Keltner MR (0.80) + USTEC D1 Omni (0.95) + USDJPY D1 (0.45) + UKOIL D1 (0.45) | ตรวจ New Bar แยก H2/H4/D1 อัตโนมัติ",
+        "strengths_th": "ความนิ่งและ Crisis Alpha ระดับสุดยอด: ปีบวกครบ 5/5 ปี (2022-2026) ทุก Tier, ปี 2022 บวกแรง +18.8% (Bal) / +35.4% (A70), MaxDD -20.8% (Bal) / -52.8% (A70), MC95 -39.2% (ต่ำกว่าไฟล์ Audit BTC+XAU -47.5%!), MinEq 0.90x และ A70 231.3% (397.3x, Calmar 4.38)",
+        "risks_th": "ข้อมูล PAXGUSDT H2 เริ่มต้นปี 2022 (5 ปี) จึงควรทดสอบ Forward Test บนบัญชี Demo ควบคู่กับพอร์ตประวัติยาว 9 ปีอย่าง omni_5pillar_v2_d1 หรือ omni_7eng_mtf_2018",
+        "infographic_steps": [
+            {"stage": "1. H2 MR", "title": "XAUUSD H2 Keltner", "sub": "CHOP>=46 & ADX<=30 MR"},
+            {"stage": "2. H4 Core", "title": "BTC + XAU H4", "sub": "All-Regime + Fractal Dip"},
+            {"stage": "3. D1 Macro", "title": "BTC+USTEC+UJ+Oil", "sub": "Omni Hybrid + Hedge"},
+            {"stage": "4. Armor", "title": "5/5 Yr+ · MC95 -39.2%", "sub": "MinEq 0.90x · 2022 +19%/+35%"},
+        ],
+    },
+    {
+        "id": "omni_7eng_mtf_2018",
+        "origin": "omni_swapfree_hyb",
+        "is_multi_asset": True,
+        "name": "Omni 7-Engine Full-9Y Swap-Free (BTC D1+H4+ETH+XAU+USTEC+UJ+Oil)",
+        "name_th": "พอร์ต Omni 7 เครื่องยนต์ 9 ปีเต็ม (บวก 9/9 ปี ปลอดสวอป 2018-2026)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Omni 9Y All-Green Hybrid",
+        "source_ref": "Omni Swap-Free Lab (Full 2018+ Exness Parity, 9/9 Green Years Bal & Hyper, Zero Stocks)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "omni_btc_hybrid_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.05, "label": "BTCUSD D1 Omni Hybrid"},
+            {"id": "pyr_housemoney_allregime_btc_h4", "symbol": "BTCUSD", "tf": "H4", "sl_atr": 3.5, "risk_wt": 0.85, "label": "BTCUSD H4 Flagship"},
+            {"id": "omni_eth_hybrid_d1", "symbol": "ETHUSD", "tf": "D1", "sl_atr": 3.6, "risk_wt": 0.75, "label": "ETHUSD D1 Omni Hybrid"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.00, "label": "XAUUSD D1 TOM Hybrid"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.45, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.45, "label": "UKOIL D1 Brent 15/8"},
+        ],
+        "params": {"k": 7, "alpha_weighted": True},
+        "summary_th": "เวอร์ชันประวัติยาว 9 ปีเต็ม (2018-2026) ที่รวม Trend + Mean Reversion + Squeeze + All-Regime H4 + ETHUSD + ทองคำ TOM + FX + Brent ไว้ในบอทไฟล์เดียว เพื่อสร้างปีบวกครบ 9/9 ปีเหมือนไฟล์ Audit BTC+XAU แต่ปลอดหุ้นรายตัวและฟรี Swap ทุกขา",
+        "rules_th": "7 ขาถ่วงน้ำหนักด้วย g_slvWt: BTC D1 Omni (1.05) + BTC H4 Flagship (0.85) + ETH D1 Omni (0.75) + XAU TOM (1.00) + USTEC D1 Omni (0.95) + USDJPY D1 (0.45) + UKOIL D1 (0.45) | Shadow HMR 50/100/200",
+        "strengths_th": "บวกครบ 9/9 ปี (2018-2026) ทั้ง Balanced และ Apex70 (8/9 ปีบน Hyper), ปี 2022 บวกทุก Tier (+5.5% Bal / +6.1% Hyper / +9.4% A70), Balanced CAGR 62.8% (75.5x, DSR 94.8%) และ Apex70 173.7% (7,605x, Blow-Up 0.00%)",
+        "risks_th": "มีขาคริปโต 3 เครื่องยนต์ (BTC D1, BTC H4, ETH D1) จึงต้องยอมรับ Drawdown ที่ลึกกว่า V2 เล็กน้อยในช่วงคริปโตลงแรงพร้อมกัน และต้องเปิด Market Watch ครบ 6 สัญลักษณ์ | หมายเหตุประวัติกราฟ: บน Exness MT5 ข้อมูล USTEC เริ่มราวปี 2020 และ UKOIL เริ่มราวปี 2021 ดังนั้นช่วงทับซ้อนครบทุกขาจริงคือ 2021-2026",
+        "infographic_steps": [
+            {"stage": "1. Cry 3x", "title": "BTC D1+H4 & ETH", "sub": "Omni + All-Regime H4"},
+            {"stage": "2. Metal+Idx", "title": "XAU TOM + USTEC", "sub": "Gold Flow + Dip/Bear Hyb"},
+            {"stage": "3. Macro 2x", "title": "USDJPY + UKOIL", "sub": "wt=0.45 Crisis Offset"},
+            {"stage": "4. Parity", "title": "9/9 Green Years", "sub": "2018-2026 · 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "omni_btc_hybrid_d1",
+        "origin": "omni_swapfree_hyb",
+        "name": "BTCUSD D1 Omni 3-Engine Hybrid (Trend + Hull Squeeze + MR)",
+        "name_th": "บิทคอยน์ BTCUSD D1 รวม 3 เครื่องยนต์ (Trend + Hull Squeeze + MR)",
+        "symbol": "BTCUSD",
+        "timeframe": "D1",
+        "style": "Single-Asset Multi-Engine",
+        "source_ref": "Omni Swap-Free Lab (Squeeze Igniter 4L + Hull Vol-Squeeze + SMA200 Regime-Gated MR)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.0,
+        "trail_atr": 3.4,
+        "params": {"w_trend": 0.65, "w_hma": 0.45, "w_mr": 0.45},
+        "summary_th": "ตัวอย่างชัดเจนของแนวคิด Multi-Engine ในสัญลักษณ์เดียว: รวมเครื่องยนต์ตามเทรนด์ 4 ชั้น + Hull Volatility-Squeeze L/S + Mean-Reversion ย่อซื้อ/เด้งชอร์ตแบบกรองเทรนด์ใหญ่ SMA200 ทำให้เก็บกำไรได้ครบทั้งคลื่นยาวและจังหวะเหวี่ยงกลับ",
+        "rules_th": "w = 0.65 * SqueezeIgniter4L + 0.45 * HullSqueeze34/89 + 0.45 * MR | โดย MR = +0.85 เมื่อ >SMA200 & (IBS<0.18 หรือ RSI2<12) และ -0.75 เมื่อ <SMA200 & (IBS>0.82 หรือ RSI2>88) | Clamp [-2.80, +3.60], HMR 1:50",
+        "strengths_th": "เหนือกว่าบอท BTC D1 เดี่ยวทุกตัวในคลัง: Balanced CAGR 52.9%, MaxDD -24.9%, Sharpe 1.36 (IS 1.72, OOS 1.05, 2xCost 1.31), PF 4.54, WR 47.4% และ 0.00% Blow-Up",
+        "risks_th": "เป็นสินทรัพย์เดียว (BTCUSD) หากใช้เดี่ยวๆ ช่วงคริปโตไซด์เวย์ยาวจะมี Drawdown สูงกว่าพอร์ตผสมทองคำและดัชนี",
+        "infographic_steps": [
+            {"stage": "1. Trend", "title": "Squeeze Igniter 4L", "sub": "Weight 0.65x Super-Cycle"},
+            {"stage": "2. Squeeze", "title": "Hull 34/89 YZ", "sub": "Weight 0.45x Vol-Coil"},
+            {"stage": "3. MR Gate", "title": "SMA200 IBS/RSI2", "sub": "Weight 0.45x Dip & Fade"},
+            {"stage": "4. Armor", "title": "PF 4.54 · SR 1.36", "sub": "HMR 1:50 · 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "omni_ustec_hybrid_d1",
+        "origin": "omni_swapfree_hyb",
+        "name": "USTEC D1 Normalized Multi-Engine (Trend + Connors MR + Bear Short)",
+        "name_th": "แนสแด็ก USTEC D1 ปรับสมดุล Risk (Trend + Connors MR + Bear Short)",
+        "symbol": "USTEC",
+        "timeframe": "D1",
+        "style": "Single-Asset Multi-Engine",
+        "source_ref": "Omni Swap-Free Lab (Normalized Dual-Hyper + Connors IBS/RSI2 MR + Bear Crash Booster)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.0,
+        "trail_atr": 3.0,
+        "params": {"w_trend": 0.48, "w_mr": 0.55},
+        "summary_th": "สร้างขึ้นเพื่อแก้ปัญหา USTEC กินส่วนแบ่งความเสี่ยง 52.4% ในผล MT5 จริงของ V1: ลดขนาดสัญญาณดิบลงให้อยู่ในกรอบ [-2.20, +2.40], เสริม Connors IBS/RSI2 Mean Reversion และติด Bear Crash Short Booster ช่วงหลุด SMA200",
+        "rules_th": "base = 0.48 * DualHyper4L + 0.55 * ConnorsIBS_CRSI2 | เมื่อหลุดใต้ SMA200 & EMA10<EMA30 & ROC21<0 เสริมชอร์ต -1.75 เมื่อเด้งโอเวอร์บอต (IBS>0.72/RSI2>78) หรือ -1.25 เมื่อลงต่อเนื่อง | HMR 1:100",
+        "strengths_th": "Sharpe พุ่งขึ้นเหนือ pyr_dual_hyper_ustec_d1 (0.82 -> 0.88), OOS Sharpe แกร่งถึง 1.28, MaxDD ลดลง (-28.9% -> -24.8%), 2xCost 0.81, PF 2.80 และ WR 46.6%",
+        "risks_th": "มีความเสี่ยง Overnight Gap ของตลาดหุ้นสหรัฐฯ จึงควบคุมด้วย Yang-Zhang Vol และ Shadow HMR 1:100",
+        "infographic_steps": [
+            {"stage": "1. Trend", "title": "Dual-Hyper 0.48x", "sub": "ลดสัญญาณไม่ให้กิน Risk พอร์ต"},
+            {"stage": "2. MR", "title": "Connors IBS 0.55x", "sub": "ช้อนย่อเหนือ SMA200"},
+            {"stage": "3. Bear", "title": "Crash Short Booster", "sub": "ชอร์ต -1.25/-1.75 ใต้ SMA200"},
+            {"stage": "4. Result", "title": "OOS SR 1.28 · DD -24.8%", "sub": "PF 2.80 · HMR 1:100"},
+        ],
+    },
+    {
+        "id": "omni_eth_hybrid_d1",
+        "origin": "omni_swapfree_hyb",
+        "name": "ETHUSD D1 Omni 3-Engine Hybrid (Vol-Coil + Hull Squeeze + MR)",
+        "name_th": "อีเธอเรียม ETHUSD D1 รวม 3 เครื่องยนต์ (Vol-Coil + Hull Squeeze + MR)",
+        "symbol": "ETHUSD",
+        "timeframe": "D1",
+        "style": "Single-Asset Multi-Engine",
+        "source_ref": "Omni Swap-Free Lab (ETH Coil 4L + Hull Vol-Squeeze + SMA200 Regime-Gated MR)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.6,
+        "trail_atr": 4.2,
+        "params": {"w_coil": 0.65, "w_hma": 0.40, "w_mr": 0.40},
+        "summary_th": "ยกระดับ dna_eth_coil_d1 ด้วยโครงสร้าง Multi-Engine แบบเดียวกับ BTC Omni: รวม Vol-Coil Breakout 4 ชั้น + Hull Squeeze + Mean-Reversion Dip/Fade กรองด้วย SMA200 บน ETHUSD D1 ปลอดสวอป 100%",
+        "rules_th": "w = 0.65 * EthCoil4L + 0.40 * HullSqueeze34/89 + 0.40 * MR | โดย MR = +0.75 เมื่อ >SMA200 & (IBS<0.18 หรือ RSI2<12) และ -0.75 เมื่อ <SMA200 & (IBS>0.82 หรือ RSI2>88) | Clamp [-2.60, +3.40], HMR 1:50",
+        "strengths_th": "ปรับปรุงเหนือ dna_eth_coil_d1 ชัดเจนบน Balanced: CAGR 17.7% -> 18.6%, Sharpe 0.73 -> 0.77, OOS 0.74 -> 0.80, MaxDD -26.4% -> -25.9%, ปี 2022 +14.7%, จำนวนไม้ 42 -> 151 และ Apex70 37.3% CAGR (19.6x, DD -55.5%, Blow-Up 0.00%)",
+        "risks_th": "ความผันผวนของ ETHUSD สูงและ Spread 9 bps จึงเหมาะใช้คู่กับ BTC/Gold/Index ในพอร์ต Multi-Asset มากกว่าทุ่มทั้งพอร์ต",
+        "infographic_steps": [
+            {"stage": "1. Coil", "title": "ETH Coil 4L (0.65x)", "sub": "ระเบิดกรอบ YZ10/YZ60"},
+            {"stage": "2. Squeeze", "title": "Hull 34/89 (0.40x)", "sub": "จับเทรนด์กลาง-ยาว L/S"},
+            {"stage": "3. MR Gate", "title": "SMA200 MR (0.40x)", "sub": "Dip-Buy & Bear Dead-Cat"},
+            {"stage": "4. Armor", "title": "A70 19.6x · OOS 0.80", "sub": "151 ไม้ · HMR 1:50"},
+        ],
+    },
 ]
 
-# 14 Honestly Rejected Myths (7 Daily + 7 Intraday/Pyramid/New-Asset Anti-Survivorship Transparency)
+# 16 Honestly Rejected Myths (8 Daily + 8 Intraday/Pyramid/New-Asset Anti-Survivorship Transparency)
 REJECTED_MYTHS: list[dict[str, Any]] = [
     {
         "id": "av_apex_3eng_jpy_raw",
@@ -1620,6 +1811,22 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "timeframe": "D1",
         "source_ref": "Non-Stock 4-Pillar Lab (Yahoo NG=F Natural Gas, Spread 12 bps, Contango & Spike Whipsaw)",
         "reason_th": "ก๊าซธรรมชาติ XNGUSD มีความผันผวนกระโดดสูงสุดถึง 47.5% ต่อวันและมีฤดูกาลสลับขั้วรุนแรง ทำให้ระบบตามเทรนด์ EMA(10/40) พ่ายแพ้ OOS Sharpe (-0.41) และโดน Spread 12 bps กิน Edge จึงคัดตกและเลือกเฉพาะ UKOIL Brent ที่นิ่งและผ่านเกณฑ์กว่า",
+    },
+    {
+        "id": "omni_btc_mr_h4_raw",
+        "name": "BTCUSD H4 Standalone Mean Reversion (High-WR Trap Test)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "source_ref": "Omni Swap-Free Lab (EMA360-Gated Keltner/RSI2 Mean Reversion on BTC H4, 640 Trades)",
+        "reason_th": "บทเรียนสำคัญของ Mean Reversion บนคริปโต H4: แม้ Win Rate สูงถึง 61.9% แต่กำไรต่อไม้เล็กกว่าขาดทุนเมื่อโดนเทรนด์ลากสวน + ค่า Spread 8 bps กัดกินจน CAGR/Sharpe ติดลบหนัก จึงห้ามใช้ MR เดี่ยวๆ บน BTC H4 และให้ใช้แบบ Regime-Gated เสริม Trend เท่านั้น",
+    },
+    {
+        "id": "omni_xptusd_d1_raw",
+        "name": "XPTUSD D1 Platinum 3-Engine Gold Clone (Swap-Free Test)",
+        "symbol": "XPTUSD",
+        "timeframe": "D1",
+        "source_ref": "Omni Swap-Free Lab (Yahoo PL=F Platinum Futures, Exness Swap-Free Metal Test)",
+        "reason_th": "ทดสอบนำสูตร 3 เครื่องยนต์ของทองคำไปรันบนโลหะมีค่าปลอดสวอปอีกตัวอย่างแพลทินัม (XPTUSD) พบว่าโครงสร้างราคาแพลทินัมแกว่งไซด์เวย์ยาวและขาดแรงเทรนด์เชิงมหภาคแบบทองคำ ทำให้ผลทดสอบติดลบทั้ง IS และ OOS จึงคัดตกทันที",
     },
 ]
 
@@ -1869,6 +2076,7 @@ def load_or_fetch_extra_ohlc(force_fetch: bool = False) -> dict[tuple[str, str],
         (("USDJPY_CME", "D1"), lambda: _invert_ohlc_bars(_fetch_yahoo_d1_stdlib("6J=F", "2008-01-01"))),
         (("UKOIL", "D1"), lambda: _fetch_yahoo_d1_stdlib("BZ=F", "2008-01-01")),
         (("XNGUSD", "D1"), lambda: _fetch_yahoo_d1_stdlib("NG=F", "2008-01-01")),
+        (("XPTUSD", "D1"), lambda: _fetch_yahoo_d1_stdlib("PL=F", "2008-01-01")),
     ]
     fetched_new = False
     for key, fn in specs:
@@ -4210,6 +4418,133 @@ def generate_signal_series(strat_id: str, bars: list[dict[str, Any]]) -> list[fl
             sig[i] = 1.2 if e10[i] > e40[i] else -1.2
         return sig
 
+    # Omni Multi-Engine Swap-Free Hybrids (Trend + Mean Reversion + Squeeze + Bear Short)
+    if strat_id == "omni_btc_hybrid_d1":
+        s_tr = generate_signal_series("pyr_squeeze_igniter_btc_d1", bars)
+        s_hm = generate_signal_series("av_hma_squeeze_ls", bars)
+        s200 = _sma(closes, 200)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        for i in range(205, n):
+            mr = 0.85 if (closes[i] > s200[i] and (ibs[i] < 0.18 or r2[i] < 12.0)) else (
+                -0.75 if (closes[i] < s200[i] and (ibs[i] > 0.82 or r2[i] > 88.0)) else 0.0
+            )
+            sig[i] = max(-2.80, min(3.60, 0.65 * s_tr[i] + 0.45 * s_hm[i] + 0.45 * mr))
+        return sig
+
+    if strat_id == "omni_eth_hybrid_d1":
+        s_cl = generate_signal_series("dna_eth_coil_d1", bars)
+        s_hm = generate_signal_series("av_hma_squeeze_ls", bars)
+        s200 = _sma(closes, 200)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        for i in range(205, n):
+            mr = 0.75 if (closes[i] > s200[i] and (ibs[i] < 0.18 or r2[i] < 12.0)) else (
+                -0.75 if (closes[i] < s200[i] and (ibs[i] > 0.82 or r2[i] > 88.0)) else 0.0
+            )
+            sig[i] = max(-2.60, min(3.40, 0.65 * s_cl[i] + 0.40 * s_hm[i] + 0.40 * mr))
+        return sig
+
+    if strat_id == "omni_ustec_hybrid_d1":
+        s_tr = generate_signal_series("pyr_dual_hyper_ustec_d1", bars)
+        s_mr = generate_signal_series("ibs_crsi2_ustec", bars)
+        e10 = _ema(closes, 10)
+        e30 = _ema(closes, 30)
+        s200 = _sma(closes, 200)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        for i in range(205, n):
+            base = 0.48 * s_tr[i] + 0.55 * s_mr[i]
+            if closes[i] < s200[i] and e10[i] < e30[i]:
+                roc21 = closes[i] / closes[i - 21] - 1.0
+                if roc21 < 0.0 and (ibs[i] > 0.72 or r2[i] > 78.0):
+                    base = min(base, -1.75)
+                elif roc21 < -0.02 and ibs[i] > 0.25 and r2[i] > 18.0:
+                    base = min(base, -1.25)
+            sig[i] = max(-2.20, min(2.40, base))
+        return sig
+
+    if strat_id == "omni_btc_mr_h4_raw":
+        e20 = _ema(closes, 20)
+        em = _ema(closes, 360)
+        a14 = _atr(bars, 14)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        chop = _choppiness(bars, 14)
+        pos = 0.0
+        hold = 0
+        for i in range(380, n):
+            atr = max(a14[i], 1e-9)
+            z = (closes[i] - e20[i]) / atr
+            if pos == 0.0:
+                if closes[i] > em[i] and (z <= -1.7 or (r2[i] < 10.0 and ibs[i] < 0.22)):
+                    pos = 1.65 if z <= -2.3 else 1.25
+                    hold = 0
+                elif closes[i] < em[i] and (z >= 1.7 or (r2[i] > 90.0 and ibs[i] > 0.78)):
+                    pos = -1.45 if z >= 2.3 else -1.10
+                    hold = 0
+                elif chop[i] >= 55.0 and z >= 2.8 and r2[i] > 93.0:
+                    pos = -0.95
+                    hold = 0
+            elif pos > 0.0:
+                hold += 1
+                if z >= 0.6 or r2[i] > 80.0 or hold >= 18:
+                    pos = 0.0
+            elif pos < 0.0:
+                hold += 1
+                if z <= -0.6 or r2[i] < 20.0 or hold >= 18:
+                    pos = 0.0
+            sig[i] = pos
+        return sig
+
+    if strat_id == "omni_xptusd_d1_raw":
+        e20 = _ema(closes, 20)
+        e50 = _ema(closes, 50)
+        s200 = _sma(closes, 200)
+        a14 = _atr(bars, 14)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        st = 0
+        ent = 0.0
+        tr = 0.0
+        for i in range(205, n):
+            hi20 = max(highs[i - 20 : i])
+            lo18 = min(lows[i - 18 : i])
+            atr = max(a14[i], 1e-9)
+            roc63 = closes[i] / closes[i - 63] - 1.0
+            roc189 = closes[i] / closes[i - 189] - 1.0
+            day = int(bars[i]["date"][8:10])
+            tom = (day >= 27 or day <= 4)
+            calm = yz10[i] <= yz60[i] * 1.10
+            if st == 0:
+                if closes[i] > hi20 and closes[i] > s200[i]:
+                    st = 1; ent = closes[i]; tr = closes[i] - 3.6 * atr
+                elif closes[i] < lo18 and closes[i] < s200[i] and e20[i] < e50[i]:
+                    st = -1; ent = closes[i]; tr = closes[i] + 2.8 * atr
+            elif st == 1:
+                tr = max(tr, closes[i] - 3.6 * atr)
+                if closes[i] < tr:
+                    st = 0
+            elif st == -1:
+                tr = min(tr, closes[i] + 2.8 * atr)
+                if closes[i] > tr:
+                    st = 0
+            e1 = (1.65 if (closes[i] - ent) / atr >= 2.0 else 1.05) if st == 1 else (
+                (-1.35 if (ent - closes[i]) / atr >= 2.0 else -0.85) if st == -1 else 0.0
+            )
+            e2 = 1.25 if (closes[i] > s200[i] and (ibs[i] < 0.22 or r2[i] < 15.0)) else (
+                -0.95 if (closes[i] < s200[i] and e20[i] < e50[i] and (ibs[i] > 0.78 or r2[i] > 85.0)) else 0.0
+            )
+            e3 = 0.0
+            if closes[i] > s200[i] and (roc63 > 0.0 or roc189 > 0.0):
+                e3 = (1.10 if (roc63 > 0.0 and roc189 > 0.0) else 0.65) * (1.30 if tom else 1.0)
+                if calm:
+                    e3 *= 1.10
+            sig[i] = max(-2.20, min(3.10, 0.55 * e1 + 0.55 * e2 + 0.55 * e3))
+        return sig
+
     return sig
 
 
@@ -4890,11 +5225,15 @@ def simulate_multi_asset_tier(
     use_fast = bool(tier.get("use_fast_vol", False))
     max_risk = float(tier.get("max_trade_risk_pct", 16.0 if t_vol >= 0.45 else 8.0)) / 100.0
 
+    wts = [float(sb.get("risk_wt", 1.0)) for sb in sleeve_bundles]
+    use_custom_wt = any(abs(w - 1.0) > 1e-6 for w in wts)
+    norm_l2 = math.sqrt(sum(w * w for w in wts)) if use_custom_wt else (k ** 0.50)
+    norm_l1 = sum(wts) if use_custom_wt else float(k)
     sleeve_vol_target = t_vol / (k ** 0.50)
     sleeve_lev_cap = eff_cap_total / (k ** 0.35)
 
     sl_state: list[dict[str, Any]] = []
-    for sb in sleeve_bundles:
+    for sb, wt in zip(sleeve_bundles, wts):
         bars = sb["bars"]
         pre = sb["pre"]
         sym = sb["symbol"]
@@ -4913,6 +5252,8 @@ def simulate_multi_asset_tier(
             "atr": pre["atr14"],
             "by_day": by_day,
             "sl_mult": float(sb.get("sl_atr", spec.get("sl_atr", 3.5))),
+            "sl_vol": (t_vol * (wt / norm_l2)) if use_custom_wt else sleeve_vol_target,
+            "sl_cap": (eff_cap_total * (wt / norm_l1) * (k ** 0.65)) if use_custom_wt else sleeve_lev_cap,
             "sp_bps": sp_bps,
             "w_cur": 0.0,
             "w_base_cur": 0.0,
@@ -4983,8 +5324,8 @@ def simulate_multi_asset_tier(
                 sl_dist = st["sl_mult"] * atr_prev
                 sl_pct = max(sl_dist / o_px, 0.004)
                 rcap = max_risk / sl_pct
-                eff_sl_cap = min(sleeve_lev_cap, rcap)
-                raw_w = s_prev * (sleeve_vol_target / v_prev)
+                eff_sl_cap = min(st["sl_cap"], rcap)
+                raw_w = s_prev * (st["sl_vol"] / v_prev)
                 base_w = max(-eff_sl_cap, min(eff_sl_cap, raw_w))
                 tw = max(-eff_sl_cap, min(eff_sl_cap, raw_w * bm))
                 if abs(tw) < 0.015:
@@ -7199,6 +7540,223 @@ double GetTargetSignal()
    return 0.0;
 }}"""
 
+    if strat_id == "omni_btc_hybrid_d1":
+        return f"""
+double CalcWMA(int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(_Symbol, PERIOD_D1, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double CalcHMA(int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double GetTargetSignal()
+{{
+   static int st = 0, ly = 0;
+   static double ent = 0.0, tr = 0.0;
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1), l1 = iLow(_Symbol, PERIOD_D1, 1);
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double r2 = GetRSI(2, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9);
+   double e15 = CalcEMA(15, 1), e50 = CalcEMA(50, 1);
+   double s150 = CalcSMA(150, 1), s200 = CalcSMA(200, 1);
+   double hi20 = CalcHighestHigh(20, 2), hi55 = CalcHighestHigh(55, 2);
+   double lo15 = CalcLowestLow(15, 2), lo40 = CalcLowestLow(40, 2);
+   double c22 = iClose(_Symbol, PERIOD_D1, 22), c64 = iClose(_Symbol, PERIOD_D1, 64);
+   double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+   double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+   double yz10 = CalcAnnualVol(10, 1), yz60 = CalcAnnualVol(60, 1);
+   double sq = yz10 / MathMax(yz60, 0.05);
+   double coilB = (sq < 0.85) ? 1.20 : ((sq > 1.65) ? 0.85 : 1.00);
+   if(st == 0)
+   {{
+      if(c1 > hi20 && c1 > e50) {{ st = 1; ly = 1; ent = c1; tr = c1 - 3.4 * a14; }}
+      else if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0 && yz10 >= yz60 * 0.80) {{ st = -1; ly = 1; ent = c1; tr = c1 + 2.6 * a14; }}
+   }}
+   else if(st == 1)
+   {{
+      double trM = (ly <= 2) ? 3.4 : ((ly == 3) ? 3.1 : 2.8);
+      tr = MathMax(tr, c1 - trM * a14);
+      if(c1 < tr)
+      {{
+         if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0) {{ st = -1; ly = 1; ent = c1; tr = c1 + 2.6 * a14; }}
+         else {{ st = 0; ly = 0; }}
+      }}
+      else
+      {{
+         double gain = (c1 - ent) / a14;
+         if(ly == 1 && gain >= 1.2 && c1 > s200) {{ ly = 2; tr = MathMax(tr, ent); }}
+         else if(ly == 2 && gain >= 2.8 && c1 > hi55 && roc63 > 0.0) {{ ly = 3; tr = MathMax(tr, ent + 0.8 * a14); }}
+         else if(ly == 3 && gain >= 5.0 && c1 > hi55 && roc63 > 0.15) {{ ly = 4; tr = MathMax(tr, ent + 1.8 * a14); }}
+      }}
+   }}
+   else if(st == -1)
+   {{
+      double trM = (ly == 1) ? 2.6 : 2.3;
+      tr = MathMin(tr, c1 + trM * a14);
+      if(c1 > tr || c1 > e15)
+      {{
+         if(c1 > hi20 && c1 > e50) {{ st = 1; ly = 1; ent = c1; tr = c1 - 3.4 * a14; }}
+         else {{ st = 0; ly = 0; }}
+      }}
+      else
+      {{
+         double gain = (ent - c1) / a14;
+         if(ly == 1 && gain >= 1.5 && c1 < lo40 && c1 < s200) {{ ly = 2; tr = MathMin(tr, ent); }}
+      }}
+   }}
+   double sTr = (st == 1) ? (((ly == 1) ? 0.95 : ((ly == 2) ? 1.80 : ((ly == 3) ? 2.65 : 3.45))) * coilB) : ((st == -1) ? ((ly == 1) ? -0.85 : -1.65) : 0.0);
+   double hm34 = CalcHMA(34, 1), hm34p = CalcHMA(34, 2), hm89 = CalcHMA(89, 1);
+   double boost = (sq < 0.85) ? 1.35 : ((sq > 1.65) ? 0.75 : 1.0);
+   double sHm = (hm34 > hm34p && hm34 > hm89 && c1 > s150) ? (1.15 * boost) : ((InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < s150) ? (-0.95 * boost) : ((hm34 > hm34p && c1 > s200) ? 0.65 : 0.0));
+   double sMr = (c1 > s200 && (ibs < 0.18 || r2 < 12.0)) ? 0.85 : ((InpAllowShort && c1 < s200 && (ibs > 0.82 || r2 > 88.0)) ? -0.75 : 0.0);
+   return MathMax(-2.80, MathMin(3.60, 0.65 * sTr + 0.45 * sHm + 0.45 * sMr));
+}}"""
+
+    if strat_id == "omni_eth_hybrid_d1":
+        return f"""
+double CalcWMA(int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(_Symbol, PERIOD_D1, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double CalcHMA(int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double GetTargetSignal()
+{{
+   static int st = 0;
+   static double ent = 0.0, pk = 0.0, tr = 0.0;
+   static bool wasCoil = false;
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1), l1 = iLow(_Symbol, PERIOD_D1, 1);
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double r2 = GetRSI(2, 1);
+   double hi20 = CalcHighestHigh(20, 2), lo18 = CalcLowestLow(18, 2);
+   double e20 = CalcEMA(20, 1), e50 = CalcEMA(50, 1), sm150 = CalcSMA(150, 1), s200 = CalcSMA(200, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   bool coil = false;
+   for(int ck = 1; ck <= 5; ck++)
+      if(CalcAnnualVol(10, ck) <= CalcAnnualVol(60, ck) * 0.92) coil = true;
+   if(st == 0)
+   {{
+      if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ st = 1; ent = c1; pk = c1; tr = c1 - 4.2 * a20; wasCoil = coil; }}
+      else if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ st = -1; ent = c1; pk = c1; tr = c1 + 3.0 * a20; wasCoil = coil; }}
+   }}
+   else if(st == 1)
+   {{
+      if(c1 > pk) pk = c1;
+      tr = MathMax(tr, c1 - 4.2 * a20);
+      if(c1 < tr) {{ st = 0; if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ st = -1; ent = c1; pk = c1; tr = c1 + 3.0 * a20; wasCoil = coil; }} }}
+   }}
+   else if(st == -1)
+   {{
+      if(c1 < pk) pk = c1;
+      tr = MathMin(tr, c1 + 3.0 * a20);
+      if(c1 > tr) {{ st = 0; if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ st = 1; ent = c1; pk = c1; tr = c1 - 4.2 * a20; wasCoil = coil; }} }}
+   }}
+   double sCl = 0.0;
+   if(st == 1)
+   {{
+      double g = (c1 - ent) / a14, ddp = (pk - c1) / a14, cb = wasCoil ? 1.15 : 1.00;
+      sCl = (g >= 5.5 && ddp < 2.2) ? (3.10 * cb) : ((g >= 2.8 && ddp < 2.4) ? (2.30 * cb) : ((g >= 1.1 && ddp < 2.8) ? (1.60 * cb) : (1.00 * cb)));
+   }}
+   else if(st == -1)
+   {{
+      double g = (ent - c1) / a14, ddp = (c1 - pk) / a14;
+      sCl = (g >= 3.5 && ddp < 2.0) ? -2.05 : ((g >= 1.4 && ddp < 2.5) ? -1.35 : -0.85);
+   }}
+   double hm34 = CalcHMA(34, 1), hm34p = CalcHMA(34, 2), hm89 = CalcHMA(89, 1);
+   double sq = CalcAnnualVol(10, 1) / MathMax(CalcAnnualVol(60, 1), 0.05);
+   double boost = (sq < 0.85) ? 1.35 : ((sq > 1.65) ? 0.75 : 1.0);
+   double sHm = (hm34 > hm34p && hm34 > hm89 && c1 > sm150) ? (1.15 * boost) : ((InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < sm150) ? (-0.95 * boost) : ((hm34 > hm34p && c1 > s200) ? 0.65 : 0.0));
+   double sMr = (c1 > s200 && (ibs < 0.18 || r2 < 12.0)) ? 0.75 : ((InpAllowShort && c1 < s200 && (ibs > 0.82 || r2 > 88.0)) ? -0.75 : 0.0);
+   return MathMax(-2.60, MathMin(3.40, 0.65 * sCl + 0.40 * sHm + 0.40 * sMr));
+}}"""
+
+    if strat_id == "omni_ustec_hybrid_d1":
+        return f"""
+double GetTargetSignal()
+{{
+   static double mrPos = 0.0;
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1), l1 = iLow(_Symbol, PERIOD_D1, 1), h2 = iHigh(_Symbol, PERIOD_D1, 2);
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double r2_1 = GetRSI(2, 1), r2_2 = GetRSI(2, 2);
+   double crsi2 = 0.5 * (r2_1 + r2_2);
+   double e10 = CalcEMA(10, 1), e20 = CalcEMA(20, 1), e30 = CalcEMA(30, 1), s200 = CalcSMA(200, 1);
+   double c22 = iClose(_Symbol, PERIOD_D1, 22);
+   double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+   double hi20 = CalcHighestHigh(20, 2), hi55 = CalcHighestHigh(55, 2), lo20 = CalcLowestLow(20, 2);
+   bool calm = CalcAnnualVol(10, 1) <= CalcAnnualVol(60, 1) * 1.05;
+   double sTr = 0.0;
+   if(c1 > s200)
+   {{
+      if(ibs < 0.22 || crsi2 < 20.0) sTr = 2.65;
+      else if(calm && c1 > hi55) sTr = 3.20;
+      else if(calm && c1 > hi20) sTr = 2.40;
+      else if(calm || c1 > e20) sTr = 1.65;
+      else sTr = 1.00;
+   }}
+   else if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2_1 > 15.0)
+      sTr = (c1 < lo20 || ibs > 0.75 || r2_1 > 80.0) ? -1.75 : -1.05;
+   else if(c1 > e20 && ibs < 0.20)
+      sTr = 0.65;
+   if(mrPos == 0.0)
+   {{
+      if(c1 > s200 && (ibs < 0.22 || crsi2 < 22.0)) mrPos = 1.0;
+   }}
+   else if(c1 > h2 || ibs > 0.78) mrPos = 0.0;
+   double base = 0.48 * sTr + 0.55 * mrPos;
+   if(InpAllowShort && c1 < s200 && e10 < e30)
+   {{
+      if(roc21 < 0.0 && (ibs > 0.72 || r2_1 > 78.0)) base = MathMin(base, -1.75);
+      else if(roc21 < -0.02 && ibs > 0.25 && r2_1 > 18.0) base = MathMin(base, -1.25);
+   }}
+   return MathMax(-2.20, MathMin(2.40, base));
+}}"""
+
     return """
 double GetTargetSignal()
 {
@@ -7226,11 +7784,21 @@ def check_mql5_braces(code: str) -> bool:
 def _sleeve_hmr_lev(sym: str) -> float:
     if sym in ("BTCUSD", "ETHUSD", "XRPUSD", "UKOIL", "USOIL", "XNGUSD"):
         return 50.0
-    if sym in ("XAUUSD", "USTEC", "US500"):
+    if sym in ("XAUUSD", "XPTUSD", "USTEC", "US500"):
         return 100.0
     if sym in ("NVDA", "LLY"):
         return 20.0
     return 200.0
+
+
+def _exness_mql5_bpy(sym: str, tf: str) -> float:
+    if tf == "D1":
+        return 252.0
+    if tf == "W1":
+        return 52.0
+    if sym in ("BTCUSD", "ETHUSD", "XRPUSD"):
+        return {"M30": 17520.0, "H1": 8760.0, "H2": 4380.0, "H4": 2190.0}.get(tf, 252.0)
+    return {"M30": 11600.0, "H1": 5800.0, "H2": 2900.0, "H4": 1450.0}.get(tf, 252.0)
 
 
 def _generate_multi_asset_mql5(
@@ -7259,12 +7827,18 @@ def _generate_multi_asset_mql5(
         + (" | non-Exness try XBRUSD or BRENT" if sl.get("mql5_symbol", sl["symbol"]) == "UKOIL" else "")
         for idx, sl in enumerate(sleeves)
     )
+    wts_list = [float(sl.get("risk_wt", 1.0)) for sl in sleeves]
+    use_custom_wt = any(abs(w - 1.0) > 1e-6 for w in wts_list)
+    wt_norm_l2 = math.sqrt(sum(w * w for w in wts_list)) if use_custom_wt else (k ** 0.50)
+    wt_norm_l1 = sum(wts_list) if use_custom_wt else float(k)
+
     init_defs = "\n".join(
         f'   g_slvId[{idx}] = "{sl["id"]}"; g_slvSym[{idx}] = ResolveBrokerSymbol(InpSleeveSymbol_{idx}); '
         f'g_slvTF[{idx}] = {TF_META.get(sl["tf"], TF_META["D1"])["mt5_period"]}; '
-        f'g_slvBPY[{idx}] = {float(TF_META.get(sl["tf"], TF_META["D1"])["bpy"]):.1f}; '
+        f'g_slvBPY[{idx}] = {_exness_mql5_bpy(sl.get("mql5_symbol", sl["symbol"]), sl["tf"]):.1f}; '
         f'g_slvSLMult[{idx}] = {float(sl.get("sl_atr", spec["sl_atr"])):.2f}; '
         f'g_slvHMR[{idx}] = {_sleeve_hmr_lev(sl.get("mql5_symbol", sl["symbol"])):.1f}; '
+        f'g_slvWt[{idx}] = {float(sl.get("risk_wt", 1.0)):.4f}; '
         f'g_slvMaxSp[{idx}] = {MAX_SPREAD_PTS.get(sl.get("mql5_symbol", sl["symbol"]), 500)}; '
         f'g_slvMagic[{idx}] = InpMagicNumber + {idx * 10}; '
         f'g_lastBarTime[{idx}] = 0;'
@@ -7274,16 +7848,16 @@ def _generate_multi_asset_mql5(
 
     code = f"""//+------------------------------------------------------------------+
 //| {fname}
-//| AlphaVault MT5 Multi-Asset Audit-DNA Master EA v1.40             |
+//| AlphaVault MT5 Multi-Asset Audit-DNA Master EA v1.50             |
 //| Strategy : {spec['name']}
 //| Sleeves  : {slv_summary}
 //| Tier     : {tier['label']} | PortVol {tier['target_vol']*100:.0f}% | SleeveVol {sleeve_vol_pct:.1f}%
-//| Parity   : Single-Chart Multi-Symbol, ResolveBrokerSymbol, HMR,  |
-//|            Global 3-Stage DD Brake, Hard SL, PartialClose, Split |
+//| Parity   : v1.50 Strict Wilder ATR/RSI/ADX, Full H4 Engines,      |
+//|            Own-Margin Cap, SL Sync, Spread Retry, Global DD Brake|
 //| Account  : {acct_note} | Ref Capital {capital:,.0f} USD | Lev 1:{leverage}
 //+------------------------------------------------------------------+
 #property copyright "AlphaVault Quant Lab"
-#property version   "1.40"
+#property version   "1.50"
 #property strict
 
 #define AV_SLEEVE_COUNT {k}
@@ -7325,6 +7899,7 @@ ENUM_TIMEFRAMES g_slvTF[AV_SLEEVE_COUNT];
 double          g_slvBPY[AV_SLEEVE_COUNT];
 double          g_slvSLMult[AV_SLEEVE_COUNT];
 double          g_slvHMR[AV_SLEEVE_COUNT];
+double          g_slvWt[AV_SLEEVE_COUNT];
 int             g_slvMaxSp[AV_SLEEVE_COUNT];
 int             g_slvMagic[AV_SLEEVE_COUNT];
 datetime        g_lastBarTime[AV_SLEEVE_COUNT];
@@ -7333,6 +7908,25 @@ double          g_stEnt[AV_SLEEVE_COUNT];
 double          g_stPk[AV_SLEEVE_COUNT];
 double          g_stTr[AV_SLEEVE_COUNT];
 bool            g_stCoil[AV_SLEEVE_COUNT];
+double          g_slvLastSig[AV_SLEEVE_COUNT];
+bool            g_slvPending[AV_SLEEVE_COUNT];
+int             g_stLayer[AV_SLEEVE_COUNT];
+int             g_stCd[AV_SLEEVE_COUNT];
+double          g_stLastAdd[AV_SLEEVE_COUNT];
+bool            g_stDip[AV_SLEEVE_COUNT];
+int             g_stReg[AV_SLEEVE_COUNT];
+int             g_stDwell[AV_SLEEVE_COUNT];
+int             g_stPanic[AV_SLEEVE_COUNT];
+int             g_stAuxSt[AV_SLEEVE_COUNT];
+int             g_stAuxMode[AV_SLEEVE_COUNT];
+int             g_stWash[AV_SLEEVE_COUNT];
+double          g_stAuxTr[AV_SLEEVE_COUNT];
+double          g_stHmEq[AV_SLEEVE_COUNT];
+double          g_stHmHwm[AV_SLEEVE_COUNT];
+double          g_stPrevW[AV_SLEEVE_COUNT];
+bool            g_useCustomWt = {"true" if use_custom_wt else "false"};
+double          g_wtNormL2    = {wt_norm_l2:.6f};
+double          g_wtNormL1    = {wt_norm_l1:.6f};
 double          g_hwmEquity  = 0.0;
 double          g_dayStartEq = 0.0;
 int             g_lastDayKey = -1;
@@ -7361,6 +7955,11 @@ int OnInit()
    for(int i = 0; i < AV_SLEEVE_COUNT; i++)
    {{
       g_stDir[i] = 0; g_stEnt[i] = 0.0; g_stPk[i] = 0.0; g_stTr[i] = 0.0; g_stCoil[i] = false;
+      g_slvLastSig[i] = 0.0; g_slvPending[i] = false;
+      g_stLayer[i] = 0; g_stCd[i] = 0; g_stLastAdd[i] = 0.0; g_stDip[i] = false;
+      g_stReg[i] = 0; g_stDwell[i] = 0; g_stPanic[i] = 0;
+      g_stAuxSt[i] = 0; g_stAuxMode[i] = 0; g_stWash[i] = 999; g_stAuxTr[i] = 0.0;
+      g_stHmEq[i] = 1.0; g_stHmHwm[i] = 1.0; g_stPrevW[i] = 0.0;
    }}
 {init_defs}
    Print("[AlphaVault] Master Multi-Asset EA Ready: {spec['id']} | Tier={tier['id']} | Sleeves=", AV_SLEEVE_COUNT);
@@ -7380,7 +7979,7 @@ double CalcSMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 
 double CalcEMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 {{
-   int start = shift + period * 3;
+   int start = shift + period * 5;
    int barsAvail = Bars(sym, tf);
    if(start >= barsAvail - 2) start = barsAvail - 3;
    if(start < shift) return iClose(sym, tf, shift);
@@ -7421,31 +8020,101 @@ double CalcHMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 
 double CalcATR_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 {{
-   double sum = 0.0;
-   for(int i = 0; i < period; i++)
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + MathMax(period * 6, 60), barsAvail - 3);
+   if(start < shift || period <= 0) return 0.0;
+   double alpha = 1.0 / (double)period;
+   double atr = 0.0;
+   bool init = false;
+   for(int idx = start; idx >= shift; idx--)
    {{
-      int idx = shift + i;
       double h = iHigh(sym, tf, idx);
       double l = iLow(sym, tf, idx);
       double pc = iClose(sym, tf, idx + 1);
       double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
-      sum += tr;
+      if(!init) {{ atr = tr; init = true; }}
+      else atr = alpha * tr + (1.0 - alpha) * atr;
    }}
-   return sum / (double)MathMax(1, period);
+   return atr;
 }}
 
 double CalcRSI_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 {{
-   double gain = 0.0, loss = 0.0;
-   for(int i = 0; i < period; i++)
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + MathMax(period * 10, 40), barsAvail - 3);
+   if(start < shift || period <= 0) return 50.0;
+   double alpha = 1.0 / (double)period;
+   double upE = 0.0, dnE = 0.0;
+   bool init = false;
+   for(int idx = start; idx >= shift; idx--)
    {{
-      double diff = iClose(sym, tf, shift + i) - iClose(sym, tf, shift + i + 1);
-      if(diff > 0.0) gain += diff;
-      else loss += MathAbs(diff);
+      double diff = iClose(sym, tf, idx) - iClose(sym, tf, idx + 1);
+      double up = (diff > 0.0) ? diff : 0.0;
+      double dn = (diff < 0.0) ? -diff : 0.0;
+      if(!init) {{ upE = up; dnE = dn; init = true; }}
+      else {{ upE = alpha * up + (1.0 - alpha) * upE; dnE = alpha * dn + (1.0 - alpha) * dnE; }}
    }}
-   if(loss <= 1e-12) return (gain > 0.0) ? 100.0 : 50.0;
-   double rs = gain / loss;
-   return 100.0 - (100.0 / (1.0 + rs));
+   if(dnE <= 1e-12) return (upE > 0.0) ? 100.0 : 50.0;
+   return 100.0 - (100.0 / (1.0 + upE / dnE));
+}}
+
+void CalcADX_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift, double &adxOut, double &pdiOut, double &ndiOut)
+{{
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + period * 6, barsAvail - 3);
+   if(start < shift || period <= 0) {{ adxOut = 0.0; pdiOut = 0.0; ndiOut = 0.0; return; }}
+   double alpha = 1.0 / (double)period;
+   double ps = 0.0, ns = 0.0, trs = 0.0, adx = 0.0, pdi = 0.0, ndi = 0.0;
+   bool init = false;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double h0 = iHigh(sym, tf, idx), h1 = iHigh(sym, tf, idx + 1);
+      double l0 = iLow(sym, tf, idx),  l1 = iLow(sym, tf, idx + 1);
+      double c1 = iClose(sym, tf, idx + 1);
+      double up = h0 - h1, dn = l1 - l0;
+      double pdm = (up > dn && up > 0.0) ? up : 0.0;
+      double ndm = (dn > up && dn > 0.0) ? dn : 0.0;
+      double tr  = MathMax(h0 - l0, MathMax(MathAbs(h0 - c1), MathAbs(l0 - c1)));
+      if(!init) {{ ps = pdm; ns = ndm; trs = tr; init = true; }}
+      else {{ ps = alpha * pdm + (1.0 - alpha) * ps; ns = alpha * ndm + (1.0 - alpha) * ns; trs = alpha * tr + (1.0 - alpha) * trs; }}
+      double av = MathMax(trs, 1e-12);
+      pdi = 100.0 * ps / av;
+      ndi = 100.0 * ns / av;
+      double dx = (pdi + ndi > 1e-12) ? (100.0 * MathAbs(pdi - ndi) / (pdi + ndi)) : 0.0;
+      adx = (idx == start) ? dx : (alpha * dx + (1.0 - alpha) * adx);
+   }}
+   adxOut = adx; pdiOut = pdi; ndiOut = ndi;
+}}
+
+double CalcER_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double ch = MathAbs(iClose(sym, tf, shift) - iClose(sym, tf, shift + period));
+   double vol = 0.0;
+   for(int i = 0; i < period; i++)
+      vol += MathAbs(iClose(sym, tf, shift + i) - iClose(sym, tf, shift + i + 1));
+   return (vol > 1e-12) ? MathMin(1.0, ch / vol) : 0.0;
+}}
+
+double CalcParkinsonRV_Sym(string sym, ENUM_TIMEFRAMES tf, int win, int shift)
+{{
+   double acc = 0.0;
+   for(int i = 0; i < win; i++)
+   {{
+      double h = iHigh(sym, tf, shift + i);
+      double l = iLow(sym, tf, shift + i);
+      if(h > l && l > 0.0) {{ double r = MathLog(h / l); acc += r * r; }}
+   }}
+   double k = 1.0 / (4.0 * (double)MathMax(1, win) * MathLog(2.0));
+   return MathSqrt(MathMax(acc * k, 1e-12));
+}}
+
+void CalcBB_Bands_Sym(string sym, ENUM_TIMEFRAMES tf, int period, double mult, int shift, double &midOut, double &upOut, double &loOut)
+{{
+   double s1 = 0.0, s2 = 0.0;
+   for(int i = 0; i < period; i++) {{ double c = iClose(sym, tf, shift + i); s1 += c; s2 += c * c; }}
+   double m = s1 / (double)MathMax(1, period);
+   double sd = MathSqrt(MathMax(0.0, s2 / (double)MathMax(1, period) - m * m));
+   midOut = m; upOut = m + mult * sd; loOut = m - mult * sd;
 }}
 
 double CalcHighestHigh_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
@@ -7488,7 +8157,7 @@ double CalcChoppiness_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
 
 double CalcAnnualVol_Sym(string sym, ENUM_TIMEFRAMES tf, double bpy, int win, int shift)
 {{
-   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0;
+   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0, sumC2c = 0.0, sumC2c2 = 0.0;
    for(int i = 0; i < win; i++)
    {{
       int idx = shift + i;
@@ -7502,18 +8171,22 @@ double CalcAnnualVol_Sym(string sym, ENUM_TIMEFRAMES tf, double bpy, int win, in
       double oc = MathLog(c / o);
       double ho = MathLog(MathMax(h, o) / o);
       double llo = MathLog(MathMin(l, o) / o);
+      double rc = (c - pc) / pc;
       sumLo += lo; sumLo2 += lo * lo;
       sumOc += oc; sumOc2 += oc * oc;
       sumRs += ho * (ho - oc) + llo * (llo - oc);
+      sumC2c += rc; sumC2c2 += rc * rc;
    }}
    double mLo = sumLo / (double)win;
    double mOc = sumOc / (double)win;
+   double mC = sumC2c / (double)win;
    double vLo = MathMax(0.0, (sumLo2 - win * mLo * mLo) / (double)MathMax(1, win - 1));
    double vOc = MathMax(0.0, (sumOc2 - win * mOc * mOc) / (double)MathMax(1, win - 1));
+   double vC2c = MathMax(0.0, (sumC2c2 - win * mC * mC) / (double)MathMax(1, win - 1));
    double rsM = sumRs / (double)win;
    double k = 0.34 / (1.34 + ((double)(win + 1) / (double)(win - 1)));
-   double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : (vLo + vOc);
-   return MathMax(0.06, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * bpy)));
+   double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : vC2c;
+   return MathMax(0.05, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * bpy)));
 }}
 
 double GetDDBrakeMult()
@@ -7544,7 +8217,50 @@ bool IsNewBar_Sym(int idx)
    return true;
 }}
 
-double CalcSafeLots_Sym(string sym, double hmrLev, double targetWeightAbs, ENUM_ORDER_TYPE oType, double price, double slDist)
+double CurrentOwnMargin_Sym(string sym, int magicNum)
+{{
+   double totalM = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != magicNum) continue;
+      ENUM_ORDER_TYPE oType = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double op  = PositionGetDouble(POSITION_PRICE_OPEN);
+      double m = 0.0;
+      if(OrderCalcMargin(oType, sym, vol, op, m) && m > 0.0)
+         totalM += m;
+   }}
+   return totalM;
+}}
+
+void SyncStopLoss_Sym(string sym, int magicNum, ENUM_ORDER_TYPE oType, double newSl)
+{{
+   int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double pt = SymbolInfoDouble(sym, SYMBOL_POINT);
+   double stopLvl = (double)SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL) * pt;
+   double refPx = (oType == ORDER_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_BID) : SymbolInfoDouble(sym, SYMBOL_ASK);
+   if(pt <= 0.0 || refPx <= 0.0 || newSl <= 0.0) return;
+   if(oType == ORDER_TYPE_BUY && (refPx - newSl) <= stopLvl) return;
+   if(oType == ORDER_TYPE_SELL && (newSl - refPx) <= stopLvl) return;
+   double normSl = NormalizeDouble(newSl, digits);
+   long wantType = (oType == ORDER_TYPE_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != magicNum) continue;
+      if(PositionGetInteger(POSITION_TYPE) != wantType) continue;
+      double curSl = PositionGetDouble(POSITION_SL);
+      if(MathAbs(curSl - normSl) >= pt * 10.0)
+         trade.PositionModify(tk, normSl, 0);
+   }}
+}}
+
+double CalcSafeLots_Sym(int slvIdx, string sym, double hmrLev, double targetWeightAbs, ENUM_ORDER_TYPE oType, double price, double slDist)
 {{
    double eq = AccountInfoDouble(ACCOUNT_EQUITY);
    double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
@@ -7572,9 +8288,12 @@ double CalcSafeLots_Sym(string sym, double hmrLev, double targetWeightAbs, ENUM_
       double notional1Lot = (absLoss1Lot * price) / slDist;
       double hmrMargin1Lot = (effHMR > 0.0) ? (notional1Lot / effHMR) : margin1Lot;
       double effMargin1Lot = MathMax(margin1Lot, hmrMargin1Lot);
-      double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-      double perSleeveCap = (eq * (InpMaxMarginPct / 100.0)) / MathSqrt((double)AV_SLEEVE_COUNT);
-      double capMargin = MathMin(perSleeveCap, freeMargin * 0.75);
+      double ownMargin = CurrentOwnMargin_Sym(sym, g_slvMagic[slvIdx]);
+      double availMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE) + ownMargin;
+      double perSleeveCap = g_useCustomWt
+         ? (eq * (InpMaxMarginPct / 100.0) * (g_slvWt[slvIdx] / MathMax(g_wtNormL2, 1e-6)))
+         : ((eq * (InpMaxMarginPct / 100.0)) / MathSqrt((double)AV_SLEEVE_COUNT));
+      double capMargin = MathMin(perSleeveCap, availMargin * 0.80);
       double maxLotsByMargin = capMargin / effMargin1Lot;
       if(rawLots > maxLotsByMargin) rawLots = maxLotsByMargin;
    }}
@@ -7839,81 +8558,203 @@ double GetSleeveSignal(int idx, string sym, ENUM_TIMEFRAMES tf)
 
    if(sid == "pyr_fractal_dip_xau_h4")
    {{
+      datetime t1 = iTime(sym, tf, 1);
+      MqlDateTime dt; TimeToStruct(t1, dt);
+      bool inRoll = (dt.hour >= 22 || dt.hour < 1);
+      double o1 = iOpen(sym, tf, 1);
+      double h1 = iHigh(sym, tf, 1), l1 = iLow(sym, tf, 1);
+      double l2 = iLow(sym, tf, 2),  l3 = iLow(sym, tf, 3);
       double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
-      double e200 = CalcEMA_Sym(sym, tf, 200, 1);
-      double hi24 = CalcHighestHigh_Sym(sym, tf, 24, 2);
-      double lo24 = CalcLowestLow_Sym(sym, tf, 24, 2);
-      double r2 = CalcRSI_Sym(sym, tf, 2, 1);
-      double ibs = CalcIBSSym(sym, tf, 1);
-      double chop = CalcChoppiness_Sym(sym, tf, 14, 1);
-      if(g_stDir[idx] == 0)
+      double a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      double e300 = CalcEMA_Sym(sym, tf, 300, 1);
+      double crsi2 = 0.5 * (CalcRSI_Sym(sym, tf, 2, 1) + CalcRSI_Sym(sym, tf, 2, 2));
+      double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+      double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+      if(pump3 >= 3.2 && (c1 - o1) >= 0.9 * a14) {{ g_stCd[idx] = 6; if(g_stDir[idx] == -1) {{ g_stDir[idx] = 0; g_stLayer[idx] = 0; }} }}
+      else if(g_stCd[idx] > 0) g_stCd[idx]--;
+      double hi60 = CalcHighestHigh_Sym(sym, tf, 60, 2), lo45 = CalcLowestLow_Sym(sym, tf, 45, 2);
+      if(g_stDir[idx] == 0 && !inRoll)
       {{
-         if(c1 > hi24 && c1 > e200 && chop <= 60.0) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.0 * a14; }}
-         else if(InpAllowShort && c1 < lo24 && c1 < e200) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.2 * a14; }}
+         if(c1 > hi60 && c1 > e300)
+         {{ g_stDir[idx] = 1; g_stLayer[idx] = 1; g_stEnt[idx] = c1; g_stLastAdd[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 5.2 * a20; g_stDip[idx] = false; }}
+         else if(InpAllowShort && g_stCd[idx] == 0 && c1 < lo45 && c1 < e300)
+         {{ g_stDir[idx] = -1; g_stLayer[idx] = 1; g_stEnt[idx] = c1; g_stLastAdd[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.8 * a20; g_stDip[idx] = false; }}
       }}
       else if(g_stDir[idx] == 1)
       {{
          if(c1 > g_stPk[idx]) g_stPk[idx] = c1;
-         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 4.0 * a14);
-         if(c1 < g_stTr[idx]) {{ g_stDir[idx] = 0; }}
+         double trM = (g_stLayer[idx] <= 2) ? 5.0 : ((g_stLayer[idx] == 3) ? 4.5 : 4.0);
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - trM * a20);
+         if(c1 < g_stTr[idx])
+         {{
+            if(InpAllowShort && g_stCd[idx] == 0 && c1 < lo45 && c1 < e300)
+            {{ g_stDir[idx] = -1; g_stLayer[idx] = 1; g_stEnt[idx] = c1; g_stLastAdd[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.8 * a20; g_stDip[idx] = false; }}
+            else {{ g_stDir[idx] = 0; g_stLayer[idx] = 0; g_stDip[idx] = false; }}
+         }}
+         else
+         {{
+            if(crsi2 <= 35.0 || ibs <= 0.30) g_stDip[idx] = true;
+            if(!inRoll && g_stLayer[idx] < 4 && g_stDip[idx] && c1 > o1 && c1 > g_stEnt[idx] + 1.0 * a20 && c1 >= g_stLastAdd[idx] + 0.8 * a20)
+            {{ g_stLayer[idx]++; g_stLastAdd[idx] = c1; g_stDip[idx] = false; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx]); }}
+            double ddPk = (g_stPk[idx] - c1) / a20;
+            if(ddPk >= 2.2 && g_stLayer[idx] > 2) g_stLayer[idx] = 2;
+         }}
       }}
       else if(g_stDir[idx] == -1)
       {{
          if(c1 < g_stPk[idx]) g_stPk[idx] = c1;
-         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.2 * a14);
-         if(c1 > g_stTr[idx]) {{ g_stDir[idx] = 0; }}
+         double trM = (g_stLayer[idx] == 1) ? 3.8 : 3.2;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + trM * a20);
+         if(c1 > g_stTr[idx] || g_stCd[idx] > 0)
+         {{
+            if(c1 > hi60 && c1 > e300)
+            {{ g_stDir[idx] = 1; g_stLayer[idx] = 1; g_stEnt[idx] = c1; g_stLastAdd[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 5.2 * a20; g_stDip[idx] = false; }}
+            else {{ g_stDir[idx] = 0; g_stLayer[idx] = 0; g_stDip[idx] = false; }}
+         }}
+         else
+         {{
+            if(crsi2 >= 68.0 || ibs >= 0.70) g_stDip[idx] = true;
+            if(!inRoll && g_stLayer[idx] < 2 && g_stDip[idx] && c1 < o1 && c1 < g_stEnt[idx] - 1.0 * a20)
+            {{ g_stLayer[idx]++; g_stLastAdd[idx] = c1; g_stDip[idx] = false; g_stTr[idx] = MathMin(g_stTr[idx], g_stEnt[idx]); }}
+         }}
       }}
-      if(g_stDir[idx] == 1)
-      {{
-         double g = (c1 - g_stEnt[idx]) / a14;
-         if(g >= 3.0 && (r2 < 25.0 || ibs < 0.30)) return 2.85;
-         if(g >= 1.5 && c1 > hi24) return 2.15;
-         return 1.15;
-      }}
-      if(g_stDir[idx] == -1)
-      {{
-         double g = (g_stEnt[idx] - c1) / a14;
-         if(g >= 2.5 && (r2 > 75.0 || ibs > 0.70)) return -2.10;
-         return -1.00;
-      }}
+      double wL[5] = {{0.0, 1.05, 1.85, 2.65, 3.35}};
+      double wS[3] = {{0.0, -0.85, -1.65}};
+      if(g_stDir[idx] == 1 && g_stLayer[idx] >= 1 && g_stLayer[idx] <= 4) return wL[g_stLayer[idx]];
+      if(g_stDir[idx] == -1 && InpAllowShort && g_stLayer[idx] >= 1 && g_stLayer[idx] <= 2) return wS[g_stLayer[idx]];
       return 0.0;
    }}
 
    if(sid == "pyr_housemoney_allregime_btc_h4")
    {{
-      MqlDateTime dtNow;
-      TimeToStruct(iTime(sym, tf, 1), dtNow);
-      if(dtNow.day_of_week == 0 || dtNow.day_of_week == 6) return 0.0;
-      double h120 = CalcHMA_Sym(sym, tf, 120, 1);
-      double h120p = CalcHMA_Sym(sym, tf, 120, 2);
-      double h300 = CalcHMA_Sym(sym, tf, 300, 1);
-      double s720 = CalcSMA_Sym(sym, tf, 720, 1);
+      double c2 = iClose(sym, tf, 2);
+      double barR = (c2 > 0.0) ? (c1 / c2 - 1.0) : 0.0;
+      g_stHmEq[idx] *= MathMax(0.5, 1.0 + g_stPrevW[idx] * 0.20 * barR);
+      if(g_stHmEq[idx] > g_stHmHwm[idx]) g_stHmHwm[idx] = g_stHmEq[idx];
+      double hmDd = MathMax(0.0, 1.0 - g_stHmEq[idx] / MathMax(g_stHmHwm[idx], 1e-9));
+      double hmTurbo = (hmDd < 0.05 && g_stHmEq[idx] > 1.03) ? 1.25 : 1.00;
+      datetime t1 = iTime(sym, tf, 1);
+      MqlDateTime dt; TimeToStruct(t1, dt);
+      bool isWknd = (dt.day_of_week == 0 || dt.day_of_week == 6);
+      double o1 = iOpen(sym, tf, 1);
+      double h1 = iHigh(sym, tf, 1), l1 = iLow(sym, tf, 1);
+      double h2 = iHigh(sym, tf, 2), l2 = iLow(sym, tf, 2);
+      double h3 = iHigh(sym, tf, 3), l3 = iLow(sym, tf, 3);
+      double a5 = CalcATR_Sym(sym, tf, 5, 1);
       double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
-      double chop = CalcChoppiness_Sym(sym, tf, 14, 1);
-      int rawD = (h120 > h120p && h120 > h300 && c1 > s720) ? 1 : ((InpAllowShort && h120 < h120p && h120 < h300 && c1 < s720) ? -1 : 0);
-      if(rawD != g_stDir[idx]) {{ g_stDir[idx] = rawD; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
+      double a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      double e50 = CalcEMA_Sym(sym, tf, 50, 1), e200 = CalcEMA_Sym(sym, tf, 200, 1), e400 = CalcEMA_Sym(sym, tf, 400, 1), s720 = CalcSMA_Sym(sym, tf, 720, 1);
+      double hm120 = CalcHMA_Sym(sym, tf, 120, 1), hm120p = CalcHMA_Sym(sym, tf, 120, 2), hm300 = CalcHMA_Sym(sym, tf, 300, 1);
+      double er20 = CalcER_Sym(sym, tf, 20, 1), chop14 = CalcChoppiness_Sym(sym, tf, 14, 1), r4 = CalcRSI_Sym(sym, tf, 4, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+      CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      double vtr = a5 / a20;
+      double drop3 = (MathMax(h1, MathMax(h2, h3)) - c1) / a14;
+      double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+      g_stWash[idx]++;
+      if(((c1 - e50) / a20) <= -2.4 && r4 <= 20.0) g_stWash[idx] = 0;
+      int sqzCnt = 0;
+      for(int s = 1; s <= 6; s++)
+      {{
+         double bm = 0.0, bu = 0.0, bl = 0.0;
+         CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+         double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+         if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) sqzCnt++;
+      }}
+      double rvCur = CalcParkinsonRV_Sym(sym, tf, 10, 1);
+      int rvGe = 0;
+      for(int k = 2; k <= 121; k++) if(rvCur >= CalcParkinsonRV_Sym(sym, tf, 10, k)) rvGe++;
+      double rvp = (double)rvGe / 120.0;
+      int bDir = ((c1 > e200) ? 1 : -1) + ((c1 > s720) ? 1 : -1);
+      if((rvp >= 0.92 && vtr >= 1.55) || drop3 >= 3.2 || pump3 >= 3.5) {{ g_stReg[idx] = 4; g_stDwell[idx] = 0; g_stPanic[idx] = 6; }}
+      else if(g_stReg[idx] == 4)
+      {{
+         g_stDwell[idx]++; if(g_stPanic[idx] > 0) g_stPanic[idx]--;
+         if(g_stPanic[idx] == 0 && vtr < 1.25 && rvp < 0.80) {{ g_stReg[idx] = 0; g_stDwell[idx] = 0; }}
+      }}
+      else
+      {{
+         g_stDwell[idx]++;
+         bool stayUp = (g_stReg[idx] == 1 && bDir >= 0 && adx14 >= 18.0 && chop14 <= 56.0);
+         bool stayDn = (g_stReg[idx] == 2 && bDir <= 0 && adx14 >= 18.0 && chop14 <= 58.0);
+         if(!stayUp && !stayDn && g_stDwell[idx] >= 4)
+         {{
+            int nxt = 0;
+            if(sqzCnt >= 2 && vtr <= 0.85) nxt = 3;
+            else if(bDir >= 1 && adx14 >= 22.0 && pdi14 > mdi14 && chop14 <= 51.0) nxt = 1;
+            else if(bDir <= -1 && adx14 >= 22.0 && mdi14 > pdi14 && chop14 <= 53.0) nxt = 2;
+            if(nxt != g_stReg[idx]) {{ g_stReg[idx] = nxt; g_stDwell[idx] = 0; }}
+         }}
+      }}
+      double cOld = iClose(sym, tf, 361);
+      double roc360 = (cOld > 0.0) ? (c1 / cOld - 1.0) : 0.0;
+      bool strongBull = (hm120 > hm120p && hm120 > hm300 && c1 > s720);
+      bool mildBull   = (hm120 > hm120p && c1 > s720);
+      bool strongBear = (InpAllowShort && hm120 < hm120p && hm120 < hm300 && c1 < s720);
+      int rawDir = (strongBull || mildBull) ? 1 : (strongBear ? -1 : 0);
+      if(rawDir != g_stDir[idx]) {{ g_stDir[idx] = rawDir; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
       else if(g_stDir[idx] == 1 && c1 > g_stPk[idx]) g_stPk[idx] = c1;
       else if(g_stDir[idx] == -1 && c1 < g_stPk[idx]) g_stPk[idx] = c1;
-      double hmBoost = (g_hwmEquity > 0.0 && ((g_hwmEquity - AccountInfoDouble(ACCOUNT_EQUITY)) / g_hwmEquity) < 0.05) ? 1.25 : 1.0;
+      double coreW = 0.0;
       if(g_stDir[idx] == 1)
       {{
-         double g = (c1 - g_stEnt[idx]) / a14;
-         double ddp = (g_stPk[idx] - c1) / a14;
-         double w = 1.00;
-         if(g >= 6.5 && ddp < 2.2 && chop <= 58.0) w = 2.95;
-         else if(g >= 3.2 && ddp < 2.2 && chop <= 58.0) w = 2.25;
-         else if(g >= 1.2 && ddp < 2.8) w = 1.55;
-         return w * hmBoost;
+         double gAtr = (c1 - g_stEnt[idx]) / a14, ddPk = (g_stPk[idx] - c1) / a14;
+         if(!strongBull) coreW = 0.70;
+         else if(gAtr >= 6.5 && roc360 > 0.0 && ddPk < 2.2 && chop14 <= 58.0) coreW = 2.95;
+         else if(gAtr >= 3.2 && ddPk < 2.2 && chop14 <= 58.0) coreW = 2.25;
+         else if(gAtr >= 1.2 && ddPk < 3.0) coreW = 1.55;
+         else coreW = 1.00;
+         if(gAtr >= 1.5 && ddPk < 2.2) coreW *= hmTurbo;
       }}
-      if(g_stDir[idx] == -1)
+      else if(g_stDir[idx] == -1 && InpAllowShort)
       {{
-         double g = (g_stEnt[idx] - c1) / a14;
-         double ddp = (c1 - g_stPk[idx]) / a14;
-         if(g >= 4.0 && ddp < 2.2) return -2.10;
-         if(g >= 1.5 && ddp < 2.8) return -1.45;
-         return -0.90;
+         double gAtr = (g_stEnt[idx] - c1) / a14, ddPk = (c1 - g_stPk[idx]) / a14;
+         if(gAtr >= 4.0 && ddPk < 2.2) coreW = -2.10 * hmTurbo;
+         else if(gAtr >= 1.5 && ddPk < 2.8) coreW = -1.45 * hmTurbo;
+         else coreW = -0.90;
       }}
-      return 0.0;
+      double lo18 = CalcLowestLow_Sym(sym, tf, 18, 2), hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2);
+      double ll24 = CalcLowestLow_Sym(sym, tf, 25, 3), hh24 = CalcHighestHigh_Sym(sym, tf, 25, 3), mid24 = 0.5 * (hh24 + ll24);
+      if(g_stAuxSt[idx] == 0 && !isWknd)
+      {{
+         if(InpAllowShort && g_stReg[idx] == 4 && drop3 >= 2.8 && c1 < lo18 && c1 < o1)
+         {{ g_stAuxSt[idx] = -1; g_stAuxMode[idx] = 4; g_stAuxTr[idx] = c1 + 3.0 * a14; }}
+         else if(g_stWash[idx] <= 6 && c1 > o1 && c1 > h2 && c1 > e400 * 0.85)
+         {{ g_stAuxSt[idx] = 1; g_stAuxMode[idx] = 3; g_stAuxTr[idx] = c1 - 4.5 * a14; }}
+         else if(g_stReg[idx] == 3 && sqzCnt >= 2)
+         {{
+            if(c1 > hi18 && c1 > s720) {{ g_stAuxSt[idx] = 1; g_stAuxMode[idx] = 2; g_stAuxTr[idx] = c1 - 4.2 * a20; }}
+            else if(InpAllowShort && c1 < lo18 && c1 < s720) {{ g_stAuxSt[idx] = -1; g_stAuxMode[idx] = 2; g_stAuxTr[idx] = c1 + 3.2 * a20; }}
+         }}
+         else if(g_stReg[idx] == 0 && coreW == 0.0 && (h1 - l1) <= 2.2 * a14 && er20 <= 0.40 && chop14 >= 46.0)
+         {{
+            if((l2 < ll24 || l3 < ll24) && c1 > ll24 && c1 > o1 && (mid24 - c1) >= 0.8 * a14 && c1 > e200)
+            {{ g_stAuxSt[idx] = 1; g_stAuxMode[idx] = 1; g_stAuxTr[idx] = c1 - 3.5 * a14; }}
+         }}
+      }}
+      else if(g_stAuxSt[idx] == 1)
+      {{
+         double tm = (g_stAuxMode[idx] == 1) ? 3.5 : 4.4;
+         g_stAuxTr[idx] = MathMax(g_stAuxTr[idx], c1 - tm * a14);
+         if(c1 < g_stAuxTr[idx] || (g_stAuxMode[idx] == 1 && c1 < e200)) {{ g_stAuxSt[idx] = 0; g_stAuxMode[idx] = 0; }}
+      }}
+      else if(g_stAuxSt[idx] == -1)
+      {{
+         double tm = (g_stAuxMode[idx] == 4) ? 3.0 : 3.2;
+         g_stAuxTr[idx] = MathMin(g_stAuxTr[idx], c1 + tm * a14);
+         if(c1 > g_stAuxTr[idx]) {{ g_stAuxSt[idx] = 0; g_stAuxMode[idx] = 0; }}
+      }}
+      double wTot = 0.0;
+      if(g_stAuxSt[idx] == -1 && g_stAuxMode[idx] == 4 && InpAllowShort) wTot = MathMin(coreW, 0.0) - 1.25;
+      else if(coreW != 0.0)
+      {{
+         double boost = (g_stAuxSt[idx] == 1 && coreW > 0.0) ? 0.40 : ((g_stAuxSt[idx] == -1 && coreW < 0.0) ? -0.30 : 0.0);
+         wTot = coreW + boost;
+      }}
+      else wTot = (g_stAuxSt[idx] == 1) ? 1.20 : ((g_stAuxSt[idx] == -1 && InpAllowShort) ? -1.00 : 0.0);
+      wTot = MathMax(-2.50, MathMin(3.45, wTot));
+      g_stPrevW[idx] = wTot;
+      return wTot;
    }}
 
    if(sid == "en_ukoil_brk_d1")
@@ -7995,6 +8836,185 @@ double GetSleeveSignal(int idx, string sym, ENUM_TIMEFRAMES tf)
       }}
       return 0.0;
    }}
+
+   if(sid == "ar_keltner_chop_xau_h2")
+   {{
+      double o1 = iOpen(sym, tf, 1);
+      double h2 = iHigh(sym, tf, 2), l2 = iLow(sym, tf, 2);
+      double a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      double a20p = MathMax(CalcATR_Sym(sym, tf, 20, 2), 1e-9);
+      double e48 = CalcEMA_Sym(sym, tf, 48, 1), e48p = CalcEMA_Sym(sym, tf, 48, 2);
+      double e360 = CalcEMA_Sym(sym, tf, 360, 1);
+      double chop20 = CalcChoppiness_Sym(sym, tf, 20, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+      CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      double kcU = e48 + 1.6 * a20, kcL = e48 - 1.6 * a20;
+      double kcU1 = e48p + 1.6 * a20p, kcL1 = e48p - 1.6 * a20p;
+      if(g_stDir[idx] == 0)
+      {{
+         if(chop20 >= 46.0 && adx14 <= 30.0)
+         {{
+            if(l2 < kcL1 && c1 > kcL && c1 > o1 && c1 > e360) {{ g_stDir[idx] = 1; g_stTr[idx] = c1 - 4.5 * a20; }}
+            else if(InpAllowShort && h2 > kcU1 && c1 < kcU && c1 < o1 && c1 < e360) {{ g_stDir[idx] = -1; g_stTr[idx] = c1 + 3.2 * a20; }}
+         }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 4.5 * a20);
+         if(c1 < g_stTr[idx]) g_stDir[idx] = 0;
+      }}
+      else
+      {{
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.2 * a20);
+         if(c1 > g_stTr[idx]) g_stDir[idx] = 0;
+      }}
+      if(g_stDir[idx] == 1) return 1.25;
+      if(g_stDir[idx] == -1 && InpAllowShort) return -0.95;
+      return 0.0;
+   }}
+
+   if(sid == "omni_btc_hybrid_d1")
+   {{
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e15 = CalcEMA_Sym(sym, tf, 15, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1);
+      double s150 = CalcSMA_Sym(sym, tf, 150, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2), hi55 = CalcHighestHigh_Sym(sym, tf, 55, 2);
+      double lo15 = CalcLowestLow_Sym(sym, tf, 15, 2), lo40 = CalcLowestLow_Sym(sym, tf, 40, 2);
+      double c22 = iClose(sym, tf, 22), c64 = iClose(sym, tf, 64);
+      double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+      double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+      double yz10 = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1), yz60 = CalcAnnualVol_Sym(sym, tf, bpy, 60, 1);
+      double sq = yz10 / MathMax(yz60, 0.05);
+      double coilB = (sq < 0.85) ? 1.20 : ((sq > 1.65) ? 0.85 : 1.00);
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi20 && c1 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 - 3.4 * a14; }}
+         else if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0 && yz10 >= yz60 * 0.80) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 + 2.6 * a14; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         double trM = (g_stPk[idx] <= 2.0) ? 3.4 : ((g_stPk[idx] == 3.0) ? 3.1 : 2.8);
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - trM * a14);
+         if(c1 < g_stTr[idx])
+         {{
+            if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 + 2.6 * a14; }}
+            else {{ g_stDir[idx] = 0; g_stPk[idx] = 0.0; }}
+         }}
+         else
+         {{
+            double gain = (c1 - g_stEnt[idx]) / a14;
+            if(g_stPk[idx] == 1.0 && gain >= 1.2 && c1 > s200) {{ g_stPk[idx] = 2.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx]); }}
+            else if(g_stPk[idx] == 2.0 && gain >= 2.8 && c1 > hi55 && roc63 > 0.0) {{ g_stPk[idx] = 3.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx] + 0.8 * a14); }}
+            else if(g_stPk[idx] == 3.0 && gain >= 5.0 && c1 > hi55 && roc63 > 0.15) {{ g_stPk[idx] = 4.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx] + 1.8 * a14); }}
+         }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double trM = (g_stPk[idx] == 1.0) ? 2.6 : 2.3;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + trM * a14);
+         if(c1 > g_stTr[idx] || c1 > e15)
+         {{
+            if(c1 > hi20 && c1 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 - 3.4 * a14; }}
+            else {{ g_stDir[idx] = 0; g_stPk[idx] = 0.0; }}
+         }}
+         else
+         {{
+            double gain = (g_stEnt[idx] - c1) / a14;
+            if(g_stPk[idx] == 1.0 && gain >= 1.5 && c1 < lo40 && c1 < s200) {{ g_stPk[idx] = 2.0; g_stTr[idx] = MathMin(g_stTr[idx], g_stEnt[idx]); }}
+         }}
+      }}
+      int ly = (int)g_stPk[idx];
+      double sTr = (g_stDir[idx] == 1) ? (((ly == 1) ? 0.95 : ((ly == 2) ? 1.80 : ((ly == 3) ? 2.65 : 3.45))) * coilB) : ((g_stDir[idx] == -1) ? ((ly == 1) ? -0.85 : -1.65) : 0.0);
+      double hm34 = CalcHMA_Sym(sym, tf, 34, 1), hm34p = CalcHMA_Sym(sym, tf, 34, 2), hm89 = CalcHMA_Sym(sym, tf, 89, 1);
+      double boost = (sq < 0.85) ? 1.35 : ((sq > 1.65) ? 0.75 : 1.0);
+      double sHm = (hm34 > hm34p && hm34 > hm89 && c1 > s150) ? (1.15 * boost) : ((InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < s150) ? (-0.95 * boost) : ((hm34 > hm34p && c1 > s200) ? 0.65 : 0.0));
+      double ibs = CalcIBSSym(sym, tf, 1), r2 = CalcRSI_Sym(sym, tf, 2, 1);
+      double sMr = (c1 > s200 && (ibs < 0.18 || r2 < 12.0)) ? 0.85 : ((InpAllowShort && c1 < s200 && (ibs > 0.82 || r2 > 88.0)) ? -0.75 : 0.0);
+      return MathMax(-2.80, MathMin(3.60, 0.65 * sTr + 0.45 * sHm + 0.45 * sMr));
+   }}
+
+   if(sid == "omni_eth_hybrid_d1")
+   {{
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2), lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+      double e20 = CalcEMA_Sym(sym, tf, 20, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), sm150 = CalcSMA_Sym(sym, tf, 150, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9), a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      bool coil = false;
+      for(int ck = 1; ck <= 5; ck++)
+         if(CalcAnnualVol_Sym(sym, tf, bpy, 10, ck) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, ck) * 0.92) coil = true;
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.2 * a20; g_stCoil[idx] = coil; }}
+         else if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.0 * a20; g_stCoil[idx] = coil; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         if(c1 > g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 4.2 * a20);
+         if(c1 < g_stTr[idx]) {{ g_stDir[idx] = 0; if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.0 * a20; g_stCoil[idx] = coil; }} }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         if(c1 < g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.0 * a20);
+         if(c1 > g_stTr[idx]) {{ g_stDir[idx] = 0; if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.2 * a20; g_stCoil[idx] = coil; }} }}
+      }}
+      double sCl = 0.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14, ddp = (g_stPk[idx] - c1) / a14, cb = g_stCoil[idx] ? 1.15 : 1.00;
+         sCl = (g >= 5.5 && ddp < 2.2) ? (3.10 * cb) : ((g >= 2.8 && ddp < 2.4) ? (2.30 * cb) : ((g >= 1.1 && ddp < 2.8) ? (1.60 * cb) : (1.00 * cb)));
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14, ddp = (c1 - g_stPk[idx]) / a14;
+         sCl = (g >= 3.5 && ddp < 2.0) ? -2.05 : ((g >= 1.4 && ddp < 2.5) ? -1.35 : -0.85);
+      }}
+      double hm34 = CalcHMA_Sym(sym, tf, 34, 1), hm34p = CalcHMA_Sym(sym, tf, 34, 2), hm89 = CalcHMA_Sym(sym, tf, 89, 1);
+      double sq = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1) / MathMax(CalcAnnualVol_Sym(sym, tf, bpy, 60, 1), 0.05);
+      double boost = (sq < 0.85) ? 1.35 : ((sq > 1.65) ? 0.75 : 1.0);
+      double sHm = (hm34 > hm34p && hm34 > hm89 && c1 > sm150) ? (1.15 * boost) : ((InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < sm150) ? (-0.95 * boost) : ((hm34 > hm34p && c1 > s200) ? 0.65 : 0.0));
+      double ibs = CalcIBSSym(sym, tf, 1), r2 = CalcRSI_Sym(sym, tf, 2, 1);
+      double sMr = (c1 > s200 && (ibs < 0.18 || r2 < 12.0)) ? 0.75 : ((InpAllowShort && c1 < s200 && (ibs > 0.82 || r2 > 88.0)) ? -0.75 : 0.0);
+      return MathMax(-2.60, MathMin(3.40, 0.65 * sCl + 0.40 * sHm + 0.40 * sMr));
+   }}
+
+   if(sid == "omni_ustec_hybrid_d1")
+   {{
+      double ibs = CalcIBSSym(sym, tf, 1), h2 = iHigh(sym, tf, 2);
+      double r2_1 = CalcRSI_Sym(sym, tf, 2, 1), r2_2 = CalcRSI_Sym(sym, tf, 2, 2);
+      double crsi2 = 0.5 * (r2_1 + r2_2);
+      double e10 = CalcEMA_Sym(sym, tf, 10, 1), e20 = CalcEMA_Sym(sym, tf, 20, 1), e30 = CalcEMA_Sym(sym, tf, 30, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double c22 = iClose(sym, tf, 22);
+      double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2), hi55 = CalcHighestHigh_Sym(sym, tf, 55, 2), lo20 = CalcLowestLow_Sym(sym, tf, 20, 2);
+      bool calm = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, 1) * 1.05;
+      double sTr = 0.0;
+      if(c1 > s200)
+      {{
+         if(ibs < 0.22 || crsi2 < 20.0) sTr = 2.65;
+         else if(calm && c1 > hi55) sTr = 3.20;
+         else if(calm && c1 > hi20) sTr = 2.40;
+         else if(calm || c1 > e20) sTr = 1.65;
+         else sTr = 1.00;
+      }}
+      else if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2_1 > 15.0)
+         sTr = (c1 < lo20 || ibs > 0.75 || r2_1 > 80.0) ? -1.75 : -1.05;
+      else if(c1 > e20 && ibs < 0.20)
+         sTr = 0.65;
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > s200 && (ibs < 0.22 || crsi2 < 22.0)) g_stDir[idx] = 1;
+      }}
+      else if(c1 > h2 || ibs > 0.78) g_stDir[idx] = 0;
+      double sMr = (g_stDir[idx] == 1) ? 1.0 : 0.0;
+      double base = 0.48 * sTr + 0.55 * sMr;
+      if(InpAllowShort && c1 < s200 && e10 < e30)
+      {{
+         if(roc21 < 0.0 && (ibs > 0.72 || r2_1 > 78.0)) base = MathMin(base, -1.75);
+         else if(roc21 < -0.02 && ibs > 0.25 && r2_1 > 18.0) base = MathMin(base, -1.25);
+      }}
+      return MathMax(-2.20, MathMin(2.40, base));
+   }}
    return 0.0;
 }}
 
@@ -8009,31 +9029,37 @@ void OnTick()
       g_lastDayKey = dayKey;
       g_dayStartEq = eq;
    }}
-   if(g_dayStartEq > 0.0 && ((g_dayStartEq - eq) / g_dayStartEq) * 100.0 >= InpDailyLossLimitPct)
-      return;
+   bool dailyKill = (g_dayStartEq > 0.0 && ((g_dayStartEq - eq) / g_dayStartEq) * 100.0 >= InpDailyLossLimitPct);
 
    double ddMult = GetDDBrakeMult();
-   double sleeveVolTarget = (InpTargetVolPct / 100.0) / MathSqrt((double)AV_SLEEVE_COUNT);
-   double sleeveLevCap = InpMaxLeverage / MathPow((double)AV_SLEEVE_COUNT, 0.35);
+   double baseVolTarget = (InpTargetVolPct / 100.0) / MathSqrt((double)AV_SLEEVE_COUNT);
+   double baseLevCap = InpMaxLeverage / MathPow((double)AV_SLEEVE_COUNT, 0.35);
 
    for(int i = 0; i < AV_SLEEVE_COUNT; i++)
    {{
-      if(!IsNewBar_Sym(i)) continue;
       string sym = g_slvSym[i];
       ENUM_TIMEFRAMES tf = g_slvTF[i];
       int magicNum = g_slvMagic[i];
-      long spreadPts = SymbolInfoInteger(sym, SYMBOL_SPREAD);
-      if(spreadPts > g_slvMaxSp[i]) continue;
+      bool isNew = IsNewBar_Sym(i);
+      if(isNew)
+      {{
+         g_slvLastSig[i] = GetSleeveSignal(i, sym, tf);
+         g_slvPending[i] = true;
+      }}
+      if(!g_slvPending[i]) continue;
 
-      double sig = GetSleeveSignal(i, sym, tf);
+      double sig = g_slvLastSig[i];
       double annVol20 = CalcAnnualVol_Sym(sym, tf, g_slvBPY[i], 20, 1);
       double annVol = InpUseFastCrashVol ? MathMax(CalcAnnualVol_Sym(sym, tf, g_slvBPY[i], 10, 1), annVol20) : annVol20;
+      double sleeveVolTarget = g_useCustomWt ? ((InpTargetVolPct / 100.0) * (g_slvWt[i] / MathMax(g_wtNormL2, 1e-6))) : baseVolTarget;
+      double sleeveLevCap = g_useCustomWt ? (InpMaxLeverage * (g_slvWt[i] / MathMax(g_wtNormL1, 1e-6)) * MathPow((double)AV_SLEEVE_COUNT, 0.65)) : baseLevCap;
       double targetWeight = sig * (sleeveVolTarget / MathMax(annVol, 0.06)) * ddMult;
       targetWeight = MathMax(-sleeveLevCap, MathMin(sleeveLevCap, targetWeight));
 
       if(MathAbs(targetWeight) < 0.015)
       {{
          CloseOwnPositions_Sym(sym, magicNum);
+         g_slvPending[i] = false;
          continue;
       }}
 
@@ -8044,13 +9070,14 @@ void OnTick()
       if(atr14 <= 0.0 || price <= 0.0) continue;
 
       double slDist = atr14 * g_slvSLMult[i];
-      double targetLots = CalcSafeLots_Sym(sym, g_slvHMR[i], MathAbs(targetWeight), oType, price, slDist);
+      double targetLots = CalcSafeLots_Sym(i, sym, g_slvHMR[i], MathAbs(targetWeight), oType, price, slDist);
       double curLots = CurrentNetLots_Sym(sym, magicNum);
       double signedTarget = (targetWeight > 0.0) ? targetLots : -targetLots;
 
       if(targetLots <= 0.0)
       {{
          CloseOwnPositions_Sym(sym, magicNum);
+         g_slvPending[i] = false;
          continue;
       }}
       if(curLots * signedTarget < 0.0)
@@ -8059,21 +9086,39 @@ void OnTick()
          curLots = 0.0;
       }}
       if(curLots != 0.0 && MathAbs(signedTarget - curLots) / MathMax(MathAbs(curLots), 1e-6) < InpRebalInertia)
+      {{
+         g_slvPending[i] = false;
          continue;
+      }}
 
       double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
       double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
       double delta = MathFloor((MathAbs(signedTarget - curLots)) / step) * step;
-      if(delta < minLot) continue;
+      if(delta < minLot)
+      {{
+         g_slvPending[i] = false;
+         continue;
+      }}
 
+      double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, digits) : NormalizeDouble(price + slDist, digits);
       if(MathAbs(signedTarget) > MathAbs(curLots))
       {{
-         double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, digits) : NormalizeDouble(price + slDist, digits);
+         if(dailyKill)
+         {{
+            g_slvPending[i] = false;
+            continue;
+         }}
+         long spreadPts = SymbolInfoInteger(sym, SYMBOL_SPREAD);
+         if(spreadPts > g_slvMaxSp[i]) continue;
          OpenSplitPosition_Sym(sym, magicNum, oType, delta, price, sl, "AV_MA_" + g_slvId[i]);
+         SyncStopLoss_Sym(sym, magicNum, oType, sl);
+         g_slvPending[i] = false;
       }}
       else
       {{
          PartialCloseOwnPositions_Sym(sym, magicNum, delta);
+         SyncStopLoss_Sym(sym, magicNum, oType, sl);
+         g_slvPending[i] = false;
       }}
    }}
 }}
@@ -8099,7 +9144,7 @@ def generate_strategy_mql5(
     tf = spec.get("timeframe", "D1")
     tf_info = TF_META.get(tf, TF_META["D1"])
     mt5_period = tf_info["mt5_period"]
-    bpy_val = float(tf_info["bpy"])
+    bpy_val = _exness_mql5_bpy(sym, tf)
     sig_code = _mql5_signal_code(spec["id"], spec).replace("PERIOD_D1", "InpTimeframe")
     allow_short_str = "true" if spec["allow_short"] else "false"
     max_sp = MAX_SPREAD_PTS.get(sym, 500)
@@ -8118,11 +9163,12 @@ def generate_strategy_mql5(
 //| Strategy : {spec['name']} ({sym} {tf})
 //| Source   : {spec['source_ref']}
 //| Tier     : {tier['label']} | Vol {tier['target_vol']*100:.0f}% | MaxLev {tier['max_lev']:.2f}x
-//| Parity   : Open[0] Exec, Hard SL, Inertia 25%, PartialClose, HMR 1:{int(hmr_max_lev)}, Split
+//| Parity   : v1.50 Open[0] Exec, Hard SL Sync, Own-Margin Cap,      |
+//|            Spread Retry, Inertia 25%, PartialClose, HMR 1:{int(hmr_max_lev)}, Split
 //| Account  : {acct_note} | Ref Capital {capital:,.0f} USD | Lev 1:{leverage}
 //+------------------------------------------------------------------+
 #property copyright "AlphaVault Quant Lab"
-#property version   "1.30"
+#property version   "1.50"
 #property strict
 
 #define AV_BARS_PER_YEAR {bpy_val:.1f}
@@ -8158,6 +9204,8 @@ input bool   InpExnessSwapFree   = {"true" if swap_free else "false"}; // Exness
 
 //--- Runtime State
 datetime g_lastBarTime = 0;
+double   g_lastSig     = 0.0;
+bool     g_pendingExec = false;
 double   g_hwmEquity   = 0.0;
 double   g_dayStartEq  = 0.0;
 int      g_lastDayKey  = -1;
@@ -8216,8 +9264,29 @@ double GetATR(int period, int shift)
    return buf[0];
 }}
 
+double CalcRSI_Wilder_Base(int period, int shift)
+{{
+   int barsAvail = Bars(_Symbol, InpTimeframe);
+   int start = MathMin(shift + MathMax(period * 10, 40), barsAvail - 3);
+   if(start < shift || period <= 0) return 50.0;
+   double alpha = 1.0 / (double)period;
+   double upE = 0.0, dnE = 0.0;
+   bool init = false;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double diff = iClose(_Symbol, InpTimeframe, idx) - iClose(_Symbol, InpTimeframe, idx + 1);
+      double up = (diff > 0.0) ? diff : 0.0;
+      double dn = (diff < 0.0) ? -diff : 0.0;
+      if(!init) {{ upE = up; dnE = dn; init = true; }}
+      else {{ upE = alpha * up + (1.0 - alpha) * upE; dnE = alpha * dn + (1.0 - alpha) * dnE; }}
+   }}
+   if(dnE <= 1e-12) return (upE > 0.0) ? 100.0 : 50.0;
+   return 100.0 - (100.0 / (1.0 + upE / dnE));
+}}
+
 double GetRSI(int period, int shift)
 {{
+   if(period != 2) return CalcRSI_Wilder_Base(period, shift);
    double buf[];
    ArraySetAsSeries(buf, true);
    if(CopyBuffer(g_rsiHandle2, 0, shift, 1, buf) <= 0) return 50.0;
@@ -8233,7 +9302,7 @@ double CalcSMA(int period, int shift)
 
 double CalcEMA(int period, int shift)
 {{
-   int start = shift + period * 3;
+   int start = shift + period * 5;
    int barsAvail = Bars(_Symbol, InpTimeframe);
    if(start >= barsAvail - 2) start = barsAvail - 3;
    double alpha = 2.0 / ((double)period + 1.0);
@@ -8257,7 +9326,7 @@ double CalcLowestLow(int period, int shift)
 
 double CalcAnnualVol(int win, int shift)
 {{
-   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0;
+   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0, sumC2c = 0.0, sumC2c2 = 0.0;
    for(int i = 0; i < win; i++)
    {{
       int idx = shift + i;
@@ -8271,18 +9340,22 @@ double CalcAnnualVol(int win, int shift)
       double oc = MathLog(c / o);
       double ho = MathLog(MathMax(h, o) / o);
       double llo = MathLog(MathMin(l, o) / o);
+      double rc = (c - pc) / pc;
       sumLo += lo; sumLo2 += lo * lo;
       sumOc += oc; sumOc2 += oc * oc;
       sumRs += ho * (ho - oc) + llo * (llo - oc);
+      sumC2c += rc; sumC2c2 += rc * rc;
    }}
    double mLo = sumLo / (double)win;
    double mOc = sumOc / (double)win;
+   double mC = sumC2c / (double)win;
    double vLo = MathMax(0.0, (sumLo2 - win * mLo * mLo) / (double)MathMax(1, win - 1));
    double vOc = MathMax(0.0, (sumOc2 - win * mOc * mOc) / (double)MathMax(1, win - 1));
+   double vC2c = MathMax(0.0, (sumC2c2 - win * mC * mC) / (double)MathMax(1, win - 1));
    double rsM = sumRs / (double)win;
    double k = 0.34 / (1.34 + ((double)(win + 1) / (double)(win - 1)));
-   double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : (vLo + vOc);
-   return MathMax(0.06, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * AV_BARS_PER_YEAR)));
+   double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : vC2c;
+   return MathMax(0.05, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * AV_BARS_PER_YEAR)));
 }}
 
 double GetDDBrakeMult()
@@ -8303,6 +9376,47 @@ int GetVolumeDigits(double step)
    if(step >= 0.01) return 2;
    if(step >= 0.001) return 3;
    return 4;
+}}
+
+double CurrentOwnMargin()
+{{
+   double totalM = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      ENUM_ORDER_TYPE oType = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double op  = PositionGetDouble(POSITION_PRICE_OPEN);
+      double m = 0.0;
+      if(OrderCalcMargin(oType, _Symbol, vol, op, m) && m > 0.0)
+         totalM += m;
+   }}
+   return totalM;
+}}
+
+void SyncStopLoss(ENUM_ORDER_TYPE oType, double newSl)
+{{
+   double stopLvl = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+   double refPx = (oType == ORDER_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   if(_Point <= 0.0 || refPx <= 0.0 || newSl <= 0.0) return;
+   if(oType == ORDER_TYPE_BUY && (refPx - newSl) <= stopLvl) return;
+   if(oType == ORDER_TYPE_SELL && (newSl - refPx) <= stopLvl) return;
+   double normSl = NormalizeDouble(newSl, _Digits);
+   long wantType = (oType == ORDER_TYPE_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      if(PositionGetInteger(POSITION_TYPE) != wantType) continue;
+      double curSl = PositionGetDouble(POSITION_SL);
+      if(MathAbs(curSl - normSl) >= _Point * 10.0)
+         trade.PositionModify(tk, normSl, 0);
+   }}
 }}
 
 double CalcSafeLots(double targetWeightAbs, ENUM_ORDER_TYPE oType, double price, double slDist)
@@ -8333,8 +9447,8 @@ double CalcSafeLots(double targetWeightAbs, ENUM_ORDER_TYPE oType, double price,
       double notional1Lot = (absLoss1Lot * price) / slDist;
       double hmrMargin1Lot = (InpHMRMaxLeverage > 0.0) ? (notional1Lot / InpHMRMaxLeverage) : margin1Lot;
       double effMargin1Lot = MathMax(margin1Lot, hmrMargin1Lot);
-      double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-      double capMargin = MathMin(eq * (InpMaxMarginPct / 100.0), freeMargin * 0.80);
+      double availMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE) + CurrentOwnMargin();
+      double capMargin = MathMin(eq * (InpMaxMarginPct / 100.0), availMargin * 0.80);
       double maxLotsByMargin = capMargin / effMargin1Lot;
       if(rawLots > maxLotsByMargin) rawLots = maxLotsByMargin;
    }}
@@ -8450,24 +9564,26 @@ void OnTick()
       g_lastDayKey = dayKey;
       g_dayStartEq = eq;
    }}
-   if(g_dayStartEq > 0.0 && ((g_dayStartEq - eq) / g_dayStartEq) * 100.0 >= InpDailyLossLimitPct)
-      return;
+   bool dailyKill = (g_dayStartEq > 0.0 && ((g_dayStartEq - eq) / g_dayStartEq) * 100.0 >= InpDailyLossLimitPct);
 
-   if(!IsNewBar()) return;
+   if(IsNewBar())
+   {{
+      g_lastSig = GetTargetSignal();
+      g_pendingExec = true;
+   }}
+   if(!g_pendingExec) return;
 
-   long spreadPts = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-   if(spreadPts > InpMaxSpreadPoints) return;
-
-   double sig = GetTargetSignal();
+   double sig = g_lastSig;
    double annVol20 = CalcAnnualVol(20, 1);
    double annVol = InpUseFastCrashVol ? MathMax(CalcAnnualVol(10, 1), annVol20) : annVol20;
    double ddMult = GetDDBrakeMult();
-   double targetWeight = sig * ((InpTargetVolPct / 100.0) / annVol) * ddMult;
+   double targetWeight = sig * ((InpTargetVolPct / 100.0) / MathMax(annVol, 0.06)) * ddMult;
    targetWeight = MathMax(-InpMaxLeverage, MathMin(InpMaxLeverage, targetWeight));
 
    if(MathAbs(targetWeight) < 0.02)
    {{
       CloseOwnPositions(0);
+      g_pendingExec = false;
       return;
    }}
 
@@ -8484,6 +9600,7 @@ void OnTick()
    if(targetLots <= 0.0)
    {{
       CloseOwnPositions(0);
+      g_pendingExec = false;
       return;
    }}
    if(curLots * signedTarget < 0.0)
@@ -8492,21 +9609,39 @@ void OnTick()
       curLots = 0.0;
    }}
    if(curLots != 0.0 && MathAbs(signedTarget - curLots) / MathMax(MathAbs(curLots), 1e-6) < InpRebalInertia)
+   {{
+      g_pendingExec = false;
       return;
+   }}
 
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double delta = MathFloor((MathAbs(signedTarget - curLots)) / step) * step;
-   if(delta < minLot) return;
+   if(delta < minLot)
+   {{
+      g_pendingExec = false;
+      return;
+   }}
 
+   double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, _Digits) : NormalizeDouble(price + slDist, _Digits);
    if(MathAbs(signedTarget) > MathAbs(curLots))
    {{
-      double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, _Digits) : NormalizeDouble(price + slDist, _Digits);
+      if(dailyKill)
+      {{
+         g_pendingExec = false;
+         return;
+      }}
+      long spreadPts = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+      if(spreadPts > InpMaxSpreadPoints) return;
       OpenSplitPosition(oType, delta, price, sl, "AV_IL_{spec['id']}");
+      SyncStopLoss(oType, sl);
+      g_pendingExec = false;
    }}
    else
    {{
       PartialCloseOwnPositions(delta);
+      SyncStopLoss(oType, sl);
+      g_pendingExec = false;
    }}
 }}
 //+------------------------------------------------------------------+
@@ -8644,7 +9779,7 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
             for sl_def in spec.get("sleeves", []):
                 bd = _get_sleeve_bundle(sl_def)
                 if bd is not None:
-                    bundles.append(bd)
+                    bundles.append({**bd, "risk_wt": float(sl_def.get("risk_wt", 1.0))})
             if len(bundles) < 2:
                 continue
             def_start = spec.get("default_start", EXNESS_PARITY_START)
@@ -8830,6 +9965,7 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
     n_pyr = sum(1 for s in strategies_out if s["origin"] == "pyramid_turbo")
     n_dna = sum(1 for s in strategies_out if s["origin"] == "audit_dna_portfolio")
     n_macro = sum(1 for s in strategies_out if s["origin"] == "nonstock_macro_4p")
+    n_omni = sum(1 for s in strategies_out if s["origin"] == "omni_swapfree_hyb")
     n_net = sum(1 for s in strategies_out if s["origin"] == "internet_research")
     report = {
         "as_of_date": as_of,
@@ -8843,6 +9979,7 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
         "total_pyramid": n_pyr,
         "total_audit_dna": n_dna,
         "total_nonstock_macro": n_macro,
+        "total_omni_hyb": n_omni,
         "total_internet": n_net,
         "total_rejected": len(rejected_out),
         "by_timeframe": tf_counts,
@@ -8876,7 +10013,8 @@ if __name__ == "__main__":
         f"PASSED={rep['total_passed']} "
         f"(INTERNET={rep['total_internet']}, ORIGINAL={rep['total_original']}, "
         f"ALL_REGIME={rep['total_all_regime']}, PYRAMID={rep['total_pyramid']}, "
-        f"AUDIT_DNA={rep['total_audit_dna']}, NONSTOCK_MACRO={rep['total_nonstock_macro']}) | REJECTED={rep['total_rejected']}"
+        f"AUDIT_DNA={rep['total_audit_dna']}, NONSTOCK_MACRO={rep['total_nonstock_macro']}, "
+        f"OMNI_HYB={rep['total_omni_hyb']}) | REJECTED={rep['total_rejected']}"
     )
     max_ruin_t14 = 0.0
     max_dyn_blow_all = 0.0
@@ -8908,6 +10046,9 @@ if __name__ == "__main__":
                 if s["origin"] == "nonstock_macro_4p":
                     assert 'InpSleeveSymbol_0 = "USDJPY"' in code, f"Missing USDJPY live symbol in {fn}"
                     assert "en_ukoil_brk_d1" in code and "fx_usdjpy_rate_d1" in code, f"Missing FX/Energy signal in {fn}"
+                if s["origin"] == "omni_swapfree_hyb":
+                    assert "g_slvWt" in code and "omni_btc_hybrid_d1" in code and "omni_ustec_hybrid_d1" in code, f"Missing Omni multi-engine code in {fn}"
+                    assert "g_useCustomWt = true" in code, f"Custom risk_wt not enabled in {fn}"
             else:
                 for kw in (
                     "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit",
@@ -8920,12 +10061,9 @@ if __name__ == "__main__":
                 _, set_fn = generate_strategy_set(s["id"], tid)
                 set_txt, _ = generate_strategy_set(s["id"], tid)
                 assert "USDJPY_CME" not in set_txt, f"USDJPY_CME leaked into {set_fn}"
-                if s["origin"] == "nonstock_macro_4p":
-                    assert 'InpSleeveSymbol_0 = "USDJPY"' in code, f"Missing USDJPY live symbol in {fn}"
-                    assert "en_ukoil_brk_d1" in code and "fx_usdjpy_rate_d1" in code, f"Missing FX/Energy signal in {fn}"
                 if s["timeframe"] != "D1":
                     assert "PERIOD_D1" not in code, f"Hardcoded PERIOD_D1 leaked into {fn}"
-                if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4"):
+                if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4", "omni_btc_hybrid_d1", "omni_eth_hybrid_d1"):
                     assert "CalcWMA" in code and "CalcHMA" in code, f"Missing HMA helpers in {fn}"
                 if s["id"] == "av_gold_super_ls":
                     assert "CalcSuperTrendDir" in code, f"Missing SuperTrend helper in {fn}"
@@ -8938,11 +10076,12 @@ if __name__ == "__main__":
                 if s["symbol"] == "NVDA":
                     assert "InpHMRMaxLeverage   = 20.0" in code, f"NVDA HMR cap must be 20.0 in {fn}"
         tag = (
-            "FX-EN" if s["origin"] == "nonstock_macro_4p"
+            "OMNI" if s["origin"] == "omni_swapfree_hyb"
+            else ("FX-EN" if s["origin"] == "nonstock_macro_4p"
             else ("DNA-MA" if s["origin"] == "audit_dna_portfolio"
             else ("PYR-T" if s["origin"] == "pyramid_turbo"
             else ("AR-SW" if s["origin"] == "all_regime_swarm"
-            else ("ORIG" if s["origin"] == "alphavault_original" else "INET"))))
+            else ("ORIG" if s["origin"] == "alphavault_original" else "INET")))))
         )
         p18_info = ""
         if s.get("has_parity_2018") and "parity_2018" in s["tiers"]["apex70"]:

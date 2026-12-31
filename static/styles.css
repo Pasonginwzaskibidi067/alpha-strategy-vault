@@ -7637,6 +7637,20 @@ body.sg-modal-open {
   white-space: nowrap;
 }
 
+.mil-origin-omni {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #a78bfa;
+  border: 1px solid rgba(167, 139, 250, 0.40);
+  background: rgba(167, 139, 250, 0.13);
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
 .mil-ls-chip {
   display: inline-block;
   padding: 1px 5px;
@@ -7922,7 +7936,8 @@ body.sg-modal-open {
   .mil-origin-swarm,
   .mil-origin-pyr,
   .mil-origin-dna,
-  .mil-origin-macro {
+  .mil-origin-macro,
+  .mil-origin-omni {
     margin-left: 4px;
     margin-top: 2px;
   }
