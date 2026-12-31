@@ -1,9 +1,17 @@
 """Market data downloader and local CSV cache for ETF/equity + Exness CFD + Binance Crypto universe."""
 
+from concurrent.futures import ThreadPoolExecutor
+import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
+import urllib.parse
+import urllib.request
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None  # type: ignore[assignment]
 
 import numpy as np
 import pandas as pd
@@ -13,6 +21,7 @@ from pathlib import Path
 
 from config import (
     BENCHMARK_TICKER,
+    BINANCE_CACHE_PATH,
     COMMODITIES_CACHE_PATH,
     COMMODITY_CORE_UNIVERSE,
     COMMODITY_SYMBOL_MAP,
@@ -76,8 +85,162 @@ def _extract_raw_close_frame(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFr
 
     close.columns = [str(c).strip().upper() for c in close.columns]
     close.index = pd.to_datetime(close.index).tz_localize(None)
-    close = close.sort_index().dropna(how="all")
+    close = close.sort_index()
+    close = patch_yahoo_null_last_bar(raw, close, list(close.columns))
+    close = close.dropna(how="all")
     return close
+
+
+def _tz_date_str(epoch_sec: int, sym: str) -> str:
+    """Convert Yahoo regularMarketTime epoch to the market's settlement date string."""
+    s_up = sym.upper()
+    if s_up.endswith("=X") or s_up.endswith("-USD") or s_up.endswith("=F"):
+        return datetime.fromtimestamp(epoch_sec, tz=timezone.utc).strftime("%Y-%m-%d")
+    if ZoneInfo is not None:
+        try:
+            return datetime.fromtimestamp(epoch_sec, tz=ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    return datetime.fromtimestamp(epoch_sec, tz=timezone(timedelta(hours=-5))).strftime("%Y-%m-%d")
+
+
+def _fetch_yahoo_chart_tail(sym: str, timeout: float = 8.0) -> tuple[str, dict[str, float], Optional[str], Optional[float]]:
+    """Fetch recent daily closes & meta.regularMarketPrice from Yahoo v8 chart endpoint."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=5d&interval=1d"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        res = ((payload.get("chart") or {}).get("result") or [None])[0]
+        if not res:
+            return sym, {}, None, None
+        meta = res.get("meta") or {}
+        rmp_raw = meta.get("regularMarketPrice")
+        rmt_raw = meta.get("regularMarketTime")
+        rmp = float(rmp_raw) if rmp_raw is not None and float(rmp_raw) > 0.0 else None
+        rmt_date = _tz_date_str(int(rmt_raw), sym) if rmt_raw is not None and int(rmt_raw) > 0 else None
+
+        bar_closes: dict[str, float] = {}
+        ts_list = res.get("timestamp") or []
+        q_list = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+        adj_list = ((res.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose") or []
+        for idx, ep in enumerate(ts_list):
+            if ep is None:
+                continue
+            d_str = _tz_date_str(int(ep), sym)
+            val = None
+            if idx < len(adj_list) and adj_list[idx] is not None:
+                val = adj_list[idx]
+            elif idx < len(q_list) and q_list[idx] is not None:
+                val = q_list[idx]
+            if val is not None:
+                try:
+                    fv = float(val)
+                    if fv > 0.0 and np.isfinite(fv):
+                        bar_closes[d_str] = fv
+                except Exception:
+                    pass
+        return sym, bar_closes, rmt_date, rmp
+    except Exception:
+        return sym, {}, None, None
+
+
+def patch_yahoo_null_last_bar(
+    raw: pd.DataFrame,
+    close_df: pd.DataFrame,
+    yf_tickers: list[str],
+) -> pd.DataFrame:
+    """Survivorship-safe patch for Yahoo's transient null Close on the latest 1-2 daily bars."""
+    if close_df is None or close_df.empty or not yf_tickers:
+        return close_df
+    out = close_df.copy()
+    out.index = pd.to_datetime(out.index).tz_localize(None)
+    out = out.sort_index()
+    tail_dates = list(out.index[-2:]) if len(out.index) >= 2 else list(out.index[-1:])
+    need_by_sym: dict[str, list[pd.Timestamp]] = {}
+    for sym in dict.fromkeys(yf_tickers):
+        s_up = str(sym).strip().upper()
+        for ts in tail_dates:
+            if s_up not in out.columns or pd.isna(out.loc[ts, s_up]):
+                need_by_sym.setdefault(s_up, []).append(ts)
+    if not need_by_sym:
+        return out
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(_fetch_yahoo_chart_tail, list(need_by_sym.keys())))
+
+    for sym, bar_closes, rmt_date, rmp in results:
+        for ts in need_by_sym.get(sym, []):
+            d_str = ts.strftime("%Y-%m-%d")
+            fill_val = bar_closes.get(d_str)
+            if fill_val is None and rmp is not None and rmt_date == d_str:
+                fill_val = rmp
+            if fill_val is not None and fill_val > 0.0 and np.isfinite(fill_val):
+                if sym not in out.columns:
+                    out[sym] = np.nan
+                out.loc[ts, sym] = float(fill_val)
+    return out
+
+
+def _merge_without_date_regression(
+    fresh_df: pd.DataFrame,
+    cached_df: Optional[pd.DataFrame],
+    *,
+    preserve_nan_cells_on_tail: bool = False,
+) -> pd.DataFrame:
+    """Prevent transient upstream nulls or outages from rolling a cached CSV backwards."""
+    if fresh_df is None or fresh_df.empty:
+        return cached_df.copy() if cached_df is not None else pd.DataFrame()
+    out = fresh_df.copy()
+    out.index = pd.to_datetime(out.index).tz_localize(None)
+    out = out.sort_index()
+    if cached_df is None or cached_df.empty:
+        return out
+    cdf = cached_df.copy()
+    cdf.index = pd.to_datetime(cdf.index).tz_localize(None)
+    cdf = cdf.sort_index()
+
+    if preserve_nan_cells_on_tail and len(out.index) > 0:
+        tail_dates = list(out.index[-2:]) if len(out.index) >= 2 else list(out.index[-1:])
+        common_cols = [c for c in out.columns if c in cdf.columns]
+        for ts in tail_dates:
+            if ts in cdf.index:
+                for col in common_cols:
+                    if pd.isna(out.loc[ts, col]):
+                        old_val = pd.to_numeric(cdf.loc[ts, col], errors="coerce")
+                        if pd.notna(old_val) and float(old_val) > 0.0:
+                            out.loc[ts, col] = float(old_val)
+
+    fresh_max = out.index.max()
+    if cdf.index.max() > fresh_max:
+        newer = cdf.loc[cdf.index > fresh_max]
+        common_cols = [c for c in out.columns if c in newer.columns]
+        if common_cols and not newer.empty:
+            out = pd.concat([out, newer[common_cols]], axis=0)
+            out = out[~out.index.duplicated(keep="last")].sort_index()
+    return out
+
+
+def _patch_btcusd_from_binance(frame: pd.DataFrame) -> pd.DataFrame:
+    """Fill trailing null BTCUSD bars from Binance spot cache when dates match exactly."""
+    if "BTCUSD" not in frame.columns or frame.empty or not BINANCE_CACHE_PATH.exists():
+        return frame
+    try:
+        bn = pd.read_csv(BINANCE_CACHE_PATH, index_col=0, parse_dates=True).sort_index()
+        if "CRYPTO:BTC" not in bn.columns:
+            return frame
+        bn_idx = pd.to_datetime(bn.index).tz_localize(None)
+        bn_s = pd.to_numeric(bn["CRYPTO:BTC"], errors="coerce")
+        bn_s.index = bn_idx
+        out = frame.copy()
+        for ts in list(out.index[-2:]):
+            if pd.isna(out.loc[ts, "BTCUSD"]) and ts in bn_s.index:
+                val = bn_s.loc[ts]
+                if pd.notna(val) and float(val) > 0.0:
+                    out.loc[ts, "BTCUSD"] = float(val)
+        return out
+    except Exception:
+        return frame
 
 
 def _extract_close_frame(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
@@ -86,7 +249,11 @@ def _extract_close_frame(raw: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
     return close
 
 
-def _download_tickers(tickers: list[str], start: str) -> pd.DataFrame:
+def _download_tickers(
+    tickers: list[str],
+    start: str,
+    cached_df: Optional[pd.DataFrame] = None,
+) -> pd.DataFrame:
     clean = sorted({t.strip().upper() for t in tickers if t and t.strip()})
     if not clean:
         raise ValueError("No valid tickers provided")
@@ -98,7 +265,9 @@ def _download_tickers(tickers: list[str], start: str) -> pd.DataFrame:
             auto_adjust=True,
             threads=True,
         )
-    frame = _extract_close_frame(raw, clean)
+    frame_raw = _extract_raw_close_frame(raw, clean)
+    frame_raw = _merge_without_date_regression(frame_raw, cached_df, preserve_nan_cells_on_tail=True)
+    frame = frame_raw.ffill().dropna(how="all")
     available = [t for t in clean if t in frame.columns and frame[t].dropna().shape[0] > 60]
     missing = [t for t in clean if t not in available]
     if missing:
@@ -112,7 +281,8 @@ def _download_tickers(tickers: list[str], start: str) -> pd.DataFrame:
                     auto_adjust=True,
                     threads=False,
                 )
-            retry_frame = _extract_close_frame(raw_retry, missing)
+            retry_raw = _extract_raw_close_frame(raw_retry, missing)
+            retry_frame = retry_raw.ffill().dropna(how="all")
             for t in missing:
                 if t in retry_frame.columns and retry_frame[t].dropna().shape[0] > 60:
                     frame[t] = retry_frame[t]
@@ -172,9 +342,9 @@ def _load_sanitized_pool(
         cached: Optional[pd.DataFrame] = None
         cache_fresh = False
 
-        if cache_path.exists() and not force_refresh:
+        if cache_path.exists():
             age = time.time() - cache_path.stat().st_mtime
-            cache_fresh = age < CACHE_MAX_AGE_SECONDS
+            cache_fresh = (not force_refresh) and (age < CACHE_MAX_AGE_SECONDS)
             try:
                 cached = pd.read_csv(cache_path, index_col=0, parse_dates=True)
                 cached.columns = [str(c).strip().upper() for c in cached.columns]
@@ -193,9 +363,15 @@ def _load_sanitized_pool(
                     auto_adjust=True,
                     threads=True,
                 )
-            frame = _extract_close_frame(raw, yf_tickers)
+            frame_raw = _extract_raw_close_frame(raw, yf_tickers)
             inv_map = {v.upper(): k for k, v in alias_to_yf.items()}
-            renamed = frame.rename(columns=inv_map).sort_index()
+            renamed = frame_raw.rename(columns=inv_map).sort_index()
+            for col in renamed.columns:
+                s = pd.to_numeric(renamed[col], errors="coerce")
+                renamed[col] = s.where(s > 0.0)
+            if cache_path == EXNESS_CFD_CACHE_PATH:
+                renamed = _patch_btcusd_from_binance(renamed)
+            renamed = _merge_without_date_regression(renamed, cached, preserve_nan_cells_on_tail=True)
             for col in renamed.columns:
                 s = pd.to_numeric(renamed[col], errors="coerce")
                 renamed[col] = s.where(s > 0.0).ffill()
@@ -263,9 +439,9 @@ def get_11sector_stock_prices(
         cached: Optional[pd.DataFrame] = None
         cache_fresh = False
 
-        if STOCKS_11SECTOR_CACHE_PATH.exists() and not force_refresh:
+        if STOCKS_11SECTOR_CACHE_PATH.exists():
             age = time.time() - STOCKS_11SECTOR_CACHE_PATH.stat().st_mtime
-            cache_fresh = age < CACHE_MAX_AGE_SECONDS
+            cache_fresh = (not force_refresh) and (age < CACHE_MAX_AGE_SECONDS)
             try:
                 cached = pd.read_csv(STOCKS_11SECTOR_CACHE_PATH, index_col=0, parse_dates=True)
                 cached.columns = [str(c).strip().upper() for c in cached.columns]
@@ -296,6 +472,7 @@ def get_11sector_stock_prices(
                     out_df[col] = s_old.reindex(frame.index)
                 else:
                     out_df[col] = np.nan
+            out_df = _merge_without_date_regression(out_df, cached, preserve_nan_cells_on_tail=True)
             out_df = out_df.sort_index().dropna(how="all")
             if not all(c in out_df.columns for c in target_cols):
                 missing_c = [c for c in target_cols if c not in out_df.columns]
@@ -328,9 +505,9 @@ def get_etf_proxy_prices(
         cached: Optional[pd.DataFrame] = None
         cache_fresh = False
 
-        if ETF_PROXIES_CACHE_PATH.exists() and not force_refresh:
+        if ETF_PROXIES_CACHE_PATH.exists():
             age = time.time() - ETF_PROXIES_CACHE_PATH.stat().st_mtime
-            cache_fresh = age < CACHE_MAX_AGE_SECONDS
+            cache_fresh = (not force_refresh) and (age < CACHE_MAX_AGE_SECONDS)
             try:
                 cached = pd.read_csv(ETF_PROXIES_CACHE_PATH, index_col=0, parse_dates=True)
                 cached.columns = [str(c).strip().upper() for c in cached.columns]
@@ -349,6 +526,7 @@ def get_etf_proxy_prices(
                     threads=True,
                 )
             frame = _extract_raw_close_frame(raw, all_syms)
+            frame = _merge_without_date_regression(frame, cached, preserve_nan_cells_on_tail=True)
             out_df = pd.DataFrame(index=frame.index)
             for col in all_syms:
                 if col in frame.columns and frame[col].dropna().shape[0] > 0:
@@ -468,9 +646,9 @@ def get_prices(
             cached: Optional[pd.DataFrame] = None
             cache_fresh = False
 
-            if PRICE_CACHE_PATH.exists() and not force_refresh:
+            if PRICE_CACHE_PATH.exists():
                 age = time.time() - PRICE_CACHE_PATH.stat().st_mtime
-                cache_fresh = age < CACHE_MAX_AGE_SECONDS
+                cache_fresh = (not force_refresh) and (age < CACHE_MAX_AGE_SECONDS)
                 try:
                     cached = pd.read_csv(PRICE_CACHE_PATH, index_col=0, parse_dates=True)
                     cached.columns = [str(c).strip().upper() for c in cached.columns]
@@ -483,7 +661,7 @@ def get_prices(
             if not need_download and cached is not None:
                 missing_in_cache = [t for t in yf_requested if t not in cached.columns]
                 if missing_in_cache:
-                    extra = _download_tickers(missing_in_cache, start=DATA_START_DATE)
+                    extra = _download_tickers(missing_in_cache, start=DATA_START_DATE, cached_df=cached)
                     cached = cached.join(extra, how="outer").sort_index().ffill()
                     tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
                     cached.to_csv(tmp_path)
@@ -492,8 +670,8 @@ def get_prices(
                 to_fetch = sorted(set(CORE_UNIVERSE) | set(yf_requested))
                 if cached is not None and not force_refresh:
                     to_fetch = sorted(set(cached.columns) | set(to_fetch))
-                downloaded = _download_tickers(to_fetch, start=DATA_START_DATE)
-                combined = downloaded if cached is None else downloaded.combine_first(cached)
+                downloaded = _download_tickers(to_fetch, start=DATA_START_DATE, cached_df=cached)
+                combined = downloaded if cached is None else _merge_without_date_regression(downloaded, cached, preserve_nan_cells_on_tail=True).combine_first(cached)
                 combined = combined.sort_index().ffill()
                 tmp_path = PRICE_CACHE_PATH.with_suffix(".tmp")
                 combined.to_csv(tmp_path)

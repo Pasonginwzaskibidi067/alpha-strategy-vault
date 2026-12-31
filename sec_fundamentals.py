@@ -183,6 +183,12 @@ def fetch_unadj_close_and_splits(
                 if isinstance(c_part, pd.Series):
                     c_part = c_part.to_frame(name=syms[0])
                 c_part.index = pd.to_datetime(c_part.index).tz_localize(None)
+                c_part.columns = [str(c).strip().upper() for c in c_part.columns]
+                try:
+                    import data_loader as _dl_mod
+                    c_part = _dl_mod.patch_yahoo_null_last_bar(dl, c_part, syms)
+                except Exception:
+                    pass
                 close_df = c_part.sort_index()
                 if "Stock Splits" in dl:
                     sp_df = dl["Stock Splits"]

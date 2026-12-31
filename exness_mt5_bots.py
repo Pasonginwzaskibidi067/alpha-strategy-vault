@@ -109,7 +109,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.30,
         "spread_bps": 3.5,
         "swap_ann_std": 0.015,
-        "max_spread_pts": 65,
+        "max_spread_pts": 600,
         "rules_th": "เปิด BUY เมื่อทองคำทะลุ High 45 วัน + ผลตอบแทน 6 เดือน (126D ROC) > 0% • ออกเมื่อหลุด Low 20 วันร่วมกับ EMA16 < EMA64 หรือ Chandelier Trail 3.8×ATR • SL เริ่มต้น 3.2×ATR",
     },
     "USDJPY": {
@@ -127,7 +127,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.30,
         "spread_bps": 1.4,
         "swap_ann_std": 0.010,
-        "max_spread_pts": 35,
+        "max_spread_pts": 100,
         "rules_th": "รวมสัญญาณ EMA 4 คู่ความเร็ว (8/32, 16/64, 32/128, 64/256) หารด้วย ATR(20) • เข้า BUY เต็มสปีดเมื่อ Forecast > +0.18 (สะท้อนโมเมนตัมและ Carry ฝั่ง USD/JPY) • SL กว้าง 4.0×ATR พร้อม Cooldown กันสับขาหลอก",
     },
     "USOIL": {
@@ -149,7 +149,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.30,
         "spread_bps": 6.0,
         "swap_ann_std": 0.020,
-        "max_spread_pts": 60,
+        "max_spread_pts": 200,
         "rules_th": "เปิด BUY เมื่อทะลุ High 40 วัน + 6M ROC > 0% • เปิด SELL เมื่อหลุด Low 40 วัน + 6M ROC < 0% • ออกด้วย Chandelier Trail 3.5×ATR หรือ Channel 20 วันตัด EMA16/64 • SL 3.0×ATR",
     },
     "XAGUSD": {
@@ -167,7 +167,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.35,
         "spread_bps": 6.0,
         "swap_ann_std": 0.020,
-        "max_spread_pts": 55,
+        "max_spread_pts": 200,
         "rules_th": "กรองสัญญาณแกว่งหลอกของแร่เงินด้วย 4-Speed EMA Forecast > +0.22 และลด Target Vol เหลือ 28% • ออกเมื่อ Forecast ลดต่ำกว่า 0.077 หรือชน SL 4.0×ATR",
     },
     "EURUSD": {
@@ -187,7 +187,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.0,
         "spread_bps": 1.2,
         "swap_ann_std": 0.008,
-        "max_spread_pts": 25,
+        "max_spread_pts": 80,
         "rules_th": "เปิด BUY สวนเมื่อราคาลงติดกัน 3 วัน + RSI(2) < 18 • เปิด SELL สวนเมื่อขึ้นติดกัน 3 วัน + RSI(2) > 82 • ปิดทำกำไรทันทีที่แท่งปิดกลับทิศ 1 วัน หรือถือครบ 4 วัน (Time-Stop) • SL 2.8×ATR",
     },
     "AUDUSD": {
@@ -207,7 +207,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.0,
         "spread_bps": 1.6,
         "swap_ann_std": 0.010,
-        "max_spread_pts": 30,
+        "max_spread_pts": 90,
         "rules_th": "ตรวจจับการอ่อนแรงระยะสั้น 3 แท่งติดต่อกันร่วมกับ RSI(2) Extreme (<18 / >82) • ถือเฉลี่ย 1–4 วัน ไม่แช่พอร์ต ลดความเสี่ยง Gap ช่วงข่าว • SL 2.8×ATR",
     },
     "GBPUSD": {
@@ -227,7 +227,7 @@ MT5_ASSET_PROFILES: dict[str, dict[str, Any]] = {
         "rebal_inertia": 0.0,
         "spread_bps": 1.5,
         "swap_ann_std": 0.008,
-        "max_spread_pts": 32,
+        "max_spread_pts": 100,
         "rules_th": "เปิด BUY สวนเมื่อราคาลงติดกัน 3 วัน + RSI(2) < 15 • เปิด SELL สวนเมื่อขึ้นติดกัน 3 วัน + RSI(2) > 85 • ปิดทำกำไรทันทีเมื่อกลับทิศหรือครบ 4 วัน • SL 2.6×ATR",
     },
 }
@@ -303,6 +303,7 @@ def get_exness_ohlc(force_refresh: bool = False) -> dict[str, pd.DataFrame]:
     if EXNESS_OHLC_CACHE_PATH.exists() and EXNESS_OHLC_CACHE_PATH.stat().st_size > 200:
         try:
             cached_df = pd.read_csv(EXNESS_OHLC_CACHE_PATH, index_col=0, parse_dates=True).sort_index()
+            cached_df = cached_df.where(cached_df > 0.0)
         except Exception:
             cached_df = pd.DataFrame()
 
@@ -317,6 +318,7 @@ def get_exness_ohlc(force_refresh: bool = False) -> dict[str, pd.DataFrame]:
                     for field in ("Open", "High", "Low", "Close"):
                         try:
                             s = pd.to_numeric(dl[field][ysym], errors="coerce")
+                            s = s.where(s > 0.0)
                             s.index = pd.to_datetime(s.index).tz_localize(None)
                             parts[f"{sym}__{field}"] = s
                         except Exception:
@@ -325,6 +327,27 @@ def get_exness_ohlc(force_refresh: bool = False) -> dict[str, pd.DataFrame]:
                 fresh_df = pd.DataFrame(parts).sort_index()
                 if not cached_df.empty:
                     fresh_df = fresh_df.combine_first(cached_df).sort_index()
+                for sym in EXNESS_SYMBOL_MAP:
+                    c_col, o_col, h_col, l_col = f"{sym}__Close", f"{sym}__Open", f"{sym}__High", f"{sym}__Low"
+                    if c_col in fresh_df.columns:
+                        c_s = pd.to_numeric(fresh_df[c_col], errors="coerce").where(lambda x: x > 0.0)
+                        prev_c = c_s.ffill().shift(1)
+                        valid_c = c_s.notna()
+                        if o_col in fresh_df.columns:
+                            o_s = pd.to_numeric(fresh_df[o_col], errors="coerce").where(lambda x: x > 0.0)
+                            o_s = o_s.where(~(valid_c & o_s.isna()), prev_c.fillna(c_s))
+                            fresh_df[o_col] = o_s
+                        else:
+                            o_s = prev_c.fillna(c_s).where(valid_c)
+                            fresh_df[o_col] = o_s
+                        if h_col in fresh_df.columns:
+                            h_s = pd.to_numeric(fresh_df[h_col], errors="coerce").where(lambda x: x > 0.0)
+                            h_s = h_s.where(~(valid_c & h_s.isna()), np.maximum(o_s, c_s))
+                            fresh_df[h_col] = h_s
+                        if l_col in fresh_df.columns:
+                            l_s = pd.to_numeric(fresh_df[l_col], errors="coerce").where(lambda x: x > 0.0)
+                            l_s = l_s.where(~(valid_c & l_s.isna()), np.minimum(o_s, c_s))
+                            fresh_df[l_col] = l_s
                 raw_df = fresh_df
                 EXNESS_OHLC_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
                 raw_df.to_csv(EXNESS_OHLC_CACHE_PATH)
@@ -1359,6 +1382,20 @@ def generate_single_asset_mql5(
     swap_free: bool = True,
 ) -> str:
     """Generate standalone, MetaEditor-5-compilable MQL5 Expert Advisor tailored to one Exness symbol."""
+    from pathlib import Path as _Path
+    _apex_map = {
+        "XAUUSD": "AlphaVault_XAUUSD_ApexPenta_v2.mq5",
+        "BTCUSD": "AlphaVault_BTCUSD_ApexQuad_v2.mq5",
+    }
+    if sym in _apex_map:
+        _ea_path = _Path(__file__).resolve().parent / "mt5_eas" / _apex_map[sym]
+        if _ea_path.exists():
+            _src = _ea_path.read_text(encoding="utf-8-sig")
+            _scale_map = {"safe": "0.80", "balanced": "1.00", "max_profit": "1.10"}
+            _sc = _scale_map.get(rm.get("id", "balanced"), "1.00")
+            _src = _src.replace("Portfolio_RiskScale    = 1.00;", f"Portfolio_RiskScale    = {_sc};")
+            _src = _src.replace("Portfolio_RiskScale     = 1.00;", f"Portfolio_RiskScale     = {_sc};")
+            return _src
     eng = cfg["engine"]
     spec = EXNESS_CONTRACT_SPECS[sym]
     eff_lev = min(float(leverage), float(spec["max_leverage"]))

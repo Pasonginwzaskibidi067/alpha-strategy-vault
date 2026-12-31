@@ -238,11 +238,22 @@ def run_full_sync(
                     yahoo_steps.append(("etf_proxies_feed", lambda: get_etf_proxy_prices(force_refresh=force_refresh_market)))
                 if "yfinance" in enabled_data or "ecb" in enabled_data:
                     yahoo_steps.append(("usdthb_fx", lambda: get_live_usdthb_rate(force_refresh=force_refresh_market)))
+                    def _sync_usdthb_hist() -> Any:
+                        import crisis_and_thai_lab
+                        return crisis_and_thai_lab.get_usdthb_history_df(force_refresh=force_refresh_market)
+                    yahoo_steps.append(("usdthb_history", _sync_usdthb_hist))
+                    def _sync_vix_term() -> Any:
+                        import event_risk_guard
+                        return event_risk_guard._get_vix_term_df(force_refresh=force_refresh_market)
+                    yahoo_steps.append(("vix_term", _sync_vix_term))
                 if (
                     "sec_edgar_fundamentals" in enabled_data
                     or "stocks_11sector_feed" in enabled_data
                     or "yfinance" in enabled_data
                 ):
+                    def _sync_unadj_11sec() -> Any:
+                        return sec_fundamentals.fetch_unadj_close_and_splits(force_refresh=force_refresh_market)
+                    yahoo_steps.append(("unadj_11sec", _sync_unadj_11sec))
                     http_tasks["sec_edgar_fundamentals"] = lambda: sec_fundamentals.fetch_sec_fundamentals(force_refresh=False)
 
                 def _run_yahoo_group() -> dict[str, str]:

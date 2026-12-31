@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Any
+from typing import Any, Optional
 import urllib.error
 from urllib.parse import quote_plus, unquote
 import urllib.request
@@ -38,6 +38,7 @@ from config import (
     DEFAULT_OOS_START,
     EXNESS_CONTRACT_SPECS,
     EXNESS_SYMBOL_MAP,
+    PRICE_CACHE_PATH,
     RISK_FREE_TICKER,
     RISK_TIER_THRESHOLDS,
     RISK_TIERS,
@@ -1320,11 +1321,62 @@ class ExternalGauntletHandler(BaseAPIHandler):
         self.write_json(rep)
 
 
+_LATEST_PX_DATE_MEMO: tuple[float, str] = (0.0, "")
+
+
+def _latest_price_date() -> str:
+    global _LATEST_PX_DATE_MEMO
+    try:
+        mt = PRICE_CACHE_PATH.stat().st_mtime if PRICE_CACHE_PATH.exists() else 0.0
+        if mt == _LATEST_PX_DATE_MEMO[0] and _LATEST_PX_DATE_MEMO[1]:
+            return _LATEST_PX_DATE_MEMO[1]
+        ed = str((get_data_info() or {}).get("end_date") or "")[:10]
+        _LATEST_PX_DATE_MEMO = (mt, ed)
+        return ed
+    except Exception:
+        return ""
+
+
+def _is_payload_fresh(
+    payload: Any,
+    path: Optional[Path] = None,
+    max_age_sec: Optional[float] = None,
+) -> bool:
+    if not isinstance(payload, dict) or not payload:
+        return False
+    latest_px = _latest_price_date()
+    p_date = str(
+        payload.get("as_of_date")
+        or payload.get("as_of")
+        or ((payload.get("meta") or {}).get("as_of_date") if isinstance(payload.get("meta"), dict) else "")
+        or ""
+    )[:10]
+    if p_date and latest_px and len(p_date) == 10 and p_date < latest_px:
+        return False
+    if path is not None and path.exists():
+        try:
+            st = path.stat()
+            if max_age_sec is not None and (time.time() - st.st_mtime) > max_age_sec:
+                return False
+            if (
+                PRICE_CACHE_PATH.exists()
+                and st.st_mtime < PRICE_CACHE_PATH.stat().st_mtime
+                and not (p_date and latest_px and len(p_date) == 10 and p_date >= latest_px)
+            ):
+                return False
+        except Exception:
+            pass
+    return True
+
+
 def _hydrate_from_snapshot(filename: str) -> dict[str, Any] | None:
     try:
         p = Path(__file__).resolve().parent / "api" / "_snapshot" / filename
         if p.exists():
-            return json.loads(p.read_text(encoding="utf-8"))
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if not _is_payload_fresh(data, p):
+                return None
+            return data
     except Exception:
         pass
     return None
@@ -1862,7 +1914,7 @@ def _ensure_ai_desk_sync(force: bool = False) -> dict[str, Any]:
             _AI_DESK_CACHE["default"] = snap
             return snap
         disk = ai_trading_desk.load_cached_ai_desk()
-        if disk is not None:
+        if disk is not None and _is_payload_fresh(disk, ai_trading_desk.AI_DESK_CACHE_PATH, max_age_sec=12 * 3600):
             _AI_DESK_CACHE["default"] = disk
             return disk
     rep = ai_trading_desk.build_ai_trading_desk_snapshot(prices=get_prices(), live_binance=True)
@@ -1954,7 +2006,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2012,7 +2064,7 @@ def _ensure_medsoopa_sync(force: bool = False) -> dict[str, Any]:
             _MEDSOOPA_CACHE["default"] = snap
             return snap
         disk = medsoopa_quant_lab.load_cached_medsoopa_lab()
-        if disk is not None:
+        if disk is not None and _is_payload_fresh(disk, medsoopa_quant_lab.MEDSOOPA_CACHE_PATH, max_age_sec=12 * 3600):
             _MEDSOOPA_CACHE["default"] = disk
             return disk
     rep = medsoopa_quant_lab.build_medsoopa_lab_snapshot(prices=get_prices())
@@ -2077,7 +2129,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2135,7 +2187,7 @@ def _ensure_global_intel_sync(force: bool = False) -> dict[str, Any]:
             _GLOBAL_INTEL_CACHE["default"] = base
         else:
             disk = global_free_intel.load_cached_global_intel()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, global_free_intel.GLOBAL_INTEL_CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _GLOBAL_INTEL_CACHE["default"] = base
     if not force and base is not None:
@@ -2168,7 +2220,7 @@ def _ensure_whale_flows_sync(force: bool = False, full: bool = False) -> dict[st
             _WHALE_FLOWS_CACHE["default"] = base
         else:
             disk = institutional_flow_tracker.load_cached_whale_flows()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, institutional_flow_tracker.WHALE_FLOWS_CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _WHALE_FLOWS_CACHE["default"] = base
     if not force and base is not None:
@@ -2200,7 +2252,7 @@ def _ensure_frontier_quant_sync(force: bool = False, full: bool = False) -> dict
             _FRONTIER_QUANT_CACHE["default"] = base
         else:
             disk = frontier_quant_lab.load_cached_frontier_quant()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, frontier_quant_lab.FRONTIER_CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _FRONTIER_QUANT_CACHE["default"] = base
     if not force and base is not None:
@@ -2262,7 +2314,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2320,7 +2372,7 @@ def _ensure_quantleak_desk_sync(force: bool = False, full: bool = False) -> dict
             _QUANTLEAK_DESK_CACHE["default"] = base
         else:
             disk = quantleak_desk_lab.load_cached_quantleak_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, quantleak_desk_lab.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _QUANTLEAK_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2372,7 +2424,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2467,7 +2519,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2554,7 +2606,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -2688,7 +2740,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -4185,7 +4237,7 @@ def _ensure_cadence_snapshot(force: bool = False) -> dict[str, Any]:
             _ALPHA_CADENCE_CACHE["default"] = snap
             return snap
         disk = alpha_regen.load_cached_cadence_overview()
-        if disk is not None:
+        if disk is not None and _is_payload_fresh(disk, alpha_regen.ALPHA_REGEN_CADENCE_CACHE_PATH, max_age_sec=12 * 3600):
             _ALPHA_CADENCE_CACHE["default"] = disk
             return disk
     rep = alpha_regen.build_cadence_study_snapshot(get_prices(), db.get_all_backtest_results())
@@ -4312,8 +4364,17 @@ class AlphaRegenOverviewHandler(BaseAPIHandler):
             self.write_json(cached[1])
             return
         if not force:
+            snap = _hydrate_from_snapshot("alpha_regen.json")
+            if snap and snap.get("plans") and snap.get("self_healing"):
+                overrides = db.get_all_strategy_param_overrides()
+                history = db.list_alpha_regen_history(limit=30)
+                snap["overrides"] = overrides
+                snap["history"] = history
+                _ALPHA_REGEN_CACHE["default"] = (time.time(), snap)
+                self.write_json(snap)
+                return
             disk = alpha_regen.load_cached_overview()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, alpha_regen.ALPHA_REGEN_CACHE_PATH, max_age_sec=12 * 3600):
                 _ALPHA_REGEN_CACHE["default"] = (time.time(), disk)
                 self.write_json(disk)
                 return
@@ -4624,7 +4685,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -4706,7 +4767,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:
@@ -4856,7 +4917,7 @@ def _ensure_sys19_desk_sync(force: bool = False, full: bool = False) -> dict[str
             _SYS19_DESK_CACHE["default"] = base
         else:
             disk = internet_frontier_desk.load_cached_sys19_desk()
-            if disk is not None:
+            if disk is not None and _is_payload_fresh(disk, internet_frontier_desk.CACHE_PATH, max_age_sec=12 * 3600):
                 base = disk
                 _SYS19_DESK_CACHE["default"] = base
     if not force and base is not None:

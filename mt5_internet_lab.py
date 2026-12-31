@@ -1171,8 +1171,19 @@ def load_ohlc_by_symbol() -> dict[str, list[dict[str, Any]]]:
                     c = float(row.get(f"{s}__Close") or "nan")
                 except ValueError:
                     continue
-                if any(math.isnan(x) or x <= 0 for x in (o, h, l, c)):
+                if math.isnan(c) or c <= 0:
                     continue
+                if math.isnan(o) or o <= 0:
+                    prev_c = data[s][-1]["c"] if data[s] else c
+                    o = prev_c if prev_c > 0 else c
+                if math.isnan(h) or h <= 0:
+                    h = max(o, c)
+                else:
+                    h = max(h, o, c)
+                if math.isnan(l) or l <= 0:
+                    l = min(o, c)
+                else:
+                    l = min(l, o, c)
                 if h < l:
                     h, l = l, h
                 data[s].append({"date": d, "o": o, "h": h, "l": l, "c": c})
