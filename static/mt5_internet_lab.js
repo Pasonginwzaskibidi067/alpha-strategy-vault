@@ -9,12 +9,42 @@
     tierId: "balanced",
     stratId: "hull_hma_btc",
     styleFilter: "all",
+    tfFilter: "all",
+    windowMode: "full",
     eqLog: true,
     codeKind: "mq5",
     codeText: "",
     codeFile: "",
     charts: {},
   };
+
+  function getActiveMetrics(spec, tierId) {
+    const tObj = (spec && spec.tiers && spec.tiers[tierId]) || {};
+    const base = tObj.metrics || {};
+    if (STATE.windowMode === "parity2018" && tObj.parity_2018 && tObj.parity_2018.metrics) {
+      return Object.assign({}, base, tObj.parity_2018.metrics);
+    }
+    return base;
+  }
+
+  function renderWindowToggle() {
+    const wrap = $("mil-window-filters");
+    if (wrap) {
+      wrap.querySelectorAll("[data-mil-win]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.milWin === STATE.windowMode);
+      });
+    }
+    const note = $("mil-parity-note");
+    if (!note) return;
+    const cutoff = (STATE.report && STATE.report.exness_parity_cutoff) || "2018-02-14";
+    if (STATE.windowMode === "parity2018") {
+      note.textContent =
+        `กำลังแสดงช่วงเทียบ Exness MT5 (เริ่ม ${cutoff} สำหรับข้อมูล D1/W1 ที่มีประวัติก่อนปี 2018; กลยุทธ์ Intraday แสดงช่วงข้อมูลเต็มจริง) โดยใช้ Open→Open, Hard SL, InpMaxTradeRiskPct (8%/16%), Inertia 25% และ PartialClose เพื่อเทียบผลแบบตรงช่วงเวลา`;
+    } else {
+      note.textContent =
+        `กำลังแสดงช่วงข้อมูลเต็ม (2008/2014-2026) ด้วยฟิสิกส์ MT5 Parity (Open→Open, Hard SL, InpMaxTradeRiskPct 8%/16%, Inertia 25%, PartialClose) หมายเหตุ: ข้อมูล BTCUSD บน Exness MT5 เริ่ม ${cutoff} กดปุ่มเทียบ Exness MT5 2018+ เพื่อเทียบผลตรงช่วงเวลา`;
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -129,16 +159,22 @@
       .map((t) => {
         const active = t.id === STATE.tierId ? " active" : "";
         const [d1, d2, d3] = t.dd_tiers.map((x) => `${Math.abs(x * 100).toFixed(0)}%`);
+        const isHighOctane = Boolean(t.use_fast_vol);
+        const safetyLbl = isHighOctane
+          ? `Blow-Up ${fmt(t.max_dyn_blowup_pct, 2, "%")}`
+          : `Ruin ${fmt(t.max_ruin_prob_pct, 2, "%")}`;
+        const avgCagr = STATE.windowMode === "parity2018" && t.avg_cagr_2018_pct != null ? t.avg_cagr_2018_pct : t.avg_cagr_pct;
+        const avgDd = STATE.windowMode === "parity2018" && t.avg_max_dd_2018_pct != null ? t.avg_max_dd_2018_pct : t.avg_max_dd_pct;
         return (
           `<button type="button" class="mil-tier-card${active}" data-mil-tier="${esc(t.id)}">` +
           `<div class="mil-tier-head">` +
           `<span class="mil-tier-title">${esc(t.label)}</span>` +
-          `<span class="mil-tier-ruin">Ruin ${fmt(t.max_ruin_prob_pct, 2, "%")}</span>` +
+          `<span class="mil-tier-ruin">${safetyLbl}</span>` +
           `</div>` +
           `<div class="mil-tier-sub">${esc(t.label_th)}</div>` +
           `<div class="mil-tier-stats">` +
-          `<span>Avg CAGR <strong>${fmt(t.avg_cagr_pct, 1, "%")}</strong></span>` +
-          `<span>Avg DD <strong>${fmt(t.avg_max_dd_pct, 1, "%")}</strong></span>` +
+          `<span>Avg CAGR <strong>${fmt(avgCagr, 1, "%")}</strong></span>` +
+          `<span>Avg DD <strong>${fmt(avgDd, 1, "%")}</strong></span>` +
           `<span>Vol <strong>${(t.target_vol * 100).toFixed(0)}%</strong></span>` +
           `</div>` +
           `<div class="mil-tier-meta">Brake: -${d1} / -${d2} / -${d3} · Cap ${t.margin_cap_pct.toFixed(0)}% · MaxLev ${t.max_lev.toFixed(1)}x</div>` +
@@ -148,15 +184,88 @@
       .join("");
   }
 
+  function isPyramid(s) {
+    return Boolean(s && s.origin === "pyramid_turbo");
+  }
+
+  function isSwarm(s) {
+    return Boolean(s && s.origin === "all_regime_swarm");
+  }
+
+  function isOriginal(s) {
+    return Boolean(s && s.origin === "alphavault_original");
+  }
+
+  function isInternet(s) {
+    return Boolean(s && s.origin === "internet_research");
+  }
+
+  function originBadgeHtml(origin, fullLabel) {
+    if (origin === "pyramid_turbo") {
+      return '<span class="mil-origin-pyr">Pyramid Turbo</span>';
+    }
+    if (origin === "all_regime_swarm") {
+      return '<span class="mil-origin-swarm">All-Regime Suite</span>';
+    }
+    if (origin === "alphavault_original") {
+      return fullLabel
+        ? '<span class="mil-origin-orig">AlphaVault Original L/S</span>'
+        : '<span class="mil-origin-orig">AlphaVault L/S</span>';
+    }
+    return fullLabel
+      ? '<span class="mil-origin-net">Internet Research</span>'
+      : '<span class="mil-origin-net">Research</span>';
+  }
+
   function renderStyleFilters() {
     const wrap = $("mil-style-filters");
     if (!wrap || !STATE.report) return;
-    const styles = ["all", "BTCUSD", "USTEC", "XAUUSD"];
-    const labels = { all: "ทั้งหมด (10)", BTCUSD: "BTCUSD (6)", USTEC: "USTEC (3)", XAUUSD: "XAUUSD (1)" };
-    wrap.innerHTML = styles
+    const all = STATE.report.strategies || [];
+    const nOrig = all.filter(isOriginal).length;
+    const nNet = all.filter(isInternet).length;
+    const nSwarm = all.filter(isSwarm).length;
+    const nPyr = all.filter(isPyramid).length;
+    const bySym = (sym) => all.filter((s) => s.symbol === sym).length;
+    const opts = [
+      ["all", `ทั้งหมด (${all.length})`],
+      ["pyramid", `Pyramid เร่งกำไร (${nPyr})`],
+      ["all_regime", `All-Regime ใหม่ (${nSwarm})`],
+      ["original", `คิดค้นเอง L/S (${nOrig})`],
+      ["internet", `งานวิจัยเน็ต (${nNet})`],
+    ];
+    ["BTCUSD", "USTEC", "XAUUSD", "USDJPY", "US500"].forEach((sym) => {
+      const cnt = bySym(sym);
+      if (cnt > 0) opts.push([sym, `${sym} (${cnt})`]);
+    });
+    wrap.innerHTML = opts
       .map(
-        (s) =>
-          `<button type="button" class="topic-chip${STATE.styleFilter === s ? " active" : ""}" data-mil-filter="${esc(s)}">${esc(labels[s])}</button>`
+        ([k, lbl]) =>
+          `<button type="button" class="topic-chip${STATE.styleFilter === k ? " active" : ""}" data-mil-filter="${esc(k)}">${esc(lbl)}</button>`
+      )
+      .join("");
+  }
+
+  function tfChipHtml(tf) {
+    const t = String(tf || "D1");
+    const cls = t === "W1" ? "mil-tf-weekly" : (t === "D1" ? "mil-tf-daily" : "mil-tf-intraday");
+    return `<span class="mil-tf-chip ${cls}">${esc(t)}</span>`;
+  }
+
+  function renderTfFilters() {
+    const wrap = $("mil-tf-filters");
+    if (!wrap || !STATE.report) return;
+    const all = STATE.report.strategies || [];
+    const byTf = (tf) => all.filter((s) => s.timeframe === tf).length;
+    const tfs = ["M30", "H1", "H2", "H4", "D1", "W1"];
+    const opts = [["all", `ทุก TF (${all.length})`]];
+    tfs.forEach((tf) => {
+      const cnt = byTf(tf);
+      if (cnt > 0) opts.push([tf, `${tf} (${cnt})`]);
+    });
+    wrap.innerHTML = opts
+      .map(
+        ([k, lbl]) =>
+          `<button type="button" class="topic-chip${STATE.tfFilter === k ? " active" : ""}" data-mil-tf="${esc(k)}">${esc(lbl)}</button>`
       )
       .join("");
   }
@@ -165,40 +274,61 @@
     const tb = $("mil-strat-table");
     if (!tb || !STATE.report) return;
     const cap = getCapital();
-    const list = STATE.report.strategies.filter(
-      (s) => STATE.styleFilter === "all" || s.symbol === STATE.styleFilter
-    );
-    const rows = list
-      .map((s) => {
-        const m = (s.tiers[STATE.tierId] || {}).metrics || {};
-        const finalUsd = cap * (m.final_mult || 1);
-        const sel = s.id === STATE.stratId ? ' class="mil-row-active"' : "";
-        return (
-          `<tr data-mil-strat="${esc(s.id)}"${sel}>` +
-          `<td><strong>${esc(s.name)}</strong><div class="mil-cell-sub">${esc(s.style)} · ${esc(s.name_th)}</div></td>` +
-          `<td><span class="badge badge-branch">${esc(s.symbol)}</span></td>` +
-          `<td class="num text-emerald">${fmt(m.cagr_pct, 1, "%")}</td>` +
-          `<td class="num">${fmtUsd(finalUsd)}<div class="mil-cell-sub">${fmt(m.final_mult, 1, "x")}</div></td>` +
-          `<td class="num">${fmt(m.sharpe, 2)}</td>` +
-          `<td class="num ${Number(m.oos_sharpe) >= 0.7 ? "text-emerald" : ""}">${fmt(m.oos_sharpe, 2)}</td>` +
-          `<td class="num text-rose">${fmt(m.max_dd_pct, 1, "%")}</td>` +
-          `<td class="num">${fmt(m.calmar, 2)}</td>` +
-          `<td class="num">${fmt(m.profit_factor, 2)}</td>` +
-          `<td class="num">${fmt(m.dsr_pct, 0, "%")}</td>` +
-          `<td class="num">${fmt(m.mc_p95_dd_pct, 1, "%")}</td>` +
-          `<td class="num ${Number(m.mc_ruin_prob_pct) === 0 ? "text-emerald" : "text-rose"}">${fmt(m.mc_ruin_prob_pct, 2, "%")}</td>` +
-          `<td><span class="badge ${gradeCls(m.grade)}">${esc(m.grade)}</span></td>` +
-          `</tr>`
-        );
-      })
-      .join("");
+    const tier = activeTier();
+    const isHighOctane = Boolean(tier && tier.use_fast_vol);
+    const list = STATE.report.strategies.filter((s) => {
+      const okStyle =
+        STATE.styleFilter === "all" ||
+        (STATE.styleFilter === "pyramid" && s.origin === "pyramid_turbo") ||
+        (STATE.styleFilter === "all_regime" && s.origin === "all_regime_swarm") ||
+        (STATE.styleFilter === "original" && s.origin === "alphavault_original") ||
+        (STATE.styleFilter === "internet" && s.origin === "internet_research") ||
+        s.symbol === STATE.styleFilter;
+      const okTf = STATE.tfFilter === "all" || s.timeframe === STATE.tfFilter;
+      return okStyle && okTf;
+    });
+    const rows = list.length
+      ? list
+          .map((s) => {
+            const m = getActiveMetrics(s, STATE.tierId);
+            const finalUsd = cap * (m.final_mult || 1);
+            const sel = s.id === STATE.stratId ? ' class="mil-row-active"' : "";
+            const origTag = originBadgeHtml(s.origin, false);
+            const lsChip = s.allow_short
+              ? '<span class="mil-ls-chip">L/S</span>'
+              : '<span class="mil-ls-chip">Long</span>';
+            const winTag = STATE.windowMode === "parity2018" && s.has_parity_2018 ? ` · ${s.exness_parity_start}+` : "";
+            const riskVal = isHighOctane ? Number(m.mc_dyn_blowup_pct || 0) : Number(m.mc_ruin_prob_pct || 0);
+            return (
+              `<tr data-mil-strat="${esc(s.id)}"${sel}>` +
+              `<td><strong>${esc(s.name)}</strong>${origTag}${lsChip}<div class="mil-cell-sub">${esc(s.style)} · ${esc(s.name_th)}${esc(winTag)}</div></td>` +
+              `<td><span class="badge badge-branch">${esc(s.symbol)}</span></td>` +
+              `<td>${tfChipHtml(s.timeframe)}</td>` +
+              `<td class="num text-emerald">${fmt(m.cagr_pct, 1, "%")}</td>` +
+              `<td class="num">${fmtUsd(finalUsd)}<div class="mil-cell-sub">${fmt(m.final_mult, 1, "x")}</div></td>` +
+              `<td class="num">${fmt(m.sharpe, 2)}</td>` +
+              `<td class="num ${Number(m.oos_sharpe) >= 0.7 ? "text-emerald" : ""}">${fmt(m.oos_sharpe, 2)}</td>` +
+              `<td class="num text-rose">${fmt(m.max_dd_pct, 1, "%")}</td>` +
+              `<td class="num">${fmt(m.calmar, 2)}</td>` +
+              `<td class="num">${fmt(m.profit_factor, 2)}</td>` +
+              `<td class="num">${fmt(m.dsr_pct, 0, "%")}</td>` +
+              `<td class="num">${fmt(isHighOctane ? m.mc_dyn_p95_dd_pct : m.mc_p95_dd_pct, 1, "%")}</td>` +
+              `<td class="num ${riskVal === 0 ? "text-emerald" : "text-rose"}">${fmt(riskVal, 2, "%")}</td>` +
+              `<td><span class="badge ${gradeCls(m.grade)}">${esc(m.grade)}</span></td>` +
+              `</tr>`
+            );
+          })
+          .join("")
+      : '<tr><td colspan="14" style="padding:14px;color:#9ea3ae;text-align:center;">ไม่พบกลยุทธ์ที่ตรงทั้งคู่เทรดและ Timeframe นี้</td></tr>';
+    const riskHead = isHighOctane ? "Blow-Up%" : "Ruin%";
+    const p95Head = isHighOctane ? "Dyn P95 DD" : "MC P95 DD";
     tb.innerHTML =
       `<thead><tr>` +
-      `<th>กลยุทธ์จากงานวิจัย (คลิกเลือกดู Infographic &amp; โค้ด)</th>` +
-      `<th>คู่เทรด</th><th class="num">CAGR%</th><th class="num">ทุนปลายทาง</th>` +
+      `<th>กลยุทธ์ที่ผ่านเกณฑ์ (คลิกเลือกดู Infographic &amp; โค้ด)</th>` +
+      `<th>คู่เทรด</th><th>TF</th><th class="num">CAGR%</th><th class="num">ทุนปลายทาง</th>` +
       `<th class="num">SR</th><th class="num">OOS SR</th><th class="num">MaxDD%</th>` +
       `<th class="num">Calmar</th><th class="num">PF</th><th class="num">DSR%</th>` +
-      `<th class="num">MC P95 DD</th><th class="num">Ruin%</th><th>Grade</th>` +
+      `<th class="num">${p95Head}</th><th class="num">${riskHead}</th><th>Grade</th>` +
       `</tr></thead><tbody>${rows}</tbody>`;
   }
 
@@ -206,10 +336,15 @@
     const wrap = $("mil-infographic-wrap");
     if (!wrap || !spec || !tier) return;
     const steps = spec.infographic_steps || [];
-    const m = (spec.tiers[tier.id] || {}).metrics || {};
+    const m = getActiveMetrics(spec, tier.id);
     const [d1, d2, d3] = tier.dd_tiers.map((x) => `${(x * 100).toFixed(0)}%`);
     const [m1, m2, m3] = tier.dd_mults.map((x) => `${x.toFixed(2)}x`);
     const colors = ["#58b4eb", "#8c96e8", "#4cc38a", "#e5a93c"];
+    const lsTag = `L ${fmt(m.long_exposure_pct, 0)}% / S ${fmt(m.short_exposure_pct, 0)}%`;
+    const p18Obj = spec.tiers[tier.id] && spec.tiers[tier.id].parity_2018;
+    const p18Meta = p18Obj && p18Obj.metrics
+      ? ` · Exness MT5 2018+: CAGR ${fmt(p18Obj.metrics.cagr_pct, 1, "%")} · ${fmt(p18Obj.metrics.final_mult, 1, "x")} (${fmtUsd(getCapital() * p18Obj.metrics.final_mult)}) · MaxDD ${fmt(p18Obj.metrics.max_dd_pct, 1, "%")}`
+      : "";
 
     const nodes = steps
       .map((st, idx) => {
@@ -231,17 +366,18 @@
 
     const ladder =
       `<rect x="18" y="106" width="924" height="58" rx="8" fill="#111215" stroke="#262932" stroke-width="1"/>` +
-      `<text x="32" y="125" fill="#9ea3ae" font-size="10.5" font-weight="600">เกราะกันพอร์ตแตก 3 ระดับ (${esc(tier.label)} · ${esc(spec.symbol)} · MaxDD จริง ${fmt(m.max_dd_pct, 1, "%")} · MC Ruin ${fmt(m.mc_ruin_prob_pct, 2, "%")})</text>` +
+      `<text x="32" y="125" fill="#9ea3ae" font-size="10.5" font-weight="600">เกราะกันพอร์ตแตก 3 ระดับ (${esc(tier.label)} · ${esc(spec.symbol)} ${esc(spec.timeframe)} · ${lsTag} · MaxDD ${fmt(m.max_dd_pct, 1, "%")} · SL Hits ${m.sl_hits || 0} · Dyn Blow-Up ${fmt(m.mc_dyn_blowup_pct, 2, "%")} · MinEq ${fmt(m.min_equity_mult, 2, "x")})</text>` +
       `<rect x="32" y="135" width="210" height="20" rx="4" fill="#1a1b20" stroke="#4cc38a" stroke-opacity="0.5"/><text x="137" y="149" fill="#4cc38a" font-size="10" text-anchor="middle" font-weight="600">ปกติ 1.00x (Vol ${(tier.target_vol * 100).toFixed(0)}%)</text>` +
       `<rect x="254" y="135" width="210" height="20" rx="4" fill="#1a1b20" stroke="#e5a93c" stroke-opacity="0.5"/><text x="359" y="149" fill="#e5a93c" font-size="10" text-anchor="middle" font-weight="600">ขั้น 1: DD ${d1} → Lot ${m1}</text>` +
       `<rect x="476" y="135" width="210" height="20" rx="4" fill="#1a1b20" stroke="#f28b50" stroke-opacity="0.55"/><text x="581" y="149" fill="#f28b50" font-size="10" text-anchor="middle" font-weight="600">ขั้น 2: DD ${d2} → Lot ${m2}</text>` +
       `<rect x="698" y="135" width="230" height="20" rx="4" fill="#1a1b20" stroke="#e5484d" stroke-opacity="0.65"/><text x="813" y="149" fill="#e5484d" font-size="10" text-anchor="middle" font-weight="600">ขั้น 3: DD ${d3} → ${m3} · Cap ${tier.margin_cap_pct.toFixed(0)}%</text>`;
 
+    const originBadge = originBadgeHtml(spec.origin, true);
     wrap.innerHTML =
       `<div class="mil-detail-head">` +
       `<div>` +
-      `<h4>Infographic กลไกกลยุทธ์: ${esc(spec.name)} (${esc(spec.symbol)} ${esc(spec.timeframe)})</h4>` +
-      `<p class="panel-sub">${esc(spec.source_ref)} · ${esc(spec.contract_note)} · Spread ${fmt(spec.spread_bps, 1)} bps · ${esc(spec.data_range)} (${spec.bars} แท่ง)</p>` +
+      `<h4>Infographic กลไกกลยุทธ์: ${esc(spec.name)} (${esc(spec.symbol)}) ${tfChipHtml(spec.timeframe)} ${originBadge}</h4>` +
+      `<p class="panel-sub">${esc(spec.source_ref)} · ${esc(spec.contract_note)} · Spread ${fmt(spec.spread_bps, 1)} bps · ${esc(spec.data_range)} (${spec.bars} แท่ง)${esc(p18Meta)}</p>` +
       `</div>` +
       `<span class="badge ${gradeCls(m.grade)}">${esc(m.grade)} · Score ${m.score}/100</span>` +
       `</div>` +
@@ -264,43 +400,55 @@
     const activeTierObj = spec.tiers[STATE.tierId];
     if (!activeTierObj) return;
 
-    // 1. 4-Tier Drawdown vs CAGR Compounding Frontier
+    // 1. 6-Tier Drawdown vs CAGR Compounding Frontier
     const chF = getChart("chart-mil-frontier");
     if (chF) {
       const tiers = STATE.report.tiers;
-      const names = tiers.map((t) => t.id.charAt(0).toUpperCase() + t.id.slice(1));
-      const cagrs = tiers.map((t) => (spec.tiers[t.id] || {}).metrics?.cagr_pct || 0);
-      const mdds = tiers.map((t) => Math.abs((spec.tiers[t.id] || {}).metrics?.max_dd_pct || 0));
+      const shortNames = {
+        fortress: "Fortress",
+        balanced: "Balanced",
+        growth: "Growth",
+        turbo: "Turbo",
+        hyper: "Hyper",
+        apex70: "Apex70",
+      };
+      const names = tiers.map((t) => shortNames[t.id] || t.id);
+      const cagrs = tiers.map((t) => getActiveMetrics(spec, t.id).cagr_pct || 0);
+      const mdds = tiers.map((t) => Math.abs(getActiveMetrics(spec, t.id).max_dd_pct || 0));
       chF.setOption({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis", confine: true },
         legend: { top: 0, textStyle: { color: "#b7bcc6", fontSize: 11 } },
         grid: { left: 42, right: 42, top: 38, bottom: 28, containLabel: true },
-        xAxis: { type: "category", data: names, axisLabel: { color: "#9ea3ae", fontSize: 11 } },
+        xAxis: { type: "category", data: names, axisLabel: { color: "#9ea3ae", fontSize: 10.5 } },
         yAxis: [
           { type: "value", name: "CAGR%", nameTextStyle: { color: "#4cc38a", fontSize: 10 }, axisLabel: { color: "#9ea3ae", fontSize: 10 }, splitLine: { lineStyle: { color: "#22242a" } } },
           { type: "value", name: "|MDD%|", nameTextStyle: { color: "#e5484d", fontSize: 10 }, axisLabel: { color: "#9ea3ae", fontSize: 10 }, splitLine: { show: false } },
         ],
         series: [
-          { name: "CAGR %", type: "bar", data: cagrs, barMaxWidth: 36, itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] } },
-          { name: "|MaxDD %|", type: "line", yAxisIndex: 1, data: mdds, smooth: false, symbolSize: 7, lineStyle: { color: "#e5484d", width: 2 }, itemStyle: { color: "#e5484d" } },
+          { name: "CAGR %", type: "bar", data: cagrs, barMaxWidth: 28, itemStyle: { color: "#4cc38a", borderRadius: [4, 4, 0, 0] } },
+          { name: "|MaxDD %|", type: "line", yAxisIndex: 1, data: mdds, smooth: false, symbolSize: 6, lineStyle: { color: "#e5484d", width: 2 }, itemStyle: { color: "#e5484d" } },
         ],
       }, true);
     }
 
-    // 2. Equity Curve vs Buy & Hold
+    // 2. Equity Curve vs Buy & Hold (supports full history and Exness MT5 2018+ fresh-start curve)
     const chE = getChart("chart-mil-equity");
-    if (chE && activeTierObj.curves) {
-      const c = activeTierObj.curves;
+    const useP18Curve = STATE.windowMode === "parity2018" && activeTierObj.parity_2018 && activeTierObj.parity_2018.curves && spec.parity_base_curves;
+    const eqSrc = useP18Curve ? activeTierObj.parity_2018.curves : activeTierObj.curves;
+    if (chE && eqSrc) {
+      const dates = useP18Curve ? spec.parity_base_curves.dates : (eqSrc.dates || (spec.base_curves && spec.base_curves.dates) || []);
+      const bnhIdx = useP18Curve ? spec.parity_base_curves.bnh_idx : (eqSrc.bnh_idx || (spec.base_curves && spec.base_curves.bnh_idx) || []);
       const cap = getCapital();
-      const eqUsd = c.equity_idx.map((v) => Number(((v / 100) * cap).toFixed(2)));
-      const bnhUsd = c.bnh_idx.map((v) => Number(((v / 100) * cap).toFixed(2)));
+      const eqUsd = eqSrc.equity_idx.map((v) => Number(((v / 100) * cap).toFixed(2)));
+      const bnhUsd = bnhIdx.map((v) => Number(((v / 100) * cap).toFixed(2)));
+      const winSuffix = useP18Curve ? " · 2018+" : "";
       chE.setOption({
         backgroundColor: "transparent",
         tooltip: { trigger: "axis", confine: true },
         legend: { top: 0, textStyle: { color: "#b7bcc6", fontSize: 11 } },
         grid: { left: 52, right: 16, top: 36, bottom: 28, containLabel: true },
-        xAxis: { type: "category", data: c.dates, axisLabel: { color: "#9ea3ae", fontSize: 10 } },
+        xAxis: { type: "category", data: dates, axisLabel: { color: "#9ea3ae", fontSize: 10 } },
         yAxis: {
           type: STATE.eqLog ? "log" : "value",
           logBase: 10,
@@ -308,7 +456,7 @@
           splitLine: { lineStyle: { color: "#22242a" } },
         },
         series: [
-          { name: `${spec.name.split(" ")[0]} (${STATE.tierId})`, type: "line", data: eqUsd, showSymbol: false, lineStyle: { color: "#58b4eb", width: 2 }, itemStyle: { color: "#58b4eb" } },
+          { name: `${spec.name.split(" ")[0]} (${STATE.tierId}${winSuffix})`, type: "line", data: eqUsd, showSymbol: false, lineStyle: { color: "#58b4eb", width: 2 }, itemStyle: { color: "#58b4eb" } },
           { name: `Buy & Hold ${spec.symbol}`, type: "line", data: bnhUsd, showSymbol: false, lineStyle: { color: "#7b7d85", width: 1.5, type: "dashed" }, itemStyle: { color: "#7b7d85" } },
         ],
       }, true);
@@ -341,7 +489,11 @@
   function renderScorecard(spec) {
     const wrap = $("mil-scorecard-wrap");
     if (!wrap || !spec) return;
-    const m = (spec.tiers[STATE.tierId] || {}).metrics || {};
+    const m = getActiveMetrics(spec, STATE.tierId);
+    const p18Obj = spec.tiers[STATE.tierId] && spec.tiers[STATE.tierId].parity_2018;
+    const p18Val = p18Obj && p18Obj.metrics
+      ? `${fmtUsd(getCapital() * p18Obj.metrics.final_mult)} (${fmt(p18Obj.metrics.final_mult, 1, "x")}) · CAGR ${fmt(p18Obj.metrics.cagr_pct, 1, "%")} · DD ${fmt(p18Obj.metrics.max_dd_pct, 1, "%")}`
+      : "ข้อมูลจริงเริ่มหลัง 2018-02-14";
     const groups = [
       {
         title: "ผลตอบแทน & ความคุ้มค่า",
@@ -370,21 +522,25 @@
         items: [
           { lbl: "Tail Ratio / Skew / Kurt", val: `${fmt(m.tail_ratio, 2)} / ${fmt(m.skewness, 2)} / ${fmt(m.excess_kurtosis, 1)}`, ok: m.tail_ratio >= 1.0, warn: m.tail_ratio >= 0.85, term: "tail_ratio" },
           { lbl: "Total Trades / Exposure", val: `${m.trades} ไม้ (${fmt(m.exposure_pct, 1, "%")})`, ok: m.trades >= 40, warn: m.trades >= 25, term: "ea_tester" },
+          { lbl: "Protective SL Hits", val: `${m.sl_hits || 0} ครั้ง`, ok: true, warn: true, term: "ea_tester" },
           { lbl: "Win Rate / Payoff", val: `${fmt(m.win_rate_pct, 1, "%")} / ${fmt(m.payoff_ratio, 2)}`, ok: m.payoff_ratio >= 1.4, warn: m.payoff_ratio >= 1.0, term: "payoff_ratio" },
           { lbl: "Profit Factor", val: fmt(m.profit_factor, 2), ok: m.profit_factor >= 1.5, warn: m.profit_factor >= 1.2, term: "profit_factor" },
           { lbl: "Expectancy / SQN", val: `${fmt(m.expectancy_pct, 2, "%")} / ${fmt(m.sqn, 2)}`, ok: m.sqn >= 2.0, warn: m.sqn >= 1.4, term: "sqn" },
           { lbl: "Half-Kelly Cap", val: fmt(m.half_kelly_pct, 1, "%"), ok: m.half_kelly_pct > 5, warn: m.half_kelly_pct > 0, term: "kelly" },
+          { lbl: "Long / Short (Exp · PnL)", val: `L ${fmt(m.long_exposure_pct, 0)}% (${m.long_pnl_pct >= 0 ? "+" : ""}${fmt(m.long_pnl_pct, 0)}%) / S ${fmt(m.short_exposure_pct, 0)}% (${m.short_pnl_pct >= 0 ? "+" : ""}${fmt(m.short_pnl_pct, 0)}%)`, ok: m.long_pnl_pct > 0 && (!spec.allow_short || m.short_pnl_pct >= 0), warn: m.long_pnl_pct > 0, term: "ea_tester" },
         ],
       },
       {
         title: "กัน Overfit & Ruin Audit",
         items: [
-          { lbl: "IS → OOS Sharpe (2020+)", val: `${fmt(m.is_sharpe, 2)} → ${fmt(m.oos_sharpe, 2)}`, ok: m.oos_sharpe >= 0.7, warn: m.oos_sharpe >= 0.4, term: "is_oos" },
+          { lbl: `IS → OOS Sharpe (${spec.oos_label || "2020+"})`, val: `${fmt(m.is_sharpe, 2)} → ${fmt(m.oos_sharpe, 2)}`, ok: m.oos_sharpe >= 0.7, warn: m.oos_sharpe >= 0.4, term: "is_oos" },
           { lbl: "WFE (Efficiency)", val: fmt(m.wfe_pct, 1, "%"), ok: m.wfe_pct >= 60, warn: m.wfe_pct >= 40, term: "wfa_wfe" },
-          { lbl: "PSR / DSR (N=14)", val: `${fmt(m.psr_pct, 1, "%")} / ${fmt(m.dsr_pct, 1, "%")}`, ok: m.dsr_pct >= 50, warn: m.psr_pct >= 90, term: "dsr_psr" },
+          { lbl: "PSR / DSR (N=28)", val: `${fmt(m.psr_pct, 1, "%")} / ${fmt(m.dsr_pct, 1, "%")}`, ok: m.dsr_pct >= 50, warn: m.psr_pct >= 90, term: "dsr_psr" },
           { lbl: "2x Cost Stress SR / PF", val: `${fmt(m.double_cost_sharpe, 2)} / ${fmt(m.double_cost_pf, 2)}`, ok: m.double_cost_sharpe >= 0.6, warn: m.double_cost_sharpe >= 0.35, term: "cost_drag" },
-          { lbl: "MC P50 / P95 / P99 DD", val: `${fmt(m.mc_p50_dd_pct, 1)}% / ${fmt(m.mc_p95_dd_pct, 1)}% / ${fmt(m.mc_p99_dd_pct, 1)}%`, ok: Math.abs(m.mc_p95_dd_pct) <= 45, warn: Math.abs(m.mc_p95_dd_pct) <= 60, term: "monte_carlo" },
-          { lbl: "MC Ruin / Min Margin", val: `${fmt(m.mc_ruin_prob_pct, 2, "%")} / ${fmt(m.min_margin_level_pct, 0, "%")}`, ok: m.mc_ruin_prob_pct === 0, warn: m.mc_ruin_prob_pct < 0.5, term: "lev_margin_so" },
+          { lbl: "MC P50 / P95 / P99 DD", val: `${fmt(m.mc_p50_dd_pct, 1)}% / ${fmt(m.mc_p95_dd_pct, 1)}% / ${fmt(m.mc_p99_dd_pct, 1)}%`, ok: Math.abs(m.mc_p95_dd_pct) <= 45, warn: Math.abs(m.mc_p95_dd_pct) <= 75, term: "monte_carlo" },
+          { lbl: "Static Ruin / Min Margin", val: `${fmt(m.mc_ruin_prob_pct, 2, "%")} / ${fmt(m.min_margin_level_pct, 0, "%")}`, ok: m.mc_ruin_prob_pct === 0, warn: m.mc_ruin_prob_pct < 0.5, term: "lev_margin_so" },
+          { lbl: "Dyn Blow-Up / MinEq / WDay", val: `${fmt(m.mc_dyn_blowup_pct, 2, "%")} / ${fmt(m.min_equity_mult, 2, "x")} / ${fmt(m.worst_day_pct, 1, "%")}`, ok: m.mc_dyn_blowup_pct === 0 && m.min_equity_mult >= 0.25, warn: m.mc_dyn_blowup_pct < 1.0, term: "monte_carlo" },
+          { lbl: "Exness MT5 Parity (2018+)", val: p18Val, ok: p18Obj ? p18Obj.metrics.final_mult >= 2 : true, warn: true, term: "ea_tester" },
         ],
       },
     ];
@@ -417,7 +573,7 @@
         (r) =>
           `<tr>` +
           `<td><strong>${esc(r.name)}</strong><div class="mil-cell-sub">${esc(r.source_ref)}</div></td>` +
-          `<td><span class="badge badge-branch">${esc(r.symbol)}</span></td>` +
+          `<td><span class="badge badge-branch">${esc(r.symbol)}</span> ${tfChipHtml(r.timeframe)}</td>` +
           `<td class="num">${fmt(r.cagr_pct, 1, "%")}</td>` +
           `<td class="num">${fmt(r.sharpe, 2)}</td>` +
           `<td class="num text-rose">${fmt(r.oos_sharpe, 2)}</td>` +
@@ -485,12 +641,87 @@
     a.remove();
   }
 
+  function syncDynamicCounts() {
+    if (!STATE.report) return;
+    const all = STATE.report.strategies || [];
+    const nPyr =
+      STATE.report.total_pyramid != null
+        ? Number(STATE.report.total_pyramid)
+        : all.filter(isPyramid).length;
+    const nSwarm =
+      STATE.report.total_all_regime != null
+        ? Number(STATE.report.total_all_regime)
+        : all.filter(isSwarm).length;
+    const nOrig =
+      STATE.report.total_original != null
+        ? Number(STATE.report.total_original)
+        : all.filter(isOriginal).length;
+    const nNet =
+      STATE.report.total_internet != null
+        ? Number(STATE.report.total_internet)
+        : all.filter(isInternet).length;
+    const nPassed =
+      STATE.report.total_passed != null
+        ? Number(STATE.report.total_passed)
+        : all.length;
+    const nRejected =
+      STATE.report.total_rejected != null
+        ? Number(STATE.report.total_rejected)
+        : ((STATE.report.rejected || []).length);
+    const nTiers = (STATE.report.tiers && STATE.report.tiers.length) || 6;
+
+    const badgeParts = [
+      nNet > 0 ? `${nNet} เน็ต` : "",
+      nOrig > 0 ? `${nOrig} คิดค้นเอง` : "",
+      nSwarm > 0 ? `${nSwarm} All-Regime` : "",
+      nPyr > 0 ? `${nPyr} Pyramid` : "",
+    ].filter(Boolean);
+    const subParts = [
+      nNet > 0 ? `${nNet} สูตรงานวิจัยสากล` : "",
+      nOrig > 0 ? `${nOrig} สูตร AlphaVault L/S` : "",
+      nSwarm > 0 ? `${nSwarm} สูตร All-Regime Multi-Engine Suite` : "",
+      nPyr > 0 ? `${nPyr} สูตร Pyramid Accelerators` : "",
+    ].filter(Boolean);
+
+    const badge = $("mil-status-badge");
+    if (badge) {
+      const breakdown = badgeParts.length ? ` (${badgeParts.join(" + ")})` : "";
+      badge.textContent = `${nPassed} ผ่าน${breakdown} / ${nRejected} คัดตก · ข้อมูล ${STATE.report.as_of_date}`;
+    }
+    const panelTitle = $("mil-panel-title");
+    if (panelTitle) {
+      const titleSuffix = nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite";
+      panelTitle.textContent = `โรงงานวิจัยและคิดค้นบอท MT5 หลาย Timeframe, ${titleSuffix} (${nPassed} กลยุทธ์ × ${nTiers} ระดับ Drawdown)`;
+    }
+    const panelSub = $("mil-panel-sub");
+    if (panelSub) {
+      panelSub.textContent = `รวม ${subParts.join(" + ")} ครอบคลุม 6 Timeframe (M30, H1, H2, H4, D1, W1) + ${nRejected} สูตรคัดตก จำลองแบบ MT5 Parity (Open→Open, Hard SL, Max Trade Risk 8%/16%, Inertia 25%) พร้อม Infographic SVG และโค้ด MQL5 PartialClose`;
+    }
+    const tableTitle = $("mil-table-title");
+    if (tableTitle) {
+      tableTitle.textContent = `ตารางเปรียบเทียบทั้ง ${nPassed} กลยุทธ์ที่ผ่านเกณฑ์ (คลิกแถวเพื่อดู Infographic + กราฟ + โค้ด)`;
+    }
+    const rejectTitle = $("mil-reject-title");
+    if (rejectTitle) {
+      rejectTitle.textContent = `กลยุทธ์ดัง Intraday และกับดักข้อมูลที่คัดตก (${nRejected} รายการ: เพื่อความโปร่งใสไม่หลอกด้วย Survivorship Bias)`;
+    }
+    const jumpPill = document.querySelector('.factory-jump-pill[data-jump="#mt5-internet-lab-panel"]');
+    if (jumpPill) {
+      jumpPill.textContent = `วิจัยบอท MT5 ใหม่ (${nPassed}×${nTiers} DD)`;
+    }
+    const jumpBtn = $("btn-jump-mil");
+    if (jumpBtn) {
+      jumpBtn.textContent = `วิจัยบอท MT5 ใหม่ (${nPassed} สูตร MTF × ${nTiers} DD) →`;
+    }
+  }
+
   function renderAll() {
     if (!STATE.report) return;
-    const badge = $("mil-status-badge");
-    if (badge) badge.textContent = `${STATE.report.total_passed} ผ่าน / ${STATE.report.total_rejected} คัดตก · ข้อมูล ${STATE.report.as_of_date}`;
+    syncDynamicCounts();
+    renderWindowToggle();
     renderTierCards();
     renderStyleFilters();
+    renderTfFilters();
     renderStrategyTable();
     const spec = activeStrategy();
     const tier = activeTier();
@@ -505,6 +736,12 @@
     if (!panel) return;
 
     panel.addEventListener("click", (e) => {
+      const winBtn = e.target.closest("[data-mil-win]");
+      if (winBtn) {
+        STATE.windowMode = winBtn.dataset.milWin === "parity2018" ? "parity2018" : "full";
+        renderAll();
+        return;
+      }
       const tierBtn = e.target.closest("[data-mil-tier]");
       if (tierBtn) {
         STATE.tierId = tierBtn.dataset.milTier;
@@ -516,6 +753,13 @@
       if (fltBtn) {
         STATE.styleFilter = fltBtn.dataset.milFilter;
         renderStyleFilters();
+        renderStrategyTable();
+        return;
+      }
+      const tfBtn = e.target.closest("[data-mil-tf]");
+      if (tfBtn) {
+        STATE.tfFilter = tfBtn.dataset.milTf;
+        renderTfFilters();
         renderStrategyTable();
         return;
       }

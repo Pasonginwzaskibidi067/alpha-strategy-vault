@@ -1,4 +1,4 @@
-/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 90-Term Cross-Linked Glossary Controller */
+/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 105-Term Cross-Linked Glossary Controller */
 /* Flat Graphite aesthetic aligned with heydamir/unslop (no emojis, no em-dashes, no prose exclamation marks). */
 (function () {
   "use strict";
@@ -319,14 +319,14 @@
       groupLabel: "หน้าหลัก (Main Tabs)",
       title: "Quant Academy (คู่มือ 30 ค่าวัดผล, 12 Infographics & 72 คำศัพท์)",
       location: "แท็บหลักที่ 10",
-      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 90 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
+      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 105 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
       howItWorks: "เชื่อมตรงกับข้อมูลผล Backtest จริงของคลัง 69 กลยุทธ์ ให้คุณเลือกฉาย X-Ray ดูจุดแข็ง/จุดอ่อนครบ 30 ค่าวัดผลของกลยุทธ์ใดก็ได้เทียบค่ากลางคลัง",
       inputsOutputs: "Input: เลือกกลยุทธ์ใน X-Ray, ค้นหาคำศัพท์ หรือลองเปลี่ยนตัวแปรในเครื่องคิดเลข | Output: เกจวัดคะแนนทั้ง 30 ตัวและกราฟเข้าใจง่าย",
       when: "เปิดเมื่ออ่านตัวเลขในหน้าอื่นแล้วอยากเข้าใจความหมายลึกๆ หรืออยากส่อง X-Ray กลยุทธ์ทีละตัว",
       example: "1) เปิด Panel 0 ค้นคำศัพท์ที่ไม่คุ้น เช่น PBO, GEX หรือ Martingale\n2) เลือกกลยุทธ์ใน Panel 1 X-Ray เพื่อเทียบ Sortino, Ulcer และ DSR กับค่ากลางคลัง\n3) ลองกดเครื่องคิดเลข Lump Sum vs DCA ใน Panel 12",
       readout: "อย่าดู Sharpe ตัวเดียว ลองดูคู่ Sortino, Ulcer Index และ Tail Risk ไปพร้อมกันเสมอ",
       subtabs: [
-        { name: "Panel 0: 45 Systems + 5 Playbooks + 90 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
+        { name: "Panel 0: 45 Systems + 5 Playbooks + 105 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
         { name: "Panel 1: 30-Metric X-Ray", desc: "ฉายคะแนน 30 ค่าวัดผลของกลยุทธ์ที่เลือกเทียบค่ากลางคลังและเกณฑ์สถาบัน" },
         { name: "Panel 2-6: Quilt, DD, Risk Parity, Screener, Lifecycle", desc: "Asset Quilt 15 ปี กฎฟื้นตัว DD และแผนภาพ 4 สภาวะตลาด" },
         { name: "Panel 7-12: EF, Markov, GARCH, PCA, VRP & DCA", desc: "โมเดลคณิตศาสตร์และเครื่องคิดเลข Lump Sum vs DCA" }
@@ -357,16 +357,45 @@
       id: "mt5-internet-lab-panel",
       category: "factory",
       groupLabel: "Quant Factory (16 เครื่องมือ)",
-      title: "วิจัยบอท MT5 ใหม่จากอินเทอร์เน็ต (10 กลยุทธ์ × 4 DD Tiers)",
+      title: "วิจัยและคิดค้นบอท MT5 หลาย TF, All-Regime & Pyramid Suite (× 6 DD Tiers)",
       location: "Quant Factory > #mt5-internet-lab-panel",
-      what: "รวบรวม 14 กลยุทธ์ดังจากงานวิจัยและตำราทั่วอินเทอร์เน็ต ทดสอบ T+1 ไร้ Look-Ahead บนข้อมูล Exness OHLC 2008-2026 คัด 10 กลยุทธ์ที่รอดจริงมาเทียบ 4 ระดับ Drawdown (Fortress / Balanced / Growth / Turbo No-Ruin) พร้อม Infographic SVG ประจำสูตร กราฟ 3 ตัว ค่าวัดผล 24+ รายการ และโค้ด MQL5 (.mq5 / .set) พร้อมใช้",
-      howItWorks: "ปรับขนาดไม้แบบ Compounding Volatility Targeting (Yang-Zhang / Close-to-Close) ควบคู่ 3-Stage DD Brake, Hard Margin Cap และ OrderCalcProfit / OrderCalcMargin ใน MQL5 เพื่อทบต้นต่อเนื่องโดยคุม MC Ruin ให้เป็น 0%",
-      inputsOutputs: "Input: เลือกระดับ DD, ทุน (USD), ประเภทบัญชี (Standard/Cent), Leverage และกลยุทธ์ | Output: ตาราง 10 กลยุทธ์, Infographic SVG, กราฟ 4-Tier Frontier/Equity/Yearly, ค่าวัดผล 24+ ตัว, ตาราง 4 กลยุทธ์ที่คัดตก และไฟล์ .mq5 / .set",
-      when: "ใช้เมื่อต้องการเลือกสไตล์บอท MT5 ใหม่ให้ตรงกับระดับ Drawdown ที่ใจรับไหวและต้องการโค้ด EA ทบต้นที่ไม่แตกพอร์ต",
-      example: "1) เลือกระดับ DD เช่น Balanced หรือ Turbo No-Ruin\n2) คลิกเลือก Hull HMA(55) บน BTCUSD หรือ Gold Dual-Momentum + TOM บน XAUUSD\n3) ตรวจ Infographic, MC P95 DD และ 2x Cost Stress\n4) กดดาวน์โหลด .mq5 ไปวางใน MetaEditor (F4 -> F7) แล้วนำไฟล์ผล .xlsx ไปตรวจซ้ำใน System 18",
-      readout: "เลือก Tier ที่ MC P95 DD ยังอยู่ในระดับที่คุณถือผ่านได้จริง ไม่ใช่เลือกแค่ CAGR สูงสุดอย่างเดียว",
-      keyTerms: ["cagr", "max_dd", "sharpe", "dsr_psr", "monte_carlo", "lev_margin_so", "ea_tester"],
-      keywords: "mt5 internet lab hull kama ehlers keltner cppi supertrend ibs tom mql5 4 dd tiers",
+      what: "รวมกลยุทธ์งานวิจัยสากล + กลยุทธ์ AlphaVault L/S เดิม 21 ตัว พร้อมชุด All-Regime Multi-Engine Suite 8 ตัว (origin: all_regime_swarm) และชุด Pyramid เร่งกำไรใหม่ (origin: pyramid_turbo) ที่ใช้การทบไม้แบบ Free-Roll House-Money ครอบคลุม 6 Timeframe (M30, H1, H2, H4, D1, W1) พร้อมตารางสูตรคัดตกกัน Survivorship Bias และจำลองแบบ MT5 Parity (Open→Open, Hard SL, Max Trade Risk 8%/16%, Inertia 25%, PartialClose) เทียบ 6 ระดับ Drawdown และปุ่มเทียบ Exness MT5 2018+",
+      howItWorks: "แยกตัวกรองชัดเจน 4 แหล่งที่มา (Pyramid เร่งกำไร / All-Regime ใหม่ / คิดค้นเอง L/S / งานวิจัยเน็ต) โดยชุด All-Regime ใช้ 5-State Regime Router สลับเอนจินเฉพาะทางที่ผ่านผลทดสอบจริง ส่วนชุด Pyramid เร่งกำไรเริ่มไม้แรกขนาดเล็กเพื่อลดความเสียหายช่วงไซด์เวย์ แล้วค่อยทบไม้ L2 ถึง L4 เมื่อกำไรลอยตัวล็อกเหนือ Breakeven (Free-Roll) พร้อมบีบ Chandelier Trail แน่นขึ้น ภายใต้ Exness Shadow HMR (1:50 BTC / 1:100 XAU / 1:100 USTEC) และ Auto Order-Splitter บนฟิสิกส์ AV_BARS_PER_YEAR + 3-Stage DD Brake",
+      inputsOutputs: "Input: เลือกระดับ DD (1 ถึง 6), ช่วงเวลา (Full / เทียบ Exness MT5 2018+), ทุน (USD), ประเภทบัญชี (Standard/Cent), ตัวกรอง Pyramid เร่งกำไร / All-Regime ใหม่ / AlphaVault L/S / งานวิจัยเน็ต / คู่เทรด และ Timeframe | Output: ตารางเปรียบเทียบพร้อมป้าย Pyramid Turbo / All-Regime Suite, Infographic SVG + SL Hits, กราฟ 6-Tier Frontier/Equity/Yearly, ค่าวัดผลระดับสถาบัน + Exness MT5 Parity (2018+), ตารางคัดตก และไฟล์ .mq5 / .set",
+      when: "ใช้เมื่อต้องการเลือกบอท MT5 ครบทุกสภาวะตลาด หรือเลือกสายทบไม้ Pyramid Accelerators ที่เร่งอัตราโตทบต้นโดยยังคง Dynamic Blow-Up ต่ำบน Exness จริง",
+      example: "1) กดชิปตัวกรอง Pyramid เร่งกำไร เพื่อแยกดูเฉพาะชุดทบไม้ Free-Roll ทั้ง BTCUSD, XAUUSD และ USTEC\n2) กดปุ่ม All-Regime ใหม่ เพื่อเทียบกับเอนจินพื้นฐานเดิมและ Meta-EA\n3) กดปุ่ม เทียบ Exness MT5 2018+ แล้วตรวจ SL Hits, Dyn Blow-Up% และ 2x Cost Stress\n4) ดาวน์โหลด .mq5/.set แล้วตั้ง Strategy Tester ให้ตรงกับ InpTimeframe และตรวจเพดาน HMR",
+      readout: "ใน Timeframe สั้นอย่าง H1/H2 ให้ตรวจ 2x Cost Sharpe เสมอ สำหรับ ar_session_raid_xau_h1 (ENG-B1 H1) ใช้ Swap-Free Chandelier Trail 4.0x/3.2x ATR24 พร้อมฟังก์ชัน UK/US DST แทน M30 EOD flatten ที่แพ้ Spread และถูกคัดตก ส่วนสาย Pyramid ให้เทียบผลบน Tier 5-6 คู่กับ MaxDD เสมอและเช็กว่าทบไม้เฉพาะเมื่อกำไรลอยตัวล็อก BE แล้วเท่านั้น",
+      subtabs: [
+        { name: "Pyramid Accelerators (origin: pyramid_turbo)", desc: "ชุดทบไม้ Free-Roll Multi-Layer ทั้ง Rocket H4, Fractal Dip XAU, D1 Coil Super-Cycle, Session Impulse, House-Money Turbo Meta-Bot และ USTEC Dip-to-Breakout" },
+        { name: "All-Regime Suite (ENG-A2 / A3 / B1 / C1+C3 / C2 / E1)", desc: "เอนจินเฉพาะทางแก้จุดบอดแต่ละสภาวะตลาด ทั้งไซด์เวย์ หลอกเบรก ทุบแรง+เด้ง V-Bottom เซสชันทอง H1 และเทรนด์ซึมช้า" },
+        { name: "Unified Single-Bot Meta-EA (BTC / XAU H4)", desc: "บอทไฟล์เดียวที่ใช้ 5-State Regime Router (S4 Panic > S3 Squeeze > S1 Up > S2 Down > S0 Range) สลับเอนจินอัตโนมัติ" },
+        { name: "Exness Shadow HMR & Auto Order-Splitter", desc: "จำกัดความเสี่ยง Leverage ปลอม/จริงช่วงข่าวและวันหยุด (1:50 BTC / 1:100 XAU) พร้อมซอยออเดอร์อัตโนมัติเมื่อเกิน Max Lot" }
+      ],
+      keyTerms: [
+        "pyr_freeroll_rocket",
+        "pyr_fractal_dip",
+        "pyr_coil_supercycle",
+        "pyr_session_compound",
+        "pyr_housemoney_turbo",
+        "pyr_dip_to_breakout",
+        "ar_regime_router",
+        "ar_unified_meta_ea",
+        "ar_trap_fade",
+        "ar_crash_waterfall",
+        "ar_session_raid",
+        "ar_keltner_chop",
+        "ar_grind_rsi2",
+        "ar_vol_panic_short",
+        "ar_exness_hmr_split",
+        "cagr",
+        "max_dd",
+        "sharpe",
+        "dsr_psr",
+        "monte_carlo",
+        "lev_margin_so",
+        "ea_tester"
+      ],
+      keywords: "mt5 parity partial close open execution sl hits 2018 exness multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short all-regime all_regime_swarm multi-engine suite pyramid pyramid_turbo free-roll house money rocket fractal dip coil super-cycle session compound dip to breakout ustec regime router er chop adx rvp eng-a2 eng-a3 eng-b1 eng-c1 eng-c3 eng-c2 eng-e1 failed breakout trap fade crash waterfall v-bottom capitulation reclaim judas raid session impulse chandelier trail keltner chop ema360 mean reversion rsi2 grind sniper vol breakout asymmetric panic short meta-ea shadow hmr 1:50 1:100 order splitter mql5",
       target: { view: "factory", selector: "#mt5-internet-lab-panel" }
     },
     {
@@ -920,7 +949,7 @@
     main: "10 หน้าหลัก",
     factory: "16 โรงงานพอร์ต",
     cockpit: "19 Live Cockpit",
-    glossary: "คำศัพท์ทั้งหมด (90)"
+    glossary: "คำศัพท์ทั้งหมด (105)"
   };
 
   const ACADEMY_PANEL_GUIDES = {
@@ -929,7 +958,7 @@
       howToRead: [
         "เลือกกลยุทธ์จากช่อง X-Ray มุมขวาบน เพื่อเปลี่ยนตัวเลขและแถบสีเกจ (เขียว = ดี, เหลือง = กลาง, แดง = ควรระวัง) ทั้ง 30 การ์ดพร้อมกัน",
         "ใช้ปุ่มกรอง 5 เสาหลัก (ผลตอบแทน / Drawdown / Tail Risk / Crisis & Alpha / Sizing & Stat) เพื่อดูเฉพาะมุมที่ต้องการ",
-        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 90 คำศัพท์"
+        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 105 คำศัพท์"
       ],
       example: "ลองเลือก Apex Cash Compounder 1.0x แล้วดูเทียบกับ SPY หรือกลยุทธ์สายอื่น สังเกตว่าตัวที่เก่งจริงไม่ได้เด่นแค่ Sharpe สูง แต่ต้องได้ PSR/DSR แน่น และ Downside Capture ต่ำกว่า Upside Capture ชัดเจน",
       terms: ["sharpe", "omega_ratio", "gain_to_pain", "martin_ratio", "smart_sharpe", "min_trl"]
@@ -1727,7 +1756,230 @@
     });
   }
 
+  const ALL_REGIME_GLOSSARY_GROUP = {
+    id: "all_regime",
+    label: "8. All-Regime Suite (9)"
+  };
+
+  const ALL_REGIME_GLOSSARY_TERMS = [
+    {
+      id: "ar_regime_router",
+      group: "all_regime",
+      term: "5-State Regime Router (ER / CHOP / ADX / RVP)",
+      plain: "สมองกลคัดแยกสภาวะตลาด 5 ระดับจากแท่งราคาที่ปิดแล้ว เพื่อสั่งเปิดเฉพาะเอนจินที่เหมาะกับตลาดตอนนั้นและปิดเอนจินที่แพ้ทาง",
+      detail: "เรียงลำดับความสำคัญแบบไม่ Repaint: S4 Panic (ความผันผวน RVP พุ่งหรือทุบแรงผิดปกติ) > S3 Squeeze (กรอบแคบอัดพลังเตรียมระเบิด) > S1 Trend Up (ADX/ER สูงขาขึ้น) > S2 Trend Down (ADX/ER สูงขาลง) > S0 Range/Chop (CHOP สูง เทรนด์อ่อน) โดยใช้ 4 ตัวชี้วัดราคาแท้: Efficiency Ratio (ER), Choppiness Index (CHOP), ADX และ Realized Vol Percentile (RVP)",
+      benchmark: "S4 Panic ให้ความสำคัญสูงสุดเพื่อเปิดโล่ป้องกันหรือดัก Short/Reclaim ทันที | S0 Range เมื่อ CHOP สูงและ ER ต่ำ จะหยุด Trend Engine แล้วให้ Mean-Reversion ทำงานแทน",
+      example: "หาก BTCUSD เกิดแท่งทุบยาวจน RVP ทะลุระดับ Panic Router จะตัดสิทธิ์คำสั่งไล่ซื้อเทรนด์แล้วสลับไปโหมด S4 Crash/Rebound ทันทีเมื่อปิดแท่ง H4 ถัดไป",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "5-state regime router er efficiency ratio chop choppiness adx rvp realized vol percentile s0 s1 s2 s3 s4 panic squeeze"
+    },
+    {
+      id: "ar_trap_fade",
+      group: "all_regime",
+      term: "ENG-A3: Failed Breakout Trap Fade (ดักเบรกเอาต์หลอก)",
+      plain: "เข้าเทรดสวนจังหวะที่ราคาทะลุกรอบแนวรับแนวต้านออกไปกิน Stop แล้วหุบกลับเข้ามาปิดในกรอบอย่างรวดเร็ว",
+      detail: "ออกแบบมาแก้จุดบอดของบอทสาย Breakout ที่มักโดนกวาดสภาพคล่องในตลาดไซด์เวย์ (ar_trap_fade_btc_h4 บน BTCUSD H4) โดยบังคับเกณฑ์ความปลอดภัยจากผลตรวจ Quant: ความยาวแท่งหลอก Range <= 2.2*ATR14, พื้นที่ว่างกลับเข้าเส้นกลาง >= 0.8*ATR14, สภาวะไซด์เวย์ ER(20) <= 0.40 และ CHOP(14) >= 46 พร้อมกรองแนวโน้มหลัก EMA200",
+      benchmark: "เหมาะในสภาวะ S0 Range หรือช่วงหลุดกรอบที่ไม่ใช่ข่าวใหญ่ | Range <= 2.2*ATR14 และ midline room >= 0.8*ATR14 เป็นเงื่อนไขบังคับกัน SL ไกลเกินคุ้ม",
+      example: "BTCUSD H4 ทะลุ High กรอบขึ้นไปในแท่ง Range 1.5*ATR14 แต่ปิดกลับลงใต้กรอบ ขณะ ER(20) <= 0.40, CHOP(14) >= 46 และมีระยะกลับเส้นกลาง >= 0.8*ATR14 จึงเปิดสวนตามแนว EMA200",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-a3 ar_trap_fade_btc_h4 failed breakout trap fade stop hunt false breakout btcusd h4 atr14 0.8 ema200 er20 chop14"
+    },
+    {
+      id: "ar_crash_waterfall",
+      group: "all_regime",
+      term: "ENG-C1+C3: Crash Waterfall Short & V-Bottom Reclaim",
+      plain: "เอนจินคู่ฝั่งวิกฤตที่รวมการ Short เกาะคลื่นน้ำตกขาลง (ENG-C1) เข้ากับตัวช้อนกลับตัวก้นเหว V-Bottom (ENG-C3) ในบอทเดียว",
+      detail: "กลยุทธ์ที่ผ่านเกณฑ์จริง ar_crash_crisis_btc_h4 (BTCUSD H4) ผสาน ENG-C1 Fast Crash Waterfall Short (ATR5/20 >= 1.30, 3-bar drop >= 2.6 ATR, ปิดต่ำกว่า Lo18) เข้ากับ ENG-C3 V-Bottom Capitulation Reclaim (Z50 <= -2.2 และ RSI4 <= 22) ทำให้พอร์ตทำกำไรได้ทั้งช่วงทุบแรงและช่วงเด้งกลับตัว V-Shape (ทั้งฝั่ง Short และ Long เป็นบวกสุทธิหลังหักต้นทุน)",
+      benchmark: "ทำงานเป็นเกราะป้องกันช่วง Bear Market ปี 2018 หรือ 2022 และช่วยลด MaxDD ของพอร์ตรวม | จำกัดความเสี่ยงฝั่ง Short ด้วย Hard SL เสมอเพราะคริปโตมี Short-Squeeze แรง",
+      example: "เมื่อ BTCUSD H4 หลุด Lo18 พร้อม ATR5/20 >= 1.30 และ 3 แท่งดิ่ง >= 2.6 ATR จะเปิด Short (ENG-C1) แต่หากดิ่งลึกเกินจน Z50 <= -2.2 และ RSI4 <= 22 เกิดสัญญาณคืนตัวจะเปิด Long (ENG-C3)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-c1 eng-c3 ar_crash_crisis_btc_h4 fast crash waterfall short v-bottom capitulation reclaim atr5/20 lo18 z50 rsi4 bear market btcusd h4 crisis"
+    },
+    {
+      id: "ar_session_raid",
+      group: "all_regime",
+      term: "ENG-B1: XAU London Judas Raid & Session Impulse (H1 Swap-Free)",
+      plain: "จับจังหวะเปิดตลาดลอนดอนของทองคำ XAUUSD H1 ที่มีแรงกวาดสภาพคล่องแล้ววิ่งตามโมเมนตัมเซสชัน พร้อมระบบ Trailing Stop แบบ Swap-Free",
+      detail: "เวอร์ชันที่ผ่านเกณฑ์จริง ar_session_raid_xau_h1 (COMEX XAUUSD H1) ใช้หน้าต่าง London Open ถึง NY Open+2h (กรอบ box <= 2.5*ATR24, กรองทิศทาง EMA240) คู่กับฟังก์ชัน UK/US DST แบบตรงกันทั้ง Python และ MQL5 และถือตามเทรนด์ด้วย Swap-Free Chandelier Trail (4.0x / 3.2x ATR24) ทั้งนี้เวอร์ชัน M30 ที่บังคับปิดสิ้นวัน 19:45 UTC (ar_session_eod_m30_raw) แพ้ค่า Spread รายวัน (CAGR -6.6%) และถูกคัดตกลงตาราง REJECTED_MYTHS แล้ว",
+      benchmark: "ใช้กับ XAUUSD H1 บนบัญชี Swap-Free โดยเฉพาะ | เปลี่ยนจาก M30 EOD flatten (คัดตก) มาเป็น H1 Chandelier Trail (4.0x / 3.2x ATR24) ทำให้ผ่านทั้ง OOS และ 2x Cost Stress",
+      example: "ช่วงฤดูร้อนอังกฤษเปิด London 07:00 UTC (ฤดูหนาว 08:00 UTC) หากกรอบก่อนหน้า <= 2.5*ATR24 และเบรกตามแนว EMA240 ภายในหน้าต่างถึง NY Open+2h ระบบเข้าตาม impulse แล้วล็อกกำไรด้วย Chandelier Trail 4.0x/3.2x ATR24",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-b1 ar_session_raid_xau_h1 xauusd h1 comex london judas raid session impulse ny open ema240 atr24 uk us dst swap free chandelier trail 4.0 3.2"
+    },
+    {
+      id: "ar_keltner_chop",
+      group: "all_regime",
+      term: "ENG-A2: Pure-Price Keltner Chop MR (EMA360 Aligned, ไร้ Tick-VWAP)",
+      plain: "กลยุทธ์เก็บจังหวะย่อดีดกรอบ Keltner บนทองคำ XAUUSD H2 ด้วยราคา OHLC แท้เท่านั้น และต้องเรียงตามเทรนด์ใหญ่ EMA(360)",
+      detail: "เวอร์ชันที่ผ่านเกณฑ์จริง ar_keltner_chop_xau_h2 ตัด Tick-VWAP ออกทั้งหมดเพื่อความตรงกัน 100% ระหว่าง Python กับ MT5 ใช้ช่อง Keltner EMA48 ± 1.6*ATR20 ร่วมกับประตูไซด์เวย์ CHOP(20) >= 46, ADX <= 30, กฎกลับเข้ากรอบ 2 แท่ง, Chandelier Trail 4.5x/3.2x ATR20 และบังคับเรียงตามแนวโน้มใหญ่ EMA(360) ทั้งนี้เวอร์ชันไม่กรองเทรนด์ที่สวนทองคำขาขึ้นแบบสมมาตร (ar_keltner_pure_band_xau_h2_raw) ขาดทุนและถูกคัดตกลง REJECTED_MYTHS แล้ว",
+      benchmark: "ZERO Tick-VWAP | ต้องมี EMA(360) macro-trend alignment เสมอเพื่อไม่ให้ Short สวนขาขึ้นระยะยาวของทองคำ",
+      example: "เมื่อ XAUUSD H2 อยู่เหนือ EMA(360) และราคาหลุดขอบล่าง EMA48 - 1.6*ATR20 แล้วกลับเข้าช่องใน 2 แท่งพร้อม CHOP(20) >= 46 และ ADX <= 30 ระบบเข้าซื้อและคุมออกด้วย Chandelier 4.5x/3.2x ATR20",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-a2 ar_keltner_chop_xau_h2 pure price keltner chop mr ema360 ema48 atr20 chop20 adx30 chandelier mean reversion xauusd h2 zero tick vwap"
+    },
+    {
+      id: "ar_grind_rsi2",
+      group: "all_regime",
+      term: "ENG-E1: Low-Vol Grind RSI(2) Sniper (สไนเปอร์ย่อในเทรนด์ซึมช้า)",
+      plain: "รอเก็บจังหวะย่อสั้นๆ ระหว่างทางที่ทองคำขึ้นหรือลงแบบซึมช้า ผันผวนต่ำ และเส้นค่าเฉลี่ยเรียงตัวสวย",
+      detail: "คัดกรองสภาวะเทรนด์คุณภาพดีด้วยเส้นค่าเฉลี่ยเรียงชั้น (Stacked EMA Ribbon) และ ADX ช่วงกลางประมาณ 18 ถึง 36 เพื่อตัดทั้งตลาดตายสนิทและตลาดคลั่งเกินไป จากนั้นใช้ CumRSI(2) หรือ IBS จับจังหวะย่อสั้นแล้วรีบเข้าทำกำไรเมื่อราคากลับตัวตามเทรนด์หลัก",
+      benchmark: "เหมาะกับ XAUUSD H1 ช่วงตลาดค่อยๆ ไหลทางเดียว | คุมต้นทุน Spread ด้วย Timeframe H1 และ Hard SL ชัดเจน",
+      example: "ทองคำ H1 เรียงเส้น Ribbon ขาขึ้นชัด ADX อยู่ที่ 25 แล้วมีย่อแรง 1 ถึง 2 แท่งจน RSI(2) สะสมลงต่ำและ IBS ใกล้ 0 ระบบเข้าซื้อเก็บจังหวะดีดกลับตามเทรนด์หลัก",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-e1 mtf low-vol grind rsi2 rsi(2) cumrsi2 ibs stacked ribbon adx 18-36 sniper xauusd h1 pullback"
+    },
+    {
+      id: "ar_vol_panic_short",
+      group: "all_regime",
+      term: "ENG-C2: Asymmetric Vol-Breakout L/S (Parkinson RV + Squeeze Shield)",
+      plain: "เอนจินแบบ Asymmetric Long/Short บนทองคำ XAUUSD H4 ที่ใช้ความผันผวนจริงแบบ Parkinson จับจังหวะระเบิดทั้งขาลง Panic และขาขึ้น Breakout",
+      detail: "กลยุทธ์ที่ผ่านเกณฑ์จริง ar_vol_panic_xau_h4 คำนวณ Parkinson Realized Volatility (RV10/RV40) จาก High/Low แท้ ฝั่ง Panic Short ทำงานเมื่อ RV10/RV40 >= 1.25 และราคาหลุดต่ำกว่า EMA48 - 2.0*ATR20 พร้อมอยู่ใต้ EMA300 โดยมี Rocket Short-Squeeze Shield ตัดออกทันทีหากดีดสวนแรง ส่วนฝั่ง Upside Vol-Expansion Long ทำงานเมื่อ RV10/RV40 >= 1.05 และราคาทะลุเหนือ EMA48 + 1.5*ATR20 พร้อมอยู่เหนือ EMA300",
+      benchmark: "Asymmetric L/S บน XAUUSD H4 (ราคาแท้ไร้ตัวแปรหลอก) | เกณฑ์ RV10/RV40 ฝั่ง Short เข้มกว่าฝั่ง Long เพื่อเลี่ยงโดนบีบ Short ในตลาดทองคำขาขึ้น",
+      example: "เมื่อ RV10/RV40 >= 1.25 และทองคำปิดต่ำกว่า EMA48 - 2.0*ATR20 กับ EMA300 ระบบเปิด Panic Short พร้อมโล่ Squeeze Shield แต่ถ้า RV10/RV40 >= 1.05 และทะลุ EMA48 + 1.5*ATR20 เหนือ EMA300 ระบบเปิดฝั่ง Long",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "eng-c2 ar_vol_panic_xau_h4 asymmetric parkinson rv10 rv40 vol breakout panic short ema48 ema300 atr20 short squeeze shield xauusd h4"
+    },
+    {
+      id: "ar_unified_meta_ea",
+      group: "all_regime",
+      term: "Unified Single-Bot Meta-EA (บอทไฟล์เดียวรวมหลายเอนจิน)",
+      plain: "รวมเอนจินหลายสภาวะตลาดไว้ในไฟล์ EA (.mq5) ตัวเดียวให้ 5-State Regime Router สั่งสลับทำงานอัตโนมัติ",
+      detail: "ลดความยุ่งยากในการเปิดหลายชาร์ตหลาย Magic Number โดยใช้ตัวกำกับพอร์ตเดียวบน BTCUSD H4 และ XAUUSD H4 คอยจัดคิวระหว่าง Trend Core, Trap Fade, Crash Waterfall, Keltner Chop และ Grind Pullback พร้อมตัวกรองเฉพาะสินทรัพย์ เช่น Sat/Sun weekend filter สำหรับ BTC และ Rollover/Swap-Free guard สำหรับ XAU",
+      benchmark: "ทำให้ equity curve ราบเรียบกว่าบอทเดี่ยวเพราะเอนจินที่ไม่ตรงสภาวะถูกปิดพักไว้ | ตรวจ Exness 1:50 BTC / 1:100 XAU HMR guard เสมอ",
+      example: "แทนที่จะรัน EA 4 ตัวแยกกันบนกราฟ XAUUSD H4 ผู้ใช้โหลด Unified Meta-EA ตัวเดียว ระบบจะเช็ก S0 ถึง S4 เมื่อจบแท่ง H4 แล้วเลือกเปิดไม้เฉพาะเอนจินที่ได้รับสิทธิ์ในสภาวะนั้น",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "unified single-bot meta-ea orchestrator multi-engine btcusd h4 xauusd h4 weekend filter rollover guard"
+    },
+    {
+      id: "ar_exness_hmr_split",
+      group: "all_regime",
+      term: "Exness Shadow HMR (1:50 BTC / 1:100 XAU) & Auto Order-Splitter",
+      plain: "เกราะจำลองเพดาน Margin ที่ Exness ลด Leverage ลงช่วงข่าวแรงหรือวันหยุด พร้อมตัวซอยไม้เมื่อขนาดออเดอร์เกินลิมิตต่อตั๋ว",
+      detail: "ในช่วง Higher Margin Requirement (HMR) ของ Exness โบรกเกอร์จะหด Leverage ชั่วคราว โค้ดจึงใช้ Shadow Margin Guard เผื่อเพดานที่เข้มงวดระดับ 1:50 สำหรับ BTCUSD และ 1:100 สำหรับ XAUUSD เพื่อกันออเดอร์โดนปฏิเสธหรือ Stop-Out นอกจากนี้เมื่อพอร์ตทบต้นจน Lot รวมเกิน Max Lot ต่อไม้ Auto Order-Splitter จะแบ่งยิงเป็นหลายตั๋วอัตโนมัติ",
+      benchmark: "BTCUSD ใช้เพดาน HMR เชิงอนุรักษนิยม 1:50 | XAUUSD ใช้เพดาน 1:100 | ลดความเสี่ยงคำสั่งถูก Reject ช่วงข่าว CPI/NFP/FOMC",
+      example: "หากบัญชีแสดง 1:2000 แต่ช่วงข่าว Exness ปรับ HMR เหลือ 1:100 ระบบจะตรวจ Margin ด้วยฐาน 1:100 ล่วงหน้าก่อนยิงไม้ และหากคำนวณได้ 240 Lot แต่เพดานตั๋วอยู่ที่ 100 Lot ระบบจะซอยเป็น 100 + 100 + 40 Lot ให้อัตโนมัติ",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "exness shadow hmr higher margin requirement 1:50 btc 1:100 xau auto order splitter max lot margin guard"
+    }
+  ];
+
+  const PYRAMID_GLOSSARY_GROUP = {
+    id: "pyramid",
+    label: "9. Pyramid Accelerators (6)"
+  };
+
+  const PYRAMID_GLOSSARY_TERMS = [
+    {
+      id: "pyr_freeroll_rocket",
+      group: "pyramid",
+      term: "Free-Roll 4-Layer House-Money Rocket Pyramid",
+      plain: "เริ่มเปิดไม้แรกขนาดเล็กเพื่อกันโดนสับหลอกในช่วงไซด์เวย์ แล้วค่อยทบไม้เพิ่มเป็น 4 ชั้นเฉพาะเมื่อกำไรลอยตัวล็อกจุดตัดขาดทุนเหนือทุนเดิมแล้ว",
+      detail: "ต่างจากการถัวเฉลี่ยขาดทุน (Martingale) ตรงที่เพิ่มขนาดตำแหน่งเฉพาะฝั่งที่ตลาดยืนยันทิศทางและใช้เงินกำไรลอยตัวเป็นกันชนความเสี่ยง (Free-Roll) โครงสร้างทั่วไปบน BTCUSD H4 (pyr_freeroll_rocket_btc_h4) ขยายชั้นไม้จาก L1 ขนาดเริ่มต้นเล็กขึ้นสู่ L2, L3 และ L4 เมื่อผ่านหมุดกำไรพร้อมบีบ Trailing Stop ตามและใช้ Sat/Sun filter คู่กับชั้น Short ขาลงที่มี Rocket Short-Squeeze Shield",
+      benchmark: "ช่วงโดนสับหลอกเสียเพียงขนาด L1 ขนาดเล็ก | ช่วงคลื่นใหญ่กินผลตอบแทนแบบทวีคูณ (Convexity) โดยไม่ดัน Dynamic Blow-Up เกิน 0%",
+      example: "เปิด L1 เมื่อสัญญาณเบรกยืนยัน หากราคาวิ่งหนีจน Trailing Stop ขยับเหนือราคาเฉลี่ยและปลอดภัย จึงเพิ่ม L2, L3 และ L4 ตามลำดับพร้อมดึง Trailing Stop แน่นขึ้น",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_freeroll_rocket_btc_h4 free-roll 4-layer house-money rocket pyramid pyramiding convex btc h4 short squeeze shield"
+    },
+    {
+      id: "pyr_fractal_dip",
+      group: "pyramid",
+      term: "Fractal Pullback-Add-On Pyramid (ทบไม้ตอนย่อในเทรนด์)",
+      plain: "แทนที่จะซื้อไล่ราคาตอนแท่งยาวพุ่งแรงบนยอดดอย ระบบจะเปิดไม้แรกตามเทรนด์แล้วรอเพิ่มชั้นไม้เฉพาะจังหวะที่ราคาย่อพักตัวสั้นและดีดกลับขึ้นต่อ",
+      detail: "แก้จุดอ่อนของการทบไม้แบบไล่ราคา (blind chase) บนทองคำ XAUUSD H4 (pyr_fractal_dip_xau_h4) โดยเข้า L1 เมื่อเบรกเหนือเส้นแนวโน้มใหญ่แล้วรอจังหวะพักตัวระยะสั้นแบบ RSI(2)/IBS ย่อลงและงัดกลับในขณะที่ Trailing Stop ของไม้เดิมยังอยู่ในโซนกำไร พร้อมรองรับโครงสร้างทบไม้ฝั่ง Bear Panic แบบไม่สมมาตร",
+      benchmark: "ช่วยลดต้นทุนเฉลี่ยต่อชั้นไม้เทียบกับการเติมตามระยะ ATR แบบตาบอด | ลดโอกาสโดนแท่งดีดสวนกวาด Stop ทันทีหลังเติมไม้",
+      example: "XAUUSD H4 เบรกยืนเหนือ EMA หลักและทำกำไรลอยตัวได้แล้ว เมื่อเกิดย่อสั้น 1 ถึง 2 แท่งจน RSI(2)/IBS ลงต่ำแล้วดีดกลับขึ้น จึงทบไม้ชั้นถัดไปบนต้นทุนพักตัว",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_fractal_dip_xau_h4 fractal pullback add-on pyramid rsi2 ibs xauusd h4 trend ema asymmetric"
+    },
+    {
+      id: "pyr_coil_supercycle",
+      group: "pyramid",
+      term: "D1 Vol-Compression Coil-to-Rocket Super-Cycle Pyramid",
+      plain: "รอจังหวะความผันผวนหดตัวอัดพลังบนกราฟรายวัน D1 ก่อนระเบิดตัวเป็นคลื่นใหญ่หลายเดือน แล้วค่อยทยอยทบ 4 ชั้นพร้อมบีบ Trailing Stop เพื่อล็อกกำไรปลายคลื่น",
+      detail: "เน้น Turnover ต่ำมากบน BTCUSD D1 (pyr_squeeze_igniter_btc_d1) เพื่อลดค่าคอมมิชชันและ Spread สะสม เมื่อคลื่นขยายตัวจากสภาวะบีบอัดจะไล่เติมชั้น L1 ถึง L4 พร้อมกระชับระยะ Trailing Stop แน่นขึ้นในชั้นสูงเพื่อไม่คืนกำไรก้อนใหญ่ตอนจบรอบกระทิง และมีชั้น Bear Winter Short จำกัดความเสี่ยงช่วงขาลงยาว",
+      benchmark: "เหมาะกับรอบ Super-Cycle หลายเดือนและพอร์ตที่ต้องการค่าใช้จ่ายเทรดต่ำ | Progressive Trail Tightening สำคัญมากเพื่อป้องกันกำไรหายหมดตอนจบคลื่น",
+      example: "หลัง BTCUSD D1 แกว่งแคบจนความผันผวนบีบตัวต่ำแล้วระเบิดทะลุกรอบ ระบบเก็บ L1 ก่อน และเติม L2, L3, L4 เมื่อเทรนด์รายวันลากต่อหลายสัปดาห์พร้อมหดระยะ Trail ให้กระชับขึ้นเรื่อยๆ",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_squeeze_igniter_btc_d1 vol compression coil rocket d1 super cycle pyramid btcusd trailing tighten turnover"
+    },
+    {
+      id: "pyr_session_compound",
+      group: "pyramid",
+      term: "London-NY Session Impulse-to-Swing 3-Layer Pyramid",
+      plain: "ต่อยอดกลยุทธ์รอบเปิดตลาดลอนดอนบนทองคำ XAUUSD H1 ให้สามารถเติมชั้นไม้ที่ 2 และ 3 เมื่อแรงซื้อขายช่วงเปิดตลาดนิวยอร์กยืนยันทิศทางต่อเนื่อง",
+      detail: "อัปเกรดจาก ar_session_raid_xau_h1 มาเป็น pyr_session_compound_xau_h1 โดยคงฟังก์ชันเวลาออมแสง UK/US DST แบบตรงกันทั้ง Python และ MQL5 และระบบ Swap-Free Chandelier Trail เมื่อจังหวะเบรกเปิดตลาด London ยืนระยะได้และแรง NY continuation ยืนยันต่อ จึงค่อยทบชั้น L2 และ L3 เพื่อเปลี่ยน impulse รายวันให้เป็นคลื่น swing",
+      benchmark: "ต้องตรวจ 2x Cost Stress บน H1 และรันบนเงื่อนไข Swap-Free | ช่วงตลาดเปลี่ยนทางเร็วหลังเปิด London จะหยุดอยู่ที่ L1 เพื่อจำกัดความเสี่ยง",
+      example: "ทองคำ H1 เกิดแรงเบรกจากกรอบ London ตามเทรนด์หลัก หากช่วง NY Open มีโมเมนตัมต่อและกำไรเปิดทางให้ล็อก SL ได้ จึงเติมชั้น L2/L3 และคุมออกด้วย Chandelier Trail",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_session_compound_xau_h1 london ny session impulse swing 3-layer pyramid xauusd h1 uk us dst swap free chandelier"
+    },
+    {
+      id: "pyr_housemoney_turbo",
+      group: "pyramid",
+      term: "All-Regime House-Money Profit-Cushion Turbo Meta-Bot",
+      plain: "บอท Flagship ที่ผสานสมองกล 5-State Regime Router เข้ากับการทบไม้ Free-Roll 4 ชั้น และตัวเร่งขนาดไม้ด้วยกำไรสะสม (House-Money Cushion) ที่ตัดกลับอัตโนมัติทันทีเมื่อเริ่มย่อตัว",
+      detail: "ยกระดับจาก ar_allregime_btc_meta_h4 มาเป็น pyr_housemoney_allregime_btc_h4 โดยใช้ตัวสลับสภาวะตลาดจัดคิว Trap Fade ในช่วงไซด์เวย์ Crash Waterfall Pyramid ในช่วงวิกฤตทุบแรง และ Free-Roll Rocket Pyramid ในช่วงเทรนด์/สควีซ พร้อมตัวคูณ House-Money Turbo ที่เปิดใช้เฉพาะเมื่อพอร์ตหรือคลื่นปัจจุบันมีเบาะกำไรรองรับและรีเซ็ตกลับฐาน 1.0x ทันทีเมื่อเกิด Drawdown",
+      benchmark: "ห้ามเพิ่มตัวคูณตอนพอร์ตกำลังขาดทุน (ตรงข้ามกับ Martingale) | เบาะกำไรช่วยเร่งการทบต้นช่วงขาขึ้นและลดความเสี่ยงชน Stop-Out ช่วงเปลี่ยนสภาวะ",
+      example: "เมื่อพอร์ตอยู่ในช่วงกำไรต่อเนื่องและ BTCUSD H4 เข้าสู่โหมดเทรนด์ขาขึ้น ระบบเปิดใช้โหมด Rocket Pyramid พร้อม House-Money Multiplier แต่ทันทีที่เกิดการย่อตัวตามเกณฑ์ตัวคูณจะลดกลับเป็น 1.0x",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_housemoney_allregime_btc_h4 house money profit cushion turbo meta bot all-regime 5-state router btc h4 convex"
+    },
+    {
+      id: "pyr_dip_to_breakout",
+      group: "pyramid",
+      term: "Dip-Entry to Breakout 4-Layer Convex Pyramid (USTEC D1)",
+      plain: "เก็บไม้แรกในราคาถูกตอนดัชนีหุ้นเทค USTEC ย่อตัวสั้นในเทรนด์ขาขึ้น แล้วค่อยทบไม้ชั้นถัดไปเมื่อแรงดีดทะลุจุดสูงสุดใหม่ยืนยันรอบขาขึ้นเต็มตัว",
+      detail: "ใช้โครงสร้างไฮบริดบน USTEC D1 (pyr_dual_hyper_ustec_d1) โดยผสานข้อดีของ Mean Reversion (ซื้อ L1 ด้วย RSI(2)/IBS dip เหนือเส้นแนวโน้มระยะยาว SMA200) เข้ากับ Momentum Breakout (เติม L2 ถึง L4 เมื่อราคาดีดทะลุ High ใหม่ภายใต้ความผันผวนแบบสงบ) พร้อมโหมด Bear Crash Short Pyramid เมื่อหลุดใต้ SMA200",
+      benchmark: "ลดปัญหาไล่ซื้อปลายคลื่นในดัชนีหุ้นเทคที่ชอบย่อสลับขึ้น | อาศัยความผันผวนสงบช่วยกรองช่วงวิกฤตเหวี่ยงสองทางก่อนเติมชั้นไม้สูง",
+      example: "USTEC D1 ยังอยู่เหนือ SMA200 แต่มีย่อแรงจน RSI(2)/IBS ลงต่ำจึงเก็บ L1 จากนั้นเมื่อราคาฟื้นทะลุ High รอบ 20 วันและ 55 วันภายใต้ความผันผวนปกติจึงทบไม้ L2 ถึง L4",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "pyr_dual_hyper_ustec_d1 dip entry breakout 4-layer convex pyramid ustec d1 nasdaq rsi2 ibs sma200 yang zhang"
+    }
+  ];
+
+  function registerAllRegimeGlossary() {
+    if (!window.AV_QUANT_GLOSSARY) return;
+    const gl = window.AV_QUANT_GLOSSARY;
+    if (!Array.isArray(gl.groups)) gl.groups = [];
+    if (!Array.isArray(gl.terms)) gl.terms = [];
+    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP].forEach((grp) => {
+      if (!gl.groups.some((g) => g.id === grp.id)) {
+        gl.groups.push(grp);
+      }
+    });
+    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS).forEach((entry) => {
+      if (!gl.terms.some((t) => t.id === entry.id)) {
+        gl.terms.push(entry);
+      }
+    });
+    const total = gl.terms.length;
+    CATEGORY_LABELS.glossary = `คำศัพท์ทั้งหมด (${total})`;
+    document
+      .querySelectorAll('[data-sg-cat="glossary"], [data-ac-sg-cat="glossary"]')
+      .forEach((btn) => {
+        btn.textContent = `คำศัพท์ทั้งหมด (${total})`;
+      });
+    const modalTitle = document.getElementById("sysguide-title");
+    if (modalTitle) {
+      modalTitle.textContent = `คู่มือ AlphaVault 45 ระบบ, 5 เส้นทาง & พจนานุกรม ${total} คำศัพท์`;
+    }
+    const acTitle = document.querySelector("#ac-sysguide-panel .panel-header h3");
+    if (acTitle) {
+      acTitle.textContent = `0. คู่มือครบ 45 ระบบ, 5 เส้นทาง & พจนานุกรม ${total} คำศัพท์`;
+    }
+    const acJump = document.querySelector('.academy-jump-pill[data-ac-jump="#ac-sysguide-panel"]');
+    if (acJump) {
+      acJump.textContent = `0. คู่มือ 45 ระบบ & ${total} คำศัพท์`;
+    }
+    document.querySelectorAll("#mt5-internet-lab-panel h4").forEach((h4) => {
+      if (/พจนานุกรม\s+\d+\s+คำ/.test(h4.textContent)) {
+        h4.textContent = h4.textContent.replace(/พจนานุกรม\s+\d+\s+คำ/, `พจนานุกรม ${total} คำ`);
+      }
+    });
+  }
+
   function init() {
+    registerAllRegimeGlossary();
     injectAcademyPanelGuides();
     renderAcademyPanel();
 

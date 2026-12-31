@@ -14,11 +14,24 @@ import math
 import pathlib
 import random
 import statistics
+import urllib.parse
+import urllib.request
 from typing import Any
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
 OHLC_CACHE_PATH = ROOT_DIR / "data" / "exness_ohlc_cache.csv"
+MTF_CACHE_PATH = ROOT_DIR / "data" / "exness_mtf_ohlc_cache.csv"
 SNAPSHOT_PATH = ROOT_DIR / "api" / "_snapshot" / "mt5_internet_lab.json"
+EXNESS_PARITY_START = "2018-02-14"
+
+TF_META: dict[str, dict[str, Any]] = {
+    "M30": {"mt5_period": "PERIOD_M30", "bpy": 17520.0, "label_th": "30 นาที (M30)"},
+    "H1": {"mt5_period": "PERIOD_H1", "bpy": 6000.0, "label_th": "1 ชั่วโมง (H1)"},
+    "H2": {"mt5_period": "PERIOD_H2", "bpy": 4380.0, "label_th": "2 ชั่วโมง (H2)"},
+    "H4": {"mt5_period": "PERIOD_H4", "bpy": 2190.0, "label_th": "4 ชั่วโมง (H4)"},
+    "D1": {"mt5_period": "PERIOD_D1", "bpy": 252.0, "label_th": "รายวัน (D1)"},
+    "W1": {"mt5_period": "PERIOD_W1", "bpy": 52.0, "label_th": "รายสัปดาห์ (W1)"},
+}
 
 # Exness realistic spread assumptions (bps one-way) & nominal leverage margin caps
 SPREAD_BPS = {
@@ -37,6 +50,7 @@ CONTRACT_NOTES = {
     "USTEC": "1.0 Lot = 1 Index Contract (Nasdaq 100)",
     "US500": "1.0 Lot = 1 Index Contract (S&P 500)",
     "EURUSD": "1.0 Lot = 100,000 EUR",
+    "USDJPY": "1.0 Lot = 100,000 USD (Exness FX Major)",
 }
 
 MAX_SPREAD_PTS = {
@@ -45,9 +59,10 @@ MAX_SPREAD_PTS = {
     "USTEC": 350,
     "US500": 150,
     "EURUSD": 80,
+    "USDJPY": 60,
 }
 
-# 4 Selectable Drawdown / Compounding Risk Tiers (monotonic risk ladder, 0% ruin guardrails)
+# 6 Selectable Drawdown / Compounding Risk Tiers (10% DD Fortress up to 70% DD Apex Survival)
 DD_TIERS: list[dict[str, Any]] = [
     {
         "id": "fortress",
@@ -59,8 +74,10 @@ DD_TIERS: list[dict[str, Any]] = [
         "dd_mults": (0.75, 0.50, 0.25),
         "max_lev": 1.20,
         "margin_cap_pct": 12.0,
+        "max_trade_risk_pct": 8.0,
         "daily_loss_pct": 2.0,
         "min_margin_level_pct": 600.0,
+        "use_fast_vol": False,
     },
     {
         "id": "balanced",
@@ -72,8 +89,10 @@ DD_TIERS: list[dict[str, Any]] = [
         "dd_mults": (0.75, 0.50, 0.25),
         "max_lev": 2.20,
         "margin_cap_pct": 20.0,
+        "max_trade_risk_pct": 8.0,
         "daily_loss_pct": 3.5,
         "min_margin_level_pct": 450.0,
+        "use_fast_vol": False,
     },
     {
         "id": "growth",
@@ -85,21 +104,55 @@ DD_TIERS: list[dict[str, Any]] = [
         "dd_mults": (0.72, 0.48, 0.20),
         "max_lev": 3.00,
         "margin_cap_pct": 25.0,
+        "max_trade_risk_pct": 8.0,
         "daily_loss_pct": 4.5,
         "min_margin_level_pct": 380.0,
+        "use_fast_vol": False,
     },
     {
         "id": "turbo",
         "label": "Tier 4: Turbo No-Ruin",
         "label_th": "เทอร์โบไม่แตก (Max Growth)",
-        "desc_th": "คันเร่งสูงสุดพร้อมเกราะ 3 ขั้นและ Hard Margin Cap 26% (ผ่าน MC Ruin 0.00% ถึง 0.10% บน 1,000 เส้นทาง)",
+        "desc_th": "คันเร่งสูงสุดพร้อมเกราะ 3 ขั้นและ Hard Margin Cap 26% (Static Ruin 0.00% ถึง 0.20%, Dynamic Blow-Up 0.00%)",
         "target_vol": 0.33,
         "dd_tiers": (-0.14, -0.22, -0.31),
         "dd_mults": (0.68, 0.44, 0.16),
         "max_lev": 3.40,
         "margin_cap_pct": 26.0,
+        "max_trade_risk_pct": 8.0,
         "daily_loss_pct": 5.0,
         "min_margin_level_pct": 340.0,
+        "use_fast_vol": False,
+    },
+    {
+        "id": "hyper",
+        "label": "Tier 5: Hyper-Kelly",
+        "label_th": "เร่งทบต้นสูง (DD 45-60%)",
+        "desc_th": "เร่งคันเร่งใกล้ Full-Kelly บน Fast Vol-Spike Shield และเบรก 3 ขั้น รองรับ DD 45-60% โดย Dynamic Blow-Up 0.00%",
+        "target_vol": 0.50,
+        "dd_tiers": (-0.25, -0.40, -0.54),
+        "dd_mults": (0.68, 0.40, 0.16),
+        "max_lev": 5.50,
+        "margin_cap_pct": 36.0,
+        "max_trade_risk_pct": 16.0,
+        "daily_loss_pct": 7.0,
+        "min_margin_level_pct": 250.0,
+        "use_fast_vol": True,
+    },
+    {
+        "id": "apex70",
+        "label": "Tier 6: Apex Survival 70%",
+        "label_th": "ทบต้นสุดขีด (DD 60-73% รอด 100%)",
+        "desc_th": "โหมดทบต้นเต็มกำลังยอมรับ DD ทะลุ 60-70% แต่ล็อกโอกาสรอดด้วย Fast Vol Shield + เบรก 3 ขั้น (Dynamic Blow-Up 0.00%)",
+        "target_vol": 0.68,
+        "dd_tiers": (-0.34, -0.50, -0.64),
+        "dd_mults": (0.65, 0.36, 0.14),
+        "max_lev": 7.00,
+        "margin_cap_pct": 42.0,
+        "max_trade_risk_pct": 16.0,
+        "daily_loss_pct": 9.0,
+        "min_margin_level_pct": 200.0,
+        "use_fast_vol": True,
     },
 ]
 
@@ -347,14 +400,675 @@ MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
             {"stage": "4. Guard", "title": "3-Stage DD Brake", "sub": "SL 3.0x ATR"},
         ],
     },
+    # 6 Original AlphaVault-Invented Bidirectional Long+Short Strategies
+    {
+        "id": "av_hma_squeeze_ls",
+        "origin": "alphavault_original",
+        "name": "Dual-Hull Volatility Squeeze L/S",
+        "name_th": "ฮัลล์คู่บีบอัดความผันผวน (Long + Short)",
+        "symbol": "BTCUSD",
+        "timeframe": "D1",
+        "style": "AlphaVault Original L/S",
+        "source_ref": "AlphaVault Quant Lab Original (Dual HMA 34/89 + YZ10/YZ60 Squeeze)",
+        "allow_short": True,
+        "use_yz": True,
+        "sl_atr": 3.0,
+        "trail_atr": 0.0,
+        "params": {"hma_fast": 34, "hma_slow": 89, "sma_mid": 150, "sma_long": 200},
+        "summary_th": "คิดค้นขึ้นเองโดยผสานความชันเส้น Hull คู่ (34/89) เข้ากับอัตราส่วนบีบอัดความผันผวน YZ10/YZ60 เพื่อเร่งขนาดไม้ 1.35x ตอนราคากำลังออกจากจุดสงบ และลดลง 0.75x ตอนตลาดคลั่ง",
+        "rules_th": "Long 1.15x*boost เมื่อ HMA34 ชี้ขึ้น, HMA34>HMA89 และ Close>SMA150 (หรือ 0.65x เมื่อ HMA34 ชี้ขึ้นเหนือ SMA200) | Short -0.95x*boost เมื่อกลับทิศทั้งหมด | boost=1.35x เมื่อ YZ10/YZ60<0.85 และ 0.75x เมื่อ >1.65",
+        "strengths_th": "เก็บกำไรได้ทั้งขาขึ้นและขาลงด้วยความผันผวนที่คัดจังหวะระเบิด ทำให้ได้ CAGR และ Sharpe สูงสุดในโหมดทบต้นหนัก (Apex Survival 70%)",
+        "risks_th": "ช่วง BTC สวิงกว้างรอบ SMA150 จะเกิดการพลิกสถานะถี่ แต่ Fast Vol Shield และเบรก 3 ขั้นคุมไม่ให้พอร์ตแตก",
+        "infographic_steps": [
+            {"stage": "1. Trend", "title": "Dual HMA 34/89", "sub": "Slope + SMA150/200"},
+            {"stage": "2. Squeeze", "title": "YZ10 / YZ60 Ratio", "sub": "<0.85 Boost 1.35x"},
+            {"stage": "3. L/S", "title": "Long + Short Auto", "sub": "Long 1.15x / Short -0.95x"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    {
+        "id": "av_asym_brk_ls",
+        "origin": "alphavault_original",
+        "name": "Asymmetric Twin-Chandelier Breakout L/S",
+        "name_th": "เบรกเอาต์แชนเดอเลียร์อสมมาตร (Long + Short)",
+        "symbol": "BTCUSD",
+        "timeframe": "D1",
+        "style": "AlphaVault Original L/S",
+        "source_ref": "AlphaVault Quant Lab Original (20/55D Long vs 15/40D Fast-Short Ratchet)",
+        "allow_short": True,
+        "use_yz": True,
+        "sl_atr": 3.2,
+        "trail_atr": 3.2,
+        "params": {"hi_fast": 20, "hi_slow": 55, "lo_fast": 15, "lo_slow": 40},
+        "summary_th": "ออกแบบให้ฝั่งขึ้นและฝั่งลงมีจังหวะต่างกันตามธรรมชาติตลาดคริปโต: ขาขึ้นถือยาวปล่อยรัน (Hi20/55 + Trail 3.2x ATR) ส่วนขาลงเข้าเร็วและปิดไว (Lo15/40 + Trail 2.5x ATR หรือเหนือ EMA15)",
+        "rules_th": "Long เมื่อ Close>Hi20 & >EMA50 (ซ้อนไม้ 0.75x/1.15x/1.45x เมื่อทะลุ Hi55+ROC63>0) | Short เมื่อ Close<Lo15 & <EMA50 & ROC21<0 & YZ10>=0.9*YZ20 (-0.85x ถึง -1.25x) | พลิกกลับทิศทันทีเมื่ออีกฝั่งเข้าเงื่อนไข",
+        "strengths_th": "ไม่ถือ Short แช่จนโดนบีบชอร์ตช่วงรีบาวด์แรง และเกาะคลื่นขาขึ้นใหญ่ของ BTC ได้เต็มระยะ",
+        "risks_th": "กลยุทธ์มี State Machine ซับซ้อนกว่าเส้นตัดกันทั่วไป ควรตรวจสอบไฟล์ .set และ Spread ก่อนรันจริง",
+        "infographic_steps": [
+            {"stage": "1. Long", "title": "Hi20 / Hi55 Run", "sub": "Trail 3.2x ATR (0.75-1.45x)"},
+            {"stage": "2. Short", "title": "Lo15 / Lo40 Crash", "sub": "Trail 2.5x ATR / EMA15"},
+            {"stage": "3. Flip", "title": "Instant Reversal", "sub": "L/S State Machine"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "OrderCalcMargin Cap"},
+        ],
+    },
+    {
+        "id": "av_vel_accel_ls",
+        "origin": "alphavault_original",
+        "name": "Dual-Speed Momentum Velocity & Accel L/S",
+        "name_th": "ความเร็วและความเร่งโมเมนตัม (Long + Short)",
+        "symbol": "BTCUSD",
+        "timeframe": "D1",
+        "style": "AlphaVault Original L/S",
+        "source_ref": "AlphaVault Quant Lab Original (EMA12/36 ATR-Z Velocity + 5D Acceleration)",
+        "allow_short": True,
+        "use_yz": True,
+        "sl_atr": 3.0,
+        "trail_atr": 0.0,
+        "params": {"ema_fast": 12, "ema_slow": 36, "atr_len": 20, "sma_len": 100, "acc_lag": 5},
+        "summary_th": "วัดความเร็วแนวโน้มแบบไร้หน่วยด้วย Z-Score = (EMA12 - EMA36) / ATR20 และวัดความเร่ง 5 วัน (z[t] - z[t-5]) เพื่ออัดขนาดไม้เฉพาะจังหวะเทรนด์กำลังออกตัวแรงทั้งขาขึ้นและขาลง",
+        "rules_th": "เมื่อ z>0.20: Long 1.45x หากความเร่งเป็นบวกและเหนือ SMA100 (มิฉะนั้น 0.85x) | เมื่อ z<-0.25 และใต้ SMA100: Short -1.15x หากความเร่งติดลบ หรือ -0.55x หาก z<-1.0",
+        "strengths_th": "ตอบสนองไวกว่าระบบ SMA200 ทบต้นได้เร็วมากในช่วง Early Trend Breakout และลดไซส์ทันทีเมื่อแรงเริ่มแผ่ว",
+        "risks_th": " drawdown ลึกกว่า Dual-Hull เล็กน้อยในโหมดสุดขีด และช่วงไซด์เวย์ยาวอาจมีค่า Slippage จากการเปลี่ยนขนาดไม้",
+        "infographic_steps": [
+            {"stage": "1. Velocity", "title": "(EMA12-36)/ATR20", "sub": "Normalized Trend Z-Score"},
+            {"stage": "2. Accel", "title": "5-Day ΔZ Slope", "sub": "เร่งเมื่อ Momentum ขยายตัว"},
+            {"stage": "3. L/S", "title": "SMA100 Bias Gate", "sub": "Long 1.45x / Short -1.15x"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    {
+        "id": "av_nasdaq_convex_ls",
+        "origin": "alphavault_original",
+        "name": "Nasdaq Convex Bull-Pyramid + Bear Short L/S",
+        "name_th": "ปิรามิดขาขึ้น + ดักชอร์ตรีบาวด์ USTEC (L/S)",
+        "symbol": "USTEC",
+        "timeframe": "D1",
+        "style": "AlphaVault Original L/S",
+        "source_ref": "AlphaVault Quant Lab Original (Low-Vol Pyramid + CumRSI2 Dip + Bear Rip Short)",
+        "allow_short": True,
+        "use_yz": True,
+        "sl_atr": 3.2,
+        "trail_atr": 0.0,
+        "params": {"sma_len": 200, "ema_fast": 10, "ema_mid": 20, "ema_slow": 30, "roc_len": 21},
+        "summary_th": "แก้ปัญหาสายหุ้นที่เสียโอกาสตอนตลาดหมีและถือไม่สุดตอนตลาดกระทิง: เหนือ SMA200 เร่งเมื่อผันผวนต่ำหรือช้อนย่อ IBS/CRSI2; ใต้ SMA200 ดัก Short จังหวะเด้งปลอม (Dead-Cat Bounce)",
+        "rules_th": "เหนือ SMA200: 0.90x (เพิ่ม 1.15x เมื่อ YZ10<YZ60, 1.45x เมื่อ IBS<0.25 หรือ CRSI2<22) | ใต้ SMA200: Short -0.85x ถึง -1.15x เมื่อ EMA10<EMA30 & ROC21<0 (หรือเด้งสั้น 0.50x เมื่อ >EMA20 & IBS<0.20)",
+        "strengths_th": "ให้ทั้ง CAGR และ OOS Sharpe เหนือกว่ากลยุทธ์ Long-Only บน USTEC ทุกตัวในห้องวิจัยโดยไม่ระเบิดพอร์ต",
+        "risks_th": "จังหวะ V-Shape Reversal จากก้นตลาดหมีอาจโดนดีดฝั่ง Short ชั่วคราวก่อนราคาตัดขึ้นเหนือ SMA200",
+        "infographic_steps": [
+            {"stage": "1. Bull", "title": "Low-Vol + Dip 1.45x", "sub": "YZ10<YZ60 & IBS/CRSI2"},
+            {"stage": "2. Bear", "title": "Dead-Cat Short", "sub": "EMA10<30 + IBS>0.72"},
+            {"stage": "3. Snap", "title": "Capitulation Filter", "sub": "Skip Short if RSI2<=15"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "SL 3.2x ATR"},
+        ],
+    },
+    {
+        "id": "av_gold_super_ls",
+        "origin": "alphavault_original",
+        "name": "Gold Macro-Flow + Bear Breakdown L/S",
+        "name_th": "ทองคำมหภาค + ชอร์ตหลุดกรอบขาลง (L/S)",
+        "symbol": "XAUUSD",
+        "timeframe": "D1",
+        "style": "AlphaVault Original L/S",
+        "source_ref": "AlphaVault Quant Lab Original (Dual ROC + TOM + IBS + SuperTrend Crash Short)",
+        "allow_short": True,
+        "use_yz": True,
+        "sl_atr": 3.2,
+        "trail_atr": 0.0,
+        "params": {"roc_fast": 63, "roc_slow": 189, "sma_len": 200, "lo_len": 40},
+        "summary_th": "ต่อยอดสูตรทองคำยอดเยี่ยมเดิมด้วยการเพิ่มเครื่องยนต์ Short เมื่อทองคำหลุด SMA200 + SuperTrend(10,3) ขาลง + ROC63<-4% เพื่อเก็บกำไรรอบพักฐานใหญ่ปี 2013-2015 และ 2022",
+        "rules_th": "Long เมื่อ Close>SMA200 & (ROC63>0 หรือ ROC189>0): 0.90x-1.45x ตาม Dual-ROC, IBS<0.25 และปลาย/ต้นเดือน | Short -0.80x (-1.10x เมื่อหลุด Lo40) เมื่อ <SMA200, SuperTrend=-1, ROC63<-4% และ <EMA20",
+        "strengths_th": "รักษาจุดแข็ง OOS Sharpe สูงบนทองคำพร้อมลดการนั่งเฉยหรือขาดทุนในช่วงทองคำซึมขาลงยาว",
+        "risks_th": "Drawdown บนโหมดสุดขีด Apex70 อยู่ราว 73% จากจังหวะทองคำผันผวนสูงปี 2013/2026 จึงควรคุมเงินทุนต่อไม้ให้ดี",
+        "infographic_steps": [
+            {"stage": "1. Bull", "title": "Dual ROC + TOM", "sub": "0.90x ถึง 1.45x Flow Boost"},
+            {"stage": "2. Dip", "title": "IBS < 0.25 Add", "sub": "เพิ่มน้ำหนักตอนทองย่อแรง"},
+            {"stage": "3. Bear", "title": "ST + Lo40 Short", "sub": "ROC63<-4% Breakdown"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    # 6 Multi-Timeframe Bidirectional Long+Short Strategies (M30, H1, H2, H4, W1)
+    {
+        "id": "mtf_xau_m30_brk_ls",
+        "origin": "alphavault_original",
+        "name": "Gold M30 Wide Breakout + Chandelier L/S",
+        "name_th": "ทองคำ M30 เบรกเอาต์กรอบกว้าง 4 วัน (Long + Short)",
+        "symbol": "XAUUSD",
+        "timeframe": "M30",
+        "style": "MTF Breakout L/S",
+        "source_ref": "AlphaVault MTF Lab (PAXGUSDT 30m Proxy, 4D/3D Wide Breakout + EMA480)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 7.0,
+        "trail_atr": 7.0,
+        "params": {"hi_len": 192, "lo_len": 144, "ema_gate": 480, "atr_len": 48, "trail_l": 7.0, "trail_s": 5.5},
+        "summary_th": "ออกแบบให้เทรด M30 แบบคุมจำนวนไม้ด้วยกรอบกว้าง 4 วัน (192 แท่ง) / 3 วัน (144 แท่ง) และ Chandelier ATR(48) 7.0x/5.5x เพื่อไม่ให้ Spread 3.5 bps กินกำไรเหมือนบอท M30 ตัดเส้นทั่วไป",
+        "rules_th": "Long +1.25x เมื่อ Close>Hi192 & >EMA480 (Trail 7.0x ATR48) | Short -0.90x เมื่อ Close<Lo144 & <EMA480 (Trail 5.5x ATR48) | ใช้ Inertia 25% ลดการปรับ Lot ถี่",
+        "strengths_th": "รอด 2x Cost Stress บนไทม์เฟรม 30 นาทีและคุม Drawdown ต่ำมากแม้บนโหมด Apex70",
+        "risks_th": "ใช้ข้อมูลจริง PAXGUSDT 30m ช่วง 2024-06 ถึง 2026-12 (2.6 ปี) ควรรัน Strategy Tester บน Exness Real Ticks ซ้ำก่อนใช้เงินจริง",
+        "infographic_steps": [
+            {"stage": "1. TF M30", "title": "4D/3D Wide Channel", "sub": "Hi192 / Lo144 Bars"},
+            {"stage": "2. Gate", "title": "EMA(480) Regime", "sub": "10-Day Trend Filter"},
+            {"stage": "3. Trail", "title": "ATR(48) Ratchet", "sub": "Long 7.0x / Short 5.5x"},
+            {"stage": "4. Shield", "title": "Inertia 25% + Brake", "sub": "Anti-Spread Churn"},
+        ],
+    },
+    {
+        "id": "mtf_xau_h1_vel_ls",
+        "origin": "alphavault_original",
+        "name": "Gold H1 Momentum Velocity & Accel L/S",
+        "name_th": "ทองคำ H1 ความเร็วและความเร่งโมเมนตัม (Long + Short)",
+        "symbol": "XAUUSD",
+        "timeframe": "H1",
+        "style": "MTF Velocity L/S",
+        "source_ref": "AlphaVault MTF Lab (COMEX GC=F 1h, EMA24/144 ATR-Z + 8-Bar Accel)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 0.0,
+        "params": {"ema_fast": 24, "ema_slow": 144, "sma_gate": 300, "atr_len": 20, "acc_lag": 8},
+        "summary_th": "จับคลื่นทองคำรายชั่วโมงด้วย Z-Score = (EMA24 - EMA144) / ATR20 คู่ความเร่ง 8 ชั่วโมงบนข้อมูลจริง COMEX GC=F 1H และกรองทิศทางใหญ่ด้วย SMA(300)",
+        "rules_th": "z > 0.35 & Close > SMA300: Long +1.35x (เมื่อความเร่ง > 0) หรือ +0.80x | z < -0.35 & Close < SMA300: Short -1.10x (เมื่อความเร่ง < 0) หรือ -0.50x",
+        "strengths_th": "ทำกำไรบวกได้ทั้งฝั่ง Long และ Short พร้อม Sharpe และ OOS แข็งแกร่งที่สุดในกลุ่ม Intraday บนทองคำ",
+        "risks_th": "ข้อมูล GC=F 1H ย้อนหลัง 2.4 ปี (2024-08 ถึง 2026-12) ช่วงข่าว NFP/CPI ควรคุม Spread และ Slippage",
+        "infographic_steps": [
+            {"stage": "1. TF H1", "title": "(EMA24-144)/ATR20", "sub": "Normalized H1 Z-Score"},
+            {"stage": "2. Accel", "title": "8-Hour ΔZ Slope", "sub": "เร่งเมื่อแรงส่งขยายตัว"},
+            {"stage": "3. L/S", "title": "SMA(300) Gate", "sub": "Long 1.35x / Short -1.10x"},
+            {"stage": "4. Shield", "title": "Inertia 25% + Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    {
+        "id": "mtf_xau_h2_brk_ls",
+        "origin": "alphavault_original",
+        "name": "Gold H2 Asymmetric Chandelier L/S",
+        "name_th": "ทองคำ H2 เบรกเอาต์อสมมาตร (Long + Short)",
+        "symbol": "XAUUSD",
+        "timeframe": "H2",
+        "style": "MTF Breakout L/S",
+        "source_ref": "AlphaVault MTF Lab (PAXGUSDT 2h Proxy, 5 Years 2022-2026)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 5.2,
+        "trail_atr": 5.2,
+        "params": {"hi_len": 90, "lo_len": 60, "ema_gate": 400, "atr_len": 20, "trail_l": 5.2, "trail_s": 4.0},
+        "summary_th": "สมดุลระหว่างความไวกับต้นทุน Spread บนไทม์เฟรม 2 ชั่วโมง (ข้อมูลจริง 5 ปี 21,895 แท่ง) ใช้กรอบ Hi90/Lo60 และ EMA(400) พร้อมพลิกฝั่งอัตโนมัติ",
+        "rules_th": "Long +1.25x เมื่อ Close>Hi90 & >EMA400 (Trail 5.2x ATR20) | Short -0.95x เมื่อ Close<Lo60 & <EMA400 (Trail 4.0x ATR20) | Flip ทันทีเมื่ออีกฝั่งเบรก",
+        "strengths_th": "ผ่าน 2x Cost Stress สบาย และทำ OOS Sharpe ช่วงหลังเด่นมากบนรอบเทรนด์ทองคำปี 2024 ถึง 2026",
+        "risks_th": "ช่วงทองคำแกว่งในกรอบแคบปี 2022-2023 ให้ผลตอบแทนต่ำกว่าช่วงเทรนด์แรง",
+        "infographic_steps": [
+            {"stage": "1. TF H2", "title": "Hi90 / Lo60 Channel", "sub": "7.5D Up / 5D Down"},
+            {"stage": "2. Gate", "title": "EMA(400) Trend", "sub": "กรองทิศทางหลัก 1 เดือน"},
+            {"stage": "3. Flip", "title": "Asymmetric Trail", "sub": "5.2x Long / 4.0x Short"},
+            {"stage": "4. Shield", "title": "Inertia 25% + Brake", "sub": "5-Year Verified H2"},
+        ],
+    },
+    {
+        "id": "mtf_xau_h4_brk_ls",
+        "origin": "alphavault_original",
+        "name": "Gold H4 Multi-Cycle Breakout L/S",
+        "name_th": "ทองคำ H4 ข้ามวัฏจักร 6.3 ปี (Long + Short)",
+        "symbol": "XAUUSD",
+        "timeframe": "H4",
+        "style": "MTF Breakout L/S",
+        "source_ref": "AlphaVault MTF Lab (PAXGUSDT 4h Proxy, 6.3 Years 2020-2026)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 5.0,
+        "trail_atr": 5.0,
+        "params": {"hi_len": 60, "lo_len": 45, "ema_gate": 300, "atr_len": 20, "trail_l": 5.0, "trail_s": 3.8},
+        "summary_th": "ทดสอบข้ามทั้งตลาดหมีทองคำปี 2020-2022 และกระทิงปี 2023-2026 บนแท่ง H4 จริง 13,870 แท่ง เทรดน้อยแต่จับรอบใหญ่ได้ครบทั้งฝั่งขึ้นและลง",
+        "rules_th": "Long +1.25x เมื่อ Close>Hi60 & >EMA300 (Trail 5.0x ATR20) | Short -0.95x เมื่อ Close<Lo45 & <EMA300 (Trail 3.8x ATR20) | Flip อัตโนมัติ",
+        "strengths_th": "ทนค่า Spread 2 เท่าได้ดีเยี่ยม และทำกำไรบวกทั้งฝั่ง Long และ Short ข้าม 6.3 ปี",
+        "risks_th": "ในโหมด Apex70 Drawdown ราว 57% ต้องคง Fast Vol Shield และเบรก 3 ขั้นไว้ตลอด",
+        "infographic_steps": [
+            {"stage": "1. TF H4", "title": "Hi60 / Lo45 Breakout", "sub": "10D High / 7.5D Low"},
+            {"stage": "2. Gate", "title": "EMA(300) Macro", "sub": "50-Day H4 Filter"},
+            {"stage": "3. Flip", "title": "ATR(20) Chandelier", "sub": "5.0x Long / 3.8x Short"},
+            {"stage": "4. Shield", "title": "Inertia 25% + Brake", "sub": "6.3-Year Cross-Cycle"},
+        ],
+    },
+    {
+        "id": "mtf_btc_h4_hull_ls",
+        "origin": "alphavault_original",
+        "name": "BTC H4 Dual-Hull Momentum L/S",
+        "name_th": "BTC H4 ฮัลล์คู่ข้ามวัฏจักร 9.4 ปี (Long + Short)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "MTF Hull Trend L/S",
+        "source_ref": "AlphaVault MTF Lab (BTCUSDT 4h Binance, 9.4 Years 2017-2026)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.0,
+        "trail_atr": 0.0,
+        "params": {"hma_fast": 120, "hma_slow": 300, "sma_gate": 720, "roc_len": 360},
+        "summary_th": "นำแนวคิด Dual-Hull มาปรับคาบเป็น H4 (HMA120 = 20 วัน, HMA300 = 50 วัน, SMA720 = 120 วัน) ทดสอบบนข้อมูล Binance 4H จริงกว่า 20,430 แท่งครอบคลุม 2 รอบ Halving",
+        "rules_th": "Long +1.35x (+0.90x เมื่อ ROC360<=0) เมื่อ HMA120 ชี้ขึ้น, HMA120>HMA300 & >SMA720 | Core +0.65x เมื่อ HMA120 ชี้ขึ้นเหนือ SMA720 | Short -0.95x เมื่อกลับทิศทั้งหมด",
+        "strengths_th": "เก็บกำไรบวกได้หนักทั้งฝั่ง Long และ Short ตลอด 9.4 ปี พร้อม DD ต่ำเพียง -44.6% บน Apex70",
+        "risks_th": "คำนวณ HMA(300) ใน MQL5 ต้องมีประวัติอย่างน้อย 800 แท่ง H4 บนกราฟก่อนเปิดรัน",
+        "infographic_steps": [
+            {"stage": "1. TF H4", "title": "Dual HMA 120/300", "sub": "20D vs 50D Zero-Lag"},
+            {"stage": "2. Gate", "title": "SMA(720) + ROC360", "sub": "120-Day Macro Bias"},
+            {"stage": "3. L/S", "title": "Bidirectional Core", "sub": "Long 1.35x / Short -0.95x"},
+            {"stage": "4. Shield", "title": "Inertia 25% + Brake", "sub": "9.4-Year H4 Verified"},
+        ],
+    },
+    {
+        "id": "mtf_btc_w1_hull_ls",
+        "origin": "alphavault_original",
+        "name": "BTC W1 Dual-Hull Vol-Squeeze L/S",
+        "name_th": "BTC รายสัปดาห์ W1 ฮัลล์คู่บีบอัดความผันผวน (L/S)",
+        "symbol": "BTCUSD",
+        "timeframe": "W1",
+        "style": "MTF Swing L/S",
+        "source_ref": "AlphaVault MTF Lab (Exness W1 Resampled, 12.3 Years 2014-2026)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 2.8,
+        "trail_atr": 0.0,
+        "params": {"hma_fast": 8, "hma_slow": 21, "sma_gate": 52, "v_fast": 10, "v_slow": 30},
+        "summary_th": "เวอร์ชันแท่งสัปดาห์ (W1) เทรดน้อยที่สุด (~56 ไม้ใน 12.3 ปี) แทบไม่เสียค่า Spread และกรอง Noise รายวันออกหมด เหมาะกับคนที่ไม่ต้องการเฝ้าพอร์ตหรือรันระยะยาวมาก",
+        "rules_th": "Long +1.15x*boost เมื่อ HMA8 ชี้ขึ้น, HMA8>HMA21 & >SMA52 (Core +0.60x เหนือ SMA52) | Short -0.95x*boost เมื่อกลับทิศทั้งหมด | boost=1.30x เมื่อ YZ10/YZ30<0.85",
+        "strengths_th": "2x Cost Sharpe แทบไม่ลดลง (1.19) และทำกำไรบวกชัดเจนทั้ง Long และ Short ข้าม 12.3 ปี โดย Apex70 โต ~1,929x",
+        "risks_th": "สัญญาณตัดสินใจสัปดาห์ละ 1 ครั้ง จึงตอบสนองช้ากว่า D1/H4 เมื่อเกิดข่าวด่วนกลางสัปดาห์",
+        "infographic_steps": [
+            {"stage": "1. TF W1", "title": "Dual HMA 8 / 21", "sub": "SMA(52) 1-Year Gate"},
+            {"stage": "2. Squeeze", "title": "YZ10 / YZ30 Ratio", "sub": "<0.85 Boost 1.30x"},
+            {"stage": "3. L/S", "title": "Ultra Low-Churn", "sub": "~56 Trades in 12.3Y"},
+            {"stage": "4. Shield", "title": "Fast Vol + DD Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    # 8 All-Regime Multi-Engine Suite Strategies (Audited Zero-Tick-VWAP, UK/US DST, Shadow HMR)
+    {
+        "id": "ar_trap_fade_btc_h4",
+        "origin": "all_regime_swarm",
+        "name": "BTC H4 Failed-Breakout Trap Fade (ENG-A3)",
+        "name_th": "ดักกลับตัวเบรกเอาต์หลอก BTC H4 (ENG-A3)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "All-Regime Trap Fade",
+        "source_ref": "All-Regime Swarm ENG-A3 (Donchian-24 Sweep Reclaim + ER/CHOP + Range<=2.2 ATR)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.8,
+        "trail_atr": 3.5,
+        "params": {"ch_len": 24, "er_max": 0.40, "chop_min": 46.0, "ema_macro": 200, "trail_l": 3.5, "trail_s": 3.0},
+        "summary_th": "เครื่องยนต์จับกับดักเบรกเอาต์หลอกช่วงตลาดไซด์เวย์/พักตัว (CHOP>=46, ER<=0.40) เข้าฝั่งตรงข้ามทันทีเมื่อราคาสวีปหลุดกรอบ 24 แท่ง H4 แล้วดึงกลับปิดในกรอบโดยมีระยะวิ่งหาเส้นกลางอย่างน้อย 0.8 ATR",
+        "rules_th": "กรองแท่งไม่เกิน 2.2x ATR14, ER(20)<=0.40, CHOP(14)>=46 | BUY +1.25x เมื่อ 1-2 แท่งก่อนหลุด Low24 แล้วปิดกลับเหนือ Low24 เป็นแท่งเขียวเหนือ EMA200 | SELL -0.95x เมื่อกลับทิศใต้ EMA200 | Trail 3.5x/3.0x ATR14 หรือตัด EMA200",
+        "strengths_th": "ถือครองตลาดต่ำ (~19%) OOS Sharpe แกร่งมาก (1.17) ผ่าน 2x Cost Stress สบาย และทำกำไรบวกทั้งฝั่ง Long และ Short เหมาะเป็นตัวถ่วงดุลช่วงบอทเทรนด์โดนสับขาหลอก",
+        "risks_th": "จำนวนไม้คัดเฉพาะจังหวะกับดักจริง (~90 ไม้ใน 9.3 ปี) และต้องใช้ Shadow HMR 1:50 บน BTCUSD ช่วงข่าวแรง",
+        "infographic_steps": [
+            {"stage": "1. Regime", "title": "CHOP>=46 & ER<=0.40", "sub": "คัดเฉพาะช่วงตลาดไซด์เวย์"},
+            {"stage": "2. Trap", "title": "Donchian(24) Sweep", "sub": "Range<=2.2ATR & >=0.8R Room"},
+            {"stage": "3. Macro", "title": "EMA(200) Align", "sub": "Long +1.25x / Short -0.95x"},
+            {"stage": "4. Shield", "title": "3.5x/3.0x ATR Trail", "sub": "Shadow HMR 1:50 + Brake"},
+        ],
+    },
+    {
+        "id": "ar_crash_crisis_btc_h4",
+        "origin": "all_regime_swarm",
+        "name": "BTC H4 Crash Waterfall & V-Bottom Crisis (ENG-C1+C3)",
+        "name_th": "ชอร์ตน้ำตกวิกฤต + ช้อนรีบาวด์ก้นเหว BTC H4 (ENG-C1+C3)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "All-Regime Crisis L/S",
+        "source_ref": "All-Regime Swarm ENG-C1 Waterfall Short + ENG-C3 Capitulation V-Bottom Reclaim",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 2.8,
+        "params": {"vtr_min": 1.30, "drop3_min": 2.6, "lo_len": 18, "z_wash": -2.2, "rsi4_wash": 22.0, "trail_l": 5.0, "trail_s": 2.8},
+        "summary_th": "เครื่องยนต์เฉพาะกิจรับมือช่วงตลาดแตกตื่น (Flash Crash & Forced Liquidation): ชอร์ตตามน้ำตกทันทีเมื่อ ATR5/ATR20>=1.30 และทิ้งตัว 3 แท่ง >=2.6 ATR แล้วพลิกรับคลื่น V-Bottom หลังแรงขายล้างพอร์ตจบ",
+        "rules_th": "SHORT -1.05x (ENG-C1) เมื่อ ATR5/20>=1.30, 3-Bar Drop>=2.6 ATR14, Close<Lo18 (ยิงได้แม้เหนือ EMA ใหญ่) Trail 2.8x ATR | LONG +1.25x (ENG-C3) ภายใน 6 แท่งหลัง Washout (Z50<=-2.2 & RSI4<=22) เมื่อปิดเขียวทะลุ High แท่งก่อนหน้า Trail 5.0x ATR",
+        "strengths_th": "ทำกำไรได้ทั้งขาทุบแรงและจังหวะดีดตัวหลังล้างพอร์ต (Long & Short บวกคู่) โตทบต้นข้ามวัฏจักร 2018-2026 พร้อม 0% Dynamic Blow-Up",
+        "risks_th": "ช่วงวิกฤตจริง Spread/Slippage ของ BTCUSD อาจพุ่ง 2-3 เท่า ควรคง Spread Guard และ Shadow HMR 1:50 ไว้เสมอ",
+        "infographic_steps": [
+            {"stage": "1. Crash", "title": "ENG-C1 Waterfall", "sub": "VTR>=1.30 & Drop3>=2.6ATR"},
+            {"stage": "2. Washout", "title": "ENG-C3 Capitulation", "sub": "Z50<=-2.2 & RSI(4)<=22"},
+            {"stage": "3. Capture", "title": "Asymmetric Trail", "sub": "Short 2.8x / V-Bounce 5.0x"},
+            {"stage": "4. Shield", "title": "HMR 1:50 + Split", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    {
+        "id": "ar_keltner_chop_xau_h2",
+        "origin": "all_regime_swarm",
+        "name": "Gold H2 Pure-Price Keltner Chop MR (ENG-A2 Fixed)",
+        "name_th": "ทองคำ H2 เคลท์เนอร์ไซด์เวย์ราคาแท้ ไร้ Tick-VWAP (ENG-A2)",
+        "symbol": "XAUUSD",
+        "timeframe": "H2",
+        "style": "All-Regime Chop MR",
+        "source_ref": "All-Regime Swarm ENG-A2 Audited Fix (Pure-Price EMA48±1.6*ATR20 + CHOP/ADX Gate)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.5,
+        "trail_atr": 4.5,
+        "params": {"ema_mid": 48, "kc_mult": 1.6, "chop_min": 46.0, "adx_max": 30.0, "ema_macro": 360, "trail_l": 4.5, "trail_s": 3.2},
+        "summary_th": "เวอร์ชันแก้จุดอ่อน Tick-VWAP ตามผลตรวจ Quant Audit: ใช้กรอบ Keltner ราคาแท้ล้วน (EMA48 ± 1.6x ATR20) ร่วมกับ CHOP(20)>=46 และ ADX<=30 เพื่อช้อนจังหวะย่อหลุดกรอบแล้วดึงกลับในทิศทาง EMA(360)",
+        "rules_th": "กรอง CHOP(20)>=46 และ ADX(14)<=30 | BUY +1.25x เมื่อ Low[-2] หลุดขอบล่าง Keltner แล้ว Close[-1] ปิดเขียวกลับเข้ากรอบเหนือ EMA360 (Trail 4.5x ATR20) | SELL -0.95x เมื่อกลับทิศใต้ EMA360 (Trail 3.2x ATR20)",
+        "strengths_th": "ปลอดปัญหา Tick-Volume เพี้ยน 100% สร้าง OOS Sharpe โดดเด่นมากบนทองคำ H2 (5 ปีจริง 2022-2026) และผ่าน 2x Cost Stress ขาดลอย",
+        "risks_th": "หากทองคำเข้าตลาดหมีซึมยาวใต้ EMA360 ฝั่ง Short มีความผันผวนสูงกว่าฝั่ง Long จึงตั้ง Trail ฝั่ง Short กระชับกว่า (3.2x)",
+        "infographic_steps": [
+            {"stage": "1. Filter", "title": "CHOP>=46 & ADX<=30", "sub": "คัดตลาดพักฐาน H2"},
+            {"stage": "2. Band", "title": "Pure Price Keltner", "sub": "EMA48 ± 1.6x ATR20 (No VWAP)"},
+            {"stage": "3. Re-Entry", "title": "2-Bar Band Reclaim", "sub": "EMA(360) Macro Aligned"},
+            {"stage": "4. Shield", "title": "HMR 1:100 + Split", "sub": "5-Year H2 Verified"},
+        ],
+    },
+    {
+        "id": "ar_session_raid_xau_h1",
+        "origin": "all_regime_swarm",
+        "name": "Gold H1 UK/US DST London Judas Raid & Session Impulse (ENG-B1)",
+        "name_th": "ทองคำ H1 ลอนดอน Judas Raid ปรับ DST อัตโนมัติ (ENG-B1)",
+        "symbol": "XAUUSD",
+        "timeframe": "H1",
+        "style": "All-Regime Session Edge",
+        "source_ref": "All-Regime Swarm ENG-B1 Audited Fix (COMEX GC=F H1 + Deterministic UK/US DST)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.0,
+        "trail_atr": 4.0,
+        "params": {"box_atr_max": 2.5, "ema_macro": 240, "trail_l": 4.0, "trail_s": 3.2},
+        "summary_th": "จับโครงสร้างสภาพคล่องรอบเปิดตลาดลอนดอน-นิวยอร์กบนทองคำ COMEX H1 พร้อมสูตรคำนวณ UK BST / US EDT อัตโนมัติ 100% (แก้ปัญหาเวลาคลาดเคลื่อน 50% ของปี) เข้าเมื่อสวีปกรอบเอเชีย (Judas Raid) หรือทะลุกรอบบีบอัดแล้วรันตามเทรนด์",
+        "rules_th": "คำนวณ Asian Box ก่อน London Open (07:00 BST / 08:00 GMT) | เข้าเทรดช่วง London Open ถึง NY Open+2h เมื่อกรอบ <=2.5x ATR24: BUY +1.25x เมื่อ Judas Sweep Low หรือทะลุ High เหนือ EMA240 (Trail 4.0x ATR24) | SELL -0.95x กลับทิศใต้ EMA240 (Trail 3.2x ATR24)",
+        "strengths_th": "ทำผลงาน OOS Sharpe สูงเท่า IS (WFE ~100%), กำไรบวกทั้ง Long และ Short และผ่าน 2x Cost Stress แข็งแกร่งมากบนบัญชี Exness Swap-Free",
+        "risks_th": "ต้องรันบนบัญชี Exness Extended Swap-Free (เพราะปล่อยรันข้ามคืนแทนการปิดบังคับทุกเย็นซึ่งทดสอบแล้วแพ้ Spread Churn)",
+        "infographic_steps": [
+            {"stage": "1. Clock", "title": "Auto UK & US DST", "sub": "London 07/08 & NY 13/14 UTC"},
+            {"stage": "2. Asian Box", "title": "Range <= 2.5x ATR24", "sub": "คัดวันสภาพคล่องบีบอัด"},
+            {"stage": "3. Trigger", "title": "Judas Raid / Impulse", "sub": "EMA(240) + 1 Trade/Day Cap"},
+            {"stage": "4. Trail", "title": "Swap-Free Chandelier", "sub": "4.0x Long / 3.2x Short"},
+        ],
+    },
+    {
+        "id": "ar_grind_rsi2_xau_h1",
+        "origin": "all_regime_swarm",
+        "name": "Gold H1 Low-Vol Grind RSI(2) Pullback Sniper (ENG-E1)",
+        "name_th": "ทองคำ H1 ช้อนย่อเทรนด์นิ่ง RSI(2)+IBS (ENG-E1)",
+        "symbol": "XAUUSD",
+        "timeframe": "H1",
+        "style": "All-Regime Pullback",
+        "source_ref": "All-Regime Swarm ENG-E1 (Stacked EMA24/72/240 + Calm Vol + CumRSI2/IBS Pullback)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.5,
+        "trail_atr": 4.5,
+        "params": {"ema_f": 24, "ema_m": 72, "ema_s": 240, "adx_min": 14.0, "adx_max": 40.0, "trail_l": 4.5, "trail_s": 3.5},
+        "summary_th": "ออกแบบมาเก็บกำไรช่วงทองคำซึมขึ้นแบบความผันผวนต่ำ (Low-Vol Grind) ที่บอท Breakout มักพลาดเข้าช้า: รอจังหวะริบบิ้น EMA24>72>240 เรียงสวย + ความผันผวนสงบ แล้วดักช้อนตอนย่อสั้นใต้ EMA24 ด้วย CumRSI(2)<=20 หรือ IBS<=0.20",
+        "rules_th": "กรอง Calm Vol (ATR14<=1.25*ATR48) & ADX(14) 14-40 | BUY +1.25x เมื่อ EMA24>72>240, Close<EMA24 & (CumRSI2<=20 หรือ IBS<=0.20) Trail 4.5x ATR14 | SELL -0.90x กลับทิศเมื่อ EMA24<72<240 & (CumRSI2>=82 หรือ IBS>=0.82) Trail 3.5x ATR14",
+        "strengths_th": "ได้ต้นทุนเข้าที่เหนือกว่าสาย Breakout มาก สร้าง Sharpe และ OOS แกร่งทั้งฝั่ง Long และ Short พร้อม Drawdown ต่ำมาก (~17% บน Balanced)",
+        "risks_th": "ใช้ข้อมูลจริง COMEX GC=F 1H ย้อนหลัง 2.4 ปี ควรใช้คู่กับ Spread Guard และ Shadow HMR 1:100 ช่วงข่าว CPI/NFP",
+        "infographic_steps": [
+            {"stage": "1. Ribbon", "title": "EMA 24 / 72 / 240", "sub": "ADX 14-40 & Calm Vol"},
+            {"stage": "2. Dip", "title": "CumRSI(2) / IBS", "sub": "ช้อนย่อใต้ EMA24 (<=20 / 0.20)"},
+            {"stage": "3. Ride", "title": "Swing ATR Trail", "sub": "4.5x Long / 3.5x Short"},
+            {"stage": "4. Shield", "title": "HMR 1:100 + Brake", "sub": "0% Dynamic Blow-Up"},
+        ],
+    },
+    {
+        "id": "ar_vol_panic_xau_h4",
+        "origin": "all_regime_swarm",
+        "name": "Gold H4 Parkinson Vol-Expansion & Panic Short L/S (ENG-C2 Fixed)",
+        "name_th": "ทองคำ H4 ระเบิดความผันผวน Parkinson RV + เกราะกันดีด (ENG-C2)",
+        "symbol": "XAUUSD",
+        "timeframe": "H4",
+        "style": "All-Regime Vol Breakout",
+        "source_ref": "All-Regime Swarm ENG-C2 Audited Fix (Parkinson RV10/RV40 + Pure EMA48 + Rocket Shield)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.5,
+        "trail_atr": 4.8,
+        "params": {"rv_fast": 10, "rv_slow": 40, "ema_mid": 48, "ema_macro": 300, "chop_short": 50.0, "trail_l": 4.8, "trail_s": 3.5},
+        "summary_th": "วัดการขยายตัวของความผันผวนจริงด้วยสมการ Parkinson High-Low (แม่นยำกว่า Close-to-Close 5 เท่า) คู่กับเส้น EMA48 ราคาแท้ (ลบ Tick-VWAP ออกตามผล Audit) พร้อมเกราะ Rocket Short-Squeeze Shield ป้องกันการโดนลากฝั่ง Short",
+        "rules_th": "SHORT -0.95x เมื่อ RV10/RV40>=1.25, CHOP<=50, Close<EMA48-2.0*ATR20 & <EMA300 (Trail 3.5x ATR20 และบีบเหลือ 2.0x เมื่อ RSI14<=24; ตัดออกทันทีหากดีด 3 แท่ง >=3.2 ATR) | LONG +1.25x เมื่อ RV10/40>=1.05 & Close>EMA48+1.5*ATR20 เหนือ EMA300 (Trail 4.8x ATR20)",
+        "strengths_th": "ทำกำไรบวกทั้งฝั่ง Long และ Short ตลอด 6.3 ปี (2020-2026) OOS Sharpe 1.73 และทน Spread 2 เท่าได้อย่างยอดเยี่ยม (2xC SR 0.90)",
+        "risks_th": "ฝั่ง Short รอการยืนยันใต้ EMA300 และ CHOP<=50 จึงออกไม้ฝั่ง Short น้อยแต่เน้นคุณภาพสูง",
+        "infographic_steps": [
+            {"stage": "1. Vol", "title": "Parkinson RV10/40", "sub": "ตรวจจับการระเบิดความผันผวน"},
+            {"stage": "2. Channel", "title": "Pure EMA(48) KC", "sub": "No Tick-VWAP + EMA(300)"},
+            {"stage": "3. Shield", "title": "Rocket Sqz + RSI24", "sub": "ตัด Short หากดีด 3.2 ATR"},
+            {"stage": "4. Guard", "title": "HMR 1:100 + Split", "sub": "6.3-Year Cross-Cycle"},
+        ],
+    },
+    {
+        "id": "ar_allregime_btc_meta_h4",
+        "origin": "all_regime_swarm",
+        "name": "BTC H4 Unified 4-Engine All-Regime Meta-EA (Flagship)",
+        "name_th": "บอทแม่ทัพ BTC H4 รวม 4 เครื่องยนต์ 5 สภาวะตลาด (Flagship)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "Flagship Meta-EA",
+        "source_ref": "AlphaVault All-Regime Orchestrator (5-State Router: Core Hull + S3 Squeeze + A3 Trap + C1/C3 Crisis)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.0,
+        "trail_atr": 4.0,
+        "params": {"hma_f": 120, "hma_s": 300, "sma_g": 720, "dwell_min": 4},
+        "summary_th": "บอทเดียวครบทุกสภาวะตลาดสำหรับ BTCUSD H4: ใช้ 5-State Non-Repainting Regime Router (S4 Panic > S3 Squeeze > S1 Up > S2 Down > S0 Chop พร้อม Hysteresis & Min-Dwell 4 แท่ง) สั่งการ 4 เครื่องยนต์ประสานกัน + บล็อกเบรกเอาต์เสาร์-อาทิตย์ และเกราะ Shadow HMR 1:50",
+        "rules_th": "S1/S2 Trend: Dual-Hull 120/300 + SMA720 (+1.25x/-0.95x) | S3 Squeeze: BB-in-KC Release (+0.25x/-0.20x Boost) | S0 Chop (เมื่อ Core ว่าง): ENG-A3 Trap Fade (+1.10x) | S4 Panic: ENG-C1 Waterfall Short (-0.95x ทับฝั่ง Long ทันที) + ENG-C3 V-Bottom Reclaim (+1.10x) | งดเปิด Aux ใหม่วันเสาร์-อาทิตย์",
+        "strengths_th": "ทำกำไรได้ครบทุกสภาวะตลาดตลอด 9.3 ปี (Long +165% / Short +45% บน Balanced), 2x Cost Sharpe ~1.0 และโตทบต้นแรงมากบน 2018+ Exness Parity โดย Dynamic Blow-Up = 0.00%",
+        "risks_th": "มี 4 เครื่องยนต์ย่อยจึงต้องให้ประวัติกราฟ BTCUSD H4 อย่างน้อย 800 แท่งก่อนรันจริง และใช้ Auto Order-Splitter เมื่อ Lot > 20",
+        "infographic_steps": [
+            {"stage": "1. Layer 1", "title": "5-State Router", "sub": "S4 Panic > S3 > S1/S2 > S0"},
+            {"stage": "2. Layer 2", "title": "4-Engine Matrix", "sub": "Core + Sqz + A3 Trap + C1/C3"},
+            {"stage": "3. Layer 3", "title": "YZ Vol + DD Brake", "sub": "Fast Crash Vol + Inertia 25%"},
+            {"stage": "4. Layer 4", "title": "Exness Armor", "sub": "Wknd Guard + HMR 1:50 + Split"},
+        ],
+    },
+    {
+        "id": "ar_allregime_xau_meta_h4",
+        "origin": "all_regime_swarm",
+        "name": "Gold H4 Unified 4-Engine All-Regime Meta-EA (Flagship)",
+        "name_th": "บอทแม่ทัพทองคำ H4 รวม 4 เครื่องยนต์ 5 สภาวะตลาด (Flagship)",
+        "symbol": "XAUUSD",
+        "timeframe": "H4",
+        "style": "Flagship Meta-EA",
+        "source_ref": "AlphaVault All-Regime Orchestrator (5-State Router: Core Trend + S3 Sqz + A2 Keltner + C1/C2 Panic + E1 Boost)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 5.0,
+        "trail_atr": 5.0,
+        "params": {"hi_len": 60, "lo_len": 45, "ema_g": 300, "dwell_min": 2},
+        "summary_th": "บอทเดียวครบทุกสภาวะตลาดสำหรับ XAUUSD H4: ใช้ 5-State Regime Router จัดสรรงานระหว่าง Trend Core (Hi60/Lo45), S3 TTM Squeeze, S0 Pure-Price Keltner Chop MR, S4 Crash/Parkinson-RV Short (พร้อม Rocket Shield) และ Grind RSI2 Booster + บล็อกช่วง Rollover 22:00-01:00 UTC",
+        "rules_th": "S1/S2 Trend: Multi-Cycle Breakout (+1.10x/-0.85x) + Grind CumRSI2/IBS Dip Booster (+0.25x) | S3 Squeeze: BB-in-KC Release | S0 Chop: Pure-Price Keltner EMA48 Reclaim | S4 Panic: Drop3/RV Panic Short + Rocket Short-Squeeze Shield | บล็อกเข้าใหม่ช่วง Rollover + Shadow HMR 1:100",
+        "strengths_th": "OOS Sharpe สูงโดดเด่น (2.27), Profit Factor > 2.1, กำไรบวกทั้ง Long และ Short ข้าม 6.3 ปี (2020-2026) และผ่าน 2x Cost Stress ขาดลอย (0.94)",
+        "risks_th": "ต้องใช้งานบนบัญชี Exness Extended Swap-Free เพื่อเลี่ยงต้นทุน Swap ข้ามคืน และเปิด Auto Order-Splitter ช่วง Night Max-Lot Cap",
+        "infographic_steps": [
+            {"stage": "1. Layer 1", "title": "5-State Router", "sub": "ER / CHOP / ADX / RVP120"},
+            {"stage": "2. Layer 2", "title": "4-Engine Matrix", "sub": "Trend + Sqz + A2 KC + C2 Panic"},
+            {"stage": "3. Layer 3", "title": "YZ Vol + DD Brake", "sub": "Grind RSI2 Dip Booster"},
+            {"stage": "4. Layer 4", "title": "Exness Armor", "sub": "Rollover + SwapFree + HMR 1:100"},
+        ],
+    },
+    # -------------------------------------------------------------------------
+    # 6 Convex Multi-Layer Pyramiding ("Pyramid Turbo") Strategies (origin: "pyramid_turbo")
+    # Free-Roll Breakeven Stop Locking + Peak-Bank Partial De-Stacking + 0.00% Dynamic Blow-Up
+    # -------------------------------------------------------------------------
+    {
+        "id": "pyr_freeroll_rocket_btc_h4",
+        "origin": "pyramid_turbo",
+        "name": "BTC H4 4-Layer Free-Roll Breakout Rocket & Peak-Bank Pyramid L/S",
+        "name_th": "บิตคอยน์ H4 พีระมิด Free-Roll 4 ชั้น + ล็อกกำไรจุดพีค (Long/Short)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "Free-Roll Convex Pyramid",
+        "source_ref": "AlphaVault Pyramid Turbo Lab (Donchian90/180 + Free-Roll BE Ratchet + 1.8-ATR Peak-Bank De-Stack)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 5.5,
+        "params": {"hi_len": 90, "hi_add": 180, "lo_len": 60, "ema_mid": 200, "sma_macro": 720, "trail_l": 5.5, "trail_s": 3.8, "bank_dd": 1.8},
+        "summary_th": "พีระมิดจรวด Free-Roll 4 ชั้นบน BTCUSD H4: เปิดไม้แรก L1 เมื่อเบรก 90 แท่งเหนือ EMA200/SMA720 แล้วค่อยเติม L2 (+1.8 ATR พร้อมเลื่อน SL ล็อกทุน), L3 (+4.0 ATR เบรก 180 แท่ง), L4 (+6.8 ATR) โดยเมื่อราคาย่อจากยอด 1.8 ATR จะทำ Peak-Bank ปิดเฉพาะชั้นบนเก็บกำไรผ่าน PartialCloseOwnPositions() เหลือ L1 รันเทรนด์ใหญ่ต่อ",
+        "rules_th": "LONG 4 ชั้น (1.00x -> 1.80x -> 2.60x -> 3.30x): L1 เมื่อ Close>Hi90, >EMA200, >SMA720 (Trail 5.5x ATR20) | L2 เมื่อกำไร>=1.8 ATR & >EMA50 (ล็อก Trail>=Entry) | L3 เมื่อกำไร>=4.0 ATR & >Hi180 (ล็อก Entry+0.8 ATR) | L4 เมื่อกำไร>=6.8 ATR & ROC360>0 (ล็อก Entry+2.0 ATR) | Peak-Bank: ถ้าย่อจากยอด >=1.8 ATR ลดกลับ L1 เก็บกำไร | SHORT 2 ชั้น (-0.90x -> -1.70x) พร้อมเกราะ Short-Squeeze 3.5 ATR และบล็อกเปิดเพิ่มวันเสาร์-อาทิตย์",
+        "strengths_th": "เร่งตัวคูณทบต้นบน BTCUSD H4 เหนือกว่าบอทไม้เดียวแบบก้าวกระโดด (Apex70 70.1x full / 72.5x 2018+ เทียบ 18.8x ของ Hull ไม้เดียว) ทำกำไรบวกหนักทั้ง Long และ Short (PF 2.34) ด้วย 0.00% Dynamic Blow-Up ทุก Tier",
+        "risks_th": "มีการเติมและลดขนาดไม้หลายรอบจึงต้องรันบนบัญชี Spread ต่ำของ Exness พร้อม Auto Order-Splitter เมื่อพอร์ตโตเกิน 20 Lots",
+        "infographic_steps": [
+            {"stage": "1. Probe", "title": "L1 Donchian 90", "sub": "EMA200 + SMA720 + Wknd Guard"},
+            {"stage": "2. Free-Roll", "title": "L2-L4 Profit Lock", "sub": "BE Ratchet + 180-Bar Cont."},
+            {"stage": "3. Peak-Bank", "title": "Partial De-Stack", "sub": "ย่อ 1.8 ATR เก็บกำไรชั้นบน"},
+            {"stage": "4. Armor", "title": "HMR 1:50 + Split", "sub": "2-Layer Bear + Sqz Shield"},
+        ],
+    },
+    {
+        "id": "pyr_fractal_dip_xau_h4",
+        "origin": "pyramid_turbo",
+        "name": "Gold H4 4-Layer Fractal Pullback-Add-On Convex Pyramid L/S",
+        "name_th": "ทองคำ H4 พีระมิดเติมไม้จังหวะย่อตัว 4 ชั้น + ล็อกทุน Free-Roll",
+        "symbol": "XAUUSD",
+        "timeframe": "H4",
+        "style": "Pullback-Add-On Pyramid",
+        "source_ref": "AlphaVault Pyramid Turbo Lab (Hi60/Lo45 Core + CumRSI2/IBS Fractal Dip Stacking + Free-Roll BE)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.5,
+        "trail_atr": 5.0,
+        "params": {"hi_len": 60, "lo_len": 45, "ema_macro": 300, "dip_rsi2": 35.0, "dip_ibs": 0.30, "bank_dd": 2.2},
+        "summary_th": "ออกแบบมาเฉพาะนิสัยทองคำที่ชอบย่อพักตัวก่อนพุ่งต่อ: เปิด L1 เมื่อเบรก 60 แท่งเหนือ EMA300 แล้วห้ามไล่ซื้อยอดดอย แต่รอให้เกิด Fractal Dip (CumRSI2<=35 หรือ IBS<=0.30) แล้วดีดปิดเขียวเหนือทุน >=1.0 ATR จึงเติม L2->L3->L4 พร้อมล็อกจุดคุ้มทุน Free-Roll และเก็บกำไรส่วนเกินเมื่อย่อจากพีค 2.2 ATR",
+        "rules_th": "LONG 4 ชั้น (1.05x -> 1.85x -> 2.65x -> 3.35x): L1 เมื่อ Close>Hi60 & >EMA300 (Trail 5.0->4.5->4.0 ATR20) | เติมชั้นถัดไปเฉพาะเมื่อผ่านจังหวะย่อตัว (CumRSI2<=35 หรือ IBS<=0.30) แล้วปิดเขียวสูงกว่าทุน >=1.0 ATR และสูงกว่าไม้ก่อน >=0.8 ATR พร้อมล็อก Trail>=Entry | Peak-Bank: ย่อจากยอด >=2.2 ATR ลด L3/L4 กลับ L2 | SHORT 2 ชั้น (-0.85x -> -1.65x) พร้อมเกราะกันดีด 3.2 ATR และงดเข้าช่วง Rollover 22:00-01:00 UTC",
+        "strengths_th": "เร่งพอร์ตทองคำ H4 ใน 6.3 ปีจาก 9.0x (All-Regime Meta) พุ่งเป็น 25.0x บน Apex70 (CAGR 66.3%) พร้อม OOS Sharpe สูงถึง 2.06, PF 2.27 และ Balanced DD ต่ำกว่า (-23.3%) โดย Blow-Up = 0.00%",
+        "risks_th": "ต้องรันบนบัญชี Exness Extended Swap-Free เพื่อถือคลื่นทองคำระดับหลายสัปดาห์โดยไม่โดน Swap กินกำไร",
+        "infographic_steps": [
+            {"stage": "1. Core", "title": "L1 Hi60 Breakout", "sub": "เหนือ EMA300 + Rollover Guard"},
+            {"stage": "2. Dip Add", "title": "RSI2/IBS Pullback", "sub": "ไม่ไล่ยอด รอจังหวะย่อแล้วดีด"},
+            {"stage": "3. Free-Roll", "title": "BE Lock + PeakBank", "sub": "ล็อกทุนทุกชั้น + ย่อ 2.2 ATR แบ่งปิด"},
+            {"stage": "4. Armor", "title": "HMR 1:100 + Split", "sub": "Rocket Sqz Shield + 0% Ruin"},
+        ],
+    },
+    {
+        "id": "pyr_squeeze_igniter_btc_d1",
+        "origin": "pyramid_turbo",
+        "name": "BTC D1 4-Layer Vol-Coil Squeeze Igniter Super-Cycle Pyramid L/S",
+        "name_th": "บิตคอยน์ D1 พีระมิดจุดระเบิดจากกรอบบีบตัว 4 ชั้น (Super-Cycle Turbo)",
+        "symbol": "BTCUSD",
+        "timeframe": "D1",
+        "style": "Vol-Coil Super-Cycle Pyramid",
+        "source_ref": "AlphaVault Pyramid Turbo Lab (YZ10/YZ60 Coil Multiplier + Donchian20/55 4-Layer Free-Roll Super-Cycle)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.0,
+        "trail_atr": 3.4,
+        "params": {"hi_fast": 20, "hi_slow": 55, "lo_fast": 15, "lo_slow": 40, "ema_mid": 50, "sma_macro": 200},
+        "summary_th": "เครื่องยนต์ทบต้นสาย Super-Cycle บน BTCUSD D1 ที่ยกระดับจาก Asymmetric Breakout: จับจุดระเบิดด้วย Donchian20 + EMA50 คูณโบนัสแรงดีด Vol-Coil (YZ10/YZ60 < 0.85 ได้ x1.20) แล้วต่อยอดพีระมิด Free-Roll 4 ชั้นเมื่อทะลุ 55D High และกำไรสะสมถึง +1.2 / +2.8 / +5.0 ATR พร้อมยกพื้นกำไรขึ้นตามทุกชั้น",
+        "rules_th": "LONG 4 ชั้น (0.95x -> 1.80x -> 2.65x -> 3.45x คูณ Vol-Coil 1.20x เมื่อ YZ10/60<0.85): L1 เมื่อ Close>Hi20 & >EMA50 (Trail 3.4->3.1->2.8 ATR14) | L2 เมื่อกำไร>=1.2 ATR & >SMA200 (ล็อก Trail>=Entry) | L3 เมื่อกำไร>=2.8 ATR & >Hi55 & ROC63>0 (ล็อก +0.8 ATR) | L4 เมื่อกำไร>=5.0 ATR & >Hi55 & ROC63>15% (ล็อก +1.8 ATR) | SHORT 2 ชั้น (-0.85x -> -1.65x) ใต้ Lo15/Lo40 & EMA50",
+        "strengths_th": "ทำผลงานระดับตำนานบน BTCUSD D1: Balanced CAGR 49.7% (Sharpe 1.27, 2xCost 1.24, PF 4.49), Apex70 2018+ Exness Parity พุ่งเป็น 231.6x (84.7% CAGR เทียบ 137.9x ของ Asymmetric Breakout) และ 0.00% Blow-Up ทุก Tier",
+        "risks_th": "ใช้กราฟ D1 จึงมีการเข้า-ออกน้อยครั้ง (~117 ไม้ใน 12 ปี) และต้องอดทนถือผ่านคลื่นใหญ่ช่วงตลาดกระทิง",
+        "infographic_steps": [
+            {"stage": "1. Coil", "title": "YZ10/60 Squeeze", "sub": "โบนัส 1.20x เมื่อกรอบบีบตัว"},
+            {"stage": "2. Ignite", "title": "L1-L2 Free-Roll", "sub": "Hi20 + >SMA200 ล็อกทุน BE"},
+            {"stage": "3. Rocket", "title": "L3-L4 Hi55 Stack", "sub": "+2.8/+5.0 ATR ยกพื้นกำไร"},
+            {"stage": "4. Armor", "title": "HMR 1:50 + Split", "sub": "231.6x (2018+) / 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "pyr_session_compound_xau_h1",
+        "origin": "pyramid_turbo",
+        "name": "Gold H1 DST London-NY 3-Layer Session Pyramid & Peak-Bank L/S",
+        "name_th": "ทองคำ H1 พีระมิดล่ากรอบลอนดอน-นิวยอร์ก 3 ชั้น (DST Auto + Peak-Bank)",
+        "symbol": "XAUUSD",
+        "timeframe": "H1",
+        "style": "Intraday Session Pyramid",
+        "source_ref": "AlphaVault Pyramid Turbo Lab (DST-Aware London/NY Raid + 3-Layer Expansion Stack + 1.2-ATR Peak-Bank)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 4.0,
+        "trail_atr": 4.0,
+        "params": {"atr_len": 24, "ema_macro": 240, "box_cap": 2.5, "g2": 1.2, "g3": 2.6, "bank_dd": 1.2},
+        "summary_th": "ต่อยอดจาก ar_session_raid_xau_h1 ด้วยระบบพีระมิด 3 ชั้น + Peak-Bank: เปิด L1 ในหน้าต่าง London/NY (ปรับเวลา DST อังกฤษ/สหรัฐฯ อัตโนมัติ) รักษาเส้น Trail 4.0x ATR24 เดิมไม่ให้โดนสะบัดหลุด แล้วซ้อน L2 (+1.2 ATR24) และ L3 (+2.6 ATR24 เบรก High 24 ชม.) ก่อนแบ่งปิดเก็บกำไรชั้นบนทันทีที่ย่อจากพีค 1.2 ATR24",
+        "rules_th": "LONG 3 ชั้น (1.25x -> 1.95x -> 2.60x): L1 เมื่อเบรก/กวาดสภาพคล่องกรอบเอเชียในหน้าต่าง London-NY (ปรับ IsUK_DST/IsUS_DST อัตโนมัติ, Box<=2.5 ATR24, >EMA240) | L2 เมื่อกำไร>=1.2 ATR24 & >EMA240 | L3 เมื่อกำไร>=2.6 ATR24 & ทำ High 24 ชม. | Peak-Bank: ถ้าย่อจากยอด >=1.2 ATR24 ลดกลับ L1 1.25x ทันทีเพื่อล็อกกำไรส่วนเกิน ปล่อยแกนหลักรัน Trail 4.0 ATR24 | SHORT 2 ชั้น (-0.95x -> -1.55x)",
+        "strengths_th": "อัปเกรดเหนือบอท Session Raid เดิมทุกมิติ: Balanced CAGR 32.0% -> 39.2%, Sharpe 1.63 -> 1.67, OOS Sharpe พุ่งถึง 1.96, Apex70 โตเป็น 120.2% CAGR (6.6x ใน 2.4 ปี, DD แค่ -44.6%) และ 0.00% Blow-Up",
+        "risks_th": "ข้อมูล COMEX H1 ครอบคลุม 2.4 ปี (2024-2026) จึงควรใช้ควบคู่กับบอท H4/D1 เพื่อกระจายความเสี่ยงข้ามวัฏจักร",
+        "infographic_steps": [
+            {"stage": "1. DST Box", "title": "UK/US DST Auto", "sub": "กรอบเอเชีย <= 2.5 ATR24"},
+            {"stage": "2. Stack", "title": "L2-L3 NY Surge", "sub": "+1.2 / +2.6 ATR24 & 24H High"},
+            {"stage": "3. Peak-Bank", "title": "1.2-ATR De-Stack", "sub": "แบ่งปิดชั้นบน เหลือ Core รันต่อ"},
+            {"stage": "4. Armor", "title": "HMR 1:100 + Split", "sub": "OOS SR 1.96 / 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "pyr_housemoney_allregime_btc_h4",
+        "origin": "pyramid_turbo",
+        "name": "BTC H4 All-Regime 4-Layer Free-Roll & House-Money Turbo Meta-EA (Flagship)",
+        "name_th": "บอทแม่ทัพ BTC H4 พีระมิด 4 ชั้น + คันเร่งกำไร House-Money (Flagship)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "Flagship Pyramid Meta-EA",
+        "source_ref": "AlphaVault Meta-EA Architecture Layer 1-4 (5-State Router + 4-Layer Free-Roll + Causal House-Money Cushion)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 4.4,
+        "params": {"hma_f": 120, "hma_s": 300, "sma_g": 720, "hm_boost": 1.25, "bank_dd": 2.2, "max_chop": 58.0},
+        "summary_th": "เรือธงรุ่นอัปเกรดของ ar_allregime_btc_meta_h4 ที่รวมสถาปัตยกรรม 4 ชั้นครบวงจร: 5-State Non-Repainting Regime Router + 4-Layer Free-Roll Core Pyramid (กรอง CHOP<=58 กันซ้อนไม้ช่วงไซด์เวย์) + Peak-Bank 2.2 ATR + คันเร่งกำไร House-Money (+25% เฉพาะช่วงใกล้จุดสูงสุดพอร์ต HWM DD<5% และปลดกลับ 1.0x ทันทีเมื่อเริ่มย่อตัว) ผสาน Aux 4 เครื่องยนต์ครบทุกสภาวะตลาด",
+        "rules_th": "Core Dual-Hull 120/300 + SMA720 ซ้อนพีระมิด 4 ชั้น (1.00x -> 1.55x -> 2.25x -> 2.95x ที่ +1.2 / +3.2 / +6.5 ATR, กรอง CHOP<=58 & Peak-Bank ย่อ 2.2 ATR) คูณ House-Money Turbo 1.25x เฉพาะเมื่อ Virtual Equity ใกล้ HWM (DD<5% และมีเบาะกำไร >3%) | Short Core 3 ชั้น (-0.90x -> -1.45x -> -2.10x) | ประสาน Aux 4 เครื่องยนต์ (S4 Waterfall Short, C3 V-Bottom Reclaim, S3 Squeeze Breakout, S0 Trap Fade) + บล็อกเสาร์-อาทิตย์ + HMR 1:50",
+        "strengths_th": "ทุบสถิติบอทแม่ทัพ BTC H4 เดิมขาดลอย: Apex70 2018+ Exness Parity พุ่งจาก 102.7x -> 223.1x (83.9% CAGR, โตขึ้นกว่า 2.17 เท่า!), Full History 88.7x -> 143.6x, Balanced CAGR 26.1% (SR 1.03, OOS 0.48), กำไรบวกทั้ง Long (+214%) และ Short (+38%) โดย 0.00% Blow-Up ทุก Tier",
+        "risks_th": "มีความซับซ้อนสูงสุดในคลัง ต้องมีประวัติแท่งเทียน BTCUSD H4 >= 800 แท่ง และเปิด Auto Order-Splitter เมื่อพอร์ตโตเกิน 20 Lots",
+        "infographic_steps": [
+            {"stage": "1. Router", "title": "5-State + CHOP<=58", "sub": "ซ้อนไม้เฉพาะเทรนด์ ไม่ซ้อนใน Chop"},
+            {"stage": "2. Pyramid", "title": "4-Layer Free-Roll", "sub": "+1.2/+3.2/+6.5 ATR + PeakBank"},
+            {"stage": "3. HouseMoney", "title": "HWM +25% Turbo", "sub": "เร่งด้วยเบาะกำไร ปลดทันทีเมื่อย่อ"},
+            {"stage": "4. Armor", "title": "223.1x (2018+)", "sub": "4 Aux Engines + HMR 1:50"},
+        ],
+    },
+    {
+        "id": "pyr_dual_hyper_ustec_d1",
+        "origin": "pyramid_turbo",
+        "name": "USTEC D1 4-Layer Dip-to-Breakout Convex Pyramid & Bear Short L/S",
+        "name_th": "แนสแด็ก USTEC D1 พีระมิด 4 ชั้นช้อนย่อต่อยอดเบรกเอาต์ + ชอร์ตขาลง",
+        "symbol": "USTEC",
+        "timeframe": "D1",
+        "style": "Index Dual-Mode Pyramid",
+        "source_ref": "AlphaVault Pyramid Turbo Lab (SMA200 Regime + CumRSI2/IBS Dip-Snipe -> Calm Hi20/Hi55 4-Layer Pyramid)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.0,
+        "trail_atr": 3.0,
+        "params": {"sma_macro": 200, "hi_mid": 20, "hi_top": 55, "lo_bear": 20, "dip_ibs": 0.22, "dip_rsi2": 20.0},
+        "summary_th": "อัปเกรดดัชนี Nasdaq-100 (USTEC D1) จาก av_nasdaq_convex_ls ด้วยโครงสร้างพีระมิด 4 ชั้นเหนือ SMA200: ถือแกนหลัก 1.00x, ซ้อน L2 (1.65x) ช่วงเทรนด์สงบ, อัด L3/L4 (2.40x -> 3.20x) เมื่อเบรก High 20/55 วันในสภาวะ Calm Vol (YZ10<=1.05*YZ60) พร้อมโหมดช้อนย่อแรง (IBS<0.22 หรือ CumRSI2<20 -> 2.65x) และพีระมิดชอร์ต 2 ชั้นใต้ SMA200",
+        "rules_th": "เหนือ SMA200 (Bull 4 ชั้น): ช้อนย่อแรง IBS<0.22 หรือ CumRSI2<20 = 2.65x | Calm Vol (YZ10<=1.05*YZ60) & เบรก Hi55 = 3.20x (L4) | Calm & เบรก Hi20 = 2.40x (L3) | Calm หรือ >EMA20 = 1.65x (L2) | แกนหลัก = 1.00x (L1) | ใต้ SMA200 (Bear 2 ชั้น): EMA10<EMA30 & ROC21<0 & ไม่หลุด Capitulation (RSI2>15, IBS>0.25) ชอร์ต -1.05x และเติมชั้น 2 เป็น -1.75x เมื่อหลุด Lo20 หรือดีดเด้งโอเวอร์บอต (IBS>0.75/RSI2>80) + HMR 1:100",
+        "strengths_th": "เพิ่มพลังทบต้นดัชนี USTEC 18 ปีจาก 91.4x พุ่งเป็น 158.2x บน Apex70 (+73% ความมั่งคั่ง), 2018+ Exness Parity 24.7x (DD แค่ -46.6%), OOS Sharpe 1.07, PF 2.93 และ 0.00% Dynamic Blow-Up ทุก Tier",
+        "risks_th": "เป็นดัชนีหุ้นสหรัฐฯ ที่มักกระโดดข้ามคืน (Overnight Gap) จึงใช้ Yang-Zhang OHLC Vol + Shadow HMR 1:100 คุม Lot อัตโนมัติ",
+        "infographic_steps": [
+            {"stage": "1. Macro", "title": "SMA200 + Calm Vol", "sub": "YZ10 <= 1.05x YZ60"},
+            {"stage": "2. Dip Snipe", "title": "IBS/RSI2 2.65x", "sub": "ช้อนจังหวะย่อในตลาดกระทิง"},
+            {"stage": "3. Rocket", "title": "Hi20/Hi55 3.20x", "sub": "ซ้อน L3-L4 เฉพาะเบรกเอาต์สงบ"},
+            {"stage": "4. Armor", "title": "2-Layer Bear + HMR", "sub": "HMR 1:100 / OOS SR 1.07"},
+        ],
+    },
 ]
 
-# 4 Honestly Rejected Internet Myths (Anti-Survivorship Transparency)
+# 11 Honestly Rejected Myths (5 Daily + 6 Intraday/Pyramid Anti-Survivorship Transparency)
 REJECTED_MYTHS: list[dict[str, Any]] = [
+    {
+        "id": "av_apex_3eng_jpy_raw",
+        "name": "USDJPY 3-Engine IBS/Donchian (Yahoo FX Close==Open Leak Trap)",
+        "symbol": "USDJPY",
+        "timeframe": "D1",
+        "source_ref": "AlphaVault Audit (Yahoo JPY=X Close==Open 85.7% OHLC Defect)",
+        "reason_th": "ตรวจพบข้อผิดพลาดโครงสร้างแท่งเทียน Yahoo FX (Close==Open 85.7%) ที่ทำให้ IBS เกิด Look-Ahead เทียม เมื่อเปลี่ยนเป็น Open[t]→Open[t+1] ตามจริงใน MT5 ผลทดสอบติดลบจึงคัดออกทันที",
+    },
     {
         "id": "turtle_soup_raw",
         "name": "Turtle Soup (Failed 20D Breakout)",
         "symbol": "EURUSD",
+        "timeframe": "D1",
         "source_ref": "Raschke & Connors (1995) Street Smarts",
         "reason_th": "แพ้ค่า Spread และแรงเทรนด์ต่อเนื่องในตลาด FX ยุคใหม่ ทำให้ผลตอบแทนและ OOS Sharpe ติดลบหนัก",
     },
@@ -362,6 +1076,7 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "id": "crabel_nr7_raw",
         "name": "Crabel NR7 Breakout (Raw)",
         "symbol": "USTEC",
+        "timeframe": "D1",
         "source_ref": "Toby Crabel (1990) Day Trading Patterns",
         "reason_th": "Edge บีบอัดลงมากหลังถูกเผยแพร่สาธารณะ ช่วง OOS (2020+) ให้ Sharpe ติดลบและไม่คุ้มค่าธรรมเนียม",
     },
@@ -369,6 +1084,7 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "id": "raschke_holy_grail_raw",
         "name": "Raschke Holy Grail (ADX>22 + EMA20)",
         "symbol": "XAUUSD",
+        "timeframe": "D1",
         "source_ref": "Linda Raschke (1995) ADX Pullback",
         "reason_th": "จำนวนไม้ต่ำมาก (< 50 ไม้ใน 18 ปี) และสัญญาณเข้า-ออกไวต่อพารามิเตอร์จนไม่ผ่านเกณฑ์ OOS",
     },
@@ -376,8 +1092,57 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "id": "lw_range_raw",
         "name": "Larry Williams Range Expansion (Raw)",
         "symbol": "USTEC",
+        "timeframe": "D1",
         "source_ref": "Larry Williams Volatility Breakout",
         "reason_th": "เข้าออกถี่ (> 400 ไม้) และโดน Gap/Slippage กิน Edge ช่วงเปิดตลาดจน Sharpe ต่ำกว่าถือดัชนีมาก",
+    },
+    {
+        "id": "btc_m30_ema_raw",
+        "name": "BTC M30 EMA(96/336) Cross (Raw)",
+        "symbol": "BTCUSD",
+        "timeframe": "M30",
+        "source_ref": "Classic Intraday MA-Cross Bot (Binance 30m)",
+        "reason_th": "เทรดถี่เกินไป (> 1,300 ไม้ใน 2.6 ปี) โดน Spread 8 bps กิน Edge จน Sharpe และ 2x Cost Stress ติดลบหนัก",
+    },
+    {
+        "id": "ustec_h1_brk_raw",
+        "name": "USTEC H1 Breakout 120/84 (Raw)",
+        "symbol": "USTEC",
+        "timeframe": "H1",
+        "source_ref": "Intraday Index Donchian Breakout (NQ=F 1h)",
+        "reason_th": "ดัชนี Nasdaq-100 ระดับ H1 มักแกว่งกลับเข้ากรอบ (Mean-Reverting) ทำให้เบรกเอาต์โดนสับขาหลอกตลอดทั้ง IS และ OOS",
+    },
+    {
+        "id": "ar_session_eod_m30_raw",
+        "name": "XAUUSD M30 Forced 19:30 UTC Daily Flatten Session Scalp (Raw)",
+        "symbol": "XAUUSD",
+        "timeframe": "M30",
+        "source_ref": "All-Regime Lab Empirical Audit (PAXGUSDT 30m EOD 0-Swap Flatten Test)",
+        "reason_th": "การบังคับปิดไม้ทุกเย็น 19:30 UTC บน M30 เพื่อเลี่ยง Swap สร้างต้นทุน Spread Churn 3.5 bps/รอบ สูงเกินระยะวิ่งรายวันจน Sharpe และ 2x Cost ติดลบ จึงยกระดับเป็น ar_session_raid_xau_h1 บน COMEX H1 ที่ปล่อยรันด้วย Chandelier Trail บนบัญชี Swap-Free แทน",
+    },
+    {
+        "id": "ar_keltner_pure_band_xau_h2_raw",
+        "name": "XAUUSD H2 Unaligned Symmetric Keltner Outer-Band Fade (Raw)",
+        "symbol": "XAUUSD",
+        "timeframe": "H2",
+        "source_ref": "All-Regime Lab Empirical Audit (Counter-Trend Keltner Fade Without Macro Filter)",
+        "reason_th": "การสวนกรอบ Keltner บนทองคำ H2 แบบไม่กรองแนวโน้มใหญ่ EMA(360) โดนเทรนด์กระทิงทองคำปี 2024-2026 ลากสวนจน PF เหลือ ~0.74 จึงแก้ด้วย ar_keltner_chop_xau_h2 ที่กรองทิศทาง EMA360 + CHOP/ADX แทน",
+    },
+    {
+        "id": "pyr_martingale_dip_btc_h4_raw",
+        "name": "BTCUSD H4 Naive Averaging-Down Martingale Pyramid (Raw)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "source_ref": "Pyramid Turbo Lab Empirical Audit (Averaging Down Into Losers Without Free-Roll)",
+        "reason_th": "พิสูจน์เชิงประจักษ์ว่า 'พีระมิดขาลง/ถัวเฉลี่ยไม้แพ้' (เพิ่ม Lot 1.0x -> 1.8x -> 2.6x -> 3.5x เมื่อราคาติดลบ -1.5/-3.0/-4.5 ATR) ทำให้ CAGR ติดลบหนัก (-7.6%), Sharpe -0.53, OOS -0.61 และ MaxDD พุ่งถึง -61.0% (344 ไม้) จึงห้ามใช้ถัวไม้แพ้เด็ดขาดและให้ใช้เฉพาะ Free-Roll พีระมิดฝั่งกำไรเท่านั้น",
+    },
+    {
+        "id": "pyr_blind_chase_xau_h2_raw",
+        "name": "XAUUSD H2 Blind Fixed-ATR Chasing Pyramid Without BE Lock (Raw)",
+        "symbol": "XAUUSD",
+        "timeframe": "H2",
+        "source_ref": "Pyramid Turbo Lab Empirical Audit (Chasing Spikes Without Free-Roll BE Lock or Macro Filter)",
+        "reason_th": "การไล่ซ้อนไม้ทุก +0.8 ATR บนทองคำ H2 แบบไม่กรองเทรนด์ใหญ่และไม่ล็อกทุน Free-Roll/Peak-Bank ทำให้โดนสับขาหลอก 463 ไม้, CAGR ติดลบ (-7.0%), Sharpe -0.39 และ Drawdown พุ่งถึง -52.3% บน Balanced จึงพัฒนาเป็น pyr_fractal_dip_xau_h4 ที่เติมเฉพาะจังหวะย่อตัว + ล็อกทุน Free-Roll แทน",
     },
 ]
 
@@ -412,6 +1177,196 @@ def load_ohlc_by_symbol() -> dict[str, list[dict[str, Any]]]:
                     h, l = l, h
                 data[s].append({"date": d, "o": o, "h": h, "l": l, "c": c})
     return data
+
+
+def _http_get_json(url: str) -> Any:
+    req = urllib.request.Request(url, headers={"User-Agent": "AlphaVaultMTF/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _fetch_binance_klines(symbol: str, interval: str, start_iso: str, max_reqs: int = 46) -> list[dict[str, Any]]:
+    start_ms = int(dt.datetime.fromisoformat(start_iso).replace(tzinfo=dt.timezone.utc).timestamp() * 1000)
+    out: list[dict[str, Any]] = []
+    cur = start_ms
+    for _ in range(max_reqs):
+        u = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval={interval}&startTime={cur}&limit=1000"
+        arr = _http_get_json(u)
+        if not arr:
+            break
+        for k in arr:
+            ts = dt.datetime.fromtimestamp(k[0] / 1000.0, dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
+            o, h, l, c = float(k[1]), float(k[2]), float(k[3]), float(k[4])
+            if o <= 0 or c <= 0:
+                continue
+            if h < l:
+                h, l = l, h
+            out.append({"date": ts, "o": o, "h": h, "l": l, "c": c})
+        nxt = int(arr[-1][0]) + 1
+        if len(arr) < 1000 or nxt <= cur:
+            break
+        cur = nxt
+    return out
+
+
+def _fetch_yahoo_1h(ticker: str) -> list[dict[str, Any]]:
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?interval=1h&range=729d"
+    d = _http_get_json(u)["chart"]["result"][0]
+    ts = d["timestamp"]
+    q = d["indicators"]["quote"][0]
+    out: list[dict[str, Any]] = []
+    for i, t in enumerate(ts):
+        o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+        if None in (o, h, l, c) or c <= 0 or o <= 0:
+            continue
+        fo, fh, fl, fc = float(o), float(h), float(l), float(c)
+        if fh < fl:
+            fh, fl = fl, fh
+        ds = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
+        out.append({"date": ds, "o": fo, "h": fh, "l": fl, "c": fc})
+    return out
+
+
+def _resample_weekly(daily_bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    cur_wk = None
+    grp: list[dict[str, Any]] = []
+    for b in daily_bars:
+        wk = dt.date.fromisoformat(b["date"][:10]).isocalendar()[:2]
+        if cur_wk is None:
+            cur_wk = wk
+        if wk != cur_wk:
+            out.append({
+                "date": grp[-1]["date"],
+                "o": grp[0]["o"],
+                "h": max(x["h"] for x in grp),
+                "l": min(x["l"] for x in grp),
+                "c": grp[-1]["c"],
+            })
+            grp = [b]
+            cur_wk = wk
+        else:
+            grp.append(b)
+    if grp:
+        out.append({
+            "date": grp[-1]["date"],
+            "o": grp[0]["o"],
+            "h": max(x["h"] for x in grp),
+            "l": min(x["l"] for x in grp),
+            "c": grp[-1]["c"],
+        })
+    return out
+
+
+def load_or_fetch_mtf_ohlc(
+    ohlc_d1: dict[str, list[dict[str, Any]]],
+    force_fetch: bool = False,
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    mtf: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if MTF_CACHE_PATH.exists() and not force_fetch:
+        with MTF_CACHE_PATH.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                key = (row["symbol"], row["tf"])
+                mtf.setdefault(key, []).append({
+                    "date": row["date"],
+                    "o": float(row["o"]),
+                    "h": float(row["h"]),
+                    "l": float(row["l"]),
+                    "c": float(row["c"]),
+                })
+    else:
+        specs = [
+            (("XAUUSD", "M30"), lambda: _fetch_binance_klines("PAXGUSDT", "30m", "2024-06-01", 46)),
+            (("BTCUSD", "M30"), lambda: _fetch_binance_klines("BTCUSDT", "30m", "2024-06-01", 46)),
+            (("XAUUSD", "H1"), lambda: _fetch_yahoo_1h("GC=F")),
+            (("USTEC", "H1"), lambda: _fetch_yahoo_1h("NQ=F")),
+            (("XAUUSD", "H2"), lambda: _fetch_binance_klines("PAXGUSDT", "2h", "2022-01-01", 25)),
+            (("XAUUSD", "H4"), lambda: _fetch_binance_klines("PAXGUSDT", "4h", "2020-09-01", 16)),
+            (("BTCUSD", "H4"), lambda: _fetch_binance_klines("BTCUSDT", "4h", "2017-09-01", 25)),
+        ]
+        for key, fn in specs:
+            try:
+                bars = fn()
+                if len(bars) >= 300:
+                    mtf[key] = bars
+            except Exception:
+                pass
+        if mtf:
+            MTF_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with MTF_CACHE_PATH.open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["symbol", "tf", "date", "o", "h", "l", "c"])
+                for (sym, tf), bars in mtf.items():
+                    for b in bars:
+                        w.writerow([sym, tf, b["date"], b["o"], b["h"], b["l"], b["c"]])
+
+    # Always provide Weekly resampled cleanly from local D1 cache
+    if "BTCUSD" in ohlc_d1 and len(ohlc_d1["BTCUSD"]) >= 200:
+        mtf[("BTCUSD", "W1")] = _resample_weekly(ohlc_d1["BTCUSD"])
+    return mtf
+
+
+def _yang_zhang_vol_tf(bars: list[dict[str, Any]], w: int, bpy: float) -> list[float]:
+    n = len(bars)
+    out = [0.20] * n
+    if n <= w + 1:
+        return out
+    k = 0.34 / (1.34 + (w + 1.0) / (w - 1.0))
+    lo = [0.0] * n
+    oc = [0.0] * n
+    rs = [0.0] * n
+    for i in range(1, n):
+        o, h, l, c, pc = bars[i]["o"], bars[i]["h"], bars[i]["l"], bars[i]["c"], bars[i - 1]["c"]
+        if o <= 0 or c <= 0 or pc <= 0:
+            continue
+        lo[i] = math.log(o / pc)
+        oc[i] = math.log(c / o)
+        ho = math.log(max(h, o) / o)
+        llo = math.log(min(l, o) / o)
+        rs[i] = ho * (ho - oc[i]) + llo * (llo - oc[i])
+    plo = [0.0] * (n + 1)
+    plo2 = [0.0] * (n + 1)
+    poc = [0.0] * (n + 1)
+    poc2 = [0.0] * (n + 1)
+    prs = [0.0] * (n + 1)
+    for i in range(n):
+        plo[i + 1] = plo[i] + lo[i]
+        plo2[i + 1] = plo2[i] + lo[i] * lo[i]
+        poc[i + 1] = poc[i] + oc[i]
+        poc2[i + 1] = poc2[i] + oc[i] * oc[i]
+        prs[i + 1] = prs[i] + rs[i]
+    for i in range(w, n):
+        s_lo = plo[i + 1] - plo[i + 1 - w]
+        s_lo2 = plo2[i + 1] - plo2[i + 1 - w]
+        s_oc = poc[i + 1] - poc[i + 1 - w]
+        s_oc2 = poc2[i + 1] - poc2[i + 1 - w]
+        ml = s_lo / w
+        mo = s_oc / w
+        vl = max(0.0, (s_lo2 - w * ml * ml) / (w - 1))
+        vo = max(0.0, (s_oc2 - w * mo * mo) / (w - 1))
+        var = max(1e-10, vl + k * vo + (1.0 - k) * ((prs[i + 1] - prs[i + 1 - w]) / w))
+        out[i] = max(0.05, min(3.5, math.sqrt(var * bpy)))
+    return out
+
+
+def _c2c_vol_tf(rets: list[float], w: int, bpy: float) -> list[float]:
+    n = len(rets)
+    out = [0.20] * n
+    if n <= w + 1:
+        return out
+    pr = [0.0] * (n + 1)
+    pr2 = [0.0] * (n + 1)
+    for i in range(n):
+        pr[i + 1] = pr[i] + rets[i]
+        pr2[i + 1] = pr2[i] + rets[i] * rets[i]
+    for i in range(w, n):
+        s = pr[i + 1] - pr[i + 1 - w]
+        s2 = pr2[i + 1] - pr2[i + 1 - w]
+        m = s / w
+        var = max(1e-10, (s2 - w * m * m) / (w - 1))
+        out[i] = max(0.05, min(3.5, math.sqrt(var * bpy)))
+    return out
 
 
 def _sma(vals: list[float], n: int) -> list[float]:
@@ -639,6 +1594,97 @@ def _ibs_list(bars: list[dict[str, Any]]) -> list[float]:
     return out
 
 
+def _choppiness(bars: list[dict[str, Any]], n: int = 14) -> list[float]:
+    length = len(bars)
+    out = [50.0] * length
+    trs = [bars[0]["h"] - bars[0]["l"]]
+    for i in range(1, length):
+        pc = bars[i - 1]["c"]
+        trs.append(max(bars[i]["h"] - bars[i]["l"], abs(bars[i]["h"] - pc), abs(bars[i]["l"] - pc)))
+    denom_log = math.log10(max(n, 2))
+    for i in range(n, length):
+        tr_sum = sum(trs[i - n + 1 : i + 1])
+        hh = max(bars[k]["h"] for k in range(i - n + 1, i + 1))
+        ll = min(bars[k]["l"] for k in range(i - n + 1, i + 1))
+        rng = hh - ll
+        if rng > 1e-12 and tr_sum > 0.0:
+            out[i] = max(0.0, min(100.0, 100.0 * math.log10(max(tr_sum / rng, 1.0)) / denom_log))
+    return out
+
+
+def _parkinson_rv(bars: list[dict[str, Any]], w: int = 10) -> list[float]:
+    length = len(bars)
+    out = [0.01] * length
+    k_coef = 1.0 / (4.0 * w * math.log(2.0))
+    sq = [0.0] * length
+    for i in range(length):
+        h, l = bars[i]["h"], bars[i]["l"]
+        if h > l > 0.0:
+            r = math.log(h / l)
+            sq[i] = r * r
+    acc = 0.0
+    for i in range(length):
+        acc += sq[i]
+        if i >= w:
+            acc -= sq[i - w]
+        if i >= w - 1:
+            out[i] = math.sqrt(max(acc * k_coef, 1e-12))
+    return out
+
+
+def _bb_bands(closes: list[float], n: int = 20, mult: float = 2.0) -> tuple[list[float], list[float], list[float]]:
+    length = len(closes)
+    mid = _sma(closes, n)
+    up = list(mid)
+    lo = list(mid)
+    s1 = 0.0
+    s2 = 0.0
+    for i, c in enumerate(closes):
+        s1 += c
+        s2 += c * c
+        if i >= n:
+            old = closes[i - n]
+            s1 -= old
+            s2 -= old * old
+        if i >= n - 1:
+            m = s1 / n
+            sd = math.sqrt(max(0.0, s2 / n - m * m))
+            up[i] = m + mult * sd
+            lo[i] = m - mult * sd
+    return mid, up, lo
+
+
+def _is_uk_dst(d_str: str) -> bool:
+    """Deterministic UK BST check: last Sunday of March 01:00 UTC to last Sunday of October 01:00 UTC."""
+    y, m, day = int(d_str[0:4]), int(d_str[5:7]), int(d_str[8:10])
+    hr = int(d_str[11:13]) if len(d_str) >= 13 else 0
+    if m < 3 or m > 10:
+        return False
+    if 3 < m < 10:
+        return True
+    dow = dt.date(y, m, 31).weekday()
+    last_sun = 31 - ((dow + 1) % 7)
+    if m == 3:
+        return (day > last_sun) or (day == last_sun and hr >= 1)
+    return (day < last_sun) or (day == last_sun and hr < 1)
+
+
+def _is_us_dst(d_str: str) -> bool:
+    """Deterministic US EDT check: 2nd Sunday of March 07:00 UTC to 1st Sunday of November 06:00 UTC."""
+    y, m, day = int(d_str[0:4]), int(d_str[5:7]), int(d_str[8:10])
+    hr = int(d_str[11:13]) if len(d_str) >= 13 else 0
+    if m < 3 or m > 11:
+        return False
+    if 3 < m < 11:
+        return True
+    if m == 3:
+        first_sun = 1 + ((6 - dt.date(y, 3, 1).weekday()) % 7)
+        second_sun = first_sun + 7
+        return (day > second_sun) or (day == second_sun and hr >= 7)
+    first_sun = 1 + ((6 - dt.date(y, 11, 1).weekday()) % 7)
+    return (day < first_sun) or (day == first_sun and hr < 6)
+
+
 # ---------------------------------------------------------------------------
 # Signal Generators (Strictly Causal — decided at Close[t], applied at t+1)
 # ---------------------------------------------------------------------------
@@ -794,6 +1840,150 @@ def generate_signal_series(strat_id: str, bars: list[dict[str, Any]]) -> list[fl
                 sig[i] = 1.0
         return sig
 
+    # 6 Original AlphaVault-Invented Bidirectional Long+Short Strategies
+    if strat_id == "av_hma_squeeze_ls":
+        hm34 = _hma(closes, 34)
+        hm89 = _hma(closes, 89)
+        s150 = _sma(closes, 150)
+        s200 = _sma(closes, 200)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        for i in range(200, n):
+            sq = yz10[i] / max(yz60[i], 0.05)
+            boost = 1.35 if sq < 0.85 else (0.75 if sq > 1.65 else 1.0)
+            if hm34[i] > hm34[i - 1] and hm34[i] > hm89[i] and closes[i] > s150[i]:
+                sig[i] = 1.15 * boost
+            elif hm34[i] < hm34[i - 1] and hm34[i] < hm89[i] and closes[i] < s150[i]:
+                sig[i] = -0.95 * boost
+            elif hm34[i] > hm34[i - 1] and closes[i] > s200[i]:
+                sig[i] = 0.65
+        return sig
+
+    if strat_id == "av_asym_brk_ls":
+        e15 = _ema(closes, 15)
+        e50 = _ema(closes, 50)
+        s200 = _sma(closes, 200)
+        a14 = _atr(bars, 14)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz20 = _yang_zhang_vol(bars, 20)
+        state = 0
+        trail = 0.0
+        for i in range(200, n):
+            hi20 = max(highs[i - 20 : i])
+            hi55 = max(highs[i - 55 : i])
+            lo15 = min(lows[i - 15 : i])
+            lo40 = min(lows[i - 40 : i])
+            roc63 = closes[i] / closes[i - 63] - 1.0
+            roc21 = closes[i] / closes[i - 21] - 1.0
+            if state == 0:
+                if closes[i] > hi20 and closes[i] > e50[i]:
+                    state = 1
+                    trail = closes[i] - 3.2 * a14[i]
+                elif closes[i] < lo15 and closes[i] < e50[i] and roc21 < 0.0 and yz10[i] >= yz20[i] * 0.9:
+                    state = -1
+                    trail = closes[i] + 2.5 * a14[i]
+            elif state == 1:
+                trail = max(trail, closes[i] - 3.2 * a14[i])
+                if closes[i] < trail:
+                    state = -1 if (closes[i] < lo15 and closes[i] < e50[i] and roc21 < 0.0) else 0
+                    if state == -1:
+                        trail = closes[i] + 2.5 * a14[i]
+            else:
+                trail = min(trail, closes[i] + 2.5 * a14[i])
+                if closes[i] > trail or closes[i] > e15[i]:
+                    state = 1 if (closes[i] > hi20 and closes[i] > e50[i]) else 0
+                    if state == 1:
+                        trail = closes[i] - 3.2 * a14[i]
+            if state == 1:
+                sig[i] = 1.45 if (closes[i] > hi55 and roc63 > 0.0) else (1.15 if closes[i] > s200[i] else 0.75)
+            elif state == -1:
+                sig[i] = -1.25 if (closes[i] < lo40 and closes[i] < s200[i]) else -0.85
+        return sig
+
+    if strat_id == "av_vel_accel_ls":
+        e12 = _ema(closes, 12)
+        e36 = _ema(closes, 36)
+        a20 = _atr(bars, 20)
+        s100 = _sma(closes, 100)
+        z = [(e12[i] - e36[i]) / max(a20[i], 1e-6) for i in range(n)]
+        for i in range(200, n):
+            acc = z[i] - z[i - 5]
+            if z[i] > 0.20:
+                sig[i] = 1.45 if (acc > 0.0 and closes[i] > s100[i]) else 0.85
+            elif z[i] < -0.25 and closes[i] < s100[i]:
+                sig[i] = -1.15 if acc < 0.0 else (-0.55 if z[i] < -1.0 else 0.0)
+        return sig
+
+    if strat_id in ("av_apex_3eng_jpy_ls", "av_apex_3eng_jpy_raw"):
+        e20 = _ema(closes, 20)
+        e80 = _ema(closes, 80)
+        s200 = _sma(closes, 200)
+        ibs = _ibs_list(bars)
+        r2 = _rsi(closes, 2)
+        for i in range(200, n):
+            hi40 = max(highs[i - 40 : i])
+            lo40 = min(lows[i - 40 : i])
+            don = ((closes[i] - lo40) / max(hi40 - lo40, 1e-6)) * 2.0 - 1.0
+            tr = (0.7 if e20[i] > e80[i] else -0.7) + (0.45 if closes[i] > s200[i] else -0.45)
+            if closes[i] > s200[i] and (ibs[i] < 0.25 or r2[i] < 20.0):
+                exh = 0.55
+            elif closes[i] < s200[i] and (ibs[i] > 0.75 or r2[i] > 82.0):
+                exh = -0.55
+            else:
+                exh = 0.0
+            raw = 0.55 * tr + 0.50 * don + exh
+            sig[i] = max(-1.35, min(1.50, raw)) if abs(raw) >= 0.20 else 0.0
+        return sig
+
+    if strat_id == "av_nasdaq_convex_ls":
+        s200 = _sma(closes, 200)
+        e10 = _ema(closes, 10)
+        e20 = _ema(closes, 20)
+        e30 = _ema(closes, 30)
+        ibs = _ibs_list(bars)
+        r2 = _rsi(closes, 2)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        for i in range(200, n):
+            crsi = 0.5 * (r2[i] + r2[i - 1])
+            roc21 = closes[i] / closes[i - 21] - 1.0
+            if closes[i] > s200[i]:
+                w = 0.90
+                if yz10[i] < yz60[i]:
+                    w = 1.15
+                if ibs[i] < 0.25 or crsi < 22.0:
+                    w = 1.45
+                sig[i] = w
+            else:
+                if e10[i] < e30[i] and roc21 < 0.0 and ibs[i] > 0.25 and r2[i] > 15.0:
+                    sig[i] = -1.15 if (ibs[i] > 0.72 or r2[i] > 80.0) else -0.85
+                elif closes[i] > e20[i] and ibs[i] < 0.20:
+                    sig[i] = 0.50
+        return sig
+
+    if strat_id == "av_gold_super_ls":
+        s200 = _sma(closes, 200)
+        e20 = _ema(closes, 20)
+        ibs = _ibs_list(bars)
+        st = _supertrend_dir(bars, 10, 3.0)
+        for i in range(200, n):
+            roc63 = closes[i] / closes[i - 63] - 1.0
+            roc189 = closes[i] / closes[i - 189] - 1.0
+            lo40 = min(lows[i - 40 : i])
+            day = int(bars[i]["date"].split("-")[2])
+            if closes[i] > s200[i] and (roc63 > 0.0 or roc189 > 0.0):
+                w = 0.90
+                if roc63 > 0.0 and roc189 > 0.0:
+                    w = 1.20
+                if ibs[i] < 0.25:
+                    w = 1.35
+                if day >= 27 or day <= 4:
+                    w = 1.45
+                sig[i] = w
+            elif closes[i] < s200[i] and st[i] == -1 and roc63 < -0.04 and closes[i] < e20[i]:
+                sig[i] = -1.10 if closes[i] < lo40 else -0.80
+        return sig
+
     # Rejected Myths (computed strictly on identical causal engine)
     if strat_id == "turtle_soup_raw":
         pos = 0.0
@@ -869,6 +2059,1371 @@ def generate_signal_series(strat_id: str, bars: list[dict[str, Any]]) -> list[fl
             sig[i] = pos
         return sig
 
+    # 6 Multi-Timeframe Original L+S Strategies (M30, H1, H2, H4, W1)
+    if strat_id in ("mtf_xau_m30_brk_ls", "mtf_xau_h2_brk_ls", "mtf_xau_h4_brk_ls"):
+        if strat_id == "mtf_xau_m30_brk_ls":
+            hi_len, lo_len, ema_g, atr_l, tr_l, tr_s, s_w = 192, 144, 480, 48, 7.0, 5.5, -0.90
+        elif strat_id == "mtf_xau_h2_brk_ls":
+            hi_len, lo_len, ema_g, atr_l, tr_l, tr_s, s_w = 90, 60, 400, 20, 5.2, 4.0, -0.95
+        else:
+            hi_len, lo_len, ema_g, atr_l, tr_l, tr_s, s_w = 60, 45, 300, 20, 5.0, 3.8, -0.95
+        eg = _ema(closes, ema_g)
+        aa = _atr(bars, atr_l)
+        st = 0
+        trail = 0.0
+        st0 = max(hi_len, ema_g) + 2
+        for i in range(st0, n):
+            hi = max(highs[i - hi_len : i])
+            lo = min(lows[i - lo_len : i])
+            if st == 0:
+                if closes[i] > hi and closes[i] > eg[i]:
+                    st = 1
+                    trail = closes[i] - tr_l * aa[i]
+                elif closes[i] < lo and closes[i] < eg[i]:
+                    st = -1
+                    trail = closes[i] + tr_s * aa[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - tr_l * aa[i])
+                if closes[i] < trail:
+                    if strat_id != "mtf_xau_m30_brk_ls" and closes[i] < lo and closes[i] < eg[i]:
+                        st = -1
+                        trail = closes[i] + tr_s * aa[i]
+                    else:
+                        st = 0
+            else:
+                trail = min(trail, closes[i] + tr_s * aa[i])
+                if closes[i] > trail:
+                    if strat_id != "mtf_xau_m30_brk_ls" and closes[i] > hi and closes[i] > eg[i]:
+                        st = 1
+                        trail = closes[i] - tr_l * aa[i]
+                    else:
+                        st = 0
+            sig[i] = 1.25 if st == 1 else (s_w if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "mtf_xau_h1_vel_ls":
+        ef = _ema(closes, 24)
+        es = _ema(closes, 144)
+        sm = _sma(closes, 300)
+        a20 = _atr(bars, 20)
+        z = [(ef[i] - es[i]) / max(a20[i], 1e-6) for i in range(n)]
+        for i in range(302, n):
+            acc = z[i] - z[i - 8]
+            if z[i] > 0.35 and closes[i] > sm[i]:
+                sig[i] = 1.35 if acc > 0.0 else 0.80
+            elif z[i] < -0.35 and closes[i] < sm[i]:
+                sig[i] = -1.10 if acc < 0.0 else -0.50
+        return sig
+
+    if strat_id == "mtf_btc_h4_hull_ls":
+        h120 = _hma(closes, 120)
+        h300 = _hma(closes, 300)
+        s720 = _sma(closes, 720)
+        for i in range(725, n):
+            roc360 = closes[i] / closes[i - 360] - 1.0
+            if h120[i] > h120[i - 1] and h120[i] > h300[i] and closes[i] > s720[i]:
+                sig[i] = 1.35 if roc360 > 0.0 else 0.90
+            elif h120[i] < h120[i - 1] and h120[i] < h300[i] and closes[i] < s720[i]:
+                sig[i] = -0.95
+            elif h120[i] > h120[i - 1] and closes[i] > s720[i]:
+                sig[i] = 0.65
+        return sig
+
+    if strat_id == "mtf_btc_w1_hull_ls":
+        d0 = dt.date.fromisoformat(bars[0]["date"][:10])
+        d1 = dt.date.fromisoformat(bars[-1]["date"][:10])
+        bpy = n / max((d1 - d0).days / 365.25, 0.5)
+        hf = _hma(closes, 8)
+        hs = _hma(closes, 21)
+        sm = _sma(closes, 52)
+        vf = _yang_zhang_vol_tf(bars, 10, bpy)
+        vs = _yang_zhang_vol_tf(bars, 30, bpy)
+        for i in range(52, n):
+            sq = vf[i] / max(vs[i], 0.05)
+            boost = 1.30 if sq < 0.85 else (0.75 if sq > 1.65 else 1.0)
+            if hf[i] > hf[i - 1] and hf[i] > hs[i] and closes[i] > sm[i]:
+                sig[i] = 1.15 * boost
+            elif hf[i] < hf[i - 1] and hf[i] < hs[i] and closes[i] < sm[i]:
+                sig[i] = -0.95 * boost
+            elif hf[i] > hf[i - 1] and closes[i] > sm[i]:
+                sig[i] = 0.60
+        return sig
+
+    # 2 Intraday Rejected Myths
+    if strat_id == "btc_m30_ema_raw":
+        ef = _ema(closes, 96)
+        es = _ema(closes, 336)
+        eg = _ema(closes, 960)
+        a20 = _atr(bars, 20)
+        st = 0
+        for i in range(962, n):
+            if st <= 0 and ef[i] > es[i] + 0.5 * a20[i] and closes[i] > eg[i]:
+                st = 1
+            elif st >= 0 and ef[i] < es[i] - 0.5 * a20[i] and closes[i] < eg[i]:
+                st = -1
+            elif st == 1 and closes[i] < es[i] - 0.5 * a20[i]:
+                st = 0
+            elif st == -1 and closes[i] > es[i] + 0.5 * a20[i]:
+                st = 0
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ustec_h1_brk_raw":
+        eg = _ema(closes, 480)
+        a20 = _atr(bars, 20)
+        st = 0
+        trail = 0.0
+        for i in range(482, n):
+            hi = max(highs[i - 120 : i])
+            lo = min(lows[i - 84 : i])
+            if st == 0:
+                if closes[i] > hi and closes[i] > eg[i]:
+                    st = 1
+                    trail = closes[i] - 5.5 * a20[i]
+                elif closes[i] < lo and closes[i] < eg[i]:
+                    st = -1
+                    trail = closes[i] + 4.0 * a20[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 5.5 * a20[i])
+                if closes[i] < trail:
+                    st = -1 if (closes[i] < lo and closes[i] < eg[i]) else 0
+                    if st == -1:
+                        trail = closes[i] + 4.0 * a20[i]
+            else:
+                trail = min(trail, closes[i] + 4.0 * a20[i])
+                if closes[i] > trail:
+                    st = 1 if (closes[i] > hi and closes[i] > eg[i]) else 0
+                    if st == 1:
+                        trail = closes[i] - 5.5 * a20[i]
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    # -----------------------------------------------------------------------
+    # 8 All-Regime Multi-Engine Suite Signal Generators (Strictly Causal)
+    # -----------------------------------------------------------------------
+    if strat_id == "ar_trap_fade_btc_h4":
+        opens = [b["o"] for b in bars]
+        a14 = _atr(bars, 14)
+        e200 = _ema(closes, 200)
+        _, er20 = _kama_and_er(closes, 20)
+        chop14 = _choppiness(bars, 14)
+        st = 0
+        trail = 0.0
+        for i in range(205, n):
+            hh = max(highs[i - 26 : i - 1])
+            ll = min(lows[i - 26 : i - 1])
+            mid = 0.5 * (hh + ll)
+            if st == 0:
+                if (highs[i] - lows[i]) <= 2.2 * a14[i] and er20[i] <= 0.40 and chop14[i] >= 46.0:
+                    if (lows[i - 1] < ll or lows[i - 2] < ll) and closes[i] > ll and closes[i] > opens[i] and (mid - closes[i]) >= 0.8 * a14[i] and closes[i] > e200[i]:
+                        st = 1
+                        trail = closes[i] - 3.5 * a14[i]
+                    elif (highs[i - 1] > hh or highs[i - 2] > hh) and closes[i] < hh and closes[i] < opens[i] and (closes[i] - mid) >= 0.8 * a14[i] and closes[i] < e200[i]:
+                        st = -1
+                        trail = closes[i] + 3.0 * a14[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 3.5 * a14[i])
+                if closes[i] < trail or closes[i] < e200[i]:
+                    st = 0
+            else:
+                trail = min(trail, closes[i] + 3.0 * a14[i])
+                if closes[i] > trail or closes[i] > e200[i]:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_crash_crisis_btc_h4":
+        opens = [b["o"] for b in bars]
+        a5 = _atr(bars, 5)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e50 = _ema(closes, 50)
+        e400 = _ema(closes, 400)
+        r4 = _rsi(closes, 4)
+        st = 0
+        trail = 0.0
+        wash_i = -999
+        for i in range(405, n):
+            vtr = a5[i] / max(a20[i], 1e-9)
+            drop3 = (max(highs[i], highs[i - 1], highs[i - 2]) - closes[i]) / max(a14[i], 1e-9)
+            lo18 = min(lows[i - 18 : i])
+            z50 = (closes[i] - e50[i]) / max(a20[i], 1e-9)
+            if z50 <= -2.2 and r4[i] <= 22.0:
+                wash_i = i
+            if st == 0:
+                if vtr >= 1.30 and drop3 >= 2.6 and closes[i] < lo18 and closes[i] < opens[i]:
+                    st = -1
+                    trail = closes[i] + 2.8 * a14[i]
+                elif (i - wash_i) <= 6 and closes[i] > opens[i] and closes[i] > highs[i - 1] and closes[i] > e400[i] * 0.85:
+                    st = 1
+                    trail = closes[i] - 5.0 * a14[i]
+            elif st == -1:
+                trail = min(trail, closes[i] + 2.8 * a14[i])
+                if closes[i] > trail:
+                    st = 0
+            else:
+                trail = max(trail, closes[i] - 5.0 * a14[i])
+                if closes[i] < trail:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-1.05 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_keltner_chop_xau_h2":
+        opens = [b["o"] for b in bars]
+        a20 = _atr(bars, 20)
+        e48 = _ema(closes, 48)
+        e360 = _ema(closes, 360)
+        chop20 = _choppiness(bars, 20)
+        adx14, _, _ = _adx(bars, 14)
+        st = 0
+        trail = 0.0
+        for i in range(365, n):
+            kc_u = e48[i] + 1.6 * a20[i]
+            kc_l = e48[i] - 1.6 * a20[i]
+            kc_u1 = e48[i - 1] + 1.6 * a20[i - 1]
+            kc_l1 = e48[i - 1] - 1.6 * a20[i - 1]
+            if st == 0:
+                if chop20[i] >= 46.0 and adx14[i] <= 30.0:
+                    if lows[i - 1] < kc_l1 and closes[i] > kc_l and closes[i] > opens[i] and closes[i] > e360[i]:
+                        st = 1
+                        trail = closes[i] - 4.5 * a20[i]
+                    elif highs[i - 1] > kc_u1 and closes[i] < kc_u and closes[i] < opens[i] and closes[i] < e360[i]:
+                        st = -1
+                        trail = closes[i] + 3.2 * a20[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 4.5 * a20[i])
+                if closes[i] < trail:
+                    st = 0
+            else:
+                trail = min(trail, closes[i] + 3.2 * a20[i])
+                if closes[i] > trail:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_session_raid_xau_h1":
+        opens = [b["o"] for b in bars]
+        a24 = _atr(bars, 24)
+        e240 = _ema(closes, 240)
+        st = 0
+        ahi = 0.0
+        alo = 1e18
+        cday = ""
+        trd = False
+        trail = 0.0
+        for i in range(245, n):
+            ds = bars[i]["date"]
+            dk = ds[:10]
+            hr = int(ds[11:13]) if len(ds) >= 13 else 0
+            uk_dst = _is_uk_dst(ds)
+            us_dst = _is_us_dst(ds)
+            lon_h = 7 if uk_dst else 8
+            ny_h = 13 if us_dst else 14
+            if dk != cday:
+                cday = dk
+                ahi = 0.0
+                alo = 1e18
+                trd = False
+            if hr < lon_h:
+                ahi = max(ahi, highs[i])
+                alo = min(alo, lows[i])
+            if st == 0 and (not trd) and ahi > alo and alo < 1e17:
+                box = ahi - alo
+                if lon_h <= hr <= ny_h + 2 and box <= 2.5 * a24[i]:
+                    if (closes[i] > ahi or (lows[i - 1] < alo and closes[i] > alo and closes[i] > opens[i])) and closes[i] > e240[i]:
+                        st = 1
+                        trd = True
+                        trail = closes[i] - 4.0 * a24[i]
+                    elif (closes[i] < alo or (highs[i - 1] > ahi and closes[i] < ahi and closes[i] < opens[i])) and closes[i] < e240[i]:
+                        st = -1
+                        trd = True
+                        trail = closes[i] + 3.2 * a24[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 4.0 * a24[i])
+                if closes[i] < trail:
+                    st = 0
+            elif st == -1:
+                trail = min(trail, closes[i] + 3.2 * a24[i])
+                if closes[i] > trail:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_grind_rsi2_xau_h1":
+        a14 = _atr(bars, 14)
+        a48 = _atr(bars, 48)
+        e24 = _ema(closes, 24)
+        e72 = _ema(closes, 72)
+        e240 = _ema(closes, 240)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        adx14, _, _ = _adx(bars, 14)
+        st = 0
+        trail = 0.0
+        for i in range(245, n):
+            crsi2 = 0.5 * (r2[i] + r2[i - 1])
+            calm_vol = a14[i] <= 1.25 * max(a48[i], 1e-9)
+            bull_rib = (e24[i] > e72[i] > e240[i]) and (closes[i] > e240[i]) and (14.0 <= adx14[i] <= 40.0)
+            bear_rib = (e24[i] < e72[i] < e240[i]) and (closes[i] < e240[i]) and (16.0 <= adx14[i] <= 40.0)
+            if st == 0:
+                if calm_vol and bull_rib and closes[i] < e24[i] and (crsi2 <= 20.0 or ibs[i] <= 0.20):
+                    st = 1
+                    trail = closes[i] - 4.5 * a14[i]
+                elif calm_vol and bear_rib and closes[i] > e24[i] and (crsi2 >= 82.0 or ibs[i] >= 0.82):
+                    st = -1
+                    trail = closes[i] + 3.5 * a14[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 4.5 * a14[i])
+                if closes[i] < trail:
+                    st = 0
+            else:
+                trail = min(trail, closes[i] + 3.5 * a14[i])
+                if closes[i] > trail:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-0.90 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_vol_panic_xau_h4":
+        opens = [b["o"] for b in bars]
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e48 = _ema(closes, 48)
+        e300 = _ema(closes, 300)
+        rv10 = _parkinson_rv(bars, 10)
+        rv40 = _parkinson_rv(bars, 40)
+        chop14 = _choppiness(bars, 14)
+        r14 = _rsi(closes, 14)
+        st = 0
+        trail = 0.0
+        sqz_cd = 0
+        for i in range(305, n):
+            rv_rat = rv10[i] / max(rv40[i], 1e-9)
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            if pump3 >= 3.2 and (closes[i] - opens[i]) >= 0.9 * a14[i]:
+                sqz_cd = 6
+                if st == -1:
+                    st = 0
+            if sqz_cd > 0:
+                sqz_cd -= 1
+            kc_hi = e48[i] + 1.5 * a20[i]
+            kc_lo = e48[i] - 2.0 * a20[i]
+            if st == 0:
+                if sqz_cd == 0 and rv_rat >= 1.25 and chop14[i] <= 50.0 and closes[i] < kc_lo and closes[i] < e300[i] and closes[i] < e48[i]:
+                    st = -1
+                    trail = closes[i] + 3.5 * a20[i]
+                elif rv_rat >= 1.05 and closes[i] > kc_hi and closes[i] > e300[i]:
+                    st = 1
+                    trail = closes[i] - 4.8 * a20[i]
+            elif st == -1:
+                tm = 2.0 if r14[i] <= 24.0 else 3.5
+                trail = min(trail, closes[i] + tm * a20[i])
+                if closes[i] > trail:
+                    st = 0
+            else:
+                trail = max(trail, closes[i] - 4.8 * a20[i])
+                if closes[i] < trail:
+                    st = 0
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_allregime_btc_meta_h4":
+        opens = [b["o"] for b in bars]
+        a5 = _atr(bars, 5)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e20 = _ema(closes, 20)
+        e50 = _ema(closes, 50)
+        e200 = _ema(closes, 200)
+        e400 = _ema(closes, 400)
+        s720 = _sma(closes, 720)
+        hm120 = _hma(closes, 120)
+        hm300 = _hma(closes, 300)
+        _, er20 = _kama_and_er(closes, 20)
+        chop14 = _choppiness(bars, 14)
+        adx14, pdi14, mdi14 = _adx(bars, 14)
+        _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        rv10 = _parkinson_rv(bars, 10)
+        r4 = _rsi(closes, 4)
+
+        reg = 0
+        dwell = 0
+        panic_cd = 0
+        aux_st = 0
+        aux_tr = 0.0
+        aux_mode = 0
+        wash_i = -999
+        for i in range(725, n):
+            ds = bars[i]["date"]
+            is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+            vtr = a5[i] / max(a20[i], 1e-9)
+            drop3 = (max(highs[i], highs[i - 1], highs[i - 2]) - closes[i]) / max(a14[i], 1e-9)
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            z50 = (closes[i] - e50[i]) / max(a20[i], 1e-9)
+            if z50 <= -2.4 and r4[i] <= 20.0:
+                wash_i = i
+
+            sqz_cnt = 0
+            for s in range(6):
+                k = i - s
+                if bbu[k] < (e20[k] + 1.8 * a20[k]) and bbl[k] > (e20[k] - 1.8 * a20[k]):
+                    sqz_cnt += 1
+            rv_cur = rv10[i]
+            rvp = sum(1 for k in range(i - 120, i) if rv_cur >= rv10[k]) / 120.0
+            b_dir = (1 if closes[i] > e200[i] else -1) + (1 if closes[i] > s720[i] else -1)
+
+            if (rvp >= 0.92 and vtr >= 1.55) or drop3 >= 3.2 or pump3 >= 3.5:
+                reg = 4
+                dwell = 0
+                panic_cd = 6
+            elif reg == 4:
+                dwell += 1
+                if panic_cd > 0:
+                    panic_cd -= 1
+                if panic_cd == 0 and vtr < 1.25 and rvp < 0.80:
+                    reg = 0
+                    dwell = 0
+            else:
+                dwell += 1
+                if reg == 1 and (b_dir >= 0 and adx14[i] >= 18.0 and chop14[i] <= 56.0):
+                    pass
+                elif reg == 2 and (b_dir <= 0 and adx14[i] >= 18.0 and chop14[i] <= 58.0):
+                    pass
+                elif dwell >= 4:
+                    if sqz_cnt >= 2 and vtr <= 0.85:
+                        nxt = 3
+                    elif b_dir >= 1 and adx14[i] >= 22.0 and pdi14[i] > mdi14[i] and chop14[i] <= 51.0:
+                        nxt = 1
+                    elif b_dir <= -1 and adx14[i] >= 22.0 and mdi14[i] > pdi14[i] and chop14[i] <= 53.0:
+                        nxt = 2
+                    else:
+                        nxt = 0
+                    if nxt != reg:
+                        reg = nxt
+                        dwell = 0
+
+            roc360 = closes[i] / closes[i - 360] - 1.0
+            core_w = 0.0
+            if hm120[i] > hm120[i - 1] and hm120[i] > hm300[i] and closes[i] > s720[i]:
+                core_w = 1.25 if roc360 > 0.0 else 0.90
+            elif hm120[i] < hm120[i - 1] and hm120[i] < hm300[i] and closes[i] < s720[i]:
+                core_w = -0.95
+            elif hm120[i] > hm120[i - 1] and closes[i] > s720[i]:
+                core_w = 0.65
+
+            lo18 = min(lows[i - 18 : i])
+            hi18 = max(highs[i - 18 : i])
+            ll24 = min(lows[i - 26 : i - 1])
+            hh24 = max(highs[i - 26 : i - 1])
+            mid24 = 0.5 * (hh24 + ll24)
+            if aux_st == 0 and (not is_wknd):
+                if reg == 4 and drop3 >= 2.8 and closes[i] < lo18 and closes[i] < opens[i]:
+                    aux_st = -1
+                    aux_mode = 4
+                    aux_tr = closes[i] + 3.0 * a14[i]
+                elif (i - wash_i) <= 6 and closes[i] > opens[i] and closes[i] > highs[i - 1] and closes[i] > e400[i] * 0.85:
+                    aux_st = 1
+                    aux_mode = 3
+                    aux_tr = closes[i] - 4.5 * a14[i]
+                elif reg == 3 and sqz_cnt >= 2:
+                    if closes[i] > hi18 and closes[i] > s720[i]:
+                        aux_st = 1
+                        aux_mode = 2
+                        aux_tr = closes[i] - 4.2 * a20[i]
+                    elif closes[i] < lo18 and closes[i] < s720[i]:
+                        aux_st = -1
+                        aux_mode = 2
+                        aux_tr = closes[i] + 3.2 * a20[i]
+                elif reg == 0 and core_w == 0.0 and (highs[i] - lows[i]) <= 2.2 * a14[i] and er20[i] <= 0.40 and chop14[i] >= 46.0:
+                    if (lows[i - 1] < ll24 or lows[i - 2] < ll24) and closes[i] > ll24 and closes[i] > opens[i] and (mid24 - closes[i]) >= 0.8 * a14[i] and closes[i] > e200[i]:
+                        aux_st = 1
+                        aux_mode = 1
+                        aux_tr = closes[i] - 3.5 * a14[i]
+            elif aux_st == 1:
+                tm = 3.5 if aux_mode == 1 else 4.4
+                aux_tr = max(aux_tr, closes[i] - tm * a14[i])
+                if closes[i] < aux_tr or (aux_mode == 1 and closes[i] < e200[i]):
+                    aux_st = 0
+                    aux_mode = 0
+            elif aux_st == -1:
+                tm = 3.0 if aux_mode == 4 else 3.2
+                aux_tr = min(aux_tr, closes[i] + tm * a14[i])
+                if closes[i] > aux_tr:
+                    aux_st = 0
+                    aux_mode = 0
+
+            if aux_st == -1 and aux_mode == 4:
+                w_tot = min(core_w, 0.0) - 0.95
+            elif core_w != 0.0:
+                boost = 0.25 if (aux_st == 1 and core_w > 0) else (-0.20 if (aux_st == -1 and core_w < 0) else 0.0)
+                w_tot = core_w + boost
+            else:
+                w_tot = 1.10 if aux_st == 1 else (-0.95 if aux_st == -1 else 0.0)
+
+            sig[i] = max(-1.20, min(1.45, w_tot))
+        return sig
+
+    if strat_id == "ar_allregime_xau_meta_h4":
+        opens = [b["o"] for b in bars]
+        a5 = _atr(bars, 5)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e20 = _ema(closes, 20)
+        e48 = _ema(closes, 48)
+        e200 = _ema(closes, 200)
+        e300 = _ema(closes, 300)
+        _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        rv10 = _parkinson_rv(bars, 10)
+        rv40 = _parkinson_rv(bars, 40)
+        chop14 = _choppiness(bars, 14)
+        adx14, pdi14, mdi14 = _adx(bars, 14)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+
+        reg = 0
+        dwell = 0
+        panic_cd = 0
+        sqz_cd = 0
+        core_st = 0
+        core_tr = 0.0
+        aux_st = 0
+        aux_tr = 0.0
+        aux_mode = 0
+        for i in range(305, n):
+            ds = bars[i]["date"]
+            hr = int(ds[11:13]) if len(ds) >= 13 else 12
+            in_roll = hr >= 22 or hr < 1
+            vtr = a5[i] / max(a20[i], 1e-9)
+            drop3 = (max(highs[i], highs[i - 1], highs[i - 2]) - closes[i]) / max(a14[i], 1e-9)
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            if pump3 >= 3.2 and (closes[i] - opens[i]) >= 0.9 * a14[i]:
+                sqz_cd = 6
+            elif sqz_cd > 0:
+                sqz_cd -= 1
+
+            sqz_cnt = 0
+            for s in range(6):
+                k = i - s
+                if bbu[k] < (e20[k] + 1.8 * a20[k]) and bbl[k] > (e20[k] - 1.8 * a20[k]):
+                    sqz_cnt += 1
+            rv_cur = rv10[i]
+            rvp = sum(1 for k in range(i - 120, i) if rv_cur >= rv10[k]) / 120.0
+            b_dir = (1 if closes[i] > e200[i] else -1) + (1 if closes[i] > e300[i] else -1)
+
+            if (rvp >= 0.92 and vtr >= 1.55) or drop3 >= 3.3 or pump3 >= 3.5:
+                reg = 4
+                dwell = 0
+                panic_cd = 6
+            elif reg == 4:
+                dwell += 1
+                if panic_cd > 0:
+                    panic_cd -= 1
+                if panic_cd == 0 and vtr < 1.25 and rvp < 0.80:
+                    reg = 0
+                    dwell = 0
+            else:
+                dwell += 1
+                if reg == 1 and (b_dir >= 0 and adx14[i] >= 18.0 and chop14[i] <= 55.0):
+                    pass
+                elif reg == 2 and (b_dir <= 0 and adx14[i] >= 18.0 and chop14[i] <= 57.0):
+                    pass
+                elif dwell >= 2:
+                    if sqz_cnt >= 2 and vtr <= 0.85:
+                        nxt = 3
+                    elif b_dir >= 1 and adx14[i] >= 22.0 and pdi14[i] > mdi14[i] and chop14[i] <= 50.0:
+                        nxt = 1
+                    elif b_dir <= -1 and adx14[i] >= 22.0 and mdi14[i] > pdi14[i] and chop14[i] <= 52.0:
+                        nxt = 2
+                    else:
+                        nxt = 0
+                    if nxt != reg:
+                        reg = nxt
+                        dwell = 0
+
+            hi60 = max(highs[i - 60 : i])
+            lo45 = min(lows[i - 45 : i])
+            if core_st == 0 and (not in_roll):
+                if reg != 4 and closes[i] > hi60 and closes[i] > e300[i]:
+                    core_st = 1
+                    core_tr = closes[i] - 5.0 * a20[i]
+                elif sqz_cd == 0 and closes[i] < lo45 and closes[i] < e300[i]:
+                    core_st = -1
+                    core_tr = closes[i] + 3.8 * a20[i]
+            elif core_st == 1:
+                core_tr = max(core_tr, closes[i] - 5.0 * a20[i])
+                if closes[i] < core_tr or (reg == 4 and drop3 >= 3.3):
+                    core_st = -1 if (sqz_cd == 0 and closes[i] < lo45 and closes[i] < e300[i]) else 0
+                    if core_st == -1:
+                        core_tr = closes[i] + 3.8 * a20[i]
+            else:
+                core_tr = min(core_tr, closes[i] + 3.8 * a20[i])
+                if closes[i] > core_tr or sqz_cd > 0:
+                    core_st = 1 if (reg != 4 and closes[i] > hi60 and closes[i] > e300[i]) else 0
+                    if core_st == 1:
+                        core_tr = closes[i] - 5.0 * a20[i]
+
+            core_w = 1.10 if core_st == 1 else (-0.85 if core_st == -1 else 0.0)
+
+            kc_l = e48[i] - 1.5 * a20[i]
+            kc_l1 = e48[i - 1] - 1.5 * a20[i - 1]
+            rv_rat = rv10[i] / max(rv40[i], 1e-9)
+            hi18 = max(highs[i - 18 : i])
+            lo18 = min(lows[i - 18 : i])
+            if aux_st == 0 and (not in_roll):
+                if reg == 4 and sqz_cd == 0 and (drop3 >= 2.8 or rv_rat >= 1.25) and closes[i] < lo18 and closes[i] < opens[i]:
+                    aux_st = -1
+                    aux_mode = 4
+                    aux_tr = closes[i] + 2.8 * a14[i]
+                elif reg == 3 and sqz_cnt >= 1:
+                    if closes[i] > hi18 and closes[i] > e300[i]:
+                        aux_st = 1
+                        aux_mode = 2
+                        aux_tr = closes[i] - 4.0 * a20[i]
+                    elif sqz_cd == 0 and closes[i] < lo18 and closes[i] < e300[i]:
+                        aux_st = -1
+                        aux_mode = 2
+                        aux_tr = closes[i] + 3.2 * a20[i]
+                elif reg == 0 and chop14[i] >= 48.0 and lows[i - 1] < kc_l1 and closes[i] > kc_l and closes[i] > opens[i] and closes[i] > e300[i]:
+                    aux_st = 1
+                    aux_mode = 3
+                    aux_tr = closes[i] - 4.2 * a20[i]
+            elif aux_st == 1:
+                aux_tr = max(aux_tr, closes[i] - 4.2 * a20[i])
+                if closes[i] < aux_tr:
+                    aux_st = 0
+                    aux_mode = 0
+            elif aux_st == -1:
+                tm = 2.8 if aux_mode == 4 else 3.2
+                aux_tr = min(aux_tr, closes[i] + tm * a14[i])
+                if closes[i] > aux_tr or sqz_cd > 0:
+                    aux_st = 0
+                    aux_mode = 0
+
+            aux_w = 0.0
+            if aux_st == 1:
+                aux_w = 0.40 if aux_mode == 2 else 0.45
+            elif aux_st == -1:
+                aux_w = -0.55 if aux_mode == 4 else -0.35
+
+            crsi2 = 0.5 * (r2[i] + r2[i - 1])
+            if reg == 1 and core_w > 0 and (crsi2 <= 20.0 or ibs[i] <= 0.20):
+                aux_w += 0.25
+
+            w_tot = max(-1.20, min(1.45, core_w + aux_w))
+            sig[i] = w_tot if abs(w_tot) >= 0.20 else 0.0
+        return sig
+
+    # 2 Honestly Documented All-Regime Rejected Myths
+    if strat_id == "ar_session_eod_m30_raw":
+        opens = [b["o"] for b in bars]
+        am48 = _atr(bars, 48)
+        e480 = _ema(closes, 480)
+        e96 = _ema(closes, 96)
+        st = 0
+        ahi = 0.0
+        alo = 1e18
+        cday = ""
+        trd = False
+        for i in range(485, n):
+            ds = bars[i]["date"]
+            dk = ds[:10]
+            t_min = int(ds[11:13]) * 60 + int(ds[14:16])
+            lon_open = 420 if _is_uk_dst(ds) else 480
+            ny_open = 780 if _is_us_dst(ds) else 840
+            is_wknd = dt.date(int(dk[0:4]), int(dk[5:7]), int(dk[8:10])).weekday() >= 5
+            if dk != cday:
+                cday = dk
+                ahi = 0.0
+                alo = 1e18
+                trd = False
+            if t_min < lon_open:
+                ahi = max(ahi, highs[i])
+                alo = min(alo, lows[i])
+            if is_wknd or t_min >= 1170:
+                st = 0
+                sig[i] = 0.0
+                continue
+            if st == 0 and (not trd) and ahi > alo and alo < 1e17:
+                box = ahi - alo
+                if lon_open <= t_min <= ny_open + 60 and box <= 3.5 * am48[i]:
+                    if (closes[i] > ahi or (lows[i - 1] < alo and closes[i] > alo and closes[i] > opens[i])) and closes[i] > e480[i] and closes[i] > e96[i]:
+                        st = 1
+                        trd = True
+                    elif (closes[i] < alo or (highs[i - 1] > ahi and closes[i] < ahi and closes[i] < opens[i])) and closes[i] < e480[i] and closes[i] < e96[i]:
+                        st = -1
+                        trd = True
+            sig[i] = 1.25 if st == 1 else (-0.95 if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "ar_keltner_pure_band_xau_h2_raw":
+        opens = [b["o"] for b in bars]
+        a20 = _atr(bars, 20)
+        e48 = _ema(closes, 48)
+        chop20 = _choppiness(bars, 20)
+        adx14, _, _ = _adx(bars, 14)
+        st = 0
+        for i in range(60, n):
+            kc_u = e48[i] + 1.8 * a20[i]
+            kc_l = e48[i] - 1.8 * a20[i]
+            kc_u1 = e48[i - 1] + 1.8 * a20[i - 1]
+            kc_l1 = e48[i - 1] - 1.8 * a20[i - 1]
+            if st == 0:
+                if chop20[i] >= 48.0 and adx14[i] <= 30.0:
+                    if lows[i - 1] < kc_l1 and closes[i] > kc_l and closes[i] > opens[i]:
+                        st = 1
+                    elif highs[i - 1] > kc_u1 and closes[i] < kc_u and closes[i] < opens[i]:
+                        st = -1
+            elif st == 1 and closes[i] >= kc_u:
+                st = 0
+            elif st == -1 and closes[i] <= kc_l:
+                st = 0
+            sig[i] = 1.15 if st == 1 else (-0.85 if st == -1 else 0.0)
+        return sig
+
+    # -------------------------------------------------------------------------
+    # 6 Convex Multi-Layer Pyramiding ("Pyramid Turbo") Signal Generators
+    # -------------------------------------------------------------------------
+    if strat_id == "pyr_freeroll_rocket_btc_h4":
+        opens = [b["o"] for b in bars]
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e50 = _ema(closes, 50)
+        e200 = _ema(closes, 200)
+        s720 = _sma(closes, 720)
+        st = 0
+        layer = 0
+        entry = 0.0
+        peak_p = 0.0
+        trail = 0.0
+        sqz_cd = 0
+        w_l = (0.0, 1.00, 1.80, 2.60, 3.30)
+        w_s = (0.0, -0.90, -1.70)
+        for i in range(725, n):
+            ds = bars[i]["date"]
+            is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            if pump3 >= 3.5 and (closes[i] - opens[i]) >= 0.9 * a14[i]:
+                sqz_cd = 6
+                if st == -1:
+                    st = 0
+                    layer = 0
+            elif sqz_cd > 0:
+                sqz_cd -= 1
+            hi_e = max(highs[i - 90 : i])
+            hi_2 = max(highs[i - 180 : i])
+            lo_e = min(lows[i - 60 : i])
+            roc360 = closes[i] / closes[i - 360] - 1.0
+            if st == 0 and (not is_wknd):
+                if closes[i] > hi_e and closes[i] > e200[i] and closes[i] > s720[i]:
+                    st = 1
+                    layer = 1
+                    entry = closes[i]
+                    peak_p = closes[i]
+                    trail = closes[i] - 5.5 * a20[i]
+                elif sqz_cd == 0 and closes[i] < lo_e and closes[i] < e200[i] and closes[i] < s720[i]:
+                    st = -1
+                    layer = 1
+                    entry = closes[i]
+                    peak_p = closes[i]
+                    trail = closes[i] + 3.8 * a20[i]
+            elif st == 1:
+                if closes[i] > peak_p:
+                    peak_p = closes[i]
+                trail = max(trail, closes[i] - 5.5 * a20[i])
+                if closes[i] < trail:
+                    if (not is_wknd) and sqz_cd == 0 and closes[i] < lo_e and closes[i] < e200[i] and closes[i] < s720[i]:
+                        st = -1
+                        layer = 1
+                        entry = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] + 3.8 * a20[i]
+                    else:
+                        st = 0
+                        layer = 0
+                else:
+                    gain = (closes[i] - entry) / max(a20[i], 1e-9)
+                    dd_pk = (peak_p - closes[i]) / max(a20[i], 1e-9)
+                    if layer == 1 and (not is_wknd) and gain >= 1.8 and closes[i] > e50[i]:
+                        layer = 2
+                        trail = max(trail, entry)
+                    elif layer == 2 and (not is_wknd) and gain >= 4.0 and closes[i] > hi_2 and dd_pk < 1.5:
+                        layer = 3
+                        trail = max(trail, entry + 0.8 * a20[i])
+                    elif layer == 3 and (not is_wknd) and gain >= 6.8 and roc360 > 0.0 and dd_pk < 1.5:
+                        layer = 4
+                        trail = max(trail, entry + 2.0 * a20[i])
+                    if dd_pk >= 1.8 and layer > 1:
+                        layer = 1
+            else:
+                if closes[i] < peak_p:
+                    peak_p = closes[i]
+                trail = min(trail, closes[i] + 3.8 * a20[i])
+                if closes[i] > trail or sqz_cd > 0:
+                    if (not is_wknd) and closes[i] > hi_e and closes[i] > e200[i] and closes[i] > s720[i]:
+                        st = 1
+                        layer = 1
+                        entry = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] - 5.5 * a20[i]
+                    else:
+                        st = 0
+                        layer = 0
+                else:
+                    gain = (entry - closes[i]) / max(a20[i], 1e-9)
+                    dd_pk = (closes[i] - peak_p) / max(a20[i], 1e-9)
+                    if (not is_wknd) and layer == 1 and gain >= 2.0 and closes[i] < e50[i]:
+                        layer = 2
+                        trail = min(trail, entry)
+                    if dd_pk >= 1.8 and layer > 1:
+                        layer = 1
+            sig[i] = w_l[layer] if st == 1 else (w_s[layer] if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "pyr_fractal_dip_xau_h4":
+        opens = [b["o"] for b in bars]
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e300 = _ema(closes, 300)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        st = 0
+        layer = 0
+        entry = 0.0
+        last_add = 0.0
+        peak_p = 0.0
+        trail = 0.0
+        dip_seen = False
+        sqz_cd = 0
+        w_l = (0.0, 1.05, 1.85, 2.65, 3.35)
+        w_s = (0.0, -0.85, -1.65)
+        for i in range(305, n):
+            ds = bars[i]["date"]
+            hr = int(ds[11:13]) if len(ds) >= 13 else 12
+            in_roll = hr >= 22 or hr < 1
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            if pump3 >= 3.2 and (closes[i] - opens[i]) >= 0.9 * a14[i]:
+                sqz_cd = 6
+                if st == -1:
+                    st = 0
+                    layer = 0
+            elif sqz_cd > 0:
+                sqz_cd -= 1
+            hi60 = max(highs[i - 60 : i])
+            lo45 = min(lows[i - 45 : i])
+            crsi2 = 0.5 * (r2[i] + r2[i - 1])
+            if st == 0 and (not in_roll):
+                if closes[i] > hi60 and closes[i] > e300[i]:
+                    st = 1
+                    layer = 1
+                    entry = closes[i]
+                    last_add = closes[i]
+                    peak_p = closes[i]
+                    trail = closes[i] - 5.2 * a20[i]
+                    dip_seen = False
+                elif sqz_cd == 0 and closes[i] < lo45 and closes[i] < e300[i]:
+                    st = -1
+                    layer = 1
+                    entry = closes[i]
+                    last_add = closes[i]
+                    peak_p = closes[i]
+                    trail = closes[i] + 3.8 * a20[i]
+                    dip_seen = False
+            elif st == 1:
+                if closes[i] > peak_p:
+                    peak_p = closes[i]
+                tr_m = 5.0 if layer <= 2 else (4.5 if layer == 3 else 4.0)
+                trail = max(trail, closes[i] - tr_m * a20[i])
+                if closes[i] < trail:
+                    if sqz_cd == 0 and closes[i] < lo45 and closes[i] < e300[i]:
+                        st = -1
+                        layer = 1
+                        entry = closes[i]
+                        last_add = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] + 3.8 * a20[i]
+                        dip_seen = False
+                    else:
+                        st = 0
+                        layer = 0
+                        dip_seen = False
+                else:
+                    if crsi2 <= 35.0 or ibs[i] <= 0.30:
+                        dip_seen = True
+                    if (not in_roll) and layer < 4 and dip_seen and closes[i] > opens[i] and closes[i] > entry + 1.0 * a20[i] and closes[i] >= last_add + 0.8 * a20[i]:
+                        layer += 1
+                        last_add = closes[i]
+                        dip_seen = False
+                        trail = max(trail, entry)
+                    dd_pk = (peak_p - closes[i]) / max(a20[i], 1e-9)
+                    if dd_pk >= 2.2 and layer > 2:
+                        layer = 2
+            else:
+                if closes[i] < peak_p:
+                    peak_p = closes[i]
+                tr_m = 3.8 if layer == 1 else 3.2
+                trail = min(trail, closes[i] + tr_m * a20[i])
+                if closes[i] > trail or sqz_cd > 0:
+                    if closes[i] > hi60 and closes[i] > e300[i]:
+                        st = 1
+                        layer = 1
+                        entry = closes[i]
+                        last_add = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] - 5.2 * a20[i]
+                        dip_seen = False
+                    else:
+                        st = 0
+                        layer = 0
+                        dip_seen = False
+                else:
+                    if crsi2 >= 68.0 or ibs[i] >= 0.70:
+                        dip_seen = True
+                    if (not in_roll) and layer < 2 and dip_seen and closes[i] < opens[i] and closes[i] < entry - 1.0 * a20[i]:
+                        layer += 1
+                        last_add = closes[i]
+                        dip_seen = False
+                        trail = min(trail, entry)
+            sig[i] = w_l[layer] if st == 1 else (w_s[layer] if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "pyr_squeeze_igniter_btc_d1":
+        a14 = _atr(bars, 14)
+        e15 = _ema(closes, 15)
+        e50 = _ema(closes, 50)
+        s200 = _sma(closes, 200)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        st = 0
+        layer = 0
+        entry = 0.0
+        trail = 0.0
+        w_l = (0.0, 0.95, 1.80, 2.65, 3.45)
+        w_s = (0.0, -0.85, -1.65)
+        for i in range(202, n):
+            hi20 = max(highs[i - 20 : i])
+            hi55 = max(highs[i - 55 : i])
+            lo15 = min(lows[i - 15 : i])
+            lo40 = min(lows[i - 40 : i])
+            roc21 = closes[i] / closes[i - 21] - 1.0
+            roc63 = closes[i] / closes[i - 63] - 1.0
+            sq = yz10[i] / max(yz60[i], 0.05)
+            coil_b = 1.20 if sq < 0.85 else (0.85 if sq > 1.65 else 1.0)
+            if st == 0:
+                if closes[i] > hi20 and closes[i] > e50[i]:
+                    st = 1
+                    layer = 1
+                    entry = closes[i]
+                    trail = closes[i] - 3.4 * a14[i]
+                elif closes[i] < lo15 and closes[i] < e50[i] and roc21 < 0.0 and yz10[i] >= yz60[i] * 0.80:
+                    st = -1
+                    layer = 1
+                    entry = closes[i]
+                    trail = closes[i] + 2.6 * a14[i]
+            elif st == 1:
+                tr_m = 3.4 if layer <= 2 else (3.1 if layer == 3 else 2.8)
+                trail = max(trail, closes[i] - tr_m * a14[i])
+                if closes[i] < trail:
+                    if closes[i] < lo15 and closes[i] < e50[i] and roc21 < 0.0:
+                        st = -1
+                        layer = 1
+                        entry = closes[i]
+                        trail = closes[i] + 2.6 * a14[i]
+                    else:
+                        st = 0
+                        layer = 0
+                else:
+                    gain = (closes[i] - entry) / max(a14[i], 1e-9)
+                    if layer == 1 and gain >= 1.2 and closes[i] > s200[i]:
+                        layer = 2
+                        trail = max(trail, entry)
+                    elif layer == 2 and gain >= 2.8 and closes[i] > hi55 and roc63 > 0.0:
+                        layer = 3
+                        trail = max(trail, entry + 0.8 * a14[i])
+                    elif layer == 3 and gain >= 5.0 and closes[i] > hi55 and roc63 > 0.15:
+                        layer = 4
+                        trail = max(trail, entry + 1.8 * a14[i])
+            else:
+                tr_m = 2.6 if layer == 1 else 2.3
+                trail = min(trail, closes[i] + tr_m * a14[i])
+                if closes[i] > trail or closes[i] > e15[i]:
+                    if closes[i] > hi20 and closes[i] > e50[i]:
+                        st = 1
+                        layer = 1
+                        entry = closes[i]
+                        trail = closes[i] - 3.4 * a14[i]
+                    else:
+                        st = 0
+                        layer = 0
+                else:
+                    gain = (entry - closes[i]) / max(a14[i], 1e-9)
+                    if layer == 1 and gain >= 1.5 and closes[i] < lo40 and closes[i] < s200[i]:
+                        layer = 2
+                        trail = min(trail, entry)
+            sig[i] = (w_l[layer] * coil_b) if st == 1 else (w_s[layer] if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "pyr_session_compound_xau_h1":
+        opens = [b["o"] for b in bars]
+        a24 = _atr(bars, 24)
+        e240 = _ema(closes, 240)
+        st = 0
+        layer = 0
+        entry = 0.0
+        peak_p = 0.0
+        trail = 0.0
+        ahi = 0.0
+        alo = 1e18
+        cday = ""
+        trd = False
+        w_l = (0.0, 1.25, 1.95, 2.60)
+        w_s = (0.0, -0.95, -1.55)
+        for i in range(245, n):
+            ds = bars[i]["date"]
+            dk = ds[:10]
+            hr = int(ds[11:13]) if len(ds) >= 13 else 0
+            lon_h = 7 if _is_uk_dst(ds) else 8
+            ny_h = 13 if _is_us_dst(ds) else 14
+            if dk != cday:
+                cday = dk
+                ahi = 0.0
+                alo = 1e18
+                trd = False
+            if hr < lon_h:
+                ahi = max(ahi, highs[i])
+                alo = min(alo, lows[i])
+            if st == 0 and (not trd) and ahi > alo and alo < 1e17:
+                box = ahi - alo
+                if lon_h <= hr <= ny_h + 2 and box <= 2.5 * a24[i]:
+                    if (closes[i] > ahi or (lows[i - 1] < alo and closes[i] > alo and closes[i] > opens[i])) and closes[i] > e240[i]:
+                        st = 1
+                        layer = 1
+                        trd = True
+                        entry = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] - 4.0 * a24[i]
+                    elif (closes[i] < alo or (highs[i - 1] > ahi and closes[i] < ahi and closes[i] < opens[i])) and closes[i] < e240[i]:
+                        st = -1
+                        layer = 1
+                        trd = True
+                        entry = closes[i]
+                        peak_p = closes[i]
+                        trail = closes[i] + 3.2 * a24[i]
+            elif st == 1:
+                if closes[i] > peak_p:
+                    peak_p = closes[i]
+                trail = max(trail, closes[i] - 4.0 * a24[i])
+                if closes[i] < trail:
+                    st = 0
+                    layer = 0
+                else:
+                    gain = (closes[i] - entry) / max(a24[i], 1e-9)
+                    dd_pk = (peak_p - closes[i]) / max(a24[i], 1e-9)
+                    if dd_pk >= 1.2:
+                        layer = 1
+                    elif layer == 1 and gain >= 1.2 and closes[i] > e240[i] and dd_pk < 0.8:
+                        layer = 2
+                    elif layer == 2 and gain >= 2.6 and closes[i] >= max(highs[i - 24 : i]) and dd_pk < 0.8:
+                        layer = 3
+            elif st == -1:
+                if closes[i] < peak_p:
+                    peak_p = closes[i]
+                trail = min(trail, closes[i] + 3.2 * a24[i])
+                if closes[i] > trail:
+                    st = 0
+                    layer = 0
+                else:
+                    gain = (entry - closes[i]) / max(a24[i], 1e-9)
+                    dd_pk = (closes[i] - peak_p) / max(a24[i], 1e-9)
+                    if dd_pk >= 1.2:
+                        layer = 1
+                    elif layer == 1 and gain >= 1.2 and closes[i] < e240[i] and dd_pk < 0.8:
+                        layer = 2
+            sig[i] = w_l[layer] if st == 1 else (w_s[layer] if st == -1 else 0.0)
+        return sig
+
+    if strat_id == "pyr_housemoney_allregime_btc_h4":
+        opens = [b["o"] for b in bars]
+        a5 = _atr(bars, 5)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        e20 = _ema(closes, 20)
+        e50 = _ema(closes, 50)
+        e200 = _ema(closes, 200)
+        e400 = _ema(closes, 400)
+        s720 = _sma(closes, 720)
+        hm120 = _hma(closes, 120)
+        hm300 = _hma(closes, 300)
+        _, er20 = _kama_and_er(closes, 20)
+        chop14 = _choppiness(bars, 14)
+        adx14, pdi14, mdi14 = _adx(bars, 14)
+        _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        rv10 = _parkinson_rv(bars, 10)
+        r4 = _rsi(closes, 4)
+
+        reg = 0
+        dwell = 0
+        panic_cd = 0
+        core_dir = 0
+        core_ent = 0.0
+        core_pk = 0.0
+        aux_st = 0
+        aux_tr = 0.0
+        aux_mode = 0
+        wash_i = -999
+        hm_eq = 1.0
+        hm_hwm = 1.0
+        prev_w = 0.0
+        for i in range(725, n):
+            bar_r = closes[i] / max(closes[i - 1], 1e-9) - 1.0
+            hm_eq *= max(0.5, 1.0 + prev_w * 0.20 * bar_r)
+            if hm_eq > hm_hwm:
+                hm_hwm = hm_eq
+            hm_dd = max(0.0, 1.0 - hm_eq / max(hm_hwm, 1e-9))
+            hm_turbo = 1.25 if (hm_dd < 0.05 and hm_eq > 1.03) else 1.00
+
+            ds = bars[i]["date"]
+            is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+            vtr = a5[i] / max(a20[i], 1e-9)
+            drop3 = (max(highs[i], highs[i - 1], highs[i - 2]) - closes[i]) / max(a14[i], 1e-9)
+            pump3 = (closes[i] - min(lows[i], lows[i - 1], lows[i - 2])) / max(a14[i], 1e-9)
+            if ((closes[i] - e50[i]) / max(a20[i], 1e-9)) <= -2.4 and r4[i] <= 20.0:
+                wash_i = i
+
+            sqz_cnt = 0
+            for s in range(6):
+                k = i - s
+                if bbu[k] < (e20[k] + 1.8 * a20[k]) and bbl[k] > (e20[k] - 1.8 * a20[k]):
+                    sqz_cnt += 1
+            rv_cur = rv10[i]
+            rvp = sum(1 for k in range(i - 120, i) if rv_cur >= rv10[k]) / 120.0
+            b_dir = (1 if closes[i] > e200[i] else -1) + (1 if closes[i] > s720[i] else -1)
+
+            if (rvp >= 0.92 and vtr >= 1.55) or drop3 >= 3.2 or pump3 >= 3.5:
+                reg = 4
+                dwell = 0
+                panic_cd = 6
+            elif reg == 4:
+                dwell += 1
+                if panic_cd > 0:
+                    panic_cd -= 1
+                if panic_cd == 0 and vtr < 1.25 and rvp < 0.80:
+                    reg = 0
+                    dwell = 0
+            else:
+                dwell += 1
+                if reg == 1 and (b_dir >= 0 and adx14[i] >= 18.0 and chop14[i] <= 56.0):
+                    pass
+                elif reg == 2 and (b_dir <= 0 and adx14[i] >= 18.0 and chop14[i] <= 58.0):
+                    pass
+                elif dwell >= 4:
+                    if sqz_cnt >= 2 and vtr <= 0.85:
+                        nxt = 3
+                    elif b_dir >= 1 and adx14[i] >= 22.0 and pdi14[i] > mdi14[i] and chop14[i] <= 51.0:
+                        nxt = 1
+                    elif b_dir <= -1 and adx14[i] >= 22.0 and mdi14[i] > pdi14[i] and chop14[i] <= 53.0:
+                        nxt = 2
+                    else:
+                        nxt = 0
+                    if nxt != reg:
+                        reg = nxt
+                        dwell = 0
+
+            roc360 = closes[i] / closes[i - 360] - 1.0
+            strong_bull = hm120[i] > hm120[i - 1] and hm120[i] > hm300[i] and closes[i] > s720[i]
+            mild_bull = hm120[i] > hm120[i - 1] and closes[i] > s720[i]
+            strong_bear = hm120[i] < hm120[i - 1] and hm120[i] < hm300[i] and closes[i] < s720[i]
+            raw_dir = 1 if (strong_bull or mild_bull) else (-1 if strong_bear else 0)
+            if raw_dir != core_dir:
+                core_dir = raw_dir
+                core_ent = closes[i]
+                core_pk = closes[i]
+            elif core_dir == 1 and closes[i] > core_pk:
+                core_pk = closes[i]
+            elif core_dir == -1 and closes[i] < core_pk:
+                core_pk = closes[i]
+
+            core_w = 0.0
+            if core_dir == 1:
+                g_atr = (closes[i] - core_ent) / max(a14[i], 1e-9)
+                dd_pk = (core_pk - closes[i]) / max(a14[i], 1e-9)
+                if not strong_bull:
+                    core_w = 0.70
+                elif g_atr >= 6.5 and roc360 > 0.0 and dd_pk < 2.2 and chop14[i] <= 58.0:
+                    core_w = 2.95
+                elif g_atr >= 3.2 and dd_pk < 2.2 and chop14[i] <= 58.0:
+                    core_w = 2.25
+                elif g_atr >= 1.2 and dd_pk < 3.0:
+                    core_w = 1.55
+                else:
+                    core_w = 1.00
+                if g_atr >= 1.5 and dd_pk < 2.2:
+                    core_w *= hm_turbo
+            elif core_dir == -1:
+                g_atr = (core_ent - closes[i]) / max(a14[i], 1e-9)
+                dd_pk = (closes[i] - core_pk) / max(a14[i], 1e-9)
+                if g_atr >= 4.0 and dd_pk < 2.2:
+                    core_w = -2.10 * hm_turbo
+                elif g_atr >= 1.5 and dd_pk < 2.8:
+                    core_w = -1.45 * hm_turbo
+                else:
+                    core_w = -0.90
+
+            lo18 = min(lows[i - 18 : i])
+            hi18 = max(highs[i - 18 : i])
+            ll24 = min(lows[i - 26 : i - 1])
+            hh24 = max(highs[i - 26 : i - 1])
+            mid24 = 0.5 * (hh24 + ll24)
+            if aux_st == 0 and (not is_wknd):
+                if reg == 4 and drop3 >= 2.8 and closes[i] < lo18 and closes[i] < opens[i]:
+                    aux_st = -1
+                    aux_mode = 4
+                    aux_tr = closes[i] + 3.0 * a14[i]
+                elif (i - wash_i) <= 6 and closes[i] > opens[i] and closes[i] > highs[i - 1] and closes[i] > e400[i] * 0.85:
+                    aux_st = 1
+                    aux_mode = 3
+                    aux_tr = closes[i] - 4.5 * a14[i]
+                elif reg == 3 and sqz_cnt >= 2:
+                    if closes[i] > hi18 and closes[i] > s720[i]:
+                        aux_st = 1
+                        aux_mode = 2
+                        aux_tr = closes[i] - 4.2 * a20[i]
+                    elif closes[i] < lo18 and closes[i] < s720[i]:
+                        aux_st = -1
+                        aux_mode = 2
+                        aux_tr = closes[i] + 3.2 * a20[i]
+                elif reg == 0 and core_w == 0.0 and (highs[i] - lows[i]) <= 2.2 * a14[i] and er20[i] <= 0.40 and chop14[i] >= 46.0:
+                    if (lows[i - 1] < ll24 or lows[i - 2] < ll24) and closes[i] > ll24 and closes[i] > opens[i] and (mid24 - closes[i]) >= 0.8 * a14[i] and closes[i] > e200[i]:
+                        aux_st = 1
+                        aux_mode = 1
+                        aux_tr = closes[i] - 3.5 * a14[i]
+            elif aux_st == 1:
+                tm = 3.5 if aux_mode == 1 else 4.4
+                aux_tr = max(aux_tr, closes[i] - tm * a14[i])
+                if closes[i] < aux_tr or (aux_mode == 1 and closes[i] < e200[i]):
+                    aux_st = 0
+                    aux_mode = 0
+            elif aux_st == -1:
+                tm = 3.0 if aux_mode == 4 else 3.2
+                aux_tr = min(aux_tr, closes[i] + tm * a14[i])
+                if closes[i] > aux_tr:
+                    aux_st = 0
+                    aux_mode = 0
+
+            if aux_st == -1 and aux_mode == 4:
+                w_tot = min(core_w, 0.0) - 1.25
+            elif core_w != 0.0:
+                boost = 0.40 if (aux_st == 1 and core_w > 0) else (-0.30 if (aux_st == -1 and core_w < 0) else 0.0)
+                w_tot = core_w + boost
+            else:
+                w_tot = 1.20 if aux_st == 1 else (-1.00 if aux_st == -1 else 0.0)
+
+            w_tot = max(-2.50, min(3.45, w_tot))
+            sig[i] = w_tot
+            prev_w = w_tot
+        return sig
+
+    if strat_id == "pyr_dual_hyper_ustec_d1":
+        e10 = _ema(closes, 10)
+        e20 = _ema(closes, 20)
+        e30 = _ema(closes, 30)
+        s200 = _sma(closes, 200)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        for i in range(202, n):
+            crsi2 = 0.5 * (r2[i] + r2[i - 1])
+            hi20 = max(highs[i - 20 : i])
+            hi55 = max(highs[i - 55 : i])
+            lo20 = min(lows[i - 20 : i])
+            roc21 = closes[i] / closes[i - 21] - 1.0
+            calm = yz10[i] <= yz60[i] * 1.05
+            if closes[i] > s200[i]:
+                if ibs[i] < 0.22 or crsi2 < 20.0:
+                    w = 2.65
+                elif calm and closes[i] > hi55:
+                    w = 3.20
+                elif calm and closes[i] > hi20:
+                    w = 2.40
+                elif calm or closes[i] > e20[i]:
+                    w = 1.65
+                else:
+                    w = 1.00
+                sig[i] = w
+            else:
+                if e10[i] < e30[i] and roc21 < 0.0 and ibs[i] > 0.25 and r2[i] > 15.0:
+                    if closes[i] < lo20 or ibs[i] > 0.75 or r2[i] > 80.0:
+                        sig[i] = -1.75
+                    else:
+                        sig[i] = -1.05
+                elif closes[i] > e20[i] and ibs[i] < 0.20:
+                    sig[i] = 0.65
+        return sig
+
+    # 2 Honestly Documented Failed Naive Pyramiding Myths
+    if strat_id == "pyr_martingale_dip_btc_h4_raw":
+        a14 = _atr(bars, 14)
+        e50 = _ema(closes, 50)
+        layer = 0
+        entry = 0.0
+        w_m = (0.0, 1.0, 1.8, 2.6, 3.5)
+        for i in range(60, n):
+            if layer == 0:
+                if closes[i] < e50[i] - 1.5 * a14[i]:
+                    layer = 1
+                    entry = closes[i]
+            else:
+                loss_atr = (entry - closes[i]) / max(a14[i], 1e-9)
+                if closes[i] >= entry + 2.0 * a14[i] or loss_atr >= 7.5:
+                    layer = 0
+                elif loss_atr >= 4.5 and layer < 4:
+                    layer = 4
+                elif loss_atr >= 3.0 and layer < 3:
+                    layer = 3
+                elif loss_atr >= 1.5 and layer < 2:
+                    layer = 2
+            sig[i] = w_m[layer]
+        return sig
+
+    if strat_id == "pyr_blind_chase_xau_h2_raw":
+        a14 = _atr(bars, 14)
+        st = 0
+        layer = 0
+        entry = 0.0
+        trail = 0.0
+        w_c = (0.0, 1.0, 1.8, 2.6, 3.4)
+        for i in range(30, n):
+            hi20 = max(highs[i - 20 : i])
+            lo20 = min(lows[i - 20 : i])
+            if st == 0:
+                if closes[i] > hi20:
+                    st = 1
+                    layer = 1
+                    entry = closes[i]
+                    trail = closes[i] - 2.5 * a14[i]
+                elif closes[i] < lo20:
+                    st = -1
+                    layer = 1
+                    entry = closes[i]
+                    trail = closes[i] + 2.5 * a14[i]
+            elif st == 1:
+                trail = max(trail, closes[i] - 2.5 * a14[i])
+                if closes[i] < trail:
+                    st = 0
+                    layer = 0
+                else:
+                    g = (closes[i] - entry) / max(a14[i], 1e-9)
+                    layer = 4 if g >= 2.4 else (3 if g >= 1.6 else (2 if g >= 0.8 else 1))
+            else:
+                trail = min(trail, closes[i] + 2.5 * a14[i])
+                if closes[i] > trail:
+                    st = 0
+                    layer = 0
+                else:
+                    g = (entry - closes[i]) / max(a14[i], 1e-9)
+                    layer = 4 if g >= 2.4 else (3 if g >= 1.6 else (2 if g >= 0.8 else 1))
+            sig[i] = w_c[layer] if st == 1 else (-w_c[layer] if st == -1 else 0.0)
+        return sig
+
     return sig
 
 
@@ -893,15 +3448,29 @@ def _compute_metrics_from_returns(
     exposure_days: int,
     spread_cost_2x_r: list[float],
     margin_levels: list[float],
-    n_trials: int = 14,
+    n_trials: int = 28,
     seed: int = 42,
+    unbraked_r: list[float] | None = None,
+    long_days: int = 0,
+    short_days: int = 0,
+    long_pnl_sum: float = 0.0,
+    short_pnl_sum: float = 0.0,
+    dd_tiers: tuple[float, float, float] = (-0.10, -0.16, -0.24),
+    dd_mults: tuple[float, float, float] = (0.75, 0.50, 0.25),
+    use_fast_vol: bool = False,
+    timeframe: str = "D1",
+    bpy: float = 252.0,
+    skip_mc: bool = False,
 ) -> dict[str, Any]:
     n = len(net_r)
     if n < 30:
         return {}
-    d0 = dt.date.fromisoformat(dates[0])
-    d1 = dt.date.fromisoformat(dates[-1])
-    years = max((d1 - d0).days / 365.25, 0.5)
+    d0 = dt.date.fromisoformat(dates[0][:10])
+    d1 = dt.date.fromisoformat(dates[-1][:10])
+    cal_days = max((d1 - d0).days, 1)
+    years = max(cal_days / 365.25, 0.5)
+    eff_bpy = 252.0 if timeframe == "D1" else max(bpy, 12.0)
+    bars_per_day = n / cal_days
     final_mult = eq[-1]
     cagr = (final_mult ** (1.0 / years) - 1.0) * 100.0 if final_mult > 0 else -100.0
     total_ret = (final_mult - 1.0) * 100.0
@@ -909,12 +3478,12 @@ def _compute_metrics_from_returns(
     mean_d = sum(net_r) / n
     var_d = sum((x - mean_d) ** 2 for x in net_r) / max(1, n - 1)
     sd_d = math.sqrt(var_d)
-    ann_vol = sd_d * math.sqrt(252.0)
-    sharpe = (mean_d * 252.0) / ann_vol if ann_vol > 1e-9 else 0.0
+    ann_vol = sd_d * math.sqrt(eff_bpy)
+    sharpe = (mean_d * eff_bpy) / ann_vol if ann_vol > 1e-9 else 0.0
 
     down_sq = sum(x * x for x in net_r if x < 0.0) / n
-    dd_vol = math.sqrt(down_sq) * math.sqrt(252.0)
-    sortino = (mean_d * 252.0) / dd_vol if dd_vol > 1e-9 else 0.0
+    dd_vol = math.sqrt(down_sq) * math.sqrt(eff_bpy)
+    sortino = (mean_d * eff_bpy) / dd_vol if dd_vol > 1e-9 else 0.0
 
     peak = 1.0
     dds = []
@@ -934,9 +3503,10 @@ def _compute_metrics_from_returns(
         if dd < max_dd:
             max_dd = dd
     max_dd_pct = max_dd * 100.0
+    uw_days_out = int(uw_max) if timeframe == "D1" else (int(uw_max * 7) if timeframe == "W1" else int(round(uw_max / max(bars_per_day, 1.0))))
     ulcer = math.sqrt(sum(d * d for d in dds) / n)
     calmar = cagr / abs(max_dd_pct) if max_dd_pct < -0.5 else 0.0
-    martin = (mean_d * 252.0 * 100.0) / ulcer if ulcer > 0.1 else 0.0
+    martin = (mean_d * eff_bpy * 100.0) / ulcer if ulcer > 0.1 else 0.0
     rec_factor = total_ret / abs(max_dd_pct) if max_dd_pct < -0.5 else 0.0
 
     pos_sum = sum(x for x in net_r if x > 0.0)
@@ -958,31 +3528,36 @@ def _compute_metrics_from_returns(
     else:
         skew, kurt = 0.0, 0.0
 
-    # IS vs OOS (2020+)
-    is_r = [net_r[i] for i in range(n) if dates[i] < "2020-01-01"]
-    oos_r = [net_r[i] for i in range(n) if dates[i] >= "2020-01-01"]
+    # IS vs OOS (2020+ for long D1/W1 series; 60/40 chronological split for intraday)
+    if timeframe in ("D1", "W1") and dates[0][:10] < "2020-01-01":
+        is_r = [net_r[i] for i in range(n) if dates[i][:10] < "2020-01-01"]
+        oos_r = [net_r[i] for i in range(n) if dates[i][:10] >= "2020-01-01"]
+    else:
+        split_idx = int(n * 0.60)
+        is_r = net_r[:split_idx]
+        oos_r = net_r[split_idx:]
     def _sr(arr: list[float]) -> float:
-        if len(arr) < 40:
+        if len(arr) < 30:
             return 0.0
         m = sum(arr) / len(arr)
         sd = math.sqrt(sum((x - m) ** 2 for x in arr) / max(1, len(arr) - 1))
-        return (m / sd) * math.sqrt(252.0) if sd > 1e-12 else 0.0
+        return (m / sd) * math.sqrt(eff_bpy) if sd > 1e-12 else 0.0
     is_sr = _sr(is_r)
     oos_sr = _sr(oos_r)
     wfe = (oos_sr / is_sr * 100.0) if is_sr > 0.1 else (100.0 if oos_sr > 0.3 else 0.0)
 
     # PSR & DSR (Bailey & Lopez de Prado 2014)
-    sr_daily = sharpe / math.sqrt(252.0)
-    denom_var = max(1e-6, 1.0 - skew * sr_daily + ((kurt + 3.0) - 1.0) / 4.0 * (sr_daily ** 2))
+    sr_bar = sharpe / math.sqrt(eff_bpy)
+    denom_var = max(1e-6, 1.0 - skew * sr_bar + ((kurt + 3.0) - 1.0) / 4.0 * (sr_bar ** 2))
     se_sr = math.sqrt(denom_var / max(1, n - 1))
-    psr = _norm_cdf(sr_daily / se_sr) * 100.0
+    psr = _norm_cdf(sr_bar / se_sr) * 100.0
     # Expected max SR under null for n_trials
     euler = 0.5772156649
     sr_star = math.sqrt(denom_var / max(1, n - 1)) * (
         (1.0 - euler) * math.sqrt(2.0 * math.log(max(2, n_trials)))
         + euler * math.sqrt(2.0 * math.log(max(2, n_trials))) * 0.92
     )
-    dsr = _norm_cdf((sr_daily - sr_star) / se_sr) * 100.0
+    dsr = _norm_cdf((sr_bar - sr_star) / se_sr) * 100.0
 
     # Double-cost stress
     dc_sr = _sr(spread_cost_2x_r)
@@ -1014,44 +3589,105 @@ def _compute_metrics_from_returns(
         full_k = p - (1.0 - p) / payoff
         half_kelly = max(0.0, full_k * 50.0)
 
-    # 1,000-path Compounding Block-Bootstrap Monte Carlo Ruin Audit (block=10D)
-    rng = random.Random(seed)
-    blk = 10
-    n_blocks = max(1, (n + blk - 1) // blk)
-    # Sample active & quiet blocks matching series length for realistic DD distribution
-    mc_mdds: list[float] = []
-    ruin_cnt = 0
-    ruin_floor = 0.20  # 80% loss from initial = catastrophic ruin stop
-    max_start = max(1, n - blk)
-    n_mc = 1000
-    for _ in range(n_mc):
-        cur = 1.0
-        pk = 1.0
-        mdd = 0.0
-        for _b in range(n_blocks):
-            st = rng.randint(0, max_start - 1)
-            for j in range(st, min(n, st + blk)):
-                cur *= (1.0 + net_r[j])
-                if cur <= ruin_floor:
-                    ruin_cnt += 1
-                    mdd = -1.0
-                    cur = ruin_floor
-                    break
-                if cur > pk:
-                    pk = cur
-                dd = (cur - pk) / pk
-                if dd < mdd:
-                    mdd = dd
-            if mdd <= -0.999:
-                break
-        mc_mdds.append(abs(mdd) * 100.0)
-    mc_mdds.sort()
-    mc_p50 = mc_mdds[int(0.50 * (n_mc - 1))]
-    mc_p95 = mc_mdds[int(0.95 * (n_mc - 1))]
-    mc_p99 = mc_mdds[int(0.99 * (n_mc - 1))]
-    mc_ruin = (ruin_cnt / n_mc) * 100.0
+    # Calendar-day aggregation for intraday MC bootstrap so 10-day block risk is apples-to-apples
+    if bars_per_day > 1.5:
+        day_net: dict[str, float] = {}
+        day_unb: dict[str, float] = {}
+        src_u_full = unbraked_r if unbraked_r is not None else net_r
+        for idx_r in range(n):
+            dk = dates[idx_r][:10]
+            day_net[dk] = (1.0 + day_net.get(dk, 0.0)) * (1.0 + net_r[idx_r]) - 1.0
+            day_unb[dk] = (1.0 + day_unb.get(dk, 0.0)) * (1.0 + src_u_full[idx_r]) - 1.0
+        mc_net = [max(-0.85, day_net[k]) for k in sorted(day_net.keys())]
+        mc_unb = [max(-0.85, day_unb[k]) for k in sorted(day_unb.keys())]
+        mc_n = len(mc_net)
+        blk = 10
+    else:
+        mc_net = net_r
+        mc_unb = unbraked_r if unbraked_r is not None else net_r
+        mc_n = n
+        blk = 2 if timeframe == "W1" else 10
 
-    # Grade
+    if skip_mc:
+        mc_p50 = mc_p95 = mc_p99 = mc_dyn_p95 = abs(max_dd_pct)
+        mc_ruin = 0.0
+        mc_dyn_blowup = 0.0
+    else:
+        # 1,000-path Compounding Block-Bootstrap Monte Carlo Ruin Audit
+        rng = random.Random(seed)
+        n_blocks = max(1, (mc_n + blk - 1) // blk)
+        # Sample active & quiet blocks matching series length for realistic DD distribution
+        mc_mdds: list[float] = []
+        ruin_cnt = 0
+        ruin_floor = 0.20  # 80% loss from initial = catastrophic ruin stop
+        max_start = max(1, mc_n - blk)
+        n_mc = 1000
+        for _ in range(n_mc):
+            cur = 1.0
+            pk = 1.0
+            mdd = 0.0
+            for _b in range(n_blocks):
+                st = rng.randint(0, max_start - 1)
+                for j in range(st, min(mc_n, st + blk)):
+                    cur *= (1.0 + mc_net[j])
+                    if cur <= ruin_floor:
+                        ruin_cnt += 1
+                        mdd = -1.0
+                        cur = ruin_floor
+                        break
+                    if cur > pk:
+                        pk = cur
+                    dd = (cur - pk) / pk
+                    if dd < mdd:
+                        mdd = dd
+                if mdd <= -0.999:
+                    break
+            mc_mdds.append(abs(mdd) * 100.0)
+        mc_mdds.sort()
+        mc_p50 = mc_mdds[int(0.50 * (n_mc - 1))]
+        mc_p95 = mc_mdds[int(0.95 * (n_mc - 1))]
+        mc_p99 = mc_mdds[int(0.99 * (n_mc - 1))]
+        mc_ruin = (ruin_cnt / n_mc) * 100.0
+
+        # 1,000-path Dynamic-Brake Block-Bootstrap MC Survival Audit (re-engages 3-stage DD brake live)
+        t1_b, t2_b, t3_b = dd_tiers
+        m1_b, m2_b, m3_b = dd_mults
+        rng_dyn = random.Random(seed + 777)
+        dyn_blow = 0
+        dyn_mdds: list[float] = []
+        blow_floor = 0.05  # 95% equity wipeout = true account blow-up
+        for _ in range(n_mc):
+            cur = 1.0
+            pk2 = 1.0
+            md2 = 0.0
+            for _b in range(n_blocks):
+                st = rng_dyn.randint(0, max_start - 1)
+                for j in range(st, min(mc_n, st + blk)):
+                    dd2 = (cur - pk2) / pk2
+                    bm = m3_b if dd2 <= t3_b else (m2_b if dd2 <= t2_b else (m1_b if dd2 <= t1_b else 1.0))
+                    r_eff = max(-0.85, mc_unb[j] * bm)
+                    cur *= (1.0 + r_eff)
+                    if cur <= blow_floor:
+                        dyn_blow += 1
+                        md2 = -1.0
+                        cur = blow_floor
+                        break
+                    if cur > pk2:
+                        pk2 = cur
+                    d2 = (cur - pk2) / pk2
+                    if d2 < md2:
+                        md2 = d2
+                if md2 <= -0.999:
+                    break
+            dyn_mdds.append(abs(md2) * 100.0)
+        dyn_mdds.sort()
+        mc_dyn_p95 = dyn_mdds[int(0.95 * (n_mc - 1))]
+        mc_dyn_blowup = (dyn_blow / n_mc) * 100.0
+
+    min_eq_mult = min(eq) if eq else 1.0
+    worst_day_pct = (min(mc_net) * 100.0) if mc_net else 0.0
+
+    # Grade (preserve Tiers 1-4 logic unchanged; use Calmar + Dynamic Survival for Hyper/Apex70)
     score = 0
     if sharpe >= 1.1: score += 30
     elif sharpe >= 0.8: score += 23
@@ -1060,10 +3696,16 @@ def _compute_metrics_from_returns(
     if oos_sr >= 0.8: score += 25
     elif oos_sr >= 0.55: score += 19
     elif oos_sr >= 0.35: score += 12
-    if abs(max_dd_pct) <= 18: score += 20
-    elif abs(max_dd_pct) <= 28: score += 14
-    elif abs(max_dd_pct) <= 38: score += 8
-    if mc_ruin == 0.0: score += 15
+    if use_fast_vol:
+        if calmar >= 1.2: score += 20
+        elif calmar >= 0.7: score += 14
+        elif calmar >= 0.4: score += 8
+        if mc_dyn_blowup == 0.0 and min_eq_mult >= 0.25: score += 15
+    else:
+        if abs(max_dd_pct) <= 18: score += 20
+        elif abs(max_dd_pct) <= 28: score += 14
+        elif abs(max_dd_pct) <= 38: score += 8
+        if mc_ruin == 0.0: score += 15
     if dsr >= 50.0: score += 10
     elif dsr >= 25.0: score += 5
     grade = "A+" if score >= 90 else "A" if score >= 80 else "B+" if score >= 70 else "B" if score >= 60 else "C" if score >= 45 else "D"
@@ -1082,7 +3724,7 @@ def _compute_metrics_from_returns(
         "recovery_factor": _safe_round(rec_factor, 2),
         "max_dd_pct": _safe_round(max_dd_pct, 2),
         "ulcer_index_pct": _safe_round(ulcer, 2),
-        "max_underwater_days": int(uw_max),
+        "max_underwater_days": uw_days_out,
         "var_95_daily_pct": _safe_round(var95, 2),
         "cvar_95_daily_pct": _safe_round(cvar95, 2),
         "tail_ratio": _safe_round(min(tail_ratio, 9.9), 2),
@@ -1095,6 +3737,12 @@ def _compute_metrics_from_returns(
         "expectancy_pct": _safe_round(exp_pct, 2),
         "sqn": _safe_round(sqn, 2),
         "exposure_pct": _safe_round(exposure_days / n * 100.0, 1),
+        "long_exposure_pct": _safe_round(long_days / n * 100.0, 1),
+        "short_exposure_pct": _safe_round(short_days / n * 100.0, 1),
+        "long_pnl_pct": _safe_round(long_pnl_sum * 100.0, 1),
+        "short_pnl_pct": _safe_round(short_pnl_sum * 100.0, 1),
+        "min_equity_mult": _safe_round(min_eq_mult, 2),
+        "worst_day_pct": _safe_round(worst_day_pct, 2),
         "is_sharpe": _safe_round(is_sr, 2),
         "oos_sharpe": _safe_round(oos_sr, 2),
         "wfe_pct": _safe_round(min(wfe, 300.0), 1),
@@ -1107,10 +3755,32 @@ def _compute_metrics_from_returns(
         "mc_p95_dd_pct": _safe_round(-mc_p95, 1),
         "mc_p99_dd_pct": _safe_round(-mc_p99, 1),
         "mc_ruin_prob_pct": _safe_round(mc_ruin, 2),
+        "mc_dyn_p95_dd_pct": _safe_round(-mc_dyn_p95, 1),
+        "mc_dyn_blowup_pct": _safe_round(mc_dyn_blowup, 2),
         "min_margin_level_pct": _safe_round(min(margin_levels) if margin_levels else 9999.0, 0),
         "score": int(score),
         "grade": grade,
     }
+
+
+def _precompute_sim_inputs(spec: dict[str, Any], bars: list[dict[str, Any]]) -> dict[str, Any]:
+    tf = spec.get("timeframe", "D1")
+    n_all = len(bars)
+    closes = [b["c"] for b in bars]
+    dates_all = [b["date"] for b in bars]
+    d0 = dt.date.fromisoformat(dates_all[0][:10])
+    d1 = dt.date.fromisoformat(dates_all[-1][:10])
+    yrs = max((d1 - d0).days / 365.25, 0.5)
+    bpy = 252.0 if tf == "D1" else (n_all / yrs)
+    rets_c = [0.0] + [closes[i] / closes[i - 1] - 1.0 for i in range(1, n_all)]
+    atr14 = _atr(bars, 14)
+    if tf == "D1":
+        v20 = _yang_zhang_vol(bars, 20) if spec.get("use_yz", True) else _c2c_vol(rets_c, 20)
+        v10 = _yang_zhang_vol(bars, 10) if spec.get("use_yz", True) else _c2c_vol(rets_c, 10)
+    else:
+        v20 = _yang_zhang_vol_tf(bars, 20, bpy) if spec.get("use_yz", True) else _c2c_vol_tf(rets_c, 20, bpy)
+        v10 = _yang_zhang_vol_tf(bars, 10, bpy) if spec.get("use_yz", True) else _c2c_vol_tf(rets_c, 10, bpy)
+    return {"dates_all": dates_all, "rets_c": rets_c, "atr14": atr14, "v10": v10, "v20": v20, "bpy": bpy}
 
 
 def simulate_strategy_tier(
@@ -1120,41 +3790,75 @@ def simulate_strategy_tier(
     raw_sig: list[float] | None = None,
     seed: int = 42,
     include_curves: bool = True,
+    compact_curves: bool = False,
+    start_date: str | None = None,
+    precomputed: dict[str, Any] | None = None,
+    skip_mc: bool = False,
+    curve_pts: int = 75,
 ) -> dict[str, Any]:
     sym = spec["symbol"]
+    tf = spec.get("timeframe", "D1")
     spread_bps = SPREAD_BPS.get(sym, 3.0)
-    closes = [b["c"] for b in bars]
-    n = len(bars)
-    rets = [0.0] + [closes[i] / closes[i - 1] - 1.0 for i in range(1, n)]
+    n_all = len(bars)
+    pre = precomputed if precomputed is not None else _precompute_sim_inputs(spec, bars)
+    dates_all = pre["dates_all"]
+    bpy = pre["bpy"]
+    atr14 = pre["atr14"]
+    v10 = pre["v10"]
+    v20 = pre["v20"]
     sig = raw_sig if raw_sig is not None else generate_signal_series(spec["id"], bars)
-    vol = _yang_zhang_vol(bars, 20) if spec.get("use_yz", True) else _c2c_vol(rets, 20)
+    use_fast_vol = bool(tier.get("use_fast_vol", False))
+    vol = [max(v10[i], v20[i]) for i in range(n_all)] if use_fast_vol else v20
+
+    start_idx = 1
+    if start_date:
+        for k, d in enumerate(dates_all):
+            if d[:10] >= start_date:
+                start_idx = max(1, k)
+                break
+    dates = dates_all[start_idx - 1 :]
+    n = len(dates)
 
     t_vol = tier["target_vol"]
     t1, t2, t3 = tier["dd_tiers"]
     m1, m2, m3 = tier["dd_mults"]
     max_lev = tier["max_lev"]
     margin_cap_frac = tier["margin_cap_pct"] / 100.0
-    # Effective Exness leverage cap assumption for margin level telemetry (BTC=400, XAU/Idx=200)
+    max_risk_per_trade = float(tier.get("max_trade_risk_pct", 16.0 if t_vol >= 0.45 else 8.0)) / 100.0
+    sl_mult = float(spec.get("sl_atr", 3.0))
+    # Effective Exness leverage cap assumption for margin level telemetry
     acct_lev = 200.0
+    cap_by_margin = margin_cap_frac * acct_lev
+    eff_cap = min(max_lev, cap_by_margin)
 
     eq = [1.0] * n
     bnh = [1.0] * n
     net_r = [0.0] * n
     dc_r = [0.0] * n
+    unbraked_r = [0.0] * n
     peak = 1.0
     prev_w = 0.0
+    sl_price = 0.0
+    sl_hits = 0
     exposure_days = 0
+    long_days = 0
+    short_days = 0
+    long_pnl_sum = 0.0
+    short_pnl_sum = 0.0
     margin_levels: list[float] = []
 
-    # Track discrete trade returns (flat -> in -> flat or sign flip)
+    # Track discrete trade returns (flat -> in -> flat, sign flip, or intraday protective SL)
     trade_rets: list[float] = []
     cur_tr_eq = 1.0
     in_trade = False
     cur_side = 0
 
-    for i in range(1, n):
-        bnh[i] = bnh[i - 1] * (1.0 + rets[i])
-        dd = (eq[i - 1] - peak) / peak
+    for j, i in enumerate(range(start_idx, n_all), start=1):
+        exec_px = bars[i]["o"]
+        next_px = bars[i + 1]["o"] if (i + 1 < n_all) else bars[i]["c"]
+        bnh[j] = bnh[j - 1] * (next_px / max(exec_px, 1e-9))
+
+        dd = (eq[j - 1] - peak) / peak
         mult = 1.0
         if dd <= t3:
             mult = m3
@@ -1166,9 +3870,31 @@ def simulate_strategy_tier(
         s_prev = sig[i - 1]
         v_prev = max(vol[i - 1], 0.06)
         raw_w = s_prev * (t_vol / v_prev)
-        cap_by_margin = margin_cap_frac * acct_lev
-        eff_cap = min(max_lev, cap_by_margin)
-        w = max(-eff_cap, min(eff_cap, raw_w * mult))
+        base_w = max(-eff_cap, min(eff_cap, raw_w))
+        tw = max(-eff_cap, min(eff_cap, raw_w * mult))
+
+        # Exact MQL5 CalcSafeLots() ATR-risk clamp (8% Tiers 1-4 / 16% Tiers 5-6)
+        sl_dist = sl_mult * atr14[i - 1]
+        sl_pct = sl_dist / max(exec_px, 1e-9)
+        if sl_pct > 1e-6:
+            risk_cap_w = max_risk_per_trade / sl_pct
+            tw = max(-risk_cap_w, min(risk_cap_w, tw))
+            base_w = max(-risk_cap_w, min(risk_cap_w, base_w))
+
+        if abs(tw) < 0.02:
+            tw = 0.0
+
+        # Always-on MQL5 rebalance inertia (25%)
+        if prev_w != 0.0 and tw * prev_w > 0.0 and abs(tw - prev_w) / abs(prev_w) < 0.25:
+            w = prev_w
+        else:
+            w = tw
+            if w > 0.0:
+                sl_price = exec_px - sl_dist
+            elif w < 0.0:
+                sl_price = exec_px + sl_dist
+            else:
+                sl_price = 0.0
 
         if abs(w) > 0.01:
             exposure_days += 1
@@ -1176,47 +3902,92 @@ def simulate_strategy_tier(
             ml = (1.0 / used_margin_frac) * 100.0 if used_margin_frac > 1e-6 else 9999.0
             margin_levels.append(min(ml, 9999.0))
 
+        # Intraday protective SL check (matches MT5 bar-level hard SL execution)
+        hit_sl = False
+        if w > 0.0 and sl_price > 0.0 and bars[i]["l"] <= sl_price:
+            bar_ret = min(exec_px, sl_price) / exec_px - 1.0
+            hit_sl = True
+        elif w < 0.0 and sl_price > 0.0 and bars[i]["h"] >= sl_price:
+            bar_ret = max(exec_px, sl_price) / exec_px - 1.0
+            hit_sl = True
+        else:
+            bar_ret = next_px / exec_px - 1.0
+
+        if hit_sl:
+            sl_hits += 1
+
         turn = abs(w - prev_w)
-        cost = turn * (spread_bps / 10000.0)
-        dr = max(-0.85, w * rets[i] - cost)
-        dr2 = max(-0.85, w * rets[i] - 2.0 * cost)
-        net_r[i] = dr
-        dc_r[i] = dr2
-        eq[i] = eq[i - 1] * (1.0 + dr)
-        if eq[i] > peak:
-            peak = eq[i]
+        cost = turn * (spread_bps / 10000.0) + (abs(w) * (spread_bps / 10000.0) * 0.5 if hit_sl else 0.0)
+        dr = max(-0.85, w * bar_ret - cost)
+        dr2 = max(-0.85, w * bar_ret - 2.0 * cost)
+        unbraked_r[j] = max(-0.85, base_w * bar_ret - abs(base_w) * (spread_bps / 10000.0) * 0.1)
+        net_r[j] = dr
+        dc_r[j] = dr2
+        if w > 0.01:
+            long_days += 1
+            long_pnl_sum += dr
+        elif w < -0.01:
+            short_days += 1
+            short_pnl_sum += dr
+        eq[j] = eq[j - 1] * (1.0 + dr)
+        if eq[j] > peak:
+            peak = eq[j]
 
         side = 1 if w > 0.01 else (-1 if w < -0.01 else 0)
         if in_trade:
             cur_tr_eq *= (1.0 + dr)
-            if side != cur_side:
+            if side != cur_side or hit_sl:
                 trade_rets.append(cur_tr_eq - 1.0)
                 cur_tr_eq = 1.0
-                if side == 0:
+                if side == 0 or hit_sl:
                     in_trade = False
+                    cur_side = 0
                 else:
                     cur_side = side
         elif side != 0:
-            in_trade = True
-            cur_side = side
-            cur_tr_eq = 1.0 + dr
+            if hit_sl:
+                trade_rets.append(dr)
+            else:
+                in_trade = True
+                cur_side = side
+                cur_tr_eq = 1.0 + dr
 
-        prev_w = w
+        prev_w = 0.0 if hit_sl else w
+        if hit_sl:
+            sl_price = 0.0
 
     if in_trade:
         trade_rets.append(cur_tr_eq - 1.0)
 
-    dates = [b["date"] for b in bars]
     metrics = _compute_metrics_from_returns(
-        dates, net_r, eq, trade_rets, exposure_days, dc_r, margin_levels, n_trials=14, seed=seed
+        dates,
+        net_r,
+        eq,
+        trade_rets,
+        exposure_days,
+        dc_r,
+        margin_levels,
+        n_trials=len(MT5_INTERNET_STRATEGIES) + len(REJECTED_MYTHS),
+        seed=seed,
+        unbraked_r=unbraked_r,
+        long_days=long_days,
+        short_days=short_days,
+        long_pnl_sum=long_pnl_sum,
+        short_pnl_sum=short_pnl_sum,
+        dd_tiers=tier["dd_tiers"],
+        dd_mults=tier["dd_mults"],
+        use_fast_vol=use_fast_vol,
+        timeframe=tf,
+        bpy=bpy,
+        skip_mc=skip_mc,
     )
+    metrics["sl_hits"] = int(sl_hits)
 
     out: dict[str, Any] = {"metrics": metrics}
 
     if include_curves:
-        # Downsample cleanly to <= 125 points so snapshot JSON remains compact (< 400 KB)
-        target_pts = 125
-        step = max(1, (n - 1) // target_pts)
+        # Downsample cleanly so snapshot JSON remains compact
+        step = max(1, (n - 1) // curve_pts)
         idxs = list(range(0, n, step))
         if idxs[-1] != n - 1:
             idxs.append(n - 1)
@@ -1253,12 +4024,16 @@ def simulate_strategy_tier(
                     yr_start_eq = eq[k - 1]
                     yr_pk = eq[k - 1]
                     yr_mdd = 0.0
-        out["curves"] = {
-            "dates": c_dates,
-            "equity_idx": c_eq,
-            "bnh_idx": c_bnh,
-            "dd_pct": c_dd,
-        }
+        if compact_curves:
+            out["curves"] = {"equity_idx": c_eq, "dd_pct": c_dd}
+            out["_base_curves"] = {"dates": c_dates, "bnh_idx": c_bnh}
+        else:
+            out["curves"] = {
+                "dates": c_dates,
+                "equity_idx": c_eq,
+                "bnh_idx": c_bnh,
+                "dd_pct": c_dd,
+            }
         out["yearly"] = yearly
     return out
 
@@ -1562,6 +4337,1571 @@ double GetTargetSignal()
    return 0.0;
 }}"""
 
+    if strat_id == "av_hma_squeeze_ls":
+        return f"""
+double CalcWMA(int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(_Symbol, PERIOD_D1, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double CalcHMA(int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, PERIOD_D1, shift);
+}}
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double hm34_1 = CalcHMA({p['hma_fast']}, 1);
+   double hm34_2 = CalcHMA({p['hma_fast']}, 2);
+   double hm89_1 = CalcHMA({p['hma_slow']}, 1);
+   double s150 = CalcSMA({p['sma_mid']}, 1);
+   double s200 = CalcSMA({p['sma_long']}, 1);
+   double yz10 = CalcAnnualVol(10, 1);
+   double yz60 = MathMax(CalcAnnualVol(60, 1), 0.05);
+   double sq = yz10 / yz60;
+   double boost = (sq < 0.85) ? 1.35 : ((sq > 1.65) ? 0.75 : 1.0);
+   if(hm34_1 > hm34_2 && hm34_1 > hm89_1 && c1 > s150) return 1.15 * boost;
+   if(InpAllowShort && hm34_1 < hm34_2 && hm34_1 < hm89_1 && c1 < s150) return -0.95 * boost;
+   if(hm34_1 > hm34_2 && c1 > s200) return 0.65;
+   return 0.0;
+}}"""
+
+    if strat_id == "av_asym_brk_ls":
+        return f"""
+int    g_asymState = 0;
+double g_asymTrail = 0.0;
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double e15 = CalcEMA(15, 1);
+   double e50 = CalcEMA(50, 1);
+   double s200 = CalcSMA(200, 1);
+   double a14 = GetATR(14, 1);
+   double hi20 = CalcHighestHigh({p['hi_fast']}, 2);
+   double hi55 = CalcHighestHigh({p['hi_slow']}, 2);
+   double lo15 = CalcLowestLow({p['lo_fast']}, 2);
+   double lo40 = CalcLowestLow({p['lo_slow']}, 2);
+   double c21 = iClose(_Symbol, PERIOD_D1, 22);
+   double c63 = iClose(_Symbol, PERIOD_D1, 64);
+   double roc21 = (c21 > 0.0) ? (c1 / c21 - 1.0) : 0.0;
+   double roc63 = (c63 > 0.0) ? (c1 / c63 - 1.0) : 0.0;
+   double yz10 = CalcAnnualVol(10, 1);
+   double yz20 = CalcAnnualVol(20, 1);
+
+   if(g_asymState == 0)
+   {{
+      if(c1 > hi20 && c1 > e50) {{ g_asymState = 1; g_asymTrail = c1 - 3.2 * a14; }}
+      else if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0 && yz10 >= yz20 * 0.9) {{ g_asymState = -1; g_asymTrail = c1 + 2.5 * a14; }}
+   }}
+   else if(g_asymState == 1)
+   {{
+      g_asymTrail = MathMax(g_asymTrail, c1 - 3.2 * a14);
+      if(c1 < g_asymTrail)
+      {{
+         if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0) {{ g_asymState = -1; g_asymTrail = c1 + 2.5 * a14; }}
+         else g_asymState = 0;
+      }}
+   }}
+   else
+   {{
+      g_asymTrail = MathMin(g_asymTrail, c1 + 2.5 * a14);
+      if(c1 > g_asymTrail || c1 > e15)
+      {{
+         if(c1 > hi20 && c1 > e50) {{ g_asymState = 1; g_asymTrail = c1 - 3.2 * a14; }}
+         else g_asymState = 0;
+      }}
+   }}
+   if(g_asymState == 1)
+   {{
+      if(c1 > hi55 && roc63 > 0.0) return 1.45;
+      return (c1 > s200) ? 1.15 : 0.75;
+   }}
+   if(g_asymState == -1 && InpAllowShort)
+      return (c1 < lo40 && c1 < s200) ? -1.25 : -0.85;
+   return 0.0;
+}}"""
+
+    if strat_id == "av_vel_accel_ls":
+        return f"""
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double e12_1 = CalcEMA({p['ema_fast']}, 1);
+   double e36_1 = CalcEMA({p['ema_slow']}, 1);
+   double a20_1 = MathMax(GetATR({p['atr_len']}, 1), 1e-6);
+   double z1 = (e12_1 - e36_1) / a20_1;
+   double e12_6 = CalcEMA({p['ema_fast']}, 1 + {p['acc_lag']});
+   double e36_6 = CalcEMA({p['ema_slow']}, 1 + {p['acc_lag']});
+   double a20_6 = MathMax(GetATR({p['atr_len']}, 1 + {p['acc_lag']}), 1e-6);
+   double z6 = (e12_6 - e36_6) / a20_6;
+   double acc = z1 - z6;
+   double s100 = CalcSMA({p['sma_len']}, 1);
+   if(z1 > 0.20)
+      return (acc > 0.0 && c1 > s100) ? 1.45 : 0.85;
+   if(InpAllowShort && z1 < -0.25 && c1 < s100)
+   {{
+      if(acc < 0.0) return -1.15;
+      if(z1 < -1.0) return -0.55;
+   }}
+   return 0.0;
+}}"""
+
+    if strat_id == "av_nasdaq_convex_ls":
+        return f"""
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1);
+   double l1 = iLow(_Symbol, PERIOD_D1, 1);
+   double s200 = CalcSMA({p['sma_len']}, 1);
+   double e10 = CalcEMA({p['ema_fast']}, 1);
+   double e20 = CalcEMA({p['ema_mid']}, 1);
+   double e30 = CalcEMA({p['ema_slow']}, 1);
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double r2_1 = GetRSI(2, 1);
+   double crsi = 0.5 * (r2_1 + GetRSI(2, 2));
+   double c21 = iClose(_Symbol, PERIOD_D1, 1 + {p['roc_len']});
+   double roc21 = (c21 > 0.0) ? (c1 / c21 - 1.0) : 0.0;
+   double yz10 = CalcAnnualVol(10, 1);
+   double yz60 = CalcAnnualVol(60, 1);
+   if(c1 > s200)
+   {{
+      double w = 0.90;
+      if(yz10 < yz60) w = 1.15;
+      if(ibs < 0.25 || crsi < 22.0) w = 1.45;
+      return w;
+   }}
+   if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2_1 > 15.0)
+      return (ibs > 0.72 || r2_1 > 80.0) ? -1.15 : -0.85;
+   if(c1 > e20 && ibs < 0.20) return 0.50;
+   return 0.0;
+}}"""
+
+    if strat_id == "av_gold_super_ls":
+        return f"""
+int CalcSuperTrendDir(int atrLen, double mult, int shift)
+{{
+   int start = shift + 200;
+   int barsAvail = Bars(_Symbol, PERIOD_D1);
+   if(start >= barsAvail - 2) start = barsAvail - 3;
+   double prevUb = 0.0, prevLb = 0.0;
+   int dir = 1;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double hl2 = 0.5 * (iHigh(_Symbol, PERIOD_D1, idx) + iLow(_Symbol, PERIOD_D1, idx));
+      double atr = GetATR(atrLen, idx);
+      double ub = hl2 + mult * atr;
+      double lb = hl2 - mult * atr;
+      double pc = iClose(_Symbol, PERIOD_D1, idx + 1);
+      if(idx < start)
+      {{
+         if(lb < prevLb && pc > prevLb) lb = prevLb;
+         if(ub > prevUb && pc < prevUb) ub = prevUb;
+         double c = iClose(_Symbol, PERIOD_D1, idx);
+         if(dir == 1) dir = (c < lb) ? -1 : 1;
+         else         dir = (c > ub) ?  1 : -1;
+      }}
+      prevUb = ub;
+      prevLb = lb;
+   }}
+   return dir;
+}}
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1);
+   double l1 = iLow(_Symbol, PERIOD_D1, 1);
+   double s200 = CalcSMA({p['sma_len']}, 1);
+   double e20 = CalcEMA(20, 1);
+   double c63 = iClose(_Symbol, PERIOD_D1, 1 + {p['roc_fast']});
+   double c189 = iClose(_Symbol, PERIOD_D1, 1 + {p['roc_slow']});
+   double roc63 = (c63 > 0.0) ? (c1 / c63 - 1.0) : 0.0;
+   double roc189 = (c189 > 0.0) ? (c1 / c189 - 1.0) : 0.0;
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double lo40 = CalcLowestLow({p['lo_len']}, 2);
+   MqlDateTime dt;
+   TimeToStruct(iTime(_Symbol, PERIOD_D1, 1), dt);
+   if(c1 > s200 && (roc63 > 0.0 || roc189 > 0.0))
+   {{
+      double w = 0.90;
+      if(roc63 > 0.0 && roc189 > 0.0) w = 1.20;
+      if(ibs < 0.25) w = 1.35;
+      if(dt.day >= 27 || dt.day <= 4) w = 1.45;
+      return w;
+   }}
+   int stDir = CalcSuperTrendDir(10, 3.0, 1);
+   if(InpAllowShort && c1 < s200 && stDir == -1 && roc63 < -0.04 && c1 < e20)
+      return (c1 < lo40) ? -1.10 : -0.80;
+   return 0.0;
+}}"""
+
+    if strat_id in ("mtf_xau_m30_brk_ls", "mtf_xau_h2_brk_ls", "mtf_xau_h4_brk_ls"):
+        sw_val = -0.90 if strat_id == "mtf_xau_m30_brk_ls" else -0.95
+        allow_flip = "false" if strat_id == "mtf_xau_m30_brk_ls" else "true"
+        return f"""
+int    g_mtfState = 0;
+double g_mtfTrail = 0.0;
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double eg = CalcEMA({p['ema_gate']}, 1);
+   double aa = GetATR({p['atr_len']}, 1);
+   double hi = CalcHighestHigh({p['hi_len']}, 2);
+   double lo = CalcLowestLow({p['lo_len']}, 2);
+   bool flipOk = {allow_flip};
+
+   if(g_mtfState == 0)
+   {{
+      if(c1 > hi && c1 > eg) {{ g_mtfState = 1; g_mtfTrail = c1 - {p['trail_l']} * aa; }}
+      else if(InpAllowShort && c1 < lo && c1 < eg) {{ g_mtfState = -1; g_mtfTrail = c1 + {p['trail_s']} * aa; }}
+   }}
+   else if(g_mtfState == 1)
+   {{
+      g_mtfTrail = MathMax(g_mtfTrail, c1 - {p['trail_l']} * aa);
+      if(c1 < g_mtfTrail)
+      {{
+         if(flipOk && InpAllowShort && c1 < lo && c1 < eg) {{ g_mtfState = -1; g_mtfTrail = c1 + {p['trail_s']} * aa; }}
+         else g_mtfState = 0;
+      }}
+   }}
+   else
+   {{
+      g_mtfTrail = MathMin(g_mtfTrail, c1 + {p['trail_s']} * aa);
+      if(c1 > g_mtfTrail)
+      {{
+         if(flipOk && c1 > hi && c1 > eg) {{ g_mtfState = 1; g_mtfTrail = c1 - {p['trail_l']} * aa; }}
+         else g_mtfState = 0;
+      }}
+   }}
+   if(g_mtfState == 1) return 1.25;
+   if(g_mtfState == -1 && InpAllowShort) return {sw_val};
+   return 0.0;
+}}"""
+
+    if strat_id == "mtf_xau_h1_vel_ls":
+        return f"""
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double ef1 = CalcEMA({p['ema_fast']}, 1);
+   double es1 = CalcEMA({p['ema_slow']}, 1);
+   double a20_1 = MathMax(GetATR({p['atr_len']}, 1), 1e-6);
+   double z1 = (ef1 - es1) / a20_1;
+   double efL = CalcEMA({p['ema_fast']}, 1 + {p['acc_lag']});
+   double esL = CalcEMA({p['ema_slow']}, 1 + {p['acc_lag']});
+   double a20_L = MathMax(GetATR({p['atr_len']}, 1 + {p['acc_lag']}), 1e-6);
+   double zL = (efL - esL) / a20_L;
+   double acc = z1 - zL;
+   double sm = CalcSMA({p['sma_gate']}, 1);
+   if(z1 > 0.35 && c1 > sm) return (acc > 0.0) ? 1.35 : 0.80;
+   if(InpAllowShort && z1 < -0.35 && c1 < sm) return (acc < 0.0) ? -1.10 : -0.50;
+   return 0.0;
+}}"""
+
+    if strat_id == "mtf_btc_h4_hull_ls":
+        return f"""
+double CalcWMA(int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(_Symbol, InpTimeframe, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}}
+
+double CalcHMA(int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}}
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double hF1 = CalcHMA({p['hma_fast']}, 1);
+   double hF2 = CalcHMA({p['hma_fast']}, 2);
+   double hS1 = CalcHMA({p['hma_slow']}, 1);
+   double sm = CalcSMA({p['sma_gate']}, 1);
+   double cOld = iClose(_Symbol, InpTimeframe, 1 + {p['roc_len']});
+   double roc = (cOld > 0.0) ? (c1 / cOld - 1.0) : 0.0;
+   if(hF1 > hF2 && hF1 > hS1 && c1 > sm) return (roc > 0.0) ? 1.35 : 0.90;
+   if(InpAllowShort && hF1 < hF2 && hF1 < hS1 && c1 < sm) return -0.95;
+   if(hF1 > hF2 && c1 > sm) return 0.65;
+   return 0.0;
+}}"""
+
+    if strat_id == "mtf_btc_w1_hull_ls":
+        return f"""
+double CalcWMA(int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(_Symbol, InpTimeframe, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}}
+
+double CalcHMA(int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}}
+
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double hF1 = CalcHMA({p['hma_fast']}, 1);
+   double hF2 = CalcHMA({p['hma_fast']}, 2);
+   double hS1 = CalcHMA({p['hma_slow']}, 1);
+   double sm = CalcSMA({p['sma_gate']}, 1);
+   double vf = CalcAnnualVol({p['v_fast']}, 1);
+   double vs = MathMax(CalcAnnualVol({p['v_slow']}, 1), 0.05);
+   double sq = vf / vs;
+   double boost = (sq < 0.85) ? 1.30 : ((sq > 1.65) ? 0.75 : 1.0);
+   if(hF1 > hF2 && hF1 > hS1 && c1 > sm) return 1.15 * boost;
+   if(InpAllowShort && hF1 < hF2 && hF1 < hS1 && c1 < sm) return -0.95 * boost;
+   if(hF1 > hF2 && c1 > sm) return 0.60;
+   return 0.0;
+}}"""
+
+    # -----------------------------------------------------------------------
+    # 8 All-Regime Multi-Engine Suite Exact 1-to-1 MQL5 Signal Generators
+    # -----------------------------------------------------------------------
+    ar_helpers = """
+double CalcCHOP(int period, int shift)
+{
+   double trSum = 0.0, hh = -1e18, ll = 1e18;
+   for(int i = 0; i < period; i++)
+   {
+      int idx = shift + i;
+      double h = iHigh(_Symbol, InpTimeframe, idx);
+      double l = iLow(_Symbol, InpTimeframe, idx);
+      double pc = iClose(_Symbol, InpTimeframe, idx + 1);
+      trSum += MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+      if(h > hh) hh = h;
+      if(l < ll) ll = l;
+   }
+   double rng = hh - ll;
+   if(rng <= 1e-12 || trSum <= 0.0 || period <= 1) return 50.0;
+   double val = 100.0 * MathLog10(MathMax(trSum / rng, 1.0)) / MathLog10((double)period);
+   return MathMax(0.0, MathMin(100.0, val));
+}
+
+double CalcER(int period, int shift)
+{
+   double ch = MathAbs(iClose(_Symbol, InpTimeframe, shift) - iClose(_Symbol, InpTimeframe, shift + period));
+   double vol = 0.0;
+   for(int i = 0; i < period; i++)
+      vol += MathAbs(iClose(_Symbol, InpTimeframe, shift + i) - iClose(_Symbol, InpTimeframe, shift + i + 1));
+   return (vol > 1e-12) ? MathMin(1.0, ch / vol) : 0.0;
+}
+
+double CalcParkinsonRV(int win, int shift)
+{
+   double acc = 0.0;
+   for(int i = 0; i < win; i++)
+   {
+      double h = iHigh(_Symbol, InpTimeframe, shift + i);
+      double l = iLow(_Symbol, InpTimeframe, shift + i);
+      if(h > l && l > 0.0) { double r = MathLog(h / l); acc += r * r; }
+   }
+   double k = 1.0 / (4.0 * (double)win * MathLog(2.0));
+   return MathSqrt(MathMax(acc * k, 1e-12));
+}
+
+double CalcRSI_Wilder(int period, int shift)
+{
+   int start = shift + period * 6;
+   int barsAvail = Bars(_Symbol, InpTimeframe);
+   if(start >= barsAvail - 2) start = barsAvail - 3;
+   double alpha = 1.0 / (double)period;
+   double upE = 0.0, dnE = 0.0;
+   for(int idx = start; idx >= shift; idx--)
+   {
+      double d = iClose(_Symbol, InpTimeframe, idx) - iClose(_Symbol, InpTimeframe, idx + 1);
+      double up = (d > 0.0) ? d : 0.0;
+      double dn = (d < 0.0) ? -d : 0.0;
+      if(idx == start) { upE = up; dnE = dn; }
+      else { upE = alpha * up + (1.0 - alpha) * upE; dnE = alpha * dn + (1.0 - alpha) * dnE; }
+   }
+   if(dnE < 1e-12) return (upE > 0.0) ? 100.0 : 50.0;
+   return 100.0 - 100.0 / (1.0 + upE / dnE);
+}
+
+void CalcADX_Full(int period, int shift, double &adxOut, double &pdiOut, double &ndiOut)
+{
+   int start = shift + period * 6;
+   int barsAvail = Bars(_Symbol, InpTimeframe);
+   if(start >= barsAvail - 2) start = barsAvail - 3;
+   double alpha = 1.0 / (double)period;
+   double ps = 0.0, ns = 0.0, trs = 0.0, adx = 0.0;
+   double pdi = 0.0, ndi = 0.0;
+   for(int idx = start; idx >= shift; idx--)
+   {
+      double h0 = iHigh(_Symbol, InpTimeframe, idx), h1 = iHigh(_Symbol, InpTimeframe, idx + 1);
+      double l0 = iLow(_Symbol, InpTimeframe, idx),  l1 = iLow(_Symbol, InpTimeframe, idx + 1);
+      double c1 = iClose(_Symbol, InpTimeframe, idx + 1);
+      double up = h0 - h1, dn = l1 - l0;
+      double pdm = (up > dn && up > 0.0) ? up : 0.0;
+      double ndm = (dn > up && dn > 0.0) ? dn : 0.0;
+      double tr  = MathMax(h0 - l0, MathMax(MathAbs(h0 - c1), MathAbs(l0 - c1)));
+      if(idx == start) { ps = pdm; ns = ndm; trs = tr; }
+      else { ps = alpha * pdm + (1.0 - alpha) * ps; ns = alpha * ndm + (1.0 - alpha) * ns; trs = alpha * tr + (1.0 - alpha) * trs; }
+      double av = MathMax(trs, 1e-12);
+      pdi = 100.0 * ps / av;
+      ndi = 100.0 * ns / av;
+      double dx = (pdi + ndi > 1e-12) ? (100.0 * MathAbs(pdi - ndi) / (pdi + ndi)) : 0.0;
+      adx = (idx == start) ? dx : (alpha * dx + (1.0 - alpha) * adx);
+   }
+   adxOut = adx; pdiOut = pdi; ndiOut = ndi;
+}
+
+void CalcBB_Bands(int period, double mult, int shift, double &midOut, double &upOut, double &loOut)
+{
+   double s1 = 0.0, s2 = 0.0;
+   for(int i = 0; i < period; i++) { double c = iClose(_Symbol, InpTimeframe, shift + i); s1 += c; s2 += c * c; }
+   double m = s1 / (double)period;
+   double sd = MathSqrt(MathMax(0.0, s2 / (double)period - m * m));
+   midOut = m; upOut = m + mult * sd; loOut = m - mult * sd;
+}
+"""
+
+    if strat_id == "ar_trap_fade_btc_h4":
+        return ar_helpers + """
+int    g_arState = 0;
+double g_arTrail = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2),  l2 = iLow(_Symbol, InpTimeframe, 2);
+   double h3 = iHigh(_Symbol, InpTimeframe, 3),  l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a14 = GetATR(14, 1);
+   double e200 = CalcEMA(200, 1);
+   double er20 = CalcER(20, 1);
+   double chop14 = CalcCHOP(14, 1);
+   double hh = CalcHighestHigh(25, 3);
+   double ll = CalcLowestLow(25, 3);
+   double mid = 0.5 * (hh + ll);
+
+   if(g_arState == 0)
+   {
+      if((h1 - l1) <= 2.2 * a14 && er20 <= 0.40 && chop14 >= 46.0)
+      {
+         if((l2 < ll || l3 < ll) && c1 > ll && c1 > o1 && (mid - c1) >= 0.8 * a14 && c1 > e200)
+         { g_arState = 1; g_arTrail = c1 - 3.5 * a14; }
+         else if(InpAllowShort && (h2 > hh || h3 > hh) && c1 < hh && c1 < o1 && (c1 - mid) >= 0.8 * a14 && c1 < e200)
+         { g_arState = -1; g_arTrail = c1 + 3.0 * a14; }
+      }
+   }
+   else if(g_arState == 1)
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 3.5 * a14);
+      if(c1 < g_arTrail || c1 < e200) g_arState = 0;
+   }
+   else
+   {
+      g_arTrail = MathMin(g_arTrail, c1 + 3.0 * a14);
+      if(c1 > g_arTrail || c1 > e200) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -0.95;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_crash_crisis_btc_h4":
+        return ar_helpers + """
+int    g_arState = 0;
+double g_arTrail = 0.0;
+int    g_barsSinceWash = 999;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  h2 = iHigh(_Symbol, InpTimeframe, 2), h3 = iHigh(_Symbol, InpTimeframe, 3);
+   double a5 = GetATR(5, 1), a14 = GetATR(14, 1), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double e50 = CalcEMA(50, 1), e400 = CalcEMA(400, 1);
+   double r4 = CalcRSI_Wilder(4, 1);
+   double vtr = a5 / a20;
+   double drop3 = (MathMax(h1, MathMax(h2, h3)) - c1) / MathMax(a14, 1e-9);
+   double lo18 = CalcLowestLow(18, 2);
+   double z50 = (c1 - e50) / a20;
+
+   g_barsSinceWash++;
+   if(z50 <= -2.2 && r4 <= 22.0) g_barsSinceWash = 0;
+
+   if(g_arState == 0)
+   {
+      if(InpAllowShort && vtr >= 1.30 && drop3 >= 2.6 && c1 < lo18 && c1 < o1)
+      { g_arState = -1; g_arTrail = c1 + 2.8 * a14; }
+      else if(g_barsSinceWash <= 6 && c1 > o1 && c1 > h2 && c1 > e400 * 0.85)
+      { g_arState = 1; g_arTrail = c1 - 5.0 * a14; }
+   }
+   else if(g_arState == -1)
+   {
+      g_arTrail = MathMin(g_arTrail, c1 + 2.8 * a14);
+      if(c1 > g_arTrail) g_arState = 0;
+   }
+   else
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 5.0 * a14);
+      if(c1 < g_arTrail) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -1.05;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_keltner_chop_xau_h2":
+        return ar_helpers + """
+int    g_arState = 0;
+double g_arTrail = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2),  l2 = iLow(_Symbol, InpTimeframe, 2);
+   double a20 = GetATR(20, 1), a20_p = GetATR(20, 2);
+   double e48 = CalcEMA(48, 1), e48_p = CalcEMA(48, 2);
+   double e360 = CalcEMA(360, 1);
+   double chop20 = CalcCHOP(20, 1);
+   double adx14 = 0.0, pdi = 0.0, ndi = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi, ndi);
+
+   double kcU = e48 + 1.6 * a20, kcL = e48 - 1.6 * a20;
+   double kcU1 = e48_p + 1.6 * a20_p, kcL1 = e48_p - 1.6 * a20_p;
+
+   if(g_arState == 0)
+   {
+      if(chop20 >= 46.0 && adx14 <= 30.0)
+      {
+         if(l2 < kcL1 && c1 > kcL && c1 > o1 && c1 > e360)
+         { g_arState = 1; g_arTrail = c1 - 4.5 * a20; }
+         else if(InpAllowShort && h2 > kcU1 && c1 < kcU && c1 < o1 && c1 < e360)
+         { g_arState = -1; g_arTrail = c1 + 3.2 * a20; }
+      }
+   }
+   else if(g_arState == 1)
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 4.5 * a20);
+      if(c1 < g_arTrail) g_arState = 0;
+   }
+   else
+   {
+      g_arTrail = MathMin(g_arTrail, c1 + 3.2 * a20);
+      if(c1 > g_arTrail) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -0.95;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_session_raid_xau_h1":
+        return """
+bool IsUK_DST(datetime utcTime)
+{
+   MqlDateTime dt; TimeToStruct(utcTime, dt);
+   if(dt.mon < 3 || dt.mon > 10) return false;
+   if(dt.mon > 3 && dt.mon < 10) return true;
+   MqlDateTime last; last.year = dt.year; last.mon = dt.mon; last.day = 31; last.hour = 0; last.min = 0; last.sec = 0;
+   TimeToStruct(StructToTime(last), last);
+   int lastSun = 31 - last.day_of_week;
+   if(dt.mon == 3) return (dt.day > lastSun) || (dt.day == lastSun && dt.hour >= 1);
+   return (dt.day < lastSun) || (dt.day == lastSun && dt.hour < 1);
+}
+
+bool IsUS_DST(datetime utcTime)
+{
+   MqlDateTime dt; TimeToStruct(utcTime, dt);
+   if(dt.mon < 3 || dt.mon > 11) return false;
+   if(dt.mon > 3 && dt.mon < 11) return true;
+   MqlDateTime fst; fst.year = dt.year; fst.mon = dt.mon; fst.day = 1; fst.hour = 0; fst.min = 0; fst.sec = 0;
+   TimeToStruct(StructToTime(fst), fst);
+   int firstSun = 1 + ((7 - fst.day_of_week) % 7);
+   if(dt.mon == 3) { int secSun = firstSun + 7; return (dt.day > secSun) || (dt.day == secSun && dt.hour >= 7); }
+   return (dt.day < firstSun) || (dt.day == firstSun && dt.hour < 6);
+}
+
+int    g_arState = 0;
+double g_arTrail = 0.0;
+double g_asianHi = 0.0, g_asianLo = 1e18;
+int    g_sessDay = -1;
+bool   g_sessTraded = false;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   int dKey = dt.year * 1000 + dt.day_of_year;
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2),  l2 = iLow(_Symbol, InpTimeframe, 2);
+   double a24 = GetATR(24, 1);
+   double e240 = CalcEMA(240, 1);
+   int lonH = IsUK_DST(t1) ? 7 : 8;
+   int nyH  = IsUS_DST(t1) ? 13 : 14;
+
+   if(dKey != g_sessDay) { g_sessDay = dKey; g_asianHi = 0.0; g_asianLo = 1e18; g_sessTraded = false; }
+   if(dt.hour < lonH) { if(h1 > g_asianHi) g_asianHi = h1; if(l1 < g_asianLo) g_asianLo = l1; }
+
+   if(g_arState == 0 && !g_sessTraded && g_asianHi > g_asianLo && g_asianLo < 1e17)
+   {
+      double box = g_asianHi - g_asianLo;
+      if(dt.hour >= lonH && dt.hour <= nyH + 2 && box <= 2.5 * a24)
+      {
+         if((c1 > g_asianHi || (l2 < g_asianLo && c1 > g_asianLo && c1 > o1)) && c1 > e240)
+         { g_arState = 1; g_sessTraded = true; g_arTrail = c1 - 4.0 * a24; }
+         else if(InpAllowShort && (c1 < g_asianLo || (h2 > g_asianHi && c1 < g_asianHi && c1 < o1)) && c1 < e240)
+         { g_arState = -1; g_sessTraded = true; g_arTrail = c1 + 3.2 * a24; }
+      }
+   }
+   else if(g_arState == 1)
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 4.0 * a24);
+      if(c1 < g_arTrail) g_arState = 0;
+   }
+   else if(g_arState == -1)
+   {
+      g_arTrail = MathMin(g_arTrail, c1 + 3.2 * a24);
+      if(c1 > g_arTrail) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -0.95;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_grind_rsi2_xau_h1":
+        return ar_helpers + """
+int    g_arState = 0;
+double g_arTrail = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double a14 = GetATR(14, 1), a48 = MathMax(GetATR(48, 1), 1e-9);
+   double e24 = CalcEMA(24, 1), e72 = CalcEMA(72, 1), e240 = CalcEMA(240, 1);
+   double crsi2 = 0.5 * (GetRSI(2, 1) + GetRSI(2, 2));
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double adx14 = 0.0, pdi = 0.0, ndi = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi, ndi);
+
+   bool calmVol = (a14 <= 1.25 * a48);
+   bool bullRib = (e24 > e72 && e72 > e240 && c1 > e240 && adx14 >= 14.0 && adx14 <= 40.0);
+   bool bearRib = (e24 < e72 && e72 < e240 && c1 < e240 && adx14 >= 16.0 && adx14 <= 40.0);
+
+   if(g_arState == 0)
+   {
+      if(calmVol && bullRib && c1 < e24 && (crsi2 <= 20.0 || ibs <= 0.20))
+      { g_arState = 1; g_arTrail = c1 - 4.5 * a14; }
+      else if(InpAllowShort && calmVol && bearRib && c1 > e24 && (crsi2 >= 82.0 || ibs >= 0.82))
+      { g_arState = -1; g_arTrail = c1 + 3.5 * a14; }
+   }
+   else if(g_arState == 1)
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 4.5 * a14);
+      if(c1 < g_arTrail) g_arState = 0;
+   }
+   else
+   {
+      g_arTrail = MathMin(g_arTrail, c1 + 3.5 * a14);
+      if(c1 > g_arTrail) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -0.90;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_vol_panic_xau_h4":
+        return ar_helpers + """
+int    g_arState = 0;
+double g_arTrail = 0.0;
+int    g_sqzCd   = 0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double l1 = iLow(_Symbol, InpTimeframe, 1), l2 = iLow(_Symbol, InpTimeframe, 2), l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = GetATR(20, 1);
+   double e48 = CalcEMA(48, 1), e300 = CalcEMA(300, 1);
+   double rvRat = CalcParkinsonRV(10, 1) / MathMax(CalcParkinsonRV(40, 1), 1e-9);
+   double chop14 = CalcCHOP(14, 1);
+   double r14 = CalcRSI_Wilder(14, 1);
+
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   if(pump3 >= 3.2 && (c1 - o1) >= 0.9 * a14) { g_sqzCd = 6; if(g_arState == -1) g_arState = 0; }
+   if(g_sqzCd > 0) g_sqzCd--;
+
+   double kcHi = e48 + 1.5 * a20, kcLo = e48 - 2.0 * a20;
+   if(g_arState == 0)
+   {
+      if(InpAllowShort && g_sqzCd == 0 && rvRat >= 1.25 && chop14 <= 50.0 && c1 < kcLo && c1 < e300 && c1 < e48)
+      { g_arState = -1; g_arTrail = c1 + 3.5 * a20; }
+      else if(rvRat >= 1.05 && c1 > kcHi && c1 > e300)
+      { g_arState = 1; g_arTrail = c1 - 4.8 * a20; }
+   }
+   else if(g_arState == -1)
+   {
+      double tm = (r14 <= 24.0) ? 2.0 : 3.5;
+      g_arTrail = MathMin(g_arTrail, c1 + tm * a20);
+      if(c1 > g_arTrail) g_arState = 0;
+   }
+   else
+   {
+      g_arTrail = MathMax(g_arTrail, c1 - 4.8 * a20);
+      if(c1 < g_arTrail) g_arState = 0;
+   }
+   if(g_arState == 1) return 1.25;
+   if(g_arState == -1 && InpAllowShort) return -0.95;
+   return 0.0;
+}"""
+
+    if strat_id == "ar_allregime_btc_meta_h4":
+        return ar_helpers + """
+double CalcWMA(int period, int shift)
+{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++) { double w = (double)(period - i); sum += iClose(_Symbol, InpTimeframe, shift + i) * w; wsum += w; }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+
+double CalcHMA(int period, int shift)
+{
+   int half = MathMax(2, period / 2), sq = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++) { double w = (double)(sq - i); sum += (2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i)) * w; wsum += w; }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+
+int    g_reg = 0, g_dwell = 0, g_panicCd = 0;
+int    g_auxSt = 0, g_auxMode = 0, g_barsWash = 999;
+double g_auxTr = 0.0;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   bool isWknd = (dt.day_of_week == 0 || dt.day_of_week == 6);
+
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2), l2 = iLow(_Symbol, InpTimeframe, 2);
+   double h3 = iHigh(_Symbol, InpTimeframe, 3), l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a5 = GetATR(5, 1), a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double e50 = CalcEMA(50, 1), e200 = CalcEMA(200, 1), e400 = CalcEMA(400, 1), s720 = CalcSMA(720, 1);
+   double hm120 = CalcHMA(120, 1), hm120p = CalcHMA(120, 2), hm300 = CalcHMA(300, 1);
+   double er20 = CalcER(20, 1), chop14 = CalcCHOP(14, 1), r4 = CalcRSI_Wilder(4, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+
+   double vtr = a5 / a20;
+   double drop3 = (MathMax(h1, MathMax(h2, h3)) - c1) / a14;
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   g_barsWash++;
+   if(((c1 - e50) / a20) <= -2.4 && r4 <= 20.0) g_barsWash = 0;
+
+   int sqzCnt = 0;
+   for(int s = 1; s <= 6; s++)
+   {
+      double bm = 0.0, bu = 0.0, bl = 0.0;
+      CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+      double ke = CalcEMA(20, s), ka = GetATR(20, s);
+      if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) sqzCnt++;
+   }
+   double rvCur = CalcParkinsonRV(10, 1);
+   int rvGe = 0;
+   for(int k = 2; k <= 121; k++) if(rvCur >= CalcParkinsonRV(10, k)) rvGe++;
+   double rvp = (double)rvGe / 120.0;
+   int bDir = ((c1 > e200) ? 1 : -1) + ((c1 > s720) ? 1 : -1);
+
+   // Layer 1: 5-State Non-Repainting Regime Router
+   if((rvp >= 0.92 && vtr >= 1.55) || drop3 >= 3.2 || pump3 >= 3.5) { g_reg = 4; g_dwell = 0; g_panicCd = 6; }
+   else if(g_reg == 4)
+   {
+      g_dwell++; if(g_panicCd > 0) g_panicCd--;
+      if(g_panicCd == 0 && vtr < 1.25 && rvp < 0.80) { g_reg = 0; g_dwell = 0; }
+   }
+   else
+   {
+      g_dwell++;
+      bool stayUp = (g_reg == 1 && bDir >= 0 && adx14 >= 18.0 && chop14 <= 56.0);
+      bool stayDn = (g_reg == 2 && bDir <= 0 && adx14 >= 18.0 && chop14 <= 58.0);
+      if(!stayUp && !stayDn && g_dwell >= 4)
+      {
+         int nxt = 0;
+         if(sqzCnt >= 2 && vtr <= 0.85) nxt = 3;
+         else if(bDir >= 1 && adx14 >= 22.0 && pdi14 > mdi14 && chop14 <= 51.0) nxt = 1;
+         else if(bDir <= -1 && adx14 >= 22.0 && mdi14 > pdi14 && chop14 <= 53.0) nxt = 2;
+         if(nxt != g_reg) { g_reg = nxt; g_dwell = 0; }
+      }
+   }
+
+   // Core Dual-Hull Trend
+   double cOld = iClose(_Symbol, InpTimeframe, 361);
+   double roc360 = (cOld > 0.0) ? (c1 / cOld - 1.0) : 0.0;
+   double coreW = 0.0;
+   if(hm120 > hm120p && hm120 > hm300 && c1 > s720) coreW = (roc360 > 0.0) ? 1.25 : 0.90;
+   else if(InpAllowShort && hm120 < hm120p && hm120 < hm300 && c1 < s720) coreW = -0.95;
+   else if(hm120 > hm120p && c1 > s720) coreW = 0.65;
+
+   // Aux Orthogonal Engines (S4 Waterfall/V-Bottom + S3 Squeeze + S0 Trap Fade)
+   double lo18 = CalcLowestLow(18, 2), hi18 = CalcHighestHigh(18, 2);
+   double ll24 = CalcLowestLow(25, 3), hh24 = CalcHighestHigh(25, 3), mid24 = 0.5 * (hh24 + ll24);
+   if(g_auxSt == 0 && !isWknd)
+   {
+      if(InpAllowShort && g_reg == 4 && drop3 >= 2.8 && c1 < lo18 && c1 < o1)
+      { g_auxSt = -1; g_auxMode = 4; g_auxTr = c1 + 3.0 * a14; }
+      else if(g_barsWash <= 6 && c1 > o1 && c1 > h2 && c1 > e400 * 0.85)
+      { g_auxSt = 1; g_auxMode = 3; g_auxTr = c1 - 4.5 * a14; }
+      else if(g_reg == 3 && sqzCnt >= 2)
+      {
+         if(c1 > hi18 && c1 > s720) { g_auxSt = 1; g_auxMode = 2; g_auxTr = c1 - 4.2 * a20; }
+         else if(InpAllowShort && c1 < lo18 && c1 < s720) { g_auxSt = -1; g_auxMode = 2; g_auxTr = c1 + 3.2 * a20; }
+      }
+      else if(g_reg == 0 && coreW == 0.0 && (h1 - l1) <= 2.2 * a14 && er20 <= 0.40 && chop14 >= 46.0)
+      {
+         if((l2 < ll24 || l3 < ll24) && c1 > ll24 && c1 > o1 && (mid24 - c1) >= 0.8 * a14 && c1 > e200)
+         { g_auxSt = 1; g_auxMode = 1; g_auxTr = c1 - 3.5 * a14; }
+      }
+   }
+   else if(g_auxSt == 1)
+   {
+      double tm = (g_auxMode == 1) ? 3.5 : 4.4;
+      g_auxTr = MathMax(g_auxTr, c1 - tm * a14);
+      if(c1 < g_auxTr || (g_auxMode == 1 && c1 < e200)) { g_auxSt = 0; g_auxMode = 0; }
+   }
+   else if(g_auxSt == -1)
+   {
+      double tm = (g_auxMode == 4) ? 3.0 : 3.2;
+      g_auxTr = MathMin(g_auxTr, c1 + tm * a14);
+      if(c1 > g_auxTr) { g_auxSt = 0; g_auxMode = 0; }
+   }
+
+   double wTot = 0.0;
+   if(g_auxSt == -1 && g_auxMode == 4 && InpAllowShort) wTot = MathMin(coreW, 0.0) - 0.95;
+   else if(coreW != 0.0)
+   {
+      double boost = (g_auxSt == 1 && coreW > 0.0) ? 0.25 : ((g_auxSt == -1 && coreW < 0.0) ? -0.20 : 0.0);
+      wTot = coreW + boost;
+   }
+   else wTot = (g_auxSt == 1) ? 1.10 : ((g_auxSt == -1 && InpAllowShort) ? -0.95 : 0.0);
+
+   return MathMax(-1.20, MathMin(1.45, wTot));
+}"""
+
+    if strat_id == "ar_allregime_xau_meta_h4":
+        return ar_helpers + """
+int    g_reg = 0, g_dwell = 0, g_panicCd = 0, g_sqzCd = 0;
+int    g_coreSt = 0, g_auxSt = 0, g_auxMode = 0;
+double g_coreTr = 0.0, g_auxTr = 0.0;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   bool inRoll = (dt.hour >= 22 || dt.hour < 1);
+
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2),  l2 = iLow(_Symbol, InpTimeframe, 2);
+   double h3 = iHigh(_Symbol, InpTimeframe, 3),  l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a5 = GetATR(5, 1), a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double a20p = GetATR(20, 2);
+   double e48 = CalcEMA(48, 1), e48p = CalcEMA(48, 2), e200 = CalcEMA(200, 1), e300 = CalcEMA(300, 1);
+   double chop14 = CalcCHOP(14, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+
+   double vtr = a5 / a20;
+   double drop3 = (MathMax(h1, MathMax(h2, h3)) - c1) / a14;
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   if(pump3 >= 3.2 && (c1 - o1) >= 0.9 * a14) g_sqzCd = 6;
+   else if(g_sqzCd > 0) g_sqzCd--;
+
+   int sqzCnt = 0;
+   for(int s = 1; s <= 6; s++)
+   {
+      double bm = 0.0, bu = 0.0, bl = 0.0;
+      CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+      double ke = CalcEMA(20, s), ka = GetATR(20, s);
+      if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) sqzCnt++;
+   }
+   double rvCur = CalcParkinsonRV(10, 1);
+   double rvRat = rvCur / MathMax(CalcParkinsonRV(40, 1), 1e-9);
+   int rvGe = 0;
+   for(int k = 2; k <= 121; k++) if(rvCur >= CalcParkinsonRV(10, k)) rvGe++;
+   double rvp = (double)rvGe / 120.0;
+   int bDir = ((c1 > e200) ? 1 : -1) + ((c1 > e300) ? 1 : -1);
+
+   // Layer 1: 5-State Non-Repainting Regime Router
+   if((rvp >= 0.92 && vtr >= 1.55) || drop3 >= 3.3 || pump3 >= 3.5) { g_reg = 4; g_dwell = 0; g_panicCd = 6; }
+   else if(g_reg == 4)
+   {
+      g_dwell++; if(g_panicCd > 0) g_panicCd--;
+      if(g_panicCd == 0 && vtr < 1.25 && rvp < 0.80) { g_reg = 0; g_dwell = 0; }
+   }
+   else
+   {
+      g_dwell++;
+      bool stayUp = (g_reg == 1 && bDir >= 0 && adx14 >= 18.0 && chop14 <= 55.0);
+      bool stayDn = (g_reg == 2 && bDir <= 0 && adx14 >= 18.0 && chop14 <= 57.0);
+      if(!stayUp && !stayDn && g_dwell >= 2)
+      {
+         int nxt = 0;
+         if(sqzCnt >= 2 && vtr <= 0.85) nxt = 3;
+         else if(bDir >= 1 && adx14 >= 22.0 && pdi14 > mdi14 && chop14 <= 50.0) nxt = 1;
+         else if(bDir <= -1 && adx14 >= 22.0 && mdi14 > pdi14 && chop14 <= 52.0) nxt = 2;
+         if(nxt != g_reg) { g_reg = nxt; g_dwell = 0; }
+      }
+   }
+
+   // Core Trend Multi-Cycle Breakout
+   double hi60 = CalcHighestHigh(60, 2), lo45 = CalcLowestLow(45, 2);
+   if(g_coreSt == 0 && !inRoll)
+   {
+      if(g_reg != 4 && c1 > hi60 && c1 > e300) { g_coreSt = 1; g_coreTr = c1 - 5.0 * a20; }
+      else if(InpAllowShort && g_sqzCd == 0 && c1 < lo45 && c1 < e300) { g_coreSt = -1; g_coreTr = c1 + 3.8 * a20; }
+   }
+   else if(g_coreSt == 1)
+   {
+      g_coreTr = MathMax(g_coreTr, c1 - 5.0 * a20);
+      if(c1 < g_coreTr || (g_reg == 4 && drop3 >= 3.3))
+      {
+         if(InpAllowShort && g_sqzCd == 0 && c1 < lo45 && c1 < e300) { g_coreSt = -1; g_coreTr = c1 + 3.8 * a20; }
+         else g_coreSt = 0;
+      }
+   }
+   else
+   {
+      g_coreTr = MathMin(g_coreTr, c1 + 3.8 * a20);
+      if(c1 > g_coreTr || g_sqzCd > 0)
+      {
+         if(g_reg != 4 && c1 > hi60 && c1 > e300) { g_coreSt = 1; g_coreTr = c1 - 5.0 * a20; }
+         else g_coreSt = 0;
+      }
+   }
+   double coreW = (g_coreSt == 1) ? 1.10 : ((g_coreSt == -1 && InpAllowShort) ? -0.85 : 0.0);
+
+   // Aux Engines: S0 Pure-Price Keltner Chop MR + S3 Squeeze + S4 Panic Short
+   double kcL = e48 - 1.5 * a20, kcL1 = e48p - 1.5 * a20p;
+   double hi18 = CalcHighestHigh(18, 2), lo18 = CalcLowestLow(18, 2);
+   if(g_auxSt == 0 && !inRoll)
+   {
+      if(InpAllowShort && g_reg == 4 && g_sqzCd == 0 && (drop3 >= 2.8 || rvRat >= 1.25) && c1 < lo18 && c1 < o1)
+      { g_auxSt = -1; g_auxMode = 4; g_auxTr = c1 + 2.8 * a14; }
+      else if(g_reg == 3 && sqzCnt >= 1)
+      {
+         if(c1 > hi18 && c1 > e300) { g_auxSt = 1; g_auxMode = 2; g_auxTr = c1 - 4.0 * a20; }
+         else if(InpAllowShort && g_sqzCd == 0 && c1 < lo18 && c1 < e300) { g_auxSt = -1; g_auxMode = 2; g_auxTr = c1 + 3.2 * a20; }
+      }
+      else if(g_reg == 0 && chop14 >= 48.0 && l2 < kcL1 && c1 > kcL && c1 > o1 && c1 > e300)
+      { g_auxSt = 1; g_auxMode = 3; g_auxTr = c1 - 4.2 * a20; }
+   }
+   else if(g_auxSt == 1)
+   {
+      g_auxTr = MathMax(g_auxTr, c1 - 4.2 * a20);
+      if(c1 < g_auxTr) { g_auxSt = 0; g_auxMode = 0; }
+   }
+   else if(g_auxSt == -1)
+   {
+      double tm = (g_auxMode == 4) ? 2.8 : 3.2;
+      g_auxTr = MathMin(g_auxTr, c1 + tm * a14);
+      if(c1 > g_auxTr || g_sqzCd > 0) { g_auxSt = 0; g_auxMode = 0; }
+   }
+
+   double auxW = 0.0;
+   if(g_auxSt == 1) auxW = (g_auxMode == 2) ? 0.40 : 0.45;
+   else if(g_auxSt == -1 && InpAllowShort) auxW = (g_auxMode == 4) ? -0.55 : -0.35;
+
+   double crsi2 = 0.5 * (GetRSI(2, 1) + GetRSI(2, 2));
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   if(g_reg == 1 && coreW > 0.0 && (crsi2 <= 20.0 || ibs <= 0.20)) auxW += 0.25;
+
+   double wTot = MathMax(-1.20, MathMin(1.45, coreW + auxW));
+   return (MathAbs(wTot) >= 0.20) ? wTot : 0.0;
+}"""
+
+    if strat_id == "pyr_freeroll_rocket_btc_h4":
+        return """
+int    g_pyrSt = 0, g_pyrLayer = 0, g_sqzCd = 0;
+double g_pyrEntry = 0.0, g_pyrPeak = 0.0, g_pyrTrail = 0.0;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   bool isWknd = (dt.day_of_week == 0 || dt.day_of_week == 6);
+
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double l1 = iLow(_Symbol, InpTimeframe, 1), l2 = iLow(_Symbol, InpTimeframe, 2), l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double e50 = CalcEMA(50, 1), e200 = CalcEMA(200, 1), s720 = CalcSMA(720, 1);
+
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   if(pump3 >= 3.5 && (c1 - o1) >= 0.9 * a14) { g_sqzCd = 6; if(g_pyrSt == -1) { g_pyrSt = 0; g_pyrLayer = 0; } }
+   else if(g_sqzCd > 0) g_sqzCd--;
+
+   double hiE = CalcHighestHigh(90, 2), hi2 = CalcHighestHigh(180, 2), loE = CalcLowestLow(60, 2);
+   double cOld = iClose(_Symbol, InpTimeframe, 361);
+   double roc360 = (cOld > 0.0) ? (c1 / cOld - 1.0) : 0.0;
+
+   if(g_pyrSt == 0 && !isWknd)
+   {
+      if(c1 > hiE && c1 > e200 && c1 > s720)
+      { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 - 5.5 * a20; }
+      else if(InpAllowShort && g_sqzCd == 0 && c1 < loE && c1 < e200 && c1 < s720)
+      { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 + 3.8 * a20; }
+   }
+   else if(g_pyrSt == 1)
+   {
+      if(c1 > g_pyrPeak) g_pyrPeak = c1;
+      g_pyrTrail = MathMax(g_pyrTrail, c1 - 5.5 * a20);
+      if(c1 < g_pyrTrail)
+      {
+         if(!isWknd && InpAllowShort && g_sqzCd == 0 && c1 < loE && c1 < e200 && c1 < s720)
+         { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 + 3.8 * a20; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; }
+      }
+      else
+      {
+         double gain = (c1 - g_pyrEntry) / a20;
+         double ddPk = (g_pyrPeak - c1) / a20;
+         if(g_pyrLayer == 1 && !isWknd && gain >= 1.8 && c1 > e50)
+         { g_pyrLayer = 2; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry); }
+         else if(g_pyrLayer == 2 && !isWknd && gain >= 4.0 && c1 > hi2 && ddPk < 1.5)
+         { g_pyrLayer = 3; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry + 0.8 * a20); }
+         else if(g_pyrLayer == 3 && !isWknd && gain >= 6.8 && roc360 > 0.0 && ddPk < 1.5)
+         { g_pyrLayer = 4; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry + 2.0 * a20); }
+         if(ddPk >= 1.8 && g_pyrLayer > 1) g_pyrLayer = 1;
+      }
+   }
+   else if(g_pyrSt == -1)
+   {
+      if(c1 < g_pyrPeak) g_pyrPeak = c1;
+      g_pyrTrail = MathMin(g_pyrTrail, c1 + 3.8 * a20);
+      if(c1 > g_pyrTrail || g_sqzCd > 0)
+      {
+         if(!isWknd && c1 > hiE && c1 > e200 && c1 > s720)
+         { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 - 5.5 * a20; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; }
+      }
+      else
+      {
+         double gain = (g_pyrEntry - c1) / a20;
+         double ddPk = (c1 - g_pyrPeak) / a20;
+         if(!isWknd && g_pyrLayer == 1 && gain >= 2.0 && c1 < e50)
+         { g_pyrLayer = 2; g_pyrTrail = MathMin(g_pyrTrail, g_pyrEntry); }
+         if(ddPk >= 1.8 && g_pyrLayer > 1) g_pyrLayer = 1;
+      }
+   }
+
+   double wL[5] = {0.0, 1.00, 1.80, 2.60, 3.30};
+   double wS[3] = {0.0, -0.90, -1.70};
+   if(g_pyrSt == 1 && g_pyrLayer >= 1 && g_pyrLayer <= 4) return wL[g_pyrLayer];
+   if(g_pyrSt == -1 && InpAllowShort && g_pyrLayer >= 1 && g_pyrLayer <= 2) return wS[g_pyrLayer];
+   return 0.0;
+}"""
+
+    if strat_id == "pyr_fractal_dip_xau_h4":
+        return """
+int    g_pyrSt = 0, g_pyrLayer = 0, g_sqzCd = 0;
+bool   g_dipSeen = false;
+double g_pyrEntry = 0.0, g_pyrLastAdd = 0.0, g_pyrPeak = 0.0, g_pyrTrail = 0.0;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   bool inRoll = (dt.hour >= 22 || dt.hour < 1);
+
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  l1 = iLow(_Symbol, InpTimeframe, 1);
+   double l2 = iLow(_Symbol, InpTimeframe, 2),   l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double e300 = CalcEMA(300, 1);
+   double crsi2 = 0.5 * (GetRSI(2, 1) + GetRSI(2, 2));
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   if(pump3 >= 3.2 && (c1 - o1) >= 0.9 * a14) { g_sqzCd = 6; if(g_pyrSt == -1) { g_pyrSt = 0; g_pyrLayer = 0; } }
+   else if(g_sqzCd > 0) g_sqzCd--;
+
+   double hi60 = CalcHighestHigh(60, 2), lo45 = CalcLowestLow(45, 2);
+   if(g_pyrSt == 0 && !inRoll)
+   {
+      if(c1 > hi60 && c1 > e300)
+      { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrLastAdd = c1; g_pyrPeak = c1; g_pyrTrail = c1 - 5.2 * a20; g_dipSeen = false; }
+      else if(InpAllowShort && g_sqzCd == 0 && c1 < lo45 && c1 < e300)
+      { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrLastAdd = c1; g_pyrPeak = c1; g_pyrTrail = c1 + 3.8 * a20; g_dipSeen = false; }
+   }
+   else if(g_pyrSt == 1)
+   {
+      if(c1 > g_pyrPeak) g_pyrPeak = c1;
+      double trM = (g_pyrLayer <= 2) ? 5.0 : ((g_pyrLayer == 3) ? 4.5 : 4.0);
+      g_pyrTrail = MathMax(g_pyrTrail, c1 - trM * a20);
+      if(c1 < g_pyrTrail)
+      {
+         if(InpAllowShort && g_sqzCd == 0 && c1 < lo45 && c1 < e300)
+         { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrLastAdd = c1; g_pyrPeak = c1; g_pyrTrail = c1 + 3.8 * a20; g_dipSeen = false; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; g_dipSeen = false; }
+      }
+      else
+      {
+         if(crsi2 <= 35.0 || ibs <= 0.30) g_dipSeen = true;
+         if(!inRoll && g_pyrLayer < 4 && g_dipSeen && c1 > o1 && c1 > g_pyrEntry + 1.0 * a20 && c1 >= g_pyrLastAdd + 0.8 * a20)
+         {
+            g_pyrLayer++;
+            g_pyrLastAdd = c1;
+            g_dipSeen = false;
+            g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry);
+         }
+         double ddPk = (g_pyrPeak - c1) / a20;
+         if(ddPk >= 2.2 && g_pyrLayer > 2) g_pyrLayer = 2;
+      }
+   }
+   else if(g_pyrSt == -1)
+   {
+      if(c1 < g_pyrPeak) g_pyrPeak = c1;
+      double trM = (g_pyrLayer == 1) ? 3.8 : 3.2;
+      g_pyrTrail = MathMin(g_pyrTrail, c1 + trM * a20);
+      if(c1 > g_pyrTrail || g_sqzCd > 0)
+      {
+         if(c1 > hi60 && c1 > e300)
+         { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrLastAdd = c1; g_pyrPeak = c1; g_pyrTrail = c1 - 5.2 * a20; g_dipSeen = false; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; g_dipSeen = false; }
+      }
+      else
+      {
+         if(crsi2 >= 68.0 || ibs >= 0.70) g_dipSeen = true;
+         if(!inRoll && g_pyrLayer < 2 && g_dipSeen && c1 < o1 && c1 < g_pyrEntry - 1.0 * a20)
+         {
+            g_pyrLayer++;
+            g_pyrLastAdd = c1;
+            g_dipSeen = false;
+            g_pyrTrail = MathMin(g_pyrTrail, g_pyrEntry);
+         }
+      }
+   }
+
+   double wL[5] = {0.0, 1.05, 1.85, 2.65, 3.35};
+   double wS[3] = {0.0, -0.85, -1.65};
+   if(g_pyrSt == 1 && g_pyrLayer >= 1 && g_pyrLayer <= 4) return wL[g_pyrLayer];
+   if(g_pyrSt == -1 && InpAllowShort && g_pyrLayer >= 1 && g_pyrLayer <= 2) return wS[g_pyrLayer];
+   return 0.0;
+}"""
+
+    if strat_id == "pyr_squeeze_igniter_btc_d1":
+        return """
+int    g_pyrSt = 0, g_pyrLayer = 0;
+double g_pyrEntry = 0.0, g_pyrTrail = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9);
+   double e15 = CalcEMA(15, 1), e50 = CalcEMA(50, 1), s200 = CalcSMA(200, 1);
+   double hi20 = CalcHighestHigh(20, 2), hi55 = CalcHighestHigh(55, 2);
+   double lo15 = CalcLowestLow(15, 2),   lo40 = CalcLowestLow(40, 2);
+   double c22 = iClose(_Symbol, InpTimeframe, 22), c64 = iClose(_Symbol, InpTimeframe, 64);
+   double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+   double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+   double yz10 = CalcAnnualVol(10, 1), yz60 = MathMax(CalcAnnualVol(60, 1), 0.05);
+   double sq = yz10 / yz60;
+   double coilB = (sq < 0.85) ? 1.20 : ((sq > 1.65) ? 0.85 : 1.0);
+
+   if(g_pyrSt == 0)
+   {
+      if(c1 > hi20 && c1 > e50)
+      { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrTrail = c1 - 3.4 * a14; }
+      else if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0 && yz10 >= yz60 * 0.80)
+      { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrTrail = c1 + 2.6 * a14; }
+   }
+   else if(g_pyrSt == 1)
+   {
+      double trM = (g_pyrLayer <= 2) ? 3.4 : ((g_pyrLayer == 3) ? 3.1 : 2.8);
+      g_pyrTrail = MathMax(g_pyrTrail, c1 - trM * a14);
+      if(c1 < g_pyrTrail)
+      {
+         if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0)
+         { g_pyrSt = -1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrTrail = c1 + 2.6 * a14; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; }
+      }
+      else
+      {
+         double gain = (c1 - g_pyrEntry) / a14;
+         if(g_pyrLayer == 1 && gain >= 1.2 && c1 > s200)
+         { g_pyrLayer = 2; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry); }
+         else if(g_pyrLayer == 2 && gain >= 2.8 && c1 > hi55 && roc63 > 0.0)
+         { g_pyrLayer = 3; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry + 0.8 * a14); }
+         else if(g_pyrLayer == 3 && gain >= 5.0 && c1 > hi55 && roc63 > 0.15)
+         { g_pyrLayer = 4; g_pyrTrail = MathMax(g_pyrTrail, g_pyrEntry + 1.8 * a14); }
+      }
+   }
+   else if(g_pyrSt == -1)
+   {
+      double trM = (g_pyrLayer == 1) ? 2.6 : 2.3;
+      g_pyrTrail = MathMin(g_pyrTrail, c1 + trM * a14);
+      if(c1 > g_pyrTrail || c1 > e15)
+      {
+         if(c1 > hi20 && c1 > e50)
+         { g_pyrSt = 1; g_pyrLayer = 1; g_pyrEntry = c1; g_pyrTrail = c1 - 3.4 * a14; }
+         else { g_pyrSt = 0; g_pyrLayer = 0; }
+      }
+      else
+      {
+         double gain = (g_pyrEntry - c1) / a14;
+         if(g_pyrLayer == 1 && gain >= 1.5 && c1 < lo40 && c1 < s200)
+         { g_pyrLayer = 2; g_pyrTrail = MathMin(g_pyrTrail, g_pyrEntry); }
+      }
+   }
+
+   double wL[5] = {0.0, 0.95, 1.80, 2.65, 3.45};
+   double wS[3] = {0.0, -0.85, -1.65};
+   if(g_pyrSt == 1 && g_pyrLayer >= 1 && g_pyrLayer <= 4) return wL[g_pyrLayer] * coilB;
+   if(g_pyrSt == -1 && InpAllowShort && g_pyrLayer >= 1 && g_pyrLayer <= 2) return wS[g_pyrLayer];
+   return 0.0;
+}"""
+
+    if strat_id == "pyr_session_compound_xau_h1":
+        return """
+bool IsUK_DST(datetime utcTime)
+{
+   MqlDateTime dt; TimeToStruct(utcTime, dt);
+   if(dt.mon < 3 || dt.mon > 10) return false;
+   if(dt.mon > 3 && dt.mon < 10) return true;
+   MqlDateTime last; last.year = dt.year; last.mon = dt.mon; last.day = 31; last.hour = 0; last.min = 0; last.sec = 0;
+   TimeToStruct(StructToTime(last), last);
+   int lastSun = 31 - last.day_of_week;
+   if(dt.mon == 3) return (dt.day > lastSun) || (dt.day == lastSun && dt.hour >= 1);
+   return (dt.day < lastSun) || (dt.day == lastSun && dt.hour < 1);
+}
+
+bool IsUS_DST(datetime utcTime)
+{
+   MqlDateTime dt; TimeToStruct(utcTime, dt);
+   if(dt.mon < 3 || dt.mon > 11) return false;
+   if(dt.mon > 3 && dt.mon < 11) return true;
+   MqlDateTime fst; fst.year = dt.year; fst.mon = dt.mon; fst.day = 1; fst.hour = 0; fst.min = 0; fst.sec = 0;
+   TimeToStruct(StructToTime(fst), fst);
+   int firstSun = 1 + ((7 - fst.day_of_week) % 7);
+   if(dt.mon == 3) { int secSun = firstSun + 7; return (dt.day > secSun) || (dt.day == secSun && dt.hour >= 7); }
+   return (dt.day < firstSun) || (dt.day == firstSun && dt.hour < 6);
+}
+
+int    g_pyrSt = 0, g_pyrLayer = 0, g_sessDay = -1;
+bool   g_sessTraded = false;
+double g_pyrEntry = 0.0, g_pyrPeak = 0.0, g_pyrTrail = 0.0;
+double g_asianHi = 0.0, g_asianLo = 1e18;
+
+double GetTargetSignal()
+{
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   int dKey = dt.year * 1000 + dt.day_of_year;
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1),  l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2),  l2 = iLow(_Symbol, InpTimeframe, 2);
+   double a24 = MathMax(GetATR(24, 1), 1e-9);
+   double e240 = CalcEMA(240, 1);
+   int lonH = IsUK_DST(t1) ? 7 : 8;
+   int nyH  = IsUS_DST(t1) ? 13 : 14;
+
+   if(dKey != g_sessDay) { g_sessDay = dKey; g_asianHi = 0.0; g_asianLo = 1e18; g_sessTraded = false; }
+   if(dt.hour < lonH) { if(h1 > g_asianHi) g_asianHi = h1; if(l1 < g_asianLo) g_asianLo = l1; }
+
+   if(g_pyrSt == 0 && !g_sessTraded && g_asianHi > g_asianLo && g_asianLo < 1e17)
+   {
+      double box = g_asianHi - g_asianLo;
+      if(dt.hour >= lonH && dt.hour <= nyH + 2 && box <= 2.5 * a24)
+      {
+         if((c1 > g_asianHi || (l2 < g_asianLo && c1 > g_asianLo && c1 > o1)) && c1 > e240)
+         { g_pyrSt = 1; g_pyrLayer = 1; g_sessTraded = true; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 - 4.0 * a24; }
+         else if(InpAllowShort && (c1 < g_asianLo || (h2 > g_asianHi && c1 < g_asianHi && c1 < o1)) && c1 < e240)
+         { g_pyrSt = -1; g_pyrLayer = 1; g_sessTraded = true; g_pyrEntry = c1; g_pyrPeak = c1; g_pyrTrail = c1 + 3.2 * a24; }
+      }
+   }
+   else if(g_pyrSt == 1)
+   {
+      if(c1 > g_pyrPeak) g_pyrPeak = c1;
+      g_pyrTrail = MathMax(g_pyrTrail, c1 - 4.0 * a24);
+      if(c1 < g_pyrTrail) { g_pyrSt = 0; g_pyrLayer = 0; }
+      else
+      {
+         double gain = (c1 - g_pyrEntry) / a24;
+         double ddPk = (g_pyrPeak - c1) / a24;
+         if(ddPk >= 1.2) g_pyrLayer = 1;
+         else if(g_pyrLayer == 1 && gain >= 1.2 && c1 > e240 && ddPk < 0.8) g_pyrLayer = 2;
+         else if(g_pyrLayer == 2 && gain >= 2.6 && c1 >= CalcHighestHigh(24, 2) && ddPk < 0.8) g_pyrLayer = 3;
+      }
+   }
+   else if(g_pyrSt == -1)
+   {
+      if(c1 < g_pyrPeak) g_pyrPeak = c1;
+      g_pyrTrail = MathMin(g_pyrTrail, c1 + 3.2 * a24);
+      if(c1 > g_pyrTrail) { g_pyrSt = 0; g_pyrLayer = 0; }
+      else
+      {
+         double gain = (g_pyrEntry - c1) / a24;
+         double ddPk = (c1 - g_pyrPeak) / a24;
+         if(ddPk >= 1.2) g_pyrLayer = 1;
+         else if(g_pyrLayer == 1 && gain >= 1.2 && c1 < e240 && ddPk < 0.8) g_pyrLayer = 2;
+      }
+   }
+
+   double wL[4] = {0.0, 1.25, 1.95, 2.60};
+   double wS[3] = {0.0, -0.95, -1.55};
+   if(g_pyrSt == 1 && g_pyrLayer >= 1 && g_pyrLayer <= 3) return wL[g_pyrLayer];
+   if(g_pyrSt == -1 && InpAllowShort && g_pyrLayer >= 1 && g_pyrLayer <= 2) return wS[g_pyrLayer];
+   return 0.0;
+}"""
+
+    if strat_id == "pyr_housemoney_allregime_btc_h4":
+        return ar_helpers + """
+double CalcWMA(int period, int shift)
+{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++) { double w = (double)(period - i); sum += iClose(_Symbol, InpTimeframe, shift + i) * w; wsum += w; }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+
+double CalcHMA(int period, int shift)
+{
+   int half = MathMax(2, period / 2), sq = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++) { double w = (double)(sq - i); sum += (2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i)) * w; wsum += w; }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+
+int    g_reg = 0, g_dwell = 0, g_panicCd = 0;
+int    g_coreDir = 0, g_auxSt = 0, g_auxMode = 0, g_barsWash = 999;
+double g_coreEnt = 0.0, g_corePk = 0.0, g_auxTr = 0.0;
+double g_hmEq = 1.0, g_hmHwm = 1.0, g_prevW5 = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), c2 = iClose(_Symbol, InpTimeframe, 2);
+   double barR = (c2 > 0.0) ? (c1 / c2 - 1.0) : 0.0;
+   g_hmEq *= MathMax(0.5, 1.0 + g_prevW5 * 0.20 * barR);
+   if(g_hmEq > g_hmHwm) g_hmHwm = g_hmEq;
+   double hmDd = MathMax(0.0, 1.0 - g_hmEq / MathMax(g_hmHwm, 1e-9));
+   double hmTurbo = (hmDd < 0.05 && g_hmEq > 1.03) ? 1.25 : 1.00;
+
+   datetime t1 = iTime(_Symbol, InpTimeframe, 1);
+   MqlDateTime dt; TimeToStruct(t1, dt);
+   bool isWknd = (dt.day_of_week == 0 || dt.day_of_week == 6);
+
+   double o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2), l2 = iLow(_Symbol, InpTimeframe, 2);
+   double h3 = iHigh(_Symbol, InpTimeframe, 3), l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a5 = GetATR(5, 1), a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double e50 = CalcEMA(50, 1), e200 = CalcEMA(200, 1), e400 = CalcEMA(400, 1), s720 = CalcSMA(720, 1);
+   double hm120 = CalcHMA(120, 1), hm120p = CalcHMA(120, 2), hm300 = CalcHMA(300, 1);
+   double er20 = CalcER(20, 1), chop14 = CalcCHOP(14, 1), r4 = CalcRSI_Wilder(4, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+
+   double vtr = a5 / a20;
+   double drop3 = (MathMax(h1, MathMax(h2, h3)) - c1) / a14;
+   double pump3 = (c1 - MathMin(l1, MathMin(l2, l3))) / a14;
+   g_barsWash++;
+   if(((c1 - e50) / a20) <= -2.4 && r4 <= 20.0) g_barsWash = 0;
+
+   int sqzCnt = 0;
+   for(int s = 1; s <= 6; s++)
+   {
+      double bm = 0.0, bu = 0.0, bl = 0.0;
+      CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+      double ke = CalcEMA(20, s), ka = GetATR(20, s);
+      if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) sqzCnt++;
+   }
+   double rvCur = CalcParkinsonRV(10, 1);
+   int rvGe = 0;
+   for(int k = 2; k <= 121; k++) if(rvCur >= CalcParkinsonRV(10, k)) rvGe++;
+   double rvp = (double)rvGe / 120.0;
+   int bDir = ((c1 > e200) ? 1 : -1) + ((c1 > s720) ? 1 : -1);
+
+   // Layer 1: 5-State Non-Repainting Regime Router
+   if((rvp >= 0.92 && vtr >= 1.55) || drop3 >= 3.2 || pump3 >= 3.5) { g_reg = 4; g_dwell = 0; g_panicCd = 6; }
+   else if(g_reg == 4)
+   {
+      g_dwell++; if(g_panicCd > 0) g_panicCd--;
+      if(g_panicCd == 0 && vtr < 1.25 && rvp < 0.80) { g_reg = 0; g_dwell = 0; }
+   }
+   else
+   {
+      g_dwell++;
+      bool stayUp = (g_reg == 1 && bDir >= 0 && adx14 >= 18.0 && chop14 <= 56.0);
+      bool stayDn = (g_reg == 2 && bDir <= 0 && adx14 >= 18.0 && chop14 <= 58.0);
+      if(!stayUp && !stayDn && g_dwell >= 4)
+      {
+         int nxt = 0;
+         if(sqzCnt >= 2 && vtr <= 0.85) nxt = 3;
+         else if(bDir >= 1 && adx14 >= 22.0 && pdi14 > mdi14 && chop14 <= 51.0) nxt = 1;
+         else if(bDir <= -1 && adx14 >= 22.0 && mdi14 > pdi14 && chop14 <= 53.0) nxt = 2;
+         if(nxt != g_reg) { g_reg = nxt; g_dwell = 0; }
+      }
+   }
+
+   // Core Dual-Hull + 4-Layer Free-Roll Convex Pyramid + House-Money Turbo
+   double cOld = iClose(_Symbol, InpTimeframe, 361);
+   double roc360 = (cOld > 0.0) ? (c1 / cOld - 1.0) : 0.0;
+   bool strongBull = (hm120 > hm120p && hm120 > hm300 && c1 > s720);
+   bool mildBull   = (hm120 > hm120p && c1 > s720);
+   bool strongBear = (InpAllowShort && hm120 < hm120p && hm120 < hm300 && c1 < s720);
+   int rawDir = (strongBull || mildBull) ? 1 : (strongBear ? -1 : 0);
+
+   if(rawDir != g_coreDir) { g_coreDir = rawDir; g_coreEnt = c1; g_corePk = c1; }
+   else if(g_coreDir == 1 && c1 > g_corePk) g_corePk = c1;
+   else if(g_coreDir == -1 && c1 < g_corePk) g_corePk = c1;
+
+   double coreW = 0.0;
+   if(g_coreDir == 1)
+   {
+      double gAtr = (c1 - g_coreEnt) / a14;
+      double ddPk = (g_corePk - c1) / a14;
+      if(!strongBull) coreW = 0.70;
+      else if(gAtr >= 6.5 && roc360 > 0.0 && ddPk < 2.2 && chop14 <= 58.0) coreW = 2.95;
+      else if(gAtr >= 3.2 && ddPk < 2.2 && chop14 <= 58.0) coreW = 2.25;
+      else if(gAtr >= 1.2 && ddPk < 3.0) coreW = 1.55;
+      else coreW = 1.00;
+      if(gAtr >= 1.5 && ddPk < 2.2) coreW *= hmTurbo;
+   }
+   else if(g_coreDir == -1 && InpAllowShort)
+   {
+      double gAtr = (g_coreEnt - c1) / a14;
+      double ddPk = (c1 - g_corePk) / a14;
+      if(gAtr >= 4.0 && ddPk < 2.2) coreW = -2.10 * hmTurbo;
+      else if(gAtr >= 1.5 && ddPk < 2.8) coreW = -1.45 * hmTurbo;
+      else coreW = -0.90;
+   }
+
+   // Aux Orthogonal Engines (S4 Waterfall/V-Bottom + S3 Squeeze + S0 Trap Fade)
+   double lo18 = CalcLowestLow(18, 2), hi18 = CalcHighestHigh(18, 2);
+   double ll24 = CalcLowestLow(25, 3), hh24 = CalcHighestHigh(25, 3), mid24 = 0.5 * (hh24 + ll24);
+   if(g_auxSt == 0 && !isWknd)
+   {
+      if(InpAllowShort && g_reg == 4 && drop3 >= 2.8 && c1 < lo18 && c1 < o1)
+      { g_auxSt = -1; g_auxMode = 4; g_auxTr = c1 + 3.0 * a14; }
+      else if(g_barsWash <= 6 && c1 > o1 && c1 > h2 && c1 > e400 * 0.85)
+      { g_auxSt = 1; g_auxMode = 3; g_auxTr = c1 - 4.5 * a14; }
+      else if(g_reg == 3 && sqzCnt >= 2)
+      {
+         if(c1 > hi18 && c1 > s720) { g_auxSt = 1; g_auxMode = 2; g_auxTr = c1 - 4.2 * a20; }
+         else if(InpAllowShort && c1 < lo18 && c1 < s720) { g_auxSt = -1; g_auxMode = 2; g_auxTr = c1 + 3.2 * a20; }
+      }
+      else if(g_reg == 0 && coreW == 0.0 && (h1 - l1) <= 2.2 * a14 && er20 <= 0.40 && chop14 >= 46.0)
+      {
+         if((l2 < ll24 || l3 < ll24) && c1 > ll24 && c1 > o1 && (mid24 - c1) >= 0.8 * a14 && c1 > e200)
+         { g_auxSt = 1; g_auxMode = 1; g_auxTr = c1 - 3.5 * a14; }
+      }
+   }
+   else if(g_auxSt == 1)
+   {
+      double tm = (g_auxMode == 1) ? 3.5 : 4.4;
+      g_auxTr = MathMax(g_auxTr, c1 - tm * a14);
+      if(c1 < g_auxTr || (g_auxMode == 1 && c1 < e200)) { g_auxSt = 0; g_auxMode = 0; }
+   }
+   else if(g_auxSt == -1)
+   {
+      double tm = (g_auxMode == 4) ? 3.0 : 3.2;
+      g_auxTr = MathMin(g_auxTr, c1 + tm * a14);
+      if(c1 > g_auxTr) { g_auxSt = 0; g_auxMode = 0; }
+   }
+
+   double wTot = 0.0;
+   if(g_auxSt == -1 && g_auxMode == 4 && InpAllowShort) wTot = MathMin(coreW, 0.0) - 1.25;
+   else if(coreW != 0.0)
+   {
+      double boost = (g_auxSt == 1 && coreW > 0.0) ? 0.40 : ((g_auxSt == -1 && coreW < 0.0) ? -0.30 : 0.0);
+      wTot = coreW + boost;
+   }
+   else wTot = (g_auxSt == 1) ? 1.20 : ((g_auxSt == -1 && InpAllowShort) ? -1.00 : 0.0);
+
+   wTot = MathMax(-2.50, MathMin(3.45, wTot));
+   g_prevW5 = wTot;
+   return wTot;
+}"""
+
+    if strat_id == "pyr_dual_hyper_ustec_d1":
+        return """
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double e10 = CalcEMA(10, 1), e20 = CalcEMA(20, 1), e30 = CalcEMA(30, 1), s200 = CalcSMA(200, 1);
+   double r2 = GetRSI(2, 1), crsi2 = 0.5 * (r2 + GetRSI(2, 2));
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double hi20 = CalcHighestHigh(20, 2), hi55 = CalcHighestHigh(55, 2), lo20 = CalcLowestLow(20, 2);
+   double c22 = iClose(_Symbol, InpTimeframe, 22);
+   double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+   double yz10 = CalcAnnualVol(10, 1), yz60 = CalcAnnualVol(60, 1);
+   bool calm = (yz10 <= yz60 * 1.05);
+
+   if(c1 > s200)
+   {
+      if(ibs < 0.22 || crsi2 < 20.0) return 2.65;
+      if(calm && c1 > hi55) return 3.20;
+      if(calm && c1 > hi20) return 2.40;
+      if(calm || c1 > e20)  return 1.65;
+      return 1.00;
+   }
+   if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2 > 15.0)
+   {
+      if(c1 < lo20 || ibs > 0.75 || r2 > 80.0) return -1.75;
+      return -1.05;
+   }
+   if(c1 > e20 && ibs < 0.20) return 0.65;
+   return 0.0;
+}"""
+
     # supertrend_roc
     return f"""
 int CalcSuperTrendDir(int atrLen, double mult, int shift)
@@ -1632,35 +5972,48 @@ def generate_strategy_mql5(
     spec = next((s for s in MT5_INTERNET_STRATEGIES if s["id"] == strat_id), MT5_INTERNET_STRATEGIES[0])
     tier = TIER_MAP.get(tier_id, TIER_MAP["balanced"])
     sym = spec["symbol"]
-    sig_code = _mql5_signal_code(spec["id"], spec)
+    tf = spec.get("timeframe", "D1")
+    tf_info = TF_META.get(tf, TF_META["D1"])
+    mt5_period = tf_info["mt5_period"]
+    bpy_val = float(tf_info["bpy"])
+    sig_code = _mql5_signal_code(spec["id"], spec).replace("PERIOD_D1", "InpTimeframe")
     allow_short_str = "true" if spec["allow_short"] else "false"
     max_sp = MAX_SPREAD_PTS.get(sym, 500)
     t1, t2, t3 = [abs(x) * 100.0 for x in tier["dd_tiers"]]
     m1, m2, m3 = tier["dd_mults"]
     use_yz_str = "true" if spec.get("use_yz", True) else "false"
+    use_fast_str = "true" if tier.get("use_fast_vol", False) else "false"
+    max_trade_risk_pct = float(tier.get("max_trade_risk_pct", 16.0 if tier["target_vol"] >= 0.45 else 8.0))
+    hmr_max_lev = 50.0 if sym == "BTCUSD" else (100.0 if sym in ("XAUUSD", "USTEC") else 200.0)
     fname = f"AlphaVault_IL_{spec['id']}_{tier['id']}.mq5"
     acct_note = "Standard Cent (1 USD = 100 USC)" if account_type == "cent" else "Standard / Pro / Raw"
 
     code = f"""//+------------------------------------------------------------------+
 //| {fname}
-//| AlphaVault MT5 Internet Research Lab - Ruin-Proof Compounder EA  |
-//| Strategy : {spec['name']} ({sym} D1)
+//| AlphaVault MT5 Multi-TF Research Lab - Ruin-Proof Compounder EA  |
+//| Strategy : {spec['name']} ({sym} {tf})
 //| Source   : {spec['source_ref']}
 //| Tier     : {tier['label']} | Vol {tier['target_vol']*100:.0f}% | MaxLev {tier['max_lev']:.2f}x
+//| Parity   : Open[0] Exec, Hard SL, Inertia 25%, PartialClose, HMR 1:{int(hmr_max_lev)}, Split
 //| Account  : {acct_note} | Ref Capital {capital:,.0f} USD | Lev 1:{leverage}
 //+------------------------------------------------------------------+
 #property copyright "AlphaVault Quant Lab"
-#property version   "1.00"
+#property version   "1.30"
 #property strict
+
+#define AV_BARS_PER_YEAR {bpy_val:.1f}
 
 #include <Trade\\Trade.mqh>
 CTrade trade;
 
 //--- Inputs
 input group "=== 1. Compounding & Drawdown Tier Guard ==="
+input ENUM_TIMEFRAMES InpTimeframe = {mt5_period};          // Native Strategy Timeframe
 input double InpTargetVolPct     = {tier['target_vol']*100.0:.1f};   // Target Annual Volatility (%)
 input double InpMaxLeverage      = {tier['max_lev']:.2f};            // Hard Effective Leverage Cap (x)
 input double InpMaxMarginPct     = {tier['margin_cap_pct']:.1f};     // Hard Used Margin Cap (% Equity)
+input double InpHMRMaxLeverage   = {hmr_max_lev:.1f};                // Exness Shadow HMR Leverage (50 BTC / 100 XAU & USTEC)
+input double InpMaxTradeRiskPct  = {max_trade_risk_pct:.1f};         // Max ATR-SL Risk Per Trade (%)
 input double InpDailyLossLimitPct= {tier['daily_loss_pct']:.1f};     // Daily Equity Loss Kill Switch (%)
 input double InpDDTier1Pct       = {t1:.1f};                         // DD Tier 1 Brake (%)
 input double InpDDTier2Pct       = {t2:.1f};                         // DD Tier 2 Brake (%)
@@ -1672,6 +6025,7 @@ input double InpDDMult3          = {m3:.2f};                         // Lot Mult
 input group "=== 2. Strategy & Execution ==="
 input bool   InpAllowShort       = {allow_short_str};                // Allow Short Positions
 input bool   InpUseYangZhangVol  = {use_yz_str};                     // Use Yang-Zhang OHLC Vol Estimator
+input bool   InpUseFastCrashVol  = {use_fast_str};                   // Fast Crash Shield: max(Vol10, Vol20)
 input double InpSL_ATRMult       = {spec['sl_atr']:.2f};             // Protective Stop Loss (x ATR14)
 input double InpRebalInertia     = 0.25;                             // Rebalance Inertia Threshold (25%)
 input int    InpMaxSpreadPoints  = {max_sp};                         // Max Allowed Spread (points)
@@ -1683,9 +6037,12 @@ datetime g_lastBarTime = 0;
 double   g_hwmEquity   = 0.0;
 double   g_dayStartEq  = 0.0;
 int      g_lastDayKey  = -1;
+int      g_atrHandle5  = INVALID_HANDLE;
 int      g_atrHandle14 = INVALID_HANDLE;
 int      g_atrHandle10 = INVALID_HANDLE;
 int      g_atrHandle20 = INVALID_HANDLE;
+int      g_atrHandle24 = INVALID_HANDLE;
+int      g_atrHandle48 = INVALID_HANDLE;
 int      g_rsiHandle2  = INVALID_HANDLE;
 
 int OnInit()
@@ -1694,30 +6051,41 @@ int OnInit()
    trade.SetDeviationInPoints(50);
    g_hwmEquity = AccountInfoDouble(ACCOUNT_EQUITY);
    g_dayStartEq = g_hwmEquity;
-   g_atrHandle14 = iATR(_Symbol, PERIOD_D1, 14);
-   g_atrHandle10 = iATR(_Symbol, PERIOD_D1, 10);
-   g_atrHandle20 = iATR(_Symbol, PERIOD_D1, 20);
-   g_rsiHandle2  = iRSI(_Symbol, PERIOD_D1, 2, PRICE_CLOSE);
-   if(g_atrHandle14 == INVALID_HANDLE || g_rsiHandle2 == INVALID_HANDLE)
+   g_atrHandle5  = iATR(_Symbol, InpTimeframe, 5);
+   g_atrHandle14 = iATR(_Symbol, InpTimeframe, 14);
+   g_atrHandle10 = iATR(_Symbol, InpTimeframe, 10);
+   g_atrHandle20 = iATR(_Symbol, InpTimeframe, 20);
+   g_atrHandle24 = iATR(_Symbol, InpTimeframe, 24);
+   g_atrHandle48 = iATR(_Symbol, InpTimeframe, 48);
+   g_rsiHandle2  = iRSI(_Symbol, InpTimeframe, 2, PRICE_CLOSE);
+   if(g_atrHandle5 == INVALID_HANDLE || g_atrHandle14 == INVALID_HANDLE || g_atrHandle24 == INVALID_HANDLE || g_atrHandle48 == INVALID_HANDLE || g_rsiHandle2 == INVALID_HANDLE)
    {{
       Print("Indicator handle creation failed.");
       return(INIT_FAILED);
    }}
-   Print("[AlphaVault] Ready: ", _Symbol, " | Strategy={spec['id']} | Tier={tier['id']}");
+   Print("[AlphaVault] Ready: ", _Symbol, " | TF=", EnumToString(InpTimeframe), " | Strategy={spec['id']} | Tier={tier['id']} | HMR=1:", (int)InpHMRMaxLeverage);
    return(INIT_SUCCEEDED);
 }}
 
 void OnDeinit(const int reason)
 {{
+   if(g_atrHandle5  != INVALID_HANDLE) IndicatorRelease(g_atrHandle5);
    if(g_atrHandle14 != INVALID_HANDLE) IndicatorRelease(g_atrHandle14);
    if(g_atrHandle10 != INVALID_HANDLE) IndicatorRelease(g_atrHandle10);
    if(g_atrHandle20 != INVALID_HANDLE) IndicatorRelease(g_atrHandle20);
+   if(g_atrHandle24 != INVALID_HANDLE) IndicatorRelease(g_atrHandle24);
+   if(g_atrHandle48 != INVALID_HANDLE) IndicatorRelease(g_atrHandle48);
    if(g_rsiHandle2  != INVALID_HANDLE) IndicatorRelease(g_rsiHandle2);
 }}
 
 double GetATR(int period, int shift)
 {{
-   int h = (period == 10) ? g_atrHandle10 : ((period == 20) ? g_atrHandle20 : g_atrHandle14);
+   int h = g_atrHandle14;
+   if(period == 5)       h = g_atrHandle5;
+   else if(period == 10) h = g_atrHandle10;
+   else if(period == 20) h = g_atrHandle20;
+   else if(period == 24) h = g_atrHandle24;
+   else if(period == 48) h = g_atrHandle48;
    double buf[];
    ArraySetAsSeries(buf, true);
    if(CopyBuffer(h, 0, shift, 1, buf) <= 0) return 0.0;
@@ -1735,26 +6103,32 @@ double GetRSI(int period, int shift)
 double CalcSMA(int period, int shift)
 {{
    double sum = 0.0;
-   for(int i = 0; i < period; i++) sum += iClose(_Symbol, PERIOD_D1, shift + i);
+   for(int i = 0; i < period; i++) sum += iClose(_Symbol, InpTimeframe, shift + i);
    return sum / (double)period;
 }}
 
 double CalcEMA(int period, int shift)
 {{
    int start = shift + period * 3;
-   int barsAvail = Bars(_Symbol, PERIOD_D1);
+   int barsAvail = Bars(_Symbol, InpTimeframe);
    if(start >= barsAvail - 2) start = barsAvail - 3;
    double alpha = 2.0 / ((double)period + 1.0);
-   double e = iClose(_Symbol, PERIOD_D1, start);
+   double e = iClose(_Symbol, InpTimeframe, start);
    for(int idx = start - 1; idx >= shift; idx--)
-      e = alpha * iClose(_Symbol, PERIOD_D1, idx) + (1.0 - alpha) * e;
+      e = alpha * iClose(_Symbol, InpTimeframe, idx) + (1.0 - alpha) * e;
    return e;
 }}
 
 double CalcHighestHigh(int period, int shift)
 {{
-   int hiIdx = iHighest(_Symbol, PERIOD_D1, MODE_HIGH, period, shift);
-   return (hiIdx >= 0) ? iHigh(_Symbol, PERIOD_D1, hiIdx) : iHigh(_Symbol, PERIOD_D1, shift);
+   int hiIdx = iHighest(_Symbol, InpTimeframe, MODE_HIGH, period, shift);
+   return (hiIdx >= 0) ? iHigh(_Symbol, InpTimeframe, hiIdx) : iHigh(_Symbol, InpTimeframe, shift);
+}}
+
+double CalcLowestLow(int period, int shift)
+{{
+   int loIdx = iLowest(_Symbol, InpTimeframe, MODE_LOW, period, shift);
+   return (loIdx >= 0) ? iLow(_Symbol, InpTimeframe, loIdx) : iLow(_Symbol, InpTimeframe, shift);
 }}
 
 double CalcAnnualVol(int win, int shift)
@@ -1763,11 +6137,11 @@ double CalcAnnualVol(int win, int shift)
    for(int i = 0; i < win; i++)
    {{
       int idx = shift + i;
-      double o = iOpen(_Symbol, PERIOD_D1, idx);
-      double h = iHigh(_Symbol, PERIOD_D1, idx);
-      double l = iLow(_Symbol, PERIOD_D1, idx);
-      double c = iClose(_Symbol, PERIOD_D1, idx);
-      double pc = iClose(_Symbol, PERIOD_D1, idx + 1);
+      double o = iOpen(_Symbol, InpTimeframe, idx);
+      double h = iHigh(_Symbol, InpTimeframe, idx);
+      double l = iLow(_Symbol, InpTimeframe, idx);
+      double c = iClose(_Symbol, InpTimeframe, idx);
+      double pc = iClose(_Symbol, InpTimeframe, idx + 1);
       if(o <= 0.0 || c <= 0.0 || pc <= 0.0) continue;
       double lo = MathLog(o / pc);
       double oc = MathLog(c / o);
@@ -1784,7 +6158,7 @@ double CalcAnnualVol(int win, int shift)
    double rsM = sumRs / (double)win;
    double k = 0.34 / (1.34 + ((double)(win + 1) / (double)(win - 1)));
    double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : (vLo + vOc);
-   return MathMax(0.06, MathMin(3.0, MathSqrt(MathMax(1e-8, var) * 252.0)));
+   return MathMax(0.06, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * AV_BARS_PER_YEAR)));
 }}
 
 double GetDDBrakeMult()
@@ -1824,29 +6198,55 @@ double CalcSafeLots(double targetWeightAbs, ENUM_ORDER_TYPE oType, double price,
    if(absLoss1Lot <= 0.0 || slDist <= 0.0) return 0.0;
 
    double riskFrac = (slDist / price) * targetWeightAbs;
-   double maxLossUsd = eq * MathMin(riskFrac, 0.08);
+   double maxRiskPerTrade = InpMaxTradeRiskPct / 100.0;
+   double maxLossUsd = eq * MathMin(riskFrac, maxRiskPerTrade);
    double rawLots = maxLossUsd / absLoss1Lot;
 
-   // Hard Margin Cap via OrderCalcMargin
+   // Hard Margin Cap via Live OrderCalcMargin + Shadow Exness HMR (1:50 BTC / 1:100 XAU)
    double margin1Lot = 0.0;
    if(OrderCalcMargin(oType, _Symbol, 1.0, price, margin1Lot) && margin1Lot > 0.0)
    {{
+      double notional1Lot = (absLoss1Lot * price) / slDist;
+      double hmrMargin1Lot = (InpHMRMaxLeverage > 0.0) ? (notional1Lot / InpHMRMaxLeverage) : margin1Lot;
+      double effMargin1Lot = MathMax(margin1Lot, hmrMargin1Lot);
       double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
       double capMargin = MathMin(eq * (InpMaxMarginPct / 100.0), freeMargin * 0.80);
-      double maxLotsByMargin = capMargin / margin1Lot;
+      double maxLotsByMargin = capMargin / effMargin1Lot;
       if(rawLots > maxLotsByMargin) rawLots = maxLotsByMargin;
    }}
 
-   // Floor-round to volume step (NEVER round up risk)
+   // Floor-round to volume step (NEVER round up risk; allow up to 15x maxLot for Auto Order-Splitting)
    double floored = MathFloor(rawLots / step) * step;
    if(floored < minLot) return 0.0;
-   if(floored > maxLot) floored = maxLot;
+   if(floored > maxLot * 15.0) floored = maxLot * 15.0;
    return NormalizeDouble(floored, GetVolumeDigits(step));
+}}
+
+void OpenSplitPosition(ENUM_ORDER_TYPE oType, double totalLots, double price, double sl, string cmt)
+{{
+   double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   double step   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   int vDigits   = GetVolumeDigits(step);
+   double rem = totalLots;
+   int chunks = 0;
+   while(rem >= minLot - 1e-9 && chunks < 15)
+   {{
+      double chunk = NormalizeDouble(MathFloor(MathMin(rem, maxLot) / step + 1e-9) * step, vDigits);
+      if(chunk < minLot) break;
+      double px = (oType == ORDER_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(px <= 0.0) px = price;
+      bool ok = (oType == ORDER_TYPE_BUY) ? trade.Buy(chunk, _Symbol, px, sl, 0, cmt) : trade.Sell(chunk, _Symbol, px, sl, 0, cmt);
+      if(!ok) break;
+      rem -= chunk;
+      chunks++;
+      if(rem >= minLot && !MQLInfoInteger(MQL_TESTER)) Sleep(50);
+   }}
 }}
 
 bool IsNewBar()
 {{
-   datetime cur = iTime(_Symbol, PERIOD_D1, 0);
+   datetime cur = iTime(_Symbol, InpTimeframe, 0);
    if(cur == g_lastBarTime || cur == 0) return false;
    g_lastBarTime = cur;
    return true;
@@ -1863,6 +6263,38 @@ void CloseOwnPositions(int sideFilter)
       long pType = PositionGetInteger(POSITION_TYPE);
       if(sideFilter == 0 || (sideFilter == 1 && pType == POSITION_TYPE_BUY) || (sideFilter == -1 && pType == POSITION_TYPE_SELL))
          trade.PositionClose(tk);
+   }}
+}}
+
+void PartialCloseOwnPositions(double lotsToClose)
+{{
+   double rem = lotsToClose;
+   double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   int vDigits = GetVolumeDigits(step);
+   for(int i = PositionsTotal() - 1; i >= 0 && rem >= minLot - 1e-9; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      if(vol <= rem + 1e-9)
+      {{
+         if(trade.PositionClose(tk)) rem -= vol;
+      }}
+      else
+      {{
+         double closeVol = NormalizeDouble(MathFloor(rem / step) * step, vDigits);
+         if(closeVol >= minLot && (vol - closeVol) >= minLot - 1e-9)
+         {{
+            if(trade.PositionClosePartial(tk, closeVol)) rem -= closeVol;
+         }}
+         else if(closeVol >= minLot)
+         {{
+            if(trade.PositionClose(tk)) rem -= vol;
+         }}
+      }}
    }}
 }}
 
@@ -1903,7 +6335,8 @@ void OnTick()
    if(spreadPts > InpMaxSpreadPoints) return;
 
    double sig = GetTargetSignal();
-   double annVol = CalcAnnualVol(20, 1);
+   double annVol20 = CalcAnnualVol(20, 1);
+   double annVol = InpUseFastCrashVol ? MathMax(CalcAnnualVol(10, 1), annVol20) : annVol20;
    double ddMult = GetDDBrakeMult();
    double targetWeight = sig * ((InpTargetVolPct / 100.0) / annVol) * ddMult;
    targetWeight = MathMax(-InpMaxLeverage, MathMin(InpMaxLeverage, targetWeight));
@@ -1945,15 +6378,11 @@ void OnTick()
    if(MathAbs(signedTarget) > MathAbs(curLots))
    {{
       double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, _Digits) : NormalizeDouble(price + slDist, _Digits);
-      if(oType == ORDER_TYPE_BUY) trade.Buy(delta, _Symbol, price, sl, 0, "AV_IL_{spec['id']}");
-      else                        trade.Sell(delta, _Symbol, price, sl, 0, "AV_IL_{spec['id']}");
+      OpenSplitPosition(oType, delta, price, sl, "AV_IL_{spec['id']}");
    }}
    else
    {{
-      CloseOwnPositions(0);
-      double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, _Digits) : NormalizeDouble(price + slDist, _Digits);
-      if(oType == ORDER_TYPE_BUY) trade.Buy(targetLots, _Symbol, price, sl, 0, "AV_IL_{spec['id']}");
-      else                        trade.Sell(targetLots, _Symbol, price, sl, 0, "AV_IL_{spec['id']}");
+      PartialCloseOwnPositions(delta);
    }}
 }}
 //+------------------------------------------------------------------+
@@ -1972,11 +6401,18 @@ def generate_strategy_set(
     tier = TIER_MAP.get(tier_id, TIER_MAP["balanced"])
     t1, t2, t3 = [abs(x) * 100.0 for x in tier["dd_tiers"]]
     m1, m2, m3 = tier["dd_mults"]
+    tf = spec.get("timeframe", "D1")
+    mt5_period = TF_META.get(tf, TF_META["D1"])["mt5_period"]
+    max_trade_risk_pct = float(tier.get("max_trade_risk_pct", 16.0 if tier["target_vol"] >= 0.45 else 8.0))
+    hmr_max_lev = 50.0 if spec["symbol"] == "BTCUSD" else (100.0 if spec["symbol"] in ("XAUUSD", "USTEC") else 200.0)
     lines = [
-        f"; AlphaVault Internet Lab Tester Preset ({spec['id']} / {tier['id']})",
+        f"; AlphaVault Multi-TF Lab Tester Preset ({spec['id']} / {tier['id']} / {tf})",
+        f"InpTimeframe={mt5_period}",
         f"InpTargetVolPct={tier['target_vol']*100.0:.1f}",
         f"InpMaxLeverage={tier['max_lev']:.2f}",
         f"InpMaxMarginPct={tier['margin_cap_pct']:.1f}",
+        f"InpHMRMaxLeverage={hmr_max_lev:.1f}",
+        f"InpMaxTradeRiskPct={max_trade_risk_pct:.1f}",
         f"InpDailyLossLimitPct={tier['daily_loss_pct']:.1f}",
         f"InpDDTier1Pct={t1:.1f}",
         f"InpDDTier2Pct={t2:.1f}",
@@ -1986,6 +6422,7 @@ def generate_strategy_set(
         f"InpDDMult3={m3:.2f}",
         f"InpAllowShort={'true' if spec['allow_short'] else 'false'}",
         f"InpUseYangZhangVol={'true' if spec.get('use_yz', True) else 'false'}",
+        f"InpUseFastCrashVol={'true' if tier.get('use_fast_vol', False) else 'false'}",
         f"InpSL_ATRMult={spec['sl_atr']:.2f}",
         f"InpRebalInertia=0.25",
         f"InpMaxSpreadPoints={MAX_SPREAD_PTS.get(spec['symbol'], 500)}",
@@ -1995,8 +6432,9 @@ def generate_strategy_set(
     return "\n".join(lines) + "\n", f"AlphaVault_IL_{spec['id']}_{tier['id']}.set"
 
 
-def build_mt5_internet_lab_report(save_snapshot: bool = True) -> dict[str, Any]:
+def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: bool = False) -> dict[str, Any]:
     ohlc = load_ohlc_by_symbol()
+    mtf = load_or_fetch_mtf_ohlc(ohlc, force_fetch=force_fetch_mtf)
     as_of = ""
     for sym_bars in ohlc.values():
         if sym_bars and sym_bars[-1]["date"] > as_of:
@@ -2004,33 +6442,77 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True) -> dict[str, Any]:
 
     strategies_out: list[dict[str, Any]] = []
     tier_aggs: dict[str, dict[str, list[float]]] = {
-        t["id"]: {"cagr": [], "mdd": [], "sr": [], "ruin": []} for t in DD_TIERS
+        t["id"]: {"cagr": [], "mdd": [], "cagr18": [], "mdd18": [], "sr": [], "ruin": [], "blow": [], "mult": []} for t in DD_TIERS
     }
+    tf_counts: dict[str, int] = {}
+    p18_keys = (
+        "cagr_pct", "final_mult", "total_return_pct", "max_dd_pct", "sharpe", "sortino",
+        "calmar", "profit_factor", "payoff_ratio", "win_rate_pct", "trades", "exposure_pct",
+        "long_exposure_pct", "short_exposure_pct", "long_pnl_pct", "short_pnl_pct", "sl_hits",
+        "min_equity_mult", "worst_day_pct", "score", "grade",
+    )
 
     for idx, spec in enumerate(MT5_INTERNET_STRATEGIES):
-        bars = ohlc.get(spec["symbol"], [])
-        if len(bars) < 300:
+        tf = spec.get("timeframe", "D1")
+        bars = ohlc.get(spec["symbol"], []) if tf == "D1" else mtf.get((spec["symbol"], tf), [])
+        if len(bars) < 200:
             continue
         raw_sig = generate_signal_series(spec["id"], bars)
+        precomp = _precompute_sim_inputs(spec, bars)
+        has_p18 = bars[0]["date"][:10] < EXNESS_PARITY_START
         tiers_res: dict[str, Any] = {}
+        base_curves: dict[str, Any] = {}
+        parity_base_curves: dict[str, Any] = {}
         for t_idx, tier in enumerate(DD_TIERS):
             sim = simulate_strategy_tier(
-                spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx, include_curves=True
+                spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
+                include_curves=True, compact_curves=True, precomputed=precomp, skip_mc=False, curve_pts=75,
             )
-            tiers_res[tier["id"]] = sim
+            if not base_curves and "_base_curves" in sim:
+                base_curves = sim.pop("_base_curves")
+            else:
+                sim.pop("_base_curves", None)
             m = sim["metrics"]
+            if has_p18:
+                p18 = simulate_strategy_tier(
+                    spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
+                    include_curves=True, compact_curves=True, start_date=EXNESS_PARITY_START,
+                    precomputed=precomp, skip_mc=True, curve_pts=45,
+                )
+                if not parity_base_curves and "_base_curves" in p18:
+                    parity_base_curves = p18.pop("_base_curves")
+                else:
+                    p18.pop("_base_curves", None)
+                pm = {k: p18["metrics"][k] for k in p18_keys if k in p18["metrics"]}
+                sim["parity_2018"] = {"metrics": pm, "curves": p18["curves"]}
+                tier_aggs[tier["id"]]["cagr18"].append(pm["cagr_pct"])
+                tier_aggs[tier["id"]]["mdd18"].append(pm["max_dd_pct"])
+            else:
+                tier_aggs[tier["id"]]["cagr18"].append(m["cagr_pct"])
+                tier_aggs[tier["id"]]["mdd18"].append(m["max_dd_pct"])
+            tiers_res[tier["id"]] = sim
             tier_aggs[tier["id"]]["cagr"].append(m["cagr_pct"])
             tier_aggs[tier["id"]]["mdd"].append(m["max_dd_pct"])
             tier_aggs[tier["id"]]["sr"].append(m["sharpe"])
             tier_aggs[tier["id"]]["ruin"].append(m["mc_ruin_prob_pct"])
+            tier_aggs[tier["id"]]["blow"].append(m["mc_dyn_blowup_pct"])
+            tier_aggs[tier["id"]]["mult"].append(m["final_mult"])
 
         code_sample, _ = generate_strategy_mql5(spec["id"], "balanced")
-        strategies_out.append({
+        code_apex, _ = generate_strategy_mql5(spec["id"], "apex70")
+        tf_meta = TF_META.get(tf, TF_META["D1"])
+        oos_label = "2020+" if (tf in ("D1", "W1") and bars[0]["date"][:10] < "2020-01-01") else "Last 40% OOS"
+        tf_counts[tf] = tf_counts.get(tf, 0) + 1
+        strat_entry: dict[str, Any] = {
             "id": spec["id"],
+            "origin": spec.get("origin", "internet_research"),
             "name": spec["name"],
             "name_th": spec["name_th"],
             "symbol": spec["symbol"],
-            "timeframe": spec["timeframe"],
+            "timeframe": tf,
+            "tf_label_th": tf_meta["label_th"],
+            "mt5_period": tf_meta["mt5_period"],
+            "oos_label": oos_label,
             "style": spec["style"],
             "source_ref": spec["source_ref"],
             "allow_short": spec["allow_short"],
@@ -2043,26 +6525,39 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True) -> dict[str, Any]:
             "infographic_steps": spec["infographic_steps"],
             "data_range": f"{bars[0]['date']} -> {bars[-1]['date']}",
             "bars": len(bars),
-            "braces_ok": check_mql5_braces(code_sample),
+            "braces_ok": check_mql5_braces(code_sample) and check_mql5_braces(code_apex),
+            "has_parity_2018": has_p18,
+            "exness_parity_start": EXNESS_PARITY_START if has_p18 else bars[0]["date"][:10],
+            "base_curves": base_curves,
             "tiers": tiers_res,
-        })
+        }
+        if has_p18:
+            strat_entry["parity_base_curves"] = parity_base_curves
+        strategies_out.append(strat_entry)
 
     # Rejected Myths (computed honestly on Balanced tier)
     rejected_out: list[dict[str, Any]] = []
     bal_tier = TIER_MAP["balanced"]
     for idx, myth in enumerate(REJECTED_MYTHS):
-        bars = ohlc.get(myth["symbol"], [])
-        if len(bars) < 300:
+        tf = myth.get("timeframe", "D1")
+        bars = ohlc.get(myth["symbol"], []) if tf == "D1" else mtf.get((myth["symbol"], tf), [])
+        if len(bars) < 200:
             continue
         raw_sig = generate_signal_series(myth["id"], bars)
         sim = simulate_strategy_tier(
-            {**myth, "use_yz": False}, bars, bal_tier, raw_sig=raw_sig, seed=900 + idx, include_curves=False
+            {**myth, "use_yz": False, "use_inertia": True, "sl_atr": 3.0},
+            bars,
+            bal_tier,
+            raw_sig=raw_sig,
+            seed=900 + idx,
+            include_curves=False,
         )
         m = sim["metrics"]
         rejected_out.append({
             "id": myth["id"],
             "name": myth["name"],
             "symbol": myth["symbol"],
+            "timeframe": tf,
             "source_ref": myth["source_ref"],
             "reason_th": myth["reason_th"],
             "cagr_pct": m["cagr_pct"],
@@ -2077,21 +6572,36 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True) -> dict[str, Any]:
         ag = tier_aggs[t["id"]]
         avg = lambda xs: _safe_round(sum(xs) / len(xs), 2) if xs else 0.0
         max_r = max(ag["ruin"]) if ag["ruin"] else 0.0
+        max_b = max(ag["blow"]) if ag["blow"] else 0.0
         tier_cards.append({
             **t,
             "avg_cagr_pct": avg(ag["cagr"]),
             "avg_max_dd_pct": avg(ag["mdd"]),
+            "avg_cagr_2018_pct": avg(ag["cagr18"]),
+            "avg_max_dd_2018_pct": avg(ag["mdd18"]),
             "avg_sharpe": avg(ag["sr"]),
+            "avg_final_mult": avg(ag["mult"]),
             "max_ruin_prob_pct": _safe_round(max_r, 2),
+            "max_dyn_blowup_pct": _safe_round(max_b, 2),
         })
 
+    n_orig = sum(1 for s in strategies_out if s["origin"] == "alphavault_original")
+    n_all_reg = sum(1 for s in strategies_out if s["origin"] == "all_regime_swarm")
+    n_pyr = sum(1 for s in strategies_out if s["origin"] == "pyramid_turbo")
+    n_net = sum(1 for s in strategies_out if s["origin"] == "internet_research")
     report = {
         "as_of_date": as_of,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "engine": "pure_stdlib_t1_zero_lookahead",
+        "engine": "pure_stdlib_mt5_parity_open_sl_inertia",
+        "exness_parity_cutoff": EXNESS_PARITY_START,
         "total_tested": len(strategies_out) + len(rejected_out),
         "total_passed": len(strategies_out),
+        "total_original": n_orig,
+        "total_all_regime": n_all_reg,
+        "total_pyramid": n_pyr,
+        "total_internet": n_net,
         "total_rejected": len(rejected_out),
+        "by_timeframe": tf_counts,
         "tiers": tier_cards,
         "strategies": strategies_out,
         "rejected": rejected_out,
@@ -2117,30 +6627,54 @@ def load_or_build_report(force: bool = False) -> dict[str, Any]:
 if __name__ == "__main__":
     rep = build_mt5_internet_lab_report(save_snapshot=True)
     snap_bytes = SNAPSHOT_PATH.stat().st_size
-    print(f"SNAPSHOT_OK: {SNAPSHOT_PATH} ({snap_bytes / 1024:.1f} KB) | as_of={rep['as_of_date']}")
-    print(f"PASSED={rep['total_passed']} | REJECTED={rep['total_rejected']}")
-    max_ruin_all = 0.0
+    print(f"SNAPSHOT_OK: {SNAPSHOT_PATH} ({snap_bytes / 1024:.1f} KB) | as_of={rep['as_of_date']} | TFs={rep['by_timeframe']}")
+    print(f"PASSED={rep['total_passed']} (INTERNET={rep['total_internet']}, ORIGINAL={rep['total_original']}, ALL_REGIME={rep['total_all_regime']}, PYRAMID={rep['total_pyramid']}) | REJECTED={rep['total_rejected']}")
+    max_ruin_t14 = 0.0
+    max_dyn_blow_all = 0.0
+    min_eq_all = 999.0
     for s in rep["strategies"]:
         b = s["tiers"]["balanced"]["metrics"]
-        t = s["tiers"]["turbo"]["metrics"]
-        f = s["tiers"]["fortress"]["metrics"]
-        g = s["tiers"]["growth"]["metrics"]
-        for tid, tm in (("fortress", f), ("balanced", b), ("growth", g), ("turbo", t)):
-            if tm["mc_ruin_prob_pct"] > max_ruin_all:
-                max_ruin_all = tm["mc_ruin_prob_pct"]
-        code, fn = generate_strategy_mql5(s["id"], "balanced")
-        assert check_mql5_braces(code), f"Brace mismatch in {fn}"
-        for kw in ("OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit"):
-            assert kw in code, f"Missing {kw} in {fn}"
+        h = s["tiers"]["hyper"]["metrics"]
+        a = s["tiers"]["apex70"]["metrics"]
+        for tid in ("fortress", "balanced", "growth", "turbo"):
+            max_ruin_t14 = max(max_ruin_t14, s["tiers"][tid]["metrics"]["mc_ruin_prob_pct"])
+        for tid in ("fortress", "balanced", "growth", "turbo", "hyper", "apex70"):
+            tm = s["tiers"][tid]["metrics"]
+            max_dyn_blow_all = max(max_dyn_blow_all, tm["mc_dyn_blowup_pct"])
+            min_eq_all = min(min_eq_all, tm["min_equity_mult"])
+        for tid in ("balanced", "apex70"):
+            code, fn = generate_strategy_mql5(s["id"], tid)
+            assert check_mql5_braces(code), f"Brace mismatch in {fn}"
+            for kw in (
+                "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit",
+                "CalcLowestLow", "InpUseFastCrashVol", "InpTimeframe", "AV_BARS_PER_YEAR", "g_atrHandle48",
+                "PartialCloseOwnPositions", "PositionClosePartial", "InpMaxTradeRiskPct",
+                "InpHMRMaxLeverage", "OpenSplitPosition", s["mt5_period"],
+            ):
+                assert kw in code, f"Missing {kw} in {fn}"
+            if s["timeframe"] != "D1":
+                assert "PERIOD_D1" not in code, f"Hardcoded PERIOD_D1 leaked into {fn}"
+            if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4"):
+                assert "CalcWMA" in code and "CalcHMA" in code, f"Missing HMA helpers in {fn}"
+            if s["id"] == "av_gold_super_ls":
+                assert "CalcSuperTrendDir" in code, f"Missing SuperTrend helper in {fn}"
+            if s["id"] in ("ar_session_raid_xau_h1", "pyr_session_compound_xau_h1"):
+                assert "IsUK_DST" in code and "IsUS_DST" in code, f"Missing DST helpers in {fn}"
+            if s["symbol"] == "USTEC":
+                assert "InpHMRMaxLeverage   = 100.0" in code, f"USTEC HMR cap must be 100.0 in {fn}"
+        tag = "PYR-T" if s["origin"] == "pyramid_turbo" else ("AR-SW" if s["origin"] == "all_regime_swarm" else ("ORIG" if s["origin"] == "alphavault_original" else "INET"))
+        p18_info = ""
+        if s.get("has_parity_2018") and "parity_2018" in s["tiers"]["apex70"]:
+            pm = s["tiers"]["apex70"]["parity_2018"]["metrics"]
+            p18_info = f" | 2018+:${pm['final_mult']*1000:,.0f}({pm['final_mult']:.1f}x) C={pm['cagr_pct']:.1f}% DD={pm['max_dd_pct']:.1f}% SL={pm['sl_hits']}"
         print(
-            f"  {s['id']:18s} {s['symbol']:6s} | "
-            f"F:{f['cagr_pct']:5.1f}%/{f['max_dd_pct']:5.1f}% | "
-            f"B:{b['cagr_pct']:5.1f}%/{b['max_dd_pct']:5.1f}% SR={b['sharpe']:.2f} OOS={b['oos_sharpe']:.2f} | "
-            f"G:{g['cagr_pct']:5.1f}%/{g['max_dd_pct']:5.1f}% | "
-            f"T:{t['cagr_pct']:5.1f}%/{t['max_dd_pct']:5.1f}% Ruin={t['mc_ruin_prob_pct']:.2f}% | "
-            f"Grade={b['grade']} braces={s['braces_ok']}"
+            f"  [{tag}] {s['id']:20s} {s['symbol']:6s} {s['timeframe']:3s} | "
+            f"B:{b['cagr_pct']:5.1f}%/{b['max_dd_pct']:5.1f}% SR={b['sharpe']:.2f}/OOS={b['oos_sharpe']:.2f} 2xC={b['double_cost_sharpe']:.2f} | "
+            f"H5:{h['cagr_pct']:5.1f}%/{h['max_dd_pct']:5.1f}% | "
+            f"A70:{a['cagr_pct']:6.1f}% {a['final_mult']:8.1f}x DD={a['max_dd_pct']:5.1f}% MinEq={a['min_equity_mult']:.2f} Blow={a['mc_dyn_blowup_pct']:.2f}% SL={a['sl_hits']:2d} | "
+            f"L/S={a['long_pnl_pct']:+.0f}/{a['short_pnl_pct']:+.0f} braces={s['braces_ok']}{p18_info}"
         )
-    print(f"MAX_MC_RUIN_ALL_40={max_ruin_all:.2f}%")
+    print(f"MAX_STATIC_RUIN_T14={max_ruin_t14:.2f}% | MAX_DYN_BLOWUP_ALL_{rep['total_passed']*6}={max_dyn_blow_all:.2f}% | MIN_EQ_ALL={min_eq_all:.2f}x")
     print("REJECTED MYTHS:")
     for r in rep["rejected"]:
-        print(f"  {r['id']:24s} {r['symbol']:6s} CAGR={r['cagr_pct']:5.1f}% SR={r['sharpe']:5.2f} OOS={r['oos_sharpe']:5.2f} MDD={r['max_dd_pct']:6.1f}%")
+        print(f"  {r['id']:24s} {r['symbol']:6s} {r['timeframe']:3s} CAGR={r['cagr_pct']:5.1f}% SR={r['sharpe']:5.2f} OOS={r['oos_sharpe']:5.2f} MDD={r['max_dd_pct']:6.1f}% tr={r['trades']}")

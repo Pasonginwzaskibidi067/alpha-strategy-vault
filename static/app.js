@@ -19948,16 +19948,16 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดคู่มืออธิบายครบ 44 ระบบ & ตัวอย่างการใช้งานจริง (System Guide)",
+        label: "เปิดคู่มืออธิบายครบ 45 ระบบ & ตัวอย่างการใช้งานจริง (System Guide)",
         meta: "Guide ?",
-        search: "guide manual help คู่มือ อธิบาย ตัวอย่าง ใช้งาน 44 ระบบ playbook",
+        search: "guide manual help คู่มือ อธิบาย ตัวอย่าง ใช้งาน 45 ระบบ playbook",
         run: () => window.openSystemGuide?.(),
       },
       {
         group: "Quick Actions",
-        label: "เปิดวิจัยบอท MT5 ใหม่ (10 กลยุทธ์ × 4 ระดับ Drawdown + MQL5)",
-        meta: "MT5 Lab",
-        search: "mt5 internet lab hull kama keltner ehlers cppi supertrend drawdown mql5 บอท",
+        label: "เปิดวิจัยและคิดค้นบอท MT5 (35 กลยุทธ์ M30-W1, All-Regime & Pyramid × 6 DD Tiers + MQL5)",
+        meta: "MT5 MTF Lab",
+        search: "mt5 multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short hull squeeze hyper kelly apex 70 drawdown mql5 บอท all-regime pyramid freeroll house-money",
         run: () => {
           document.querySelector('.nav-tab[data-view="factory"]')?.click();
           setTimeout(() => $("btn-jump-mil")?.click(), 160);
@@ -19965,8 +19965,8 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 90 คำ (Glossary)",
-        meta: "90 Terms",
+        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 105 คำ (Glossary)",
+        meta: "105 Terms",
         search: "glossary dictionary terms คำศัพท์ พจนานุกรม sharpe dsr pbo bocpd e-value lot martingale",
         run: () => window.openQuantGlossary?.(),
       },

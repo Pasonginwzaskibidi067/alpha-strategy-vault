@@ -7505,7 +7505,7 @@ body.sg-modal-open {
 /* ---------- MT5 Internet Strategy Research Lab (Graphite Flat) ---------- */
 .mil-tier-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -7553,6 +7553,129 @@ body.sg-modal-open {
   font-weight: 600;
   color: #4cc38a;
   font-variant-numeric: tabular-nums;
+}
+
+.mil-origin-orig {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #7ec8f2;
+  border: 1px solid #3a6c8e;
+  background: rgba(88, 180, 235, 0.10);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.mil-origin-net {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #9ea3ae;
+  border: 1px solid #2b2e37;
+  background: #17181c;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.mil-origin-swarm {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #66d19e;
+  border: 1px solid rgba(76, 195, 138, 0.42);
+  background: rgba(76, 195, 138, 0.10);
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mil-origin-pyr {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #f0b956;
+  border: 1px solid rgba(240, 185, 86, 0.42);
+  background: rgba(240, 185, 86, 0.10);
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mil-ls-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #c8ccd4;
+  border: 1px solid #353945;
+  background: #14161a;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.mil-filter-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mil-parity-banner {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid #262932;
+  background: #131418;
+  color: #b7bcc6;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mil-tf-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+  border: 1px solid #353945;
+  background: #14161a;
+  color: #c8ccd4;
+}
+
+.mil-tf-intraday {
+  color: #e5a93c;
+  border-color: rgba(229, 169, 60, 0.42);
+  background: rgba(229, 169, 60, 0.08);
+}
+
+.mil-tf-daily {
+  color: #9ea3ae;
+  border-color: #2f333e;
+  background: #17181c;
+}
+
+.mil-tf-weekly {
+  color: #9aa5ef;
+  border-color: rgba(140, 150, 232, 0.45);
+  background: rgba(140, 150, 232, 0.09);
+}
+
+@media (max-width: 960px) {
+  .mil-filter-stack {
+    align-items: flex-start;
+  }
 }
 
 .mil-tier-sub {
@@ -7765,6 +7888,17 @@ body.sg-modal-open {
   }
   .mil-tier-card {
     min-height: 44px;
+  }
+  .mil-origin-orig,
+  .mil-origin-net,
+  .mil-origin-swarm,
+  .mil-origin-pyr {
+    margin-left: 4px;
+    margin-top: 2px;
+  }
+  .mil-filter-stack .filter-pills {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 }
 

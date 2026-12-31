@@ -888,7 +888,7 @@
       <section id="view-factory" class="view-section">
         <div class="factory-jump-bar" aria-label="Quant Factory Quick Navigation">
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#mt5-bot-panel">บอท Exness MT5 (.mq5)</button>
-          <button type="button" class="factory-jump-pill is-highlight" data-jump="#mt5-internet-lab-panel">วิจัยบอท MT5 ใหม่ (10×4 DD)</button>
+          <button type="button" class="factory-jump-pill is-highlight" id="mil-jump-pill" data-jump="#mt5-internet-lab-panel">วิจัยบอท MT5 ใหม่ (All-Regime × 6 DD)</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#exness-trade-planner-panel">คำนวณ Lot Exness</button>
           <button type="button" class="factory-jump-pill is-highlight" data-jump="#broker-planner-panel">คำนวณ DCA &amp; ETF</button>
           <button type="button" class="factory-jump-pill" data-jump="#rebalance-tracker-panel">ปรับพอร์ต &amp; DD Brake</button>
@@ -2077,7 +2077,7 @@
               <p class="panel-sub">กลยุทธ์ 5 เอนจินระดับสถาบัน (<strong>Turtle Donchian, Metals Momentum, IBS/RSI(2) Pullback, Carver EWMAC, FX Exhaustion Reversal</strong>) ปรับจูนเฉพาะทางครบทั้ง <strong>10 สินทรัพย์ Exness</strong> • วางตำแหน่งด้วย Vol-Targeting + Risk% + <strong>3-Tier Drawdown Brake</strong> + Hard Margin Cap • กดคัดลอกหรือดาวน์โหลดไฟล์ <code>.mq5</code> / <code>.set</code> ไปคอมไพล์ใน MT5 Strategy Tester ได้ทันที</p>
             </div>
             <div class="inline-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-jump-mil">วิจัยบอท MT5 ใหม่ (10 สูตร × 4 DD) →</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-jump-mil">วิจัยบอท MT5 ใหม่ (MTF + All-Regime × 6 DD) →</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-jump-mt5-analyzer">วิเคราะห์ไฟล์ Excel ผลเทส MT5 →</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="jumpToExnessPlanner()">ไปตัวคำนวณ Lot →</button>
             </div>
@@ -2229,12 +2229,12 @@
           <div class="panel-header">
             <div>
               <div class="badge-group" style="margin-bottom: 6px;">
-                <span class="badge badge-ai">MT5 internet research lab</span>
+                <span class="badge badge-ai">MT5 multi-timeframe lab</span>
                 <span class="badge badge-pass" id="mil-status-badge">กำลังเตรียมผลวิจัย...</span>
-                <span class="badge badge-grade">4 Drawdown Tiers · No-Ruin</span>
+                <span class="badge badge-grade">M30 · H1 · H2 · H4 · D1 · W1 · 6 DD Tiers</span>
               </div>
-              <h2>โรงงานวิจัยบอท MT5 จากงานวิจัยทั่วอินเทอร์เน็ต (10 กลยุทธ์ × 4 ระดับ Drawdown)</h2>
-              <p class="panel-sub">คัดกรอง 14 สูตรจากตำราและเปเปอร์สากล ทดสอบ T+1 ไร้ Look-Ahead บนข้อมูลจริง 2008–2026 พร้อมหัก Spread จริง เลือกระดับ Drawdown ที่รับได้เพื่อทบต้นระยะยาวแบบไม่แตกพอร์ต พร้อม Infographic ประจำทุกสูตร ค่าวัดผลครบ 24+ ตัว และโค้ด MQL5 (.mq5 / .set) นำไปคอมไพล์ใน MT5 ได้ทันที</p>
+              <h2 id="mil-panel-title">โรงงานวิจัยและคิดค้นบอท MT5 หลาย Timeframe &amp; All-Regime Suite (× 6 ระดับ Drawdown)</h2>
+              <p class="panel-sub" id="mil-panel-sub">รวมงานวิจัยสากล + สูตร AlphaVault L/S + ชุด All-Regime Multi-Engine Suite ครอบคลุม 6 Timeframe (M30, H1, H2, H4, D1, W1) พร้อมรายการคัดตกเพื่อกัน Survivorship Bias จำลองแบบ MT5 Parity (Open→Open, Hard SL, Max Trade Risk 8%/16%, Inertia 25%) พร้อม Infographic SVG และโค้ด MQL5 PartialClose</p>
             </div>
             <div class="inline-actions">
               <button type="button" class="btn btn-outline btn-sm" data-sg-open="mt5-internet-lab-panel">อ่านคู่มือระบบนี้</button>
@@ -2285,10 +2285,20 @@
           <div class="subcard" style="margin-top: 14px;">
             <div class="panel-header-mini" style="flex-wrap: wrap; gap: 8px;">
               <div>
-                <h4>ตารางเปรียบเทียบทั้ง 10 กลยุทธ์ที่ผ่านเกณฑ์ (คลิกแถวเพื่อดู Infographic + กราฟ + โค้ด)</h4>
-                <p class="panel-sub" style="font-size: 11.5px;">สลับระดับ Drawdown ด้านบนเพื่อดูผลทบต้น CAGR, MaxDD, DSR และโอกาส Ruin 1,000 เส้นทางแบบเรียลไทม์</p>
+                <h4 id="mil-table-title">ตารางเปรียบเทียบกลยุทธ์ที่ผ่านเกณฑ์ทั้งหมด (คลิกแถวเพื่อดู Infographic + กราฟ + โค้ด)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">กรองได้ทั้งแหล่งที่มา/คู่เทรด, Timeframe (M30 / H1 / H2 / H4 / D1 / W1) และช่วงเวลาเทียบ Exness MT5 (2018+) พร้อมสลับ 6 ระดับ Drawdown</p>
               </div>
-              <div class="filter-pills" id="mil-style-filters"></div>
+              <div class="mil-filter-stack">
+                <div class="filter-pills" id="mil-window-filters">
+                  <button type="button" class="topic-chip active" data-mil-win="full">ช่วงข้อมูลเต็ม 2008/2014-2026</button>
+                  <button type="button" class="topic-chip" data-mil-win="parity2018">เทียบ Exness MT5 2018+</button>
+                </div>
+                <div class="filter-pills" id="mil-style-filters"></div>
+                <div class="filter-pills" id="mil-tf-filters"></div>
+              </div>
+            </div>
+            <div class="mil-parity-banner" id="mil-parity-note">
+              โหมด MT5 Parity: ใช้ราคา Open→Open, Hard SL (xATR14), เพดานความเสี่ยงต่อไม้ InpMaxTradeRiskPct (8% / 16%), Inertia 25% และ PartialClose ลดค่า Spread สองต่อ หมายเหตุ: ข้อมูล BTCUSD บน Exness MT5 เริ่ม 2018-02-14 กดปุ่มเทียบ Exness MT5 2018+ เพื่อเทียบผลแบบตรงช่วงเวลา
             </div>
             <div class="table-wrap" style="max-height: 400px; overflow-y: auto; margin-top: 8px;">
               <table class="data-table compact" id="mil-strat-table"></table>
@@ -2300,7 +2310,7 @@
           <div class="mil-charts-grid" style="margin-top: 14px;">
             <div class="subcard">
               <div class="panel-header-mini">
-                <h4>เทียบ 4 ระดับ Drawdown (CAGR% vs |MaxDD%|)</h4>
+                <h4>เทียบ 6 ระดับ Drawdown (CAGR% vs |MaxDD%|)</h4>
               </div>
               <div id="chart-mil-frontier" class="echarts-box" style="height: 255px;"></div>
             </div>
@@ -2325,8 +2335,8 @@
           <div class="subcard" style="margin-top: 14px;">
             <div class="panel-header-mini">
               <div>
-                <h4>ค่าวัดผลระดับสถาบันครบ 24+ รายการ (คลิกชื่อค่าวัดเพื่อเปิดคำอธิบายในพจนานุกรม 90 คำ)</h4>
-                <p class="panel-sub" style="font-size: 11.5px;">ครอบคลุม Return, Drawdown, Tail Risk, Trade Stats, IS/OOS, WFE, PSR/DSR, 2x Cost Stress และ 1,000-Path MC Ruin</p>
+                <h4>ค่าวัดผลระดับสถาบันครบ 26 รายการ (คลิกชื่อค่าวัดเพื่อเปิดคำอธิบายในพจนานุกรม 105 คำ)</h4>
+                <p class="panel-sub" style="font-size: 11.5px;">ครอบคลุม Return, Drawdown, Tail Risk, Trade Stats, Long/Short Attribution, IS/OOS, WFE, PSR/DSR, 2x Cost Stress และ 1,000-Path Dynamic Survival Audit</p>
               </div>
             </div>
             <div class="mil-scorecard-grid" id="mil-scorecard-wrap" style="margin-top: 8px;"></div>
@@ -2336,7 +2346,7 @@
             <div class="panel-header-mini" style="flex-wrap: wrap; gap: 8px;">
               <div>
                 <h4>โค้ด MQL5 สำหรับ MetaTrader 5 (สร้างตามกลยุทธ์และระดับ Drawdown ที่เลือก)</h4>
-                <p class="panel-sub" style="font-size: 11.5px;">ใช้ Trade.mqh มาตรฐาน + OrderCalcProfit / OrderCalcMargin / MathFloor + IsNewBar() แท่งปิด shift 1 + 3-Stage DD Brake</p>
+                <p class="panel-sub" style="font-size: 11.5px;">ใช้ Trade.mqh มาตรฐาน + OrderCalcProfit / OrderCalcMargin / InpMaxTradeRiskPct / PartialCloseOwnPositions + MathFloor + IsNewBar() แท่งปิด shift 1 + 3-Stage DD Brake</p>
               </div>
               <div class="inline-actions" style="flex-wrap: wrap;">
                 <span class="gate-summary-chip" id="mil-code-filename">AlphaVault_IL_hull_hma_btc_balanced.mq5</span>
@@ -2351,14 +2361,14 @@
             </div>
             <pre class="mt5-code-box"><code id="mil-code-output">// กำลังโหลดโค้ด MQL5...</code></pre>
             <div class="mt5-install-guide">
-              <strong>วิธีนำไปทดสอบใน MT5 Exness:</strong> 1) กด F4 เปิด MetaEditor แล้ววางโค้ดทับไฟล์ EA ใหม่ กด F7 Compile (0 errors) • 2) กด Ctrl+R เปิด Strategy Tester เลือก Timeframe D1 และ Every tick based on real ticks (Delay 10ms) • 3) หากใช้ทุน 1,000 USD ให้ทดสอบเทียบ Standard กับ Cent ก่อนรันเงินจริง • 4) ส่งออกรายงาน .xlsx ไปตรวจซ้ำใน Live Cockpit ระบบ 18 (MT5 Excel Analyzer)
+              <strong>วิธีนำไปทดสอบใน MT5 Exness:</strong> 1) กด F4 เปิด MetaEditor แล้ววางโค้ดทับไฟล์ EA ใหม่ กด F7 Compile (0 errors) • 2) กด Ctrl+R เปิด Strategy Tester เลือก Timeframe ให้ตรงกับ <code>InpTimeframe</code> ของกลยุทธ์นั้น (M30 / H1 / H2 / H4 / D1 / W1) และ Every tick based on real ticks (Delay 10ms) • 3) หากใช้ทุน 1,000 USD ให้ทดสอบเทียบ Standard กับ Cent ก่อนรันเงินจริง • 4) ส่งออกรายงาน .xlsx ไปตรวจซ้ำใน Live Cockpit ระบบ 18 (MT5 Excel Analyzer)
             </div>
           </div>
 
           <div class="subcard mil-reject-box" style="margin-top: 14px;">
             <div class="panel-header-mini">
               <div>
-                <h4>กลยุทธ์ดังจากอินเทอร์เน็ตที่คัดตก (4 รายการ: เพื่อความโปร่งใสไม่หลอกด้วย Survivorship Bias)</h4>
+                <h4 id="mil-reject-title">กลยุทธ์ดัง Intraday และกับดักข้อมูลที่คัดตก (เพื่อความโปร่งใสไม่หลอกด้วย Survivorship Bias)</h4>
                 <p class="panel-sub" style="font-size: 11.5px;">ทดสอบบนข้อมูลจริงและหัก Spread เดียวกันทั้งหมด แต่ไม่ผ่านเกณฑ์ OOS / ต้นทุน / จำนวนไม้ จึงไม่นำมาผลิตเป็นบอท</p>
               </div>
             </div>
@@ -6272,7 +6282,7 @@
             <span class="badge badge-branch">30 Metrics · 12 Infographics</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
-            <button type="button" class="btn btn-primary btn-xs academy-jump-pill" data-ac-jump="#ac-sysguide-panel">0. คู่มือ 45 ระบบ &amp; 90 คำศัพท์</button>
+            <button type="button" class="btn btn-primary btn-xs academy-jump-pill" data-ac-jump="#ac-sysguide-panel">0. คู่มือ 45 ระบบ &amp; 105 คำศัพท์</button>
             <button type="button" class="btn btn-outline btn-xs academy-jump-pill" data-ac-jump="#ac-metrics-panel">1. คู่มือ 30 ค่าวัดผล</button>
             <button type="button" class="btn btn-outline btn-xs academy-jump-pill" data-ac-jump="#ac-quilt-panel">2. Asset Quilt 15 ปี</button>
             <button type="button" class="btn btn-outline btn-xs academy-jump-pill" data-ac-jump="#ac-dd-panel">3. กฎ Drawdown</button>
@@ -6292,7 +6302,7 @@
         <div class="panel-card" id="ac-sysguide-panel" style="margin-bottom:16px;">
           <div class="panel-header" style="align-items:flex-start;">
             <div>
-              <h3>0. คู่มือครบ 45 ระบบ, 5 เส้นทาง &amp; พจนานุกรม 90 คำศัพท์</h3>
+              <h3>0. คู่มือครบ 45 ระบบ, 5 เส้นทาง &amp; พจนานุกรม 105 คำศัพท์</h3>
               <p class="panel-sub">เจาะลึกทุกแท็บหลัก (10) โรงงานพอร์ต (15) และ Live Cockpit (19) พร้อมกลไกทำงาน Input/Output ตัวอย่างตัวเลขจริง และคำศัพท์ทั้ง Quant, Options, Macro และ MT5</p>
             </div>
             <span class="badge badge-branch" id="ac-sysguide-count">5 เส้นทางใช้งานจริง</span>
@@ -6304,7 +6314,7 @@
               <button type="button" class="sg-cat-tab" data-ac-sg-cat="main">10 หน้าหลัก</button>
               <button type="button" class="sg-cat-tab" data-ac-sg-cat="factory">15 โรงงานพอร์ต</button>
               <button type="button" class="sg-cat-tab" data-ac-sg-cat="cockpit">19 Live Cockpit</button>
-              <button type="button" class="sg-cat-tab" data-ac-sg-cat="glossary">คำศัพท์ทั้งหมด (90)</button>
+              <button type="button" class="sg-cat-tab" data-ac-sg-cat="glossary">คำศัพท์ทั้งหมด (105)</button>
             </div>
             <input type="text" id="ac-sysguide-search" class="select-input sg-search-input" placeholder="ค้นหาระบบหรือคำศัพท์ เช่น MT5, DSR, PBO, Lot, BOCPD" />
           </div>
@@ -7662,7 +7672,7 @@
   <div id="sysguide-modal" class="sysguide-modal hidden" role="dialog" aria-modal="true" aria-labelledby="sysguide-title">
     <div class="sg-modal-header">
       <div class="sg-modal-head-text">
-        <h2 id="sysguide-title" class="sg-modal-title">คู่มือ AlphaVault 45 ระบบ, 5 เส้นทาง &amp; พจนานุกรม 90 คำศัพท์</h2>
+        <h2 id="sysguide-title" class="sg-modal-title">คู่มือ AlphaVault 45 ระบบ, 5 เส้นทาง &amp; พจนานุกรม 105 คำศัพท์</h2>
         <p class="sg-modal-sub">กดปุ่ม ? หรือปุ่มคู่มือระบบได้จากทุกหน้า แตะคำศัพท์ใต้แต่ละระบบเพื่อเปิดความหมายและตัวอย่างทันที</p>
       </div>
       <button type="button" id="btn-close-sysguide" class="modal-close" aria-label="ปิดคู่มือระบบ">×</button>
@@ -7674,7 +7684,7 @@
         <button type="button" class="sg-cat-tab" data-sg-cat="main">10 หน้าหลัก</button>
         <button type="button" class="sg-cat-tab" data-sg-cat="factory">15 โรงงานพอร์ต</button>
         <button type="button" class="sg-cat-tab" data-sg-cat="cockpit">19 Live Cockpit</button>
-        <button type="button" class="sg-cat-tab" data-sg-cat="glossary">คำศัพท์ทั้งหมด (90)</button>
+        <button type="button" class="sg-cat-tab" data-sg-cat="glossary">คำศัพท์ทั้งหมด (105)</button>
       </div>
       <div id="sysguide-gloss-groups" class="sg-gloss-groups hidden"></div>
       <div class="sg-search-row">
