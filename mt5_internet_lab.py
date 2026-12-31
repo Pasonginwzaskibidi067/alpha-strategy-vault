@@ -21,6 +21,7 @@ from typing import Any
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
 OHLC_CACHE_PATH = ROOT_DIR / "data" / "exness_ohlc_cache.csv"
 MTF_CACHE_PATH = ROOT_DIR / "data" / "exness_mtf_ohlc_cache.csv"
+EXTRA_OHLC_CACHE_PATH = ROOT_DIR / "data" / "exness_extra_ohlc_cache.csv"
 SNAPSHOT_PATH = ROOT_DIR / "api" / "_snapshot" / "mt5_internet_lab.json"
 EXNESS_PARITY_START = "2018-02-14"
 
@@ -31,35 +32,60 @@ TF_META: dict[str, dict[str, Any]] = {
     "H4": {"mt5_period": "PERIOD_H4", "bpy": 2190.0, "label_th": "4 ชั่วโมง (H4)"},
     "D1": {"mt5_period": "PERIOD_D1", "bpy": 252.0, "label_th": "รายวัน (D1)"},
     "W1": {"mt5_period": "PERIOD_W1", "bpy": 52.0, "label_th": "รายสัปดาห์ (W1)"},
+    "MULTI": {"mt5_period": "PERIOD_D1", "bpy": 252.0, "label_th": "Multi-TF (H4+D1)"},
 }
 
 # Exness realistic spread assumptions (bps one-way) & nominal leverage margin caps
 SPREAD_BPS = {
     "BTCUSD": 8.0,
+    "ETHUSD": 9.0,
+    "XRPUSD": 10.0,
     "XAUUSD": 3.5,
     "USTEC": 2.0,
     "US500": 1.8,
     "EURUSD": 1.2,
     "USDJPY": 1.4,
+    "USDJPY_CME": 1.4,
     "USOIL": 6.0,
+    "UKOIL": 6.0,
+    "XNGUSD": 12.0,
+    "NVDA": 4.0,
+    "LLY": 3.5,
+    "MULTI": 4.5,
 }
 
 CONTRACT_NOTES = {
     "BTCUSD": "1.0 Lot = 1 BTC (Exness Crypto CFD)",
+    "ETHUSD": "1.0 Lot = 1 ETH (Exness Crypto CFD)",
+    "XRPUSD": "1.0 Lot = 100 XRP (Exness Crypto CFD)",
     "XAUUSD": "1.0 Lot = 100 oz (Exness Gold)",
     "USTEC": "1.0 Lot = 1 Index Contract (Nasdaq 100)",
     "US500": "1.0 Lot = 1 Index Contract (S&P 500)",
     "EURUSD": "1.0 Lot = 100,000 EUR",
     "USDJPY": "1.0 Lot = 100,000 USD (Exness FX Major)",
+    "USDJPY_CME": "1.0 Lot = 100,000 USD (CME 6J Futures inverted clean OHLC proxy for USDJPY)",
+    "UKOIL": "1.0 Lot = 1,000 Barrels (Exness Brent Crude Oil CFD)",
+    "XNGUSD": "1.0 Lot = 10,000 MMBtu (Exness Natural Gas CFD)",
+    "NVDA": "1.0 Lot = 1 Share (Exness US Stock CFD)",
+    "LLY": "1.0 Lot = 1 Share (Exness US Stock CFD)",
+    "MULTI": "Single-Chart Multi-Symbol Master EA (ResolveBrokerSymbol auto-suffix)",
 }
 
 MAX_SPREAD_PTS = {
     "BTCUSD": 8500,
+    "ETHUSD": 600,
+    "XRPUSD": 250,
     "XAUUSD": 600,
     "USTEC": 350,
     "US500": 150,
     "EURUSD": 80,
     "USDJPY": 60,
+    "USDJPY_CME": 60,
+    "UKOIL": 120,
+    "XNGUSD": 150,
+    "NVDA": 120,
+    "LLY": 250,
+    "MULTI": 8500,
 }
 
 # 6 Selectable Drawdown / Compounding Risk Tiers (10% DD Fortress up to 70% DD Apex Survival)
@@ -1052,9 +1078,436 @@ MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
             {"stage": "4. Armor", "title": "2-Layer Bear + HMR", "sub": "HMR 1:100 / OOS SR 1.07"},
         ],
     },
+    # 8 Audit-DNA Convex Multi-Asset & New-Asset Compounders (inspired by mt5_audit_btcusd_xauusd)
+    {
+        "id": "dna_ma_btc_xau_h4",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "Audit-Mirror 2-Asset Shared Equity (BTC D1 + XAU H4)",
+        "name_th": "พอร์ตร่วมทุน 2 สินทรัพย์ถอดแบบ Audit (BTC D1 + ทองคำ H4)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Multi-Asset Shared-Equity",
+        "source_ref": "Audit-DNA Multi-Asset Lab (Zero Single-Stock, Direct BTC+XAU Mirror, K^-0.50 Vol Alloc + Global DD Brake)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 4.0,
+        "default_start": "2020-09-01",
+        "sleeves": [
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "label": "XAUUSD H4 Fractal Dip"},
+        ],
+        "params": {"k": 2, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "ถอดโครงสร้างพอร์ตผสม BTCUSD + XAUUSD จากไฟล์ Audit จริงด้วยเงินทุนร่วม (Shared Equity) แบบ Pure Macro ไร้หุ้นรายตัว: ใช้ BTCUSD D1 สาย Super-Cycle ผสาน XAUUSD H4 สายย่อแล้วเติม ช่วยดึงสหสัมพันธ์ใกล้ศูนย์และลด MaxDD ลึกด้วยเบรกพอร์ตรวม 3 ขั้น",
+        "rules_th": "แบ่งความผันผวนแบบ sqrt(K): sleeve_vol = TargetVol / K^0.50 และเพดาน Leverage ต่อขา = MaxLev / K^0.35 | ขา 1: BTCUSD D1 (pyr_squeeze_igniter_btc_d1, HMR 1:50) | ขา 2: XAUUSD H4 (pyr_fractal_dip_xau_h4, HMR 1:100) | ใช้ Global 3-Stage DD Brake + Hard SL + Inertia 25% ร่วมกันทั้งพอร์ตจากกราฟเดียว",
+        "strengths_th": "Pure Macro 100% ไร้ความเสี่ยงงบการเงินหุ้นรายตัว ปรับแก้จุดอ่อนไฟล์ Audit เดิม (MC P95 DD -47.5% / Ruin 3.4%) ลงเหลือ MC P95 DD -44.0% และ Ruin 0.00% บน Balanced พร้อม Diversification Ratio 1.34x, สหสัมพันธ์ +0.065, Dynamic Blow-Up 0.00% และบวกถึง 6/7 ปี",
+        "risks_th": "ข้อมูล PAXGUSDT H4 บน Binance เริ่ม 2020-09-01 (6.3 ปี) และต้องเปิด Market Watch ทั้ง BTCUSD และ XAUUSD ก่อนรันบอท Master EA บนกราฟเดียว",
+        "infographic_steps": [
+            {"stage": "1. Sleeve 1", "title": "BTCUSD D1 Coil", "sub": "4-Layer Squeeze Igniter"},
+            {"stage": "2. Sleeve 2", "title": "XAUUSD H4 Dip", "sub": "Fractal Pullback Pyramid"},
+            {"stage": "3. Synergy", "title": "Corr ~0.06 · K^-0.50", "sub": "Div Ratio 1.34x Shared Equity"},
+            {"stage": "4. Armor", "title": "Global DD Brake", "sub": "HMR 50/100 · Auto-Suffix"},
+        ],
+    },
+    {
+        "id": "dna_ma_macro_trinity_d1",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "Macro Trinity D1 Shared Equity (BTC + XAU TOM + USTEC)",
+        "name_th": "พอร์ตมหภาค 3 เสาหลัก D1 (BTC + ทองคำ TOM + แนสแด็ก USTEC)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "Multi-Asset Pure-Macro D1",
+        "source_ref": "Audit-DNA Multi-Asset Lab (3-Pillar Pure Macro D1, Zero Single-Stock, Exness 2018+ Full Parity)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.0,
+        "trail_atr": 3.4,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.0, "label": "XAUUSD D1 TOM Hybrid"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+        ],
+        "params": {"k": 3, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "พอร์ต Pure Macro 3 เสาหลัก (คริปโต + ทองคำ + ดัชนีหุ้นเทค) บนกราฟรายวัน D1 ทั้งหมด รันเต็มช่วง Exness MT5 2018-2026 ได้แบบไร้หุ้นรายตัว ผสานจุดเด่น R² เส้น Equity เรียบเนียน 0.964 กับ Diversification Ratio 1.59x",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(3) และ Lev Cap = MaxLev / 3^0.35 | ขา 1: BTCUSD D1 (pyr_squeeze_igniter_btc_d1, L/S) | ขา 2: XAUUSD D1 (xau_dual_tom_hyb, Long TOM+IBS) | ขา 3: USTEC D1 (pyr_dual_hyper_ustec_d1, L/S) | คุม DD รวมทั้งพอร์ตจาก HWM ก้อนเดียว",
+        "strengths_th": "ปราศจาก Single-Stock Bias และความเสี่ยงงบออกกระโดดข้ามคืนของหุ้นรายตัว ค่า Spread ต่ำมากบน D1, Equity R² สูงถึง 0.964, ผ่าน 2x Cost Stress (1.29) และเป็น Master EA ตัวเดียวที่เปิดออเดอร์ข้ามทั้ง 3 ตลาด",
+        "risks_th": "ปีที่ดัชนีหุ้นและคริปโตพักตัวพร้อมกัน (เช่น 2022) ขาทองคำ TOM แบบ Long-Only อาจชดเชยได้เพียงบางส่วน จึงอาศัยขา Short ของ BTC/USTEC และ Global DD Brake ช่วยพยุง",
+        "infographic_steps": [
+            {"stage": "1. Crypto", "title": "BTCUSD D1", "sub": "Squeeze Igniter L/S"},
+            {"stage": "2. Metal", "title": "XAUUSD D1", "sub": "Dual Momentum + TOM"},
+            {"stage": "3. Index", "title": "USTEC D1", "sub": "Dip-to-Breakout L/S"},
+            {"stage": "4. Armor", "title": "R2 0.964 · 2018+", "sub": "0 Single-Stock · Div 1.59x"},
+        ],
+    },
+    {
+        "id": "dna_ma_mtf_trinity_h4",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "MTF Flagship Trinity (BTC H4 + XAU H4 + USTEC D1)",
+        "name_th": "พอร์ตเรือธงข้าม TF (BTC H4 + ทองคำ H4 + USTEC D1)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Multi-TF Macro Trinity",
+        "source_ref": "Audit-DNA Multi-Asset Lab (All-Regime Flagship H4 + Fractal Gold H4 + USTEC D1, 6/7 Green Years)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 4.2,
+        "default_start": "2020-09-01",
+        "sleeves": [
+            {"id": "pyr_housemoney_allregime_btc_h4", "symbol": "BTCUSD", "tf": "H4", "sl_atr": 3.5, "label": "BTCUSD H4 Flagship"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "label": "XAUUSD H4 Fractal Dip"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+        ],
+        "params": {"k": 3, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "พอร์ต Pure Macro ระดับเรือธงที่ผสมผสาน TF เร็ว (H4 บนคริปโตและทองคำ) กับ TF ใหญ่ (D1 บนดัชนีเทค) สร้างกระแสกำไรสม่ำเสมอเป็นบวก 6/7 ปี (2020-2026) บน Balanced พร้อม MaxDD ต่ำสุดในกลุ่มพอร์ตร่วมทุน (-20.6%)",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(3) | ขา 1: BTCUSD H4 (All-Regime 4-Layer House-Money, HMR 1:50) | ขา 2: XAUUSD H4 (Fractal Pullback Pyramid, HMR 1:100) | ขา 3: USTEC D1 (Dip-to-Breakout Pyramid, HMR 1:100) | ตรวจ New Bar แยกตาม TF ของแต่ละสัญลักษณ์",
+        "strengths_th": "ทำปีบวก 6/7 ปี, Balanced MaxDD เพียง -20.6% (ต่ำสุดในกลุ่ม Multi-Asset), OOS Sharpe สูง 1.42, Diversification Ratio 1.65x, สหสัมพันธ์เฉลี่ย +0.039 และไร้หุ้นรายตัว",
+        "risks_th": "ประวัติ PAXGUSDT H4 เริ่ม 2020-09-01 และโค้ด MQL5 ต้องโหลดประวัติแท่งเทียนทั้ง BTCUSD H4 (>=800 แท่ง), XAUUSD H4 (>=800 แท่ง) และ USTEC D1 (>=250 แท่ง)",
+        "infographic_steps": [
+            {"stage": "1. H4 Core", "title": "BTCUSD H4", "sub": "All-Regime + HouseMoney"},
+            {"stage": "2. H4 Metal", "title": "XAUUSD H4", "sub": "Fractal Dip Pyramid"},
+            {"stage": "3. D1 Index", "title": "USTEC D1", "sub": "Dip-to-Breakout L/S"},
+            {"stage": "4. Consistency", "title": "6/7 Green Years", "sub": "Div 1.65x · Low DD -20.6%"},
+        ],
+    },
+    {
+        "id": "dna_ma_crypto_metal_4x",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "4-Asset Pure-Macro (BTC D1 + ETH D1 + XAU H4 + USTEC D1)",
+        "name_th": "พอร์ตมหภาค 4 สินทรัพย์ (BTC + ETH + ทองคำ H4 + USTEC)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Multi-Asset 4X Macro",
+        "source_ref": "Audit-DNA Multi-Asset Lab (New Asset ETHUSD Added, Zero Single-Stock, 4-Sleeve Shared Equity)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 4.2,
+        "default_start": "2020-09-01",
+        "sleeves": [
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "dna_eth_coil_d1", "symbol": "ETHUSD", "tf": "D1", "sl_atr": 3.6, "label": "ETHUSD D1 Coil Pyr"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "label": "XAUUSD H4 Fractal Dip"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+        ],
+        "params": {"k": 4, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "ขยายจักรวาลสู่สินทรัพย์ใหม่อย่าง ETHUSD โดยยังคงปราศจากหุ้นรายตัว 100% ผสานคริปโตหลักสองเหรียญ (BTC + ETH) เข้ากับทองคำ H4 และดัชนีหุ้นเทค USTEC D1 เพื่อเร่งพลังทบต้นในช่วงคลื่น Alt-Season และคริปโตไซเคิลใหญ่",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / 2.0 (sqrt(4)) และ Lev Cap = MaxLev / 4^0.35 | 4 ขา: BTCUSD D1 + ETHUSD D1 (Coil-Breakout 4-Layer) + XAUUSD H4 + USTEC D1 | ใช้ Global 3-Stage DD Brake + Shadow HMR แยกประเภท (50 Crypto / 100 Metal & Index)",
+        "strengths_th": "จับรอบระเบิดของทั้ง BTC และ ETH พร้อมกันโดยมีทองคำ H4 และ USTEC ช่วยพยุงช่วงคริปโตฤดูหนาว ไร้หุ้นรายตัว และบน Apex70 ให้ CAGR สูงเกิน 200% พร้อม Calmar โดดเด่น",
+        "risks_th": "สหสัมพันธ์ระหว่าง BTC กับ ETH สูงกว่าสินทรัพย์อื่น (~0.6-0.8 ช่วงวิกฤต) ทำให้ช่วงคริปโตทิ้งตัวพร้อมกันอาจกด DD ลึกกว่าสูตร 3 เสาหลักเล็กน้อย",
+        "infographic_steps": [
+            {"stage": "1. Crypto 2x", "title": "BTC + ETH D1", "sub": "Squeeze + Coil Pyramid"},
+            {"stage": "2. Metal H4", "title": "XAUUSD H4", "sub": "Fractal Pullback L/S"},
+            {"stage": "3. Index D1", "title": "USTEC D1", "sub": "Dip-to-Breakout L/S"},
+            {"stage": "4. Armor", "title": "4-Sleeve K^-0.50", "sub": "0 Single-Stock · HMR 50/100"},
+        ],
+    },
+    {
+        "id": "dna_ma_zerobtc_4asset",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "Zero-BTC 4-Asset Convex (ETH + XAU + USTEC + LLY)",
+        "name_th": "พอร์ต 4 สินทรัพย์ไร้ BTC (ETH + ทองคำ + USTEC + LLY)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "Multi-Asset Zero-BTC",
+        "source_ref": "Audit-DNA Multi-Asset Lab (New Assets ETHUSD & LLY Stock CFD, 9/9 Green Years on Apex70, 2018+ Parity)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 4.2,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "dna_eth_coil_d1", "symbol": "ETHUSD", "tf": "D1", "sl_atr": 3.6, "label": "ETHUSD D1 Coil Pyr"},
+            {"id": "dna_xau_convex_sleeve", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.6, "label": "XAUUSD D1 Convex Coil"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "dna_lly_dip_sleeve", "symbol": "LLY", "tf": "D1", "sl_atr": 3.2, "label": "LLY D1 Dip Pyramid"},
+        ],
+        "params": {"k": 4, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "พิสูจน์ว่า DNA การทบต้นแบบไฟล์ Audit ไม่ได้ผูกติดกับ BTCUSD เพียงตัวเดียว: ผสม ETHUSD + XAUUSD + USTEC เข้ากับหุ้นยารายใหญ่ Eli Lilly (LLY) บนกราฟ D1 ให้การกระจายความเสี่ยงสูงสุด (Div Ratio ~1.89x) และทำปีบวกครบ 9/9 ปีบน Apex70",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / 2.0 | 4 ขา D1: ETHUSD (Coil-Breakout 4-Layer, HMR 1:50) + XAUUSD (Convex Coil L/S, HMR 1:100) + USTEC (Dip-to-Breakout, HMR 1:100) + LLY (Dip-to-Breakout, HMR 1:20 Stock CFD)",
+        "strengths_th": "แสดงความแข็งแกร่งระดับ 9/9 ปีบวกครบทุกปี (2018-2026 ทั้ง Balanced และ Apex70), Equity R² สูงถึง 0.968-0.976, สหสัมพันธ์เฉลี่ยต่ำเพียง +0.028 และ Diversification Ratio 1.90x",
+        "risks_th": "คำเตือนความโปร่งใส: มีหุ้นรายตัว LLY 1 ตัว จึงมีความเสี่ยง Earnings Gap ข้ามคืน และมี Selection Bias จากการเลือกหุ้นผู้ชนะในรอบ 2018-2026 แนะนำให้เปรียบเทียบคู่กับพอร์ต Pure Macro (dna_ma_macro_trinity_d1 / dna_ma_mtf_trinity_h4) เสมอ",
+        "infographic_steps": [
+            {"stage": "1. New Crypto", "title": "ETHUSD D1", "sub": "Coil Pyramid L/S (1:50)"},
+            {"stage": "2. Metal+Idx", "title": "XAU + USTEC D1", "sub": "Convex L/S (1:100)"},
+            {"stage": "3. US Stock", "title": "LLY D1 CFD", "sub": "Dip-to-Breakout (1:20)"},
+            {"stage": "4. Synergy", "title": "Div 1.90x · 9/9 Yr+", "sub": "Disclosure: Single-Stock Risk"},
+        ],
+    },
+    {
+        "id": "dna_ma_omni_5asset",
+        "origin": "audit_dna_portfolio",
+        "is_multi_asset": True,
+        "name": "5-Asset Omni Convex Compounder (BTC+XAU+USTEC+NVDA+LLY)",
+        "name_th": "พอร์ตทบต้น 5 สินทรัพย์ Omni (BTC + ทองคำ + USTEC + NVDA + LLY)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "Multi-Asset 5X Omni",
+        "source_ref": "Audit-DNA Multi-Asset Lab (Cross-Asset Flagship: Crypto + Gold + Index + Tech & Pharma Stock CFDs)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.2,
+        "trail_atr": 4.2,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "dna_xau_convex_sleeve", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.6, "label": "XAUUSD D1 Convex Coil"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "dna_nvda_dip_pyr_d1", "symbol": "NVDA", "tf": "D1", "sl_atr": 3.2, "label": "NVDA D1 Dip Pyramid"},
+            {"id": "dna_lly_dip_sleeve", "symbol": "LLY", "tf": "D1", "sl_atr": 3.2, "label": "LLY D1 Dip Pyramid"},
+        ],
+        "params": {"k": 5, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "สุดยอดพอร์ต Multi-Asset Cross-Sector 5 สินทรัพย์ที่ใกล้เคียงและก้าวข้ามไฟล์ Audit เดิมในด้าน Diversification Ratio (1.94x) และความเรียบเนียน (R² 0.966): ผสาน Crypto + Gold + Nasdaq Index + Semiconductor Leader (NVDA) + Healthcare Leader (LLY) บน Shared Equity + Global DD Brake",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(5) และ Lev Cap = MaxLev / 5^0.35 | 5 ขา D1: BTCUSD (1:50) + XAUUSD (1:100) + USTEC (1:100) + NVDA (1:20) + LLY (1:20) | คุม Margin/DD จาก HWM ร่วมกัน พร้อมเปิดใช้ PartialClose และ Auto Order-Splitter แยก Magic Number ตามขา",
+        "strengths_th": "ผลลัพธ์สูงสุดในคลัง: Balanced CAGR 82.0% (DD -27.1%, SR 1.45, OOS 1.39, R² 0.966, Div 1.94x, DSR 99.2%) และ Apex70 CAGR 298.8% (215,042.6x) โดย Dynamic Blow-Up 0.00% ทุก Tier",
+        "risks_th": "คำเตือนสำคัญด้าน Selection Bias และ Earnings Gap: พอร์ตนี้รวมหุ้นรายตัว 2 ตัว (NVDA, LLY) ซึ่งมีกำไรย้อนหลังโดดเด่นในรอบ AI & GLP-1 (2018-2026) และเสี่ยงกระโดดเปิดตลาดแรงช่วงประกาศงบ ผลตอบแทนอนาคตอาจต่ำกว่า Backtest อย่างมาก แนะนำให้จำกัดสัดส่วนหรือเทียบกับพอร์ต Pure Macro (dna_ma_macro_trinity_d1)",
+        "infographic_steps": [
+            {"stage": "1. Macro 3x", "title": "BTC+XAU+USTEC", "sub": "Crypto + Safe Haven + Index"},
+            {"stage": "2. Equity 2x", "title": "NVDA + LLY CFDs", "sub": "Tech + Pharma (HMR 1:20)"},
+            {"stage": "3. Synergy", "title": "Div 1.94x · R2 0.966", "sub": "Corr +0.074 · Shared Equity"},
+            {"stage": "4. Warning", "title": "Single-Stock Caveat", "sub": "Earnings Gap + Bias Disclosed"},
+        ],
+    },
+    {
+        "id": "dna_eth_coil_d1",
+        "origin": "audit_dna_portfolio",
+        "name": "ETHUSD D1 Volatility-Coil 4-Layer Breakout Pyramid L/S",
+        "name_th": "อีเธอเรียม ETHUSD D1 พีระมิด 4 ชั้นระเบิดกรอบ Vol-Coil L/S",
+        "symbol": "ETHUSD",
+        "timeframe": "D1",
+        "style": "New-Asset Crypto Coil L/S",
+        "source_ref": "Audit-DNA New-Asset Lab (Binance ETHUSDT 1d, 2017-2026, YZ10/YZ60 Coil + 4-Layer Free-Roll Pyramid)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.6,
+        "trail_atr": 4.2,
+        "params": {"hi_l": 20, "lo_l": 18, "sma_m": 150, "tr_l": 4.2, "tr_s": 3.0},
+        "summary_th": "กลยุทธ์สินทรัพย์ใหม่ระดับเดี่ยว (Standalone) สำหรับ ETHUSD D1 ที่ใช้โครงสร้าง Asymmetric Payoff แบบเดียวกับไฟล์ Audit: รอจังหวะความผันผวนหดตัว (YZ10 <= 0.92*YZ60) แล้วระเบิดเบรกกรอบ Donchian 20/18 พร้อมต่อยอดพีระมิด 4 ชั้นฝั่ง Long และ 3 ชั้นฝั่ง Short",
+        "rules_th": "LONG 4 ชั้น (1.00x -> 1.60x -> 2.30x -> 3.10x คูณโบนัส 1.15x เมื่อเคย Coil): Close > Hi20 & >SMA150 & EMA20>EMA50 | เติมชั้นที่ +1.1 / +2.8 / +5.5 ATR14 พร้อม Peak-Bank 2.2-2.8 ATR | Trail 4.2x ATR20 | SHORT 3 ชั้น (-0.85x -> -1.35x -> -2.05x) เมื่อ Close < Lo18 & <SMA150 & EMA20<EMA50 | Trail 3.0x ATR20 + HMR 1:50",
+        "strengths_th": "Payoff Ratio สูง (~3.8x) และ Profit Factor ~3.15 บน Balanced, OOS Sharpe ยืนระยะแข็งแกร่งเท่ากับ IS (0.73 -> 0.74), ผ่าน 2x Cost Stress (0.71) และช่วยเสริมทัพให้พอร์ต Zero-BTC ได้ดีเยี่ยม",
+        "risks_th": "เป็นสินทรัพย์คริปโตที่มีความผันผวนสูงกว่า BTC เทรดน้อยครั้ง (~42 รอบใน 9 ปี) และช่วง Alt-Bear ยาวๆ อาจเกิด Drawdown ต่อเนื่องก่อนสลับเป็นรอบ Short",
+        "infographic_steps": [
+            {"stage": "1. Coil", "title": "YZ10 <= 0.92x YZ60", "sub": "ตรวจจับการบีบตัวก่อนระเบิด"},
+            {"stage": "2. Ignite", "title": "Hi20 / Lo18 + SMA150", "sub": "กรองทิศด้วย EMA20 vs EMA50"},
+            {"stage": "3. Pyramid", "title": "4L / 3S Asymmetric", "sub": "+1.1/+2.8/+5.5 ATR PeakBank"},
+            {"stage": "4. Armor", "title": "HMR 1:50 + Trail", "sub": "PF ~3.15 · Pay ~3.8x"},
+        ],
+    },
+    {
+        "id": "dna_nvda_dip_pyr_d1",
+        "origin": "audit_dna_portfolio",
+        "name": "NVDA D1 4-Layer Dip-to-Breakout Convex Pyramid L/S",
+        "name_th": "หุ้น NVIDIA (NVDA D1) พีระมิด 4 ชั้นช้อนย่อต่อยอดเบรกเอาต์ L/S",
+        "symbol": "NVDA",
+        "timeframe": "D1",
+        "style": "New-Asset US Stock CFD L/S",
+        "source_ref": "Audit-DNA New-Asset Lab (Yahoo Adjusted NVDA D1, 2008-2026, Exness Stock CFD HMR 1:20)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.2,
+        "trail_atr": 3.2,
+        "params": {"sma_macro": 200, "hi_mid": 20, "hi_top": 55, "lo_bear": 20, "dip_ibs": 0.22, "dip_rsi2": 20.0},
+        "summary_th": "ทดสอบนำกติกา Dip-to-Breakout แบบเดียวกับ USTEC มาใช้กับหุ้น CFD สินทรัพย์ใหม่ (NVDA D1) ตั้งแต่ปี 2008-2026 ครอบคลุมทั้งวิกฤต 2008, ขาลงคริปโต 2018/2022 และรอบ AI Boom พร้อมเพดาน Margin Stock CFD เข้มงวด 1:20",
+        "rules_th": "เหนือ SMA200: ช้อนย่อ IBS<0.22 หรือ CumRSI2<20 = 2.65x | Calm Vol (YZ10<=1.05*YZ60) & >Hi55 = 3.20x | >Hi20 = 2.40x | Calm/>EMA20 = 1.65x | แกนหลัก 1.00x | ใต้ SMA200: EMA10<EMA30 & ROC21<0 & ไม่ Oversold สุดขีด ชอร์ต -1.05x ถึง -1.75x | HMR 1:20 Stock CFD",
+        "strengths_th": "OOS Sharpe พุ่งสูงกว่า IS (0.95 -> 1.21, Full SR 1.05), Profit Factor 3.86, Payoff Ratio 3.16x, ผ่าน 2x Cost Stress (1.02) และให้ผลลัพธ์ดีเยี่ยมแม้เริ่ม Exness Parity ปี 2018+ (91.4x)",
+        "risks_th": "คำเตือนสำคัญ: เป็นหุ้นรายตัว (Single-Stock Selection Bias) ที่เป็นผู้นำตลาด AI ในรอบทศวรรษที่ผ่านมา และหุ้นสหรัฐฯ มีความเสี่ยง Earnings Gap กระโดดข้าม SL ได้ในวันประกาศงบ ห้าม Over-allocate จากผลย้อนหลังเพียงอย่างเดียว",
+        "infographic_steps": [
+            {"stage": "1. Macro", "title": "SMA200 + Calm Vol", "sub": "คัดกรองรอบกระทิงและหมี 18 ปี"},
+            {"stage": "2. Dip Snipe", "title": "IBS/RSI2 2.65x", "sub": "ช้อนจังหวะย่อในขาขึ้น"},
+            {"stage": "3. Rocket", "title": "Hi20/Hi55 3.20x", "sub": "ซ้อนเบรกเอาต์ช่วงผันผวนสงบ"},
+            {"stage": "4. Warning", "title": "HMR 1:20 · Gap Risk", "sub": "Disclosed Earnings & Bias"},
+        ],
+    },
+    # 5 Non-Stock 4-Pillar & 5-Pillar Macro Multi-Asset Portfolios (Forex + Indices + Energy + Crypto, ZERO Stocks!)
+    {
+        "id": "fxen_4pillar_core_d1",
+        "origin": "nonstock_macro_4p",
+        "is_multi_asset": True,
+        "name": "4-Pillar Non-Stock Core D1 (USDJPY+USTEC+UKOIL+BTC)",
+        "name_th": "พอร์ต 4 เสาหลักไร้หุ้น D1 (Forex + ดัชนี + น้ำมัน Brent + BTC)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "4-Pillar Non-Stock Macro",
+        "source_ref": "Non-Stock 4-Pillar Lab (Clean CME 6J FX + Nasdaq Index + Brent Crude Energy + Bitcoin, Zero Single-Stock)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.2,
+        "trail_atr": 3.6,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "label": "UKOIL D1 Brent 15/8"},
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+        ],
+        "params": {"k": 4, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "พอร์ต 4 เสาหลักแบบไร้หุ้นรายตัว 100% ครบทั้ง 4 ตลาดมหภาค (Forex USDJPY + ดัชนี USTEC + พลังงาน UKOIL Brent + คริปโต BTCUSD) บนกราฟ D1 โดยใช้ข้อมูล CME 6J Futures แปลงกลับเป็น USDJPY แทน Yahoo Spot FX เพื่อตัดบั๊ก O==C ทิ้ง",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(4) และ Lev Cap = MaxLev / 4^0.35 | 4 ขา D1: USDJPY (Rate-Cycle 12M-1M + 3M Asymmetric L/S, HMR 1:200) + USTEC (Dip-to-Breakout L/S, HMR 1:100) + UKOIL Brent (Donchian 15/8 + 2-Layer Add + Vol Clamp, HMR 1:50) + BTCUSD (4-Layer Squeeze Igniter, HMR 1:50)",
+        "strengths_th": "ไร้ Single-Stock Bias และความเสี่ยง Earnings Gap 100% ทำกำไรสวนวิกฤตปี 2022 ได้เป็นบวก (+15.4% Balanced / +17.2% A70), สหสัมพันธ์ใกล้ศูนย์ (+0.014), Diversification Ratio 1.79x, Equity R² 0.928 และ Dynamic Blow-Up 0.00% ทุก Tier",
+        "risks_th": "ต้องเปิด Market Watch ครบทั้ง 4 สัญลักษณ์ (USDJPY, USTEC, UKOIL, BTCUSD) บนโบรกเกอร์อื่นที่ไม่ได้ใช้ชื่อ UKOIL สามารถเปลี่ยน Input เป็น XBRUSD หรือ BRENT ได้ทันที และควรระวังช่วงน้ำมัน Brent กระโดดจากข่าว OPEC",
+        "infographic_steps": [
+            {"stage": "1. Forex", "title": "USDJPY D1 (6J)", "sub": "Rate-Cycle L/S (HMR 1:200)"},
+            {"stage": "2. Index+Oil", "title": "USTEC + UKOIL", "sub": "Dip-Pyr + Brent 15/8 (100/50)"},
+            {"stage": "3. Crypto", "title": "BTCUSD D1", "sub": "4-Layer Squeeze (HMR 1:50)"},
+            {"stage": "4. Synergy", "title": "Corr +0.014 · 0 Stock", "sub": "Div 1.79x · 2022 +15.4%"},
+        ],
+    },
+    {
+        "id": "fxen_4pillar_mtf_h4",
+        "origin": "nonstock_macro_4p",
+        "is_multi_asset": True,
+        "name": "4-Pillar Non-Stock MTF Crisis-Alpha (UJ+USTEC+UKOIL+BTC H4)",
+        "name_th": "พอร์ต 4 เสาหลักไร้หุ้น MTF กันวิกฤต (FX + ดัชนี + Brent + BTC H4)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "4-Pillar MTF Crisis-Alpha",
+        "source_ref": "Non-Stock 4-Pillar Lab (3x D1 Macro + Flagship All-Regime BTC H4, 2022 Crisis Alpha Leader)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 4.0,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "label": "UKOIL D1 Brent 15/8"},
+            {"id": "pyr_housemoney_allregime_btc_h4", "symbol": "BTCUSD", "tf": "H4", "sl_atr": 3.5, "label": "BTCUSD H4 Flagship"},
+        ],
+        "params": {"k": 4, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "ยกระดับพอร์ต 4 เสาหลักไร้หุ้นโดยเปลี่ยนขาคริปโตเป็นบอทแม่ทัพ BTCUSD H4 (All-Regime 4-Layer + House-Money) เพื่อตอบสนองไวต่อขาลงและสภาวะไซด์เวย์ ทำให้เป็นแชมป์ Crisis Alpha ปี 2022",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / 2.0 | ขา 1-3 (D1): USDJPY (Rate-Cycle 1:200) + USTEC (Dip-to-Breakout 1:100) + UKOIL (Brent 15/8 1:50) | ขา 4 (H4): BTCUSD H4 All-Regime Flagship (1:50) | ตรวจ New Bar แยก TF อัตโนมัติในไฟล์ EA เดียว",
+        "strengths_th": "โดดเด่นที่สุดช่วงตลาดหมีปี 2022 (+38.4% Balanced / +97.7% A70), สหสัมพันธ์เฉลี่ยต่ำสุดเกือบศูนย์ (+0.003), Diversification Ratio 1.89x, MC P95 DD -44.7% (ต่ำกว่าไฟล์ Audit -47.5%), บวก 8/9 ปี และ 0.00% Blow-Up",
+        "risks_th": "ขา BTCUSD H4 มีการเทรดถี่กว่า D1 และต้องโหลดประวัติแท่งเทียน BTCUSD H4 >= 800 แท่งพร้อมเช็ก Spread บนกราฟ H4 ก่อนส่งคำสั่ง",
+        "infographic_steps": [
+            {"stage": "1. FX+Idx", "title": "USDJPY + USTEC D1", "sub": "Rate-Cycle + Dip-Pyr"},
+            {"stage": "2. Energy", "title": "UKOIL D1 Brent", "sub": "15/8 Donchian (HMR 1:50)"},
+            {"stage": "3. MTF H4", "title": "BTCUSD H4 Flagship", "sub": "All-Regime + HouseMoney"},
+            {"stage": "4. Crisis", "title": "2022 +38.4% · 8/9 Yr+", "sub": "Corr +0.003 · MC95 -44.7%"},
+        ],
+    },
+    {
+        "id": "fxen_4pillar_zerobtc_d1",
+        "origin": "nonstock_macro_4p",
+        "is_multi_asset": True,
+        "name": "4-Pillar Non-Stock Zero-BTC D1 (USDJPY+USTEC+UKOIL+ETH)",
+        "name_th": "พอร์ต 4 เสาหลักไร้หุ้นและไร้ BTC (Forex + ดัชนี + Brent + ETH)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "4-Pillar Zero-BTC Macro",
+        "source_ref": "Non-Stock 4-Pillar Lab (Zero Single-Stock, Zero BTC, ETH Coil + Brent + FX + Nasdaq)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 4.0,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "label": "UKOIL D1 Brent 15/8"},
+            {"id": "dna_eth_coil_d1", "symbol": "ETHUSD", "tf": "D1", "sl_atr": 3.6, "label": "ETHUSD D1 Coil Pyr"},
+        ],
+        "params": {"k": 4, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "พิสูจน์ความทนทานของโครงสร้าง 4 เสาหลักแบบไร้ทั้งหุ้นรายตัวและ BTCUSD โดยแทนที่ขาคริปโตด้วย ETHUSD D1 (Volatility-Coil 4-Layer Pyramid) ช่วยรักษาระดับ MinEq สูงถึง 0.83x แม้บนโหมดสุดขีด Apex70",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / 2.0 | 4 ขา D1: USDJPY (Rate-Cycle 1:200) + USTEC (Dip-to-Breakout 1:100) + UKOIL (Brent 15/8 1:50) + ETHUSD (Vol-Coil 4L/3S 1:50) | ใช้ Global 3-Stage DD Brake ร่วมกัน",
+        "strengths_th": "บวก 8/9 ปี ทั้ง Balanced และ Apex70, ปี 2022 ทำกำไรโดดเด่น (+32.8% Balanced / +97.7% A70), สหสัมพันธ์ใกล้ศูนย์ (+0.008), Div Ratio 1.83x, MinEq สูงถึง 0.83x บน Apex70 และไร้หุ้นรายตัว 100%",
+        "risks_th": "ETHUSD มีความผันผวนสูงและ Spread 9 bps จึงเหมาะเป็นทางเลือกกระจายความเสี่ยงคู่กับพอร์ตหลัก BTCUSD หรือลดน้ำหนักหากต้องการ Volatility ต่ำมาก",
+        "infographic_steps": [
+            {"stage": "1. FX+Idx", "title": "USDJPY + USTEC D1", "sub": "Rate-Cycle + Dip-Pyr"},
+            {"stage": "2. Energy", "title": "UKOIL D1 Brent", "sub": "15/8 Donchian (HMR 1:50)"},
+            {"stage": "3. Alt-Cry", "title": "ETHUSD D1 Coil", "sub": "Zero-BTC 4L/3S (1:50)"},
+            {"stage": "4. Armor", "title": "MinEq 0.83x · 8/9 Yr+", "sub": "2022 +32.8% · Corr +0.008"},
+        ],
+    },
+    {
+        "id": "fxen_5pillar_allweather_d1",
+        "origin": "nonstock_macro_4p",
+        "is_multi_asset": True,
+        "name": "5-Pillar All-Weather Non-Stock D1 (UJ+USTEC+UKOIL+BTC+XAU)",
+        "name_th": "พอร์ต 5 เสาหลัก All-Weather ไร้หุ้น D1 (FX+ดัชนี+Brent+BTC+ทองคำ)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "5-Pillar All-Weather D1",
+        "source_ref": "Non-Stock 4-Pillar Lab (Flagship All-Weather: FX + Index + Energy + Crypto + Gold, Zero Single-Stock)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.2,
+        "trail_atr": 3.6,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "label": "UKOIL D1 Brent 15/8"},
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUUSD", "tf": "D1", "sl_atr": 3.0, "label": "XAUUSD D1 TOM Hybrid"},
+        ],
+        "params": {"k": 5, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "เรือธงสาย All-Weather ไร้หุ้นรายตัว 100% ที่รวมครบ 5 เสาหลักมหภาคโลก (Forex + ดัชนีหุ้นสหรัฐฯ + น้ำมัน Brent + คริปโต + ทองคำ) บนกราฟ D1 ให้ผลตอบแทนและคุณภาพเชิงสถิติใกล้เคียงพอร์ตหุ้นรายตัวแต่ปลอด Single-Stock Bias โดยสิ้นเชิง",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(5) และ Lev Cap = MaxLev / 5^0.35 | 5 ขา D1: USDJPY (1:200) + USTEC (1:100) + UKOIL (1:50) + BTCUSD (1:50) + XAUUSD TOM (1:100) | คุม Global 3-Stage DD Brake + Hard SL + Inertia 25%",
+        "strengths_th": "โดดเด่นที่สุดในสายไร้หุ้น: Balanced CAGR 58.7% (DD -23.0%, SR 1.36, DSR 98.1%, R² 0.961, Div 1.99x, Corr +0.007, ปีบวก 8/9, 2022 +5.7%) และ Apex70 ทะลุ 195.6% CAGR (15,051.2x) โดย Dynamic Blow-Up 0.00%",
+        "risks_th": "เป็น EA 5 สัญลักษณ์ ต้องเปิด Market Watch ครบทุกตัวบน Exness (USDJPY, USTEC, UKOIL, BTCUSD, XAUUSD) และเผื่อ Margin ช่วงวันศุกร์/ข่าวแรงที่ HMR ลด Leverage ชั่วคราว",
+        "infographic_steps": [
+            {"stage": "1. FX+Idx", "title": "USDJPY + USTEC", "sub": "Rate-Cycle + Dip-Pyr"},
+            {"stage": "2. Energy", "title": "UKOIL Brent D1", "sub": "15/8 Donchian (1:50)"},
+            {"stage": "3. Cry+Au", "title": "BTC + XAU TOM D1", "sub": "Squeeze + Gold Hedge"},
+            {"stage": "4. Flagship", "title": "Div 1.99x · DSR 98.1%", "sub": "R2 0.961 · 0 Stock Bias"},
+        ],
+    },
+    {
+        "id": "fxen_5pillar_mtf_h4",
+        "origin": "nonstock_macro_4p",
+        "is_multi_asset": True,
+        "name": "5-Pillar All-Green Non-Stock MTF (UJ+USTEC+UKOIL+BTC+XAU H4)",
+        "name_th": "พอร์ต 5 เสาหลัก MTF ปีบวกครบ 7/7 ปี (FX+ดัชนี+Brent+BTC+XAU H4)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "5-Pillar MTF All-Green",
+        "source_ref": "Non-Stock 4-Pillar Lab (4x D1 Macro + XAUUSD H4 Fractal Pullback, 7/7 Green Years Bal & A70)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2020-09-01",
+        "sleeves": [
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "label": "USDJPY D1 Rate-Cycle"},
+            {"id": "pyr_dual_hyper_ustec_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "label": "USTEC D1 Dual Hyper"},
+            {"id": "en_ukoil_brk_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "label": "UKOIL D1 Brent 15/8"},
+            {"id": "pyr_squeeze_igniter_btc_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "label": "BTCUSD D1 Squeeze"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "label": "XAUUSD H4 Fractal Dip"},
+        ],
+        "params": {"k": 5, "vol_exp": 0.50, "lev_exp": 0.35},
+        "summary_th": "อัปเกรดขาทองคำของพอร์ต 5 เสาหลักเป็น XAUUSD H4 (Fractal Pullback Pyramid) เพื่อดึงความสม่ำเสมอขึ้นไปทำปีบวกครบ 7/7 ปี (100% Winning Years) ทั้งบน Balanced และ Apex70 พร้อม MC P95 DD ต่ำที่สุด",
+        "rules_th": "แบ่งเป้า Vol = TargetVol / sqrt(5) | 4 ขา D1 (USDJPY 1:200, USTEC 1:100, UKOIL 1:50, BTCUSD 1:50) + 1 ขา H4 (XAUUSD H4 Fractal Dip 1:100) | คุม DD รวมจาก HWM เดียวกัน",
+        "strengths_th": "ทำปีบวกครบ 7/7 ปี (2020-2026) ทั้ง Balanced และ Apex70, MC P95 DD -42.8% (ต่ำกว่าไฟล์ Audit -47.5%), MaxDD เพียง -21.7% (Balanced), Div Ratio 1.99x, Corr +0.016, 2022 +13.1% และ 0.00% Blow-Up",
+        "risks_th": "ข้อมูล PAXGUSDT H4 เริ่มต้น 2020-09-01 (6.3 ปี) และต้องเปิดประวัติ XAUUSD H4 >= 800 แท่งใน MT5 ก่อนใช้งานจริง",
+        "infographic_steps": [
+            {"stage": "1. FX+Idx", "title": "USDJPY + USTEC D1", "sub": "Rate-Cycle + Dip-Pyr"},
+            {"stage": "2. Energy", "title": "UKOIL Brent D1", "sub": "15/8 Donchian (1:50)"},
+            {"stage": "3. Cry+Au", "title": "BTC D1 + XAU H4", "sub": "Squeeze + Fractal Dip"},
+            {"stage": "4. Green", "title": "7/7 Yr+ · MC95 -42.8%", "sub": "Div 1.99x · 2022 +13.1%"},
+        ],
+    },
 ]
 
-# 11 Honestly Rejected Myths (5 Daily + 6 Intraday/Pyramid Anti-Survivorship Transparency)
+# 14 Honestly Rejected Myths (7 Daily + 7 Intraday/Pyramid/New-Asset Anti-Survivorship Transparency)
 REJECTED_MYTHS: list[dict[str, Any]] = [
     {
         "id": "av_apex_3eng_jpy_raw",
@@ -1143,6 +1596,30 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "timeframe": "H2",
         "source_ref": "Pyramid Turbo Lab Empirical Audit (Chasing Spikes Without Free-Roll BE Lock or Macro Filter)",
         "reason_th": "การไล่ซ้อนไม้ทุก +0.8 ATR บนทองคำ H2 แบบไม่กรองเทรนด์ใหญ่และไม่ล็อกทุน Free-Roll/Peak-Bank ทำให้โดนสับขาหลอก 463 ไม้, CAGR ติดลบ (-7.0%), Sharpe -0.39 และ Drawdown พุ่งถึง -52.3% บน Balanced จึงพัฒนาเป็น pyr_fractal_dip_xau_h4 ที่เติมเฉพาะจังหวะย่อตัว + ล็อกทุน Free-Roll แทน",
+    },
+    {
+        "id": "dna_xrp_h4_hull_raw",
+        "name": "XRPUSD H4 Dual-Hull Trend Flip (New-Asset Raw Test)",
+        "symbol": "XRPUSD",
+        "timeframe": "H4",
+        "source_ref": "Audit-DNA New-Asset Lab (Binance XRPUSDT 4h, 2018-2026 Raw Hull Trend Test)",
+        "reason_th": "ทดสอบนำกติกา Hull Trend ตามเทรนด์ไปใช้กับเหรียญ Altcoin สภาพคล่องสูง XRPUSD H4 พบว่าแรงกระชากหลอกและ Sideways ยาวนาน (770 ไม้, Spread 10 bps) กดให้ OOS Sharpe ติดลบ (-0.01) และ Edge หดหาย จึงคัดตกเพื่อยืนยันว่าไม่บังคับสินทรัพย์ที่ไม่ผ่าน OOS",
+    },
+    {
+        "id": "dna_oil_d1_tsmom_raw",
+        "name": "USOIL D1 Multi-Horizon TSMOM (Commodity Raw Test)",
+        "symbol": "USOIL",
+        "timeframe": "D1",
+        "source_ref": "Audit-DNA New-Asset Lab (WTI Crude Oil 20/60/126/252D TSMOM Sign Ensemble)",
+        "reason_th": "น้ำมันดิบ WTI มีลักษณะ Mean-Reverting และกระโดดแรงจากข่าวภูมิรัฐศาสตร์/OPEC ทำให้ TSMOM 4 ช่วงเวลาแพ้ค่า Spread/Rollover จน CAGR, Sharpe และ Profit Factor ต่ำกว่าเกณฑ์ จึงคัดตกจากพอร์ต Multi-Asset",
+    },
+    {
+        "id": "fxen_xngusd_d1_ema_raw",
+        "name": "XNGUSD D1 Natural Gas EMA(10/40) Trend (Energy Raw Test)",
+        "symbol": "XNGUSD",
+        "timeframe": "D1",
+        "source_ref": "Non-Stock 4-Pillar Lab (Yahoo NG=F Natural Gas, Spread 12 bps, Contango & Spike Whipsaw)",
+        "reason_th": "ก๊าซธรรมชาติ XNGUSD มีความผันผวนกระโดดสูงสุดถึง 47.5% ต่อวันและมีฤดูกาลสลับขั้วรุนแรง ทำให้ระบบตามเทรนด์ EMA(10/40) พ่ายแพ้ OOS Sharpe (-0.41) และโดน Spread 12 bps กิน Edge จึงคัดตกและเลือกเฉพาะ UKOIL Brent ที่นิ่งและผ่านเกณฑ์กว่า",
     },
 ]
 
@@ -1316,6 +1793,103 @@ def load_or_fetch_mtf_ohlc(
     if "BTCUSD" in ohlc_d1 and len(ohlc_d1["BTCUSD"]) >= 200:
         mtf[("BTCUSD", "W1")] = _resample_weekly(ohlc_d1["BTCUSD"])
     return mtf
+
+
+def _fetch_yahoo_d1_stdlib(ysym: str, start: str = "2008-01-01") -> list[dict[str, Any]]:
+    p1 = int(dt.datetime.fromisoformat(start).replace(tzinfo=dt.timezone.utc).timestamp())
+    p2 = int(dt.datetime.now(dt.timezone.utc).timestamp()) + 86400
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ysym)}?period1={p1}&period2={p2}&interval=1d"
+    res = _http_get_json(u)["chart"]["result"][0]
+    ts = res.get("timestamp") or []
+    q = res["indicators"]["quote"][0]
+    adj = (res["indicators"].get("adjclose") or [{}])[0].get("adjclose") or []
+    out: list[dict[str, Any]] = []
+    for i, t in enumerate(ts):
+        o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+        ac = adj[i] if i < len(adj) else c
+        if None in (o, h, l, c) or c <= 0 or o <= 0:
+            continue
+        fac = (float(ac) / float(c)) if (ac is not None and float(ac) > 0) else 1.0
+        fo, fh, fl, fc = float(o) * fac, float(h) * fac, float(l) * fac, float(c) * fac
+        if fh < fl:
+            fh, fl = fl, fh
+        fh = max(fh, fo, fc)
+        fl = min(fl, fo, fc)
+        out.append({
+            "date": dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d"),
+            "o": fo,
+            "h": fh,
+            "l": fl,
+            "c": fc,
+        })
+    return out
+
+
+def _invert_ohlc_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for b in bars:
+        if min(b["o"], b["h"], b["l"], b["c"]) <= 0.0:
+            continue
+        out.append({
+            "date": b["date"],
+            "o": 1.0 / b["o"],
+            "h": 1.0 / b["l"],
+            "l": 1.0 / b["h"],
+            "c": 1.0 / b["c"],
+        })
+    return out
+
+
+def load_or_fetch_extra_ohlc(force_fetch: bool = False) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    extra: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if EXTRA_OHLC_CACHE_PATH.exists() and not force_fetch:
+        with EXTRA_OHLC_CACHE_PATH.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                key = (row["symbol"], row["tf"])
+                extra.setdefault(key, []).append({
+                    "date": row["date"],
+                    "o": float(row["o"]),
+                    "h": float(row["h"]),
+                    "l": float(row["l"]),
+                    "c": float(row["c"]),
+                })
+
+    def _bn_d1(bsym: str, start_iso: str) -> list[dict[str, Any]]:
+        bars = _fetch_binance_klines(bsym, "1d", start_iso, max_reqs=6)
+        for b in bars:
+            b["date"] = b["date"][:10]
+        return bars
+
+    specs = [
+        (("ETHUSD", "D1"), lambda: _bn_d1("ETHUSDT", "2017-08-17")),
+        (("XRPUSD", "H4"), lambda: _fetch_binance_klines("XRPUSDT", "4h", "2018-05-04", max_reqs=26)),
+        (("NVDA", "D1"), lambda: _fetch_yahoo_d1_stdlib("NVDA", "2008-01-01")),
+        (("LLY", "D1"), lambda: _fetch_yahoo_d1_stdlib("LLY", "2008-01-01")),
+        (("USDJPY_CME", "D1"), lambda: _invert_ohlc_bars(_fetch_yahoo_d1_stdlib("6J=F", "2008-01-01"))),
+        (("UKOIL", "D1"), lambda: _fetch_yahoo_d1_stdlib("BZ=F", "2008-01-01")),
+        (("XNGUSD", "D1"), lambda: _fetch_yahoo_d1_stdlib("NG=F", "2008-01-01")),
+    ]
+    fetched_new = False
+    for key, fn in specs:
+        if not force_fetch and key in extra and len(extra[key]) >= 300:
+            continue
+        try:
+            bars = fn()
+            if len(bars) >= 300:
+                extra[key] = bars
+                fetched_new = True
+        except Exception:
+            pass
+    if extra and fetched_new:
+        EXTRA_OHLC_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with EXTRA_OHLC_CACHE_PATH.open("w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["symbol", "tf", "date", "o", "h", "l", "c"])
+            for (sym, tf), bars in extra.items():
+                for b in bars:
+                    w.writerow([sym, tf, b["date"], b["o"], b["h"], b["l"], b["c"]])
+    return extra
 
 
 def _yang_zhang_vol_tf(bars: list[dict[str, Any]], w: int, bpy: float) -> list[float]:
@@ -3435,6 +4009,207 @@ def generate_signal_series(strat_id: str, bars: list[dict[str, Any]]) -> list[fl
             sig[i] = w_c[layer] if st == 1 else (-w_c[layer] if st == -1 else 0.0)
         return sig
 
+    # Audit-DNA New-Asset & Sleeve Convex Generators (Pure Stdlib Causal)
+    if strat_id in ("dna_eth_coil_d1", "dna_xau_convex_sleeve"):
+        hi_l, lo_l, sma_m, tr_l, tr_s = 20, 18, 150, 4.2, 3.0
+        e20 = _ema(closes, 20)
+        e50 = _ema(closes, 50)
+        sm = _sma(closes, sma_m)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        st = 0
+        ent = 0.0
+        pk = 0.0
+        tr = 0.0
+        was_coil = False
+        for i in range(max(sma_m, 65) + 2, n):
+            hi = max(highs[i - hi_l : i])
+            lo = min(lows[i - lo_l : i])
+            atr = max(a14[i], 1e-9)
+            coil = any(yz10[k] <= yz60[k] * 0.92 for k in range(i - 4, i + 1))
+            if st == 0:
+                if closes[i] > hi and closes[i] > sm[i] and e20[i] > e50[i]:
+                    st = 1; ent = closes[i]; pk = closes[i]; tr = closes[i] - tr_l * a20[i]; was_coil = coil
+                elif closes[i] < lo and closes[i] < sm[i] and e20[i] < e50[i]:
+                    st = -1; ent = closes[i]; pk = closes[i]; tr = closes[i] + tr_s * a20[i]; was_coil = coil
+            elif st == 1:
+                if closes[i] > pk:
+                    pk = closes[i]
+                tr = max(tr, closes[i] - tr_l * a20[i])
+                if closes[i] < tr:
+                    st = 0
+                    if closes[i] < lo and closes[i] < sm[i] and e20[i] < e50[i]:
+                        st = -1; ent = closes[i]; pk = closes[i]; tr = closes[i] + tr_s * a20[i]; was_coil = coil
+            elif st == -1:
+                if closes[i] < pk:
+                    pk = closes[i]
+                tr = min(tr, closes[i] + tr_s * a20[i])
+                if closes[i] > tr:
+                    st = 0
+                    if closes[i] > hi and closes[i] > sm[i] and e20[i] > e50[i]:
+                        st = 1; ent = closes[i]; pk = closes[i]; tr = closes[i] - tr_l * a20[i]; was_coil = coil
+            w = 0.0
+            if st == 1:
+                g = (closes[i] - ent) / atr
+                ddp = (pk - closes[i]) / atr
+                cb = 1.15 if was_coil else 1.00
+                if g >= 5.5 and ddp < 2.2:
+                    w = 3.10 * cb
+                elif g >= 2.8 and ddp < 2.4:
+                    w = 2.30 * cb
+                elif g >= 1.1 and ddp < 2.8:
+                    w = 1.60 * cb
+                else:
+                    w = 1.00 * cb
+            elif st == -1:
+                g = (ent - closes[i]) / atr
+                ddp = (closes[i] - pk) / atr
+                if g >= 3.5 and ddp < 2.0:
+                    w = -2.05
+                elif g >= 1.4 and ddp < 2.5:
+                    w = -1.35
+                else:
+                    w = -0.85
+            sig[i] = max(-2.40, min(3.55, w))
+        return sig
+
+    if strat_id in ("dna_nvda_dip_pyr_d1", "dna_lly_dip_sleeve"):
+        e10 = _ema(closes, 10)
+        e20 = _ema(closes, 20)
+        e30 = _ema(closes, 30)
+        s200 = _sma(closes, 200)
+        r2 = _rsi(closes, 2)
+        ibs = _ibs_list(bars)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        for i in range(205, n):
+            hi20 = max(highs[i - 20 : i])
+            hi55 = max(highs[i - 55 : i])
+            lo20 = min(lows[i - 20 : i])
+            crsi2 = 0.5 * (r2[i] + r2[i - 1])
+            roc21 = closes[i] / closes[i - 21] - 1.0
+            calm = yz10[i] <= yz60[i] * 1.05
+            if closes[i] > s200[i]:
+                if ibs[i] < 0.22 or crsi2 < 20.0:
+                    sig[i] = 2.65
+                elif calm and closes[i] > hi55:
+                    sig[i] = 3.20
+                elif calm and closes[i] > hi20:
+                    sig[i] = 2.40
+                elif calm or closes[i] > e20[i]:
+                    sig[i] = 1.65
+                else:
+                    sig[i] = 1.00
+            elif e10[i] < e30[i] and roc21 < 0.0 and ibs[i] > 0.25 and r2[i] > 15.0:
+                sig[i] = -1.75 if (closes[i] < lo20 or ibs[i] > 0.75 or r2[i] > 80.0) else -1.05
+            elif closes[i] > e20[i] and ibs[i] < 0.20:
+                sig[i] = 0.65
+        return sig
+
+    if strat_id == "dna_xrp_h4_hull_raw":
+        hm = _hma(closes, 55)
+        s200 = _sma(closes, 200)
+        for i in range(202, n):
+            if hm[i] > hm[i - 1] and closes[i] > s200[i]:
+                sig[i] = 1.0
+            elif hm[i] < hm[i - 1] and closes[i] < s200[i]:
+                sig[i] = -0.80
+        return sig
+
+    if strat_id == "dna_oil_d1_tsmom_raw":
+        for i in range(255, n):
+            votes = 0.0
+            for lb in (20, 60, 126, 252):
+                votes += 1.0 if closes[i] > closes[i - lb] else -1.0
+            sig[i] = votes / 4.0
+        return sig
+
+    # Non-Stock 4-Pillar Macro Signals (Clean Energy Brent & CME Rate-Cycle FX)
+    if strat_id == "en_ukoil_brk_d1":
+        a14 = _atr(bars, 14)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        st = 0
+        ent = 0.0
+        for i in range(65, n):
+            hi15 = max(highs[i - 15 : i])
+            lo15 = min(lows[i - 15 : i])
+            lo8 = min(lows[i - 8 : i])
+            hi8 = max(highs[i - 8 : i])
+            atr = max(a14[i], 1e-9)
+            if st == 0:
+                if closes[i] > hi15:
+                    st = 1; ent = closes[i]
+                elif closes[i] < lo15:
+                    st = -1; ent = closes[i]
+            elif st == 1:
+                if closes[i] < lo8:
+                    st = -1 if closes[i] < lo15 else 0
+                    if st == -1:
+                        ent = closes[i]
+            elif st == -1:
+                if closes[i] > hi8:
+                    st = 1 if closes[i] > hi15 else 0
+                    if st == 1:
+                        ent = closes[i]
+            v_fac = 0.75 if yz10[i] > yz60[i] * 1.55 else 1.0
+            if st == 1:
+                g = (closes[i] - ent) / atr
+                sig[i] = (1.65 if g >= 2.0 else 1.20) * v_fac
+            elif st == -1:
+                g = (ent - closes[i]) / atr
+                sig[i] = -(1.50 if g >= 2.0 else 1.10) * v_fac
+        return sig
+
+    if strat_id == "fx_usdjpy_rate_d1":
+        a14 = _atr(bars, 14)
+        e20 = _ema(closes, 20)
+        s200 = _sma(closes, 200)
+        yz10 = _yang_zhang_vol(bars, 10)
+        yz60 = _yang_zhang_vol(bars, 60)
+        st = 0
+        ent = 0.0
+        pk = 0.0
+        for i in range(256, n):
+            r12_1 = closes[i - 21] / closes[i - 252] - 1.0
+            r3 = closes[i] / closes[i - 63] - 1.0
+            r1 = closes[i] / closes[i - 21] - 1.0
+            atr = max(a14[i], 1e-9)
+            calm = yz10[i] <= yz60[i] * 1.15
+            bull = (r12_1 > 0.0 and r3 > 0.0)
+            bear = (r12_1 < -0.02 and r3 < -0.02 and closes[i] < s200[i] and closes[i] < e20[i])
+            raw_d = 1 if bull else (-1 if bear else 0)
+            if raw_d != st:
+                st = raw_d; ent = closes[i]; pk = closes[i]
+            elif st == 1 and closes[i] > pk:
+                pk = closes[i]
+            elif st == -1 and closes[i] < pk:
+                pk = closes[i]
+            if st == 1:
+                g = (closes[i] - ent) / atr
+                ddp = (pk - closes[i]) / atr
+                if g >= 3.5 and r1 > 0.0 and ddp < 2.2:
+                    sig[i] = 2.40 if calm else 1.85
+                elif g >= 1.5 and closes[i] > e20[i] and ddp < 2.4:
+                    sig[i] = 1.75
+                elif closes[i] > e20[i]:
+                    sig[i] = 1.30
+                else:
+                    sig[i] = 0.85
+            elif st == -1:
+                g = (ent - closes[i]) / atr
+                sig[i] = -1.45 if g >= 2.0 else -0.95
+        return sig
+
+    if strat_id == "fxen_xngusd_d1_ema_raw":
+        e10 = _ema(closes, 10)
+        e40 = _ema(closes, 40)
+        for i in range(42, n):
+            sig[i] = 1.2 if e10[i] > e40[i] else -1.2
+        return sig
+
     return sig
 
 
@@ -4045,6 +4820,379 @@ def simulate_strategy_tier(
                 "bnh_idx": c_bnh,
                 "dd_pct": c_dd,
             }
+        out["yearly"] = yearly
+    return out
+
+
+def _pearson_corr(xs: list[float], ys: list[float]) -> float:
+    n = min(len(xs), len(ys))
+    if n < 10:
+        return 0.0
+    mx = sum(xs[:n]) / n
+    my = sum(ys[:n]) / n
+    vx = sum((xs[i] - mx) ** 2 for i in range(n))
+    vy = sum((ys[i] - my) ** 2 for i in range(n))
+    if vx <= 1e-18 or vy <= 1e-18:
+        return 0.0
+    cov = sum((xs[i] - mx) * (ys[i] - my) for i in range(n))
+    return max(-1.0, min(1.0, cov / math.sqrt(vx * vy)))
+
+
+def _log_equity_r2(eq: list[float]) -> float:
+    n = len(eq)
+    if n < 10:
+        return 0.0
+    ys = [math.log(max(v, 1e-6)) for v in eq]
+    xm = (n - 1) / 2.0
+    ym = sum(ys) / n
+    sxx = sum((i - xm) ** 2 for i in range(n))
+    syy = sum((ys[i] - ym) ** 2 for i in range(n))
+    if sxx <= 1e-12 or syy <= 1e-12:
+        return 0.0
+    sxy = sum((i - xm) * (ys[i] - ym) for i in range(n))
+    b = sxy / sxx
+    a = ym - b * xm
+    sse = sum((ys[i] - (a + b * i)) ** 2 for i in range(n))
+    return max(0.0, min(1.0, 1.0 - sse / syy))
+
+
+def simulate_multi_asset_tier(
+    spec: dict[str, Any],
+    sleeve_bundles: list[dict[str, Any]],
+    tier: dict[str, Any],
+    *,
+    seed: int = 42,
+    include_curves: bool = True,
+    compact_curves: bool = True,
+    start_date: str | None = None,
+    skip_mc: bool = False,
+    curve_pts: int = 75,
+) -> dict[str, Any]:
+    s_dt = start_date or spec.get("default_start", EXNESS_PARITY_START)
+    all_dates = sorted({
+        b["date"][:10]
+        for sb in sleeve_bundles
+        for b in sb["bars"]
+        if b["date"][:10] >= s_dt
+    })
+    n_d = len(all_dates)
+    k = len(sleeve_bundles)
+    if n_d < 60 or k == 0:
+        return {"metrics": {}}
+
+    t_vol = tier["target_vol"]
+    t1, t2, t3 = tier["dd_tiers"]
+    m1, m2, m3 = tier["dd_mults"]
+    max_lev = tier["max_lev"]
+    margin_cap_frac = tier["margin_cap_pct"] / 100.0
+    acct_lev = 200.0
+    eff_cap_total = min(max_lev, margin_cap_frac * acct_lev)
+    use_fast = bool(tier.get("use_fast_vol", False))
+    max_risk = float(tier.get("max_trade_risk_pct", 16.0 if t_vol >= 0.45 else 8.0)) / 100.0
+
+    sleeve_vol_target = t_vol / (k ** 0.50)
+    sleeve_lev_cap = eff_cap_total / (k ** 0.35)
+
+    sl_state: list[dict[str, Any]] = []
+    for sb in sleeve_bundles:
+        bars = sb["bars"]
+        pre = sb["pre"]
+        sym = sb["symbol"]
+        sp_bps = SPREAD_BPS.get(sym, 4.0)
+        vol_s = [max(pre["v10"][i], pre["v20"][i]) for i in range(len(bars))] if use_fast else pre["v20"]
+        by_day: dict[str, list[int]] = {}
+        for idx, b in enumerate(bars):
+            by_day.setdefault(b["date"][:10], []).append(idx)
+        sl_state.append({
+            "sym": sym,
+            "tf": sb["tf"],
+            "label": sb.get("label", f"{sym} {sb['tf']}"),
+            "bars": bars,
+            "sig": sb["sig"],
+            "vol": vol_s,
+            "atr": pre["atr14"],
+            "by_day": by_day,
+            "sl_mult": float(sb.get("sl_atr", spec.get("sl_atr", 3.5))),
+            "sp_bps": sp_bps,
+            "w_cur": 0.0,
+            "w_base_cur": 0.0,
+            "sl_px": 0.0,
+            "rets": [0.0] * n_d,
+            "in_trade": False,
+            "cur_side": 0,
+            "cur_tr_eq": 1.0,
+        })
+
+    eq = [1.0] * n_d
+    bnh = [1.0] * n_d
+    net_r = [0.0] * n_d
+    dc_r = [0.0] * n_d
+    unbraked_r = [0.0] * n_d
+    peak = 1.0
+    exposure_days = 0
+    long_days = 0
+    short_days = 0
+    long_pnl_sum = 0.0
+    short_pnl_sum = 0.0
+    sl_hits = 0
+    margin_levels: list[float] = []
+    trade_rets: list[float] = []
+
+    for ti in range(1, n_d):
+        d = all_dates[ti]
+        dd = (eq[ti - 1] - peak) / peak
+        bm = m3 if dd <= t3 else (m2 if dd <= t2 else (m1 if dd <= t1 else 1.0))
+        day_r = 0.0
+        day_dc_r = 0.0
+        day_ub_r = 0.0
+        day_long_pnl = 0.0
+        day_short_pnl = 0.0
+        gross_w = 0.0
+        long_w_sum = 0.0
+        short_w_sum = 0.0
+        bnh_parts: list[float] = []
+
+        for st in sl_state:
+            idxs = st["by_day"].get(d)
+            if not idxs:
+                gross_w += abs(st["w_cur"])
+                if st["w_cur"] > 0.01:
+                    long_w_sum += st["w_cur"]
+                elif st["w_cur"] < -0.01:
+                    short_w_sum += abs(st["w_cur"])
+                continue
+            bars = st["bars"]
+            n_b = len(bars)
+            s_dr = 0.0
+            s_dc = 0.0
+            s_ub = 0.0
+            s_bnh = 1.0
+            for bi in idxs:
+                if bi < 2:
+                    continue
+                b = bars[bi]
+                o_px, h_px, l_px, c_px = b["o"], b["h"], b["l"], b["c"]
+                if o_px <= 0.0 or c_px <= 0.0:
+                    continue
+                nxt_px = bars[bi + 1]["o"] if (bi + 1 < n_b and bars[bi + 1]["o"] > 0.0) else c_px
+                s_bnh *= (nxt_px / o_px)
+
+                s_prev = st["sig"][bi - 1]
+                v_prev = max(st["vol"][bi - 1], 0.06)
+                atr_prev = max(st["atr"][bi - 1], o_px * 0.002)
+                sl_dist = st["sl_mult"] * atr_prev
+                sl_pct = max(sl_dist / o_px, 0.004)
+                rcap = max_risk / sl_pct
+                eff_sl_cap = min(sleeve_lev_cap, rcap)
+                raw_w = s_prev * (sleeve_vol_target / v_prev)
+                base_w = max(-eff_sl_cap, min(eff_sl_cap, raw_w))
+                tw = max(-eff_sl_cap, min(eff_sl_cap, raw_w * bm))
+                if abs(tw) < 0.015:
+                    tw = 0.0
+
+                prev_w = st["w_cur"]
+                if prev_w != 0.0 and tw * prev_w > 0.0 and abs(tw - prev_w) / abs(prev_w) < 0.25:
+                    w = prev_w
+                else:
+                    w = tw
+                    if w > 0.0:
+                        st["sl_px"] = o_px - sl_dist
+                    elif w < 0.0:
+                        st["sl_px"] = o_px + sl_dist
+                    else:
+                        st["sl_px"] = 0.0
+
+                hit_sl = False
+                if w > 0.0 and st["sl_px"] > 0.0 and l_px <= st["sl_px"]:
+                    bar_ret = min(o_px, st["sl_px"]) / o_px - 1.0
+                    hit_sl = True
+                elif w < 0.0 and st["sl_px"] > 0.0 and h_px >= st["sl_px"]:
+                    bar_ret = max(o_px, st["sl_px"]) / o_px - 1.0
+                    hit_sl = True
+                else:
+                    bar_ret = nxt_px / o_px - 1.0
+
+                if hit_sl:
+                    sl_hits += 1
+
+                turn = abs(w - prev_w)
+                cost = turn * (st["sp_bps"] / 10000.0) + (abs(w) * (st["sp_bps"] / 10000.0) * 0.5 if hit_sl else 0.0)
+                br = max(-0.45, w * bar_ret - cost)
+                br2 = max(-0.45, w * bar_ret - 2.0 * cost)
+                ubr = max(-0.45, base_w * bar_ret - abs(base_w) * (st["sp_bps"] / 10000.0) * 0.1)
+                s_dr += br
+                s_dc += br2
+                s_ub += ubr
+                if w > 0.01:
+                    day_long_pnl += br
+                elif w < -0.01:
+                    day_short_pnl += br
+
+                side = 1 if w > 0.01 else (-1 if w < -0.01 else 0)
+                if st["in_trade"]:
+                    st["cur_tr_eq"] *= (1.0 + br)
+                    if side != st["cur_side"] or hit_sl:
+                        trade_rets.append(st["cur_tr_eq"] - 1.0)
+                        st["cur_tr_eq"] = 1.0
+                        if side == 0 or hit_sl:
+                            st["in_trade"] = False
+                            st["cur_side"] = 0
+                        else:
+                            st["cur_side"] = side
+                elif side != 0:
+                    if hit_sl:
+                        trade_rets.append(br)
+                    else:
+                        st["in_trade"] = True
+                        st["cur_side"] = side
+                        st["cur_tr_eq"] = 1.0 + br
+
+                st["w_cur"] = 0.0 if hit_sl else w
+                st["w_base_cur"] = 0.0 if hit_sl else base_w
+                if hit_sl:
+                    st["sl_px"] = 0.0
+
+            st["rets"][ti] = s_dr
+            day_r += s_dr
+            day_dc_r += s_dc
+            day_ub_r += s_ub
+            bnh_parts.append(s_bnh - 1.0)
+            gross_w += abs(st["w_cur"])
+            if st["w_cur"] > 0.01:
+                long_w_sum += st["w_cur"]
+            elif st["w_cur"] < -0.01:
+                short_w_sum += abs(st["w_cur"])
+
+        if bnh_parts:
+            bnh[ti] = bnh[ti - 1] * max(0.05, 1.0 + sum(bnh_parts) / k)
+        else:
+            bnh[ti] = bnh[ti - 1]
+
+        dr = max(-0.85, day_r)
+        dr2 = max(-0.85, day_dc_r)
+        net_r[ti] = dr
+        dc_r[ti] = dr2
+        unbraked_r[ti] = max(-0.85, day_ub_r)
+        long_pnl_sum += day_long_pnl
+        short_pnl_sum += day_short_pnl
+        if gross_w > 0.01:
+            exposure_days += 1
+            used_margin_frac = gross_w / acct_lev
+            ml = (1.0 / used_margin_frac) * 100.0 if used_margin_frac > 1e-6 else 9999.0
+            margin_levels.append(min(ml, 9999.0))
+        if long_w_sum > 0.01:
+            long_days += 1
+        if short_w_sum > 0.01:
+            short_days += 1
+        eq[ti] = eq[ti - 1] * (1.0 + dr)
+        if eq[ti] > peak:
+            peak = eq[ti]
+
+    for st in sl_state:
+        if st["in_trade"]:
+            trade_rets.append(st["cur_tr_eq"] - 1.0)
+
+    d0 = dt.date.fromisoformat(all_dates[0])
+    d1 = dt.date.fromisoformat(all_dates[-1])
+    yrs = max((d1 - d0).days / 365.25, 0.5)
+    eff_bpy = max(12.0, n_d / yrs)
+
+    metrics = _compute_metrics_from_returns(
+        all_dates,
+        net_r,
+        eq,
+        trade_rets,
+        exposure_days,
+        dc_r,
+        margin_levels,
+        n_trials=len(MT5_INTERNET_STRATEGIES) + len(REJECTED_MYTHS),
+        seed=seed,
+        unbraked_r=unbraked_r,
+        long_days=long_days,
+        short_days=short_days,
+        long_pnl_sum=long_pnl_sum,
+        short_pnl_sum=short_pnl_sum,
+        dd_tiers=tier["dd_tiers"],
+        dd_mults=tier["dd_mults"],
+        use_fast_vol=use_fast,
+        timeframe="D1",
+        bpy=eff_bpy,
+        skip_mc=skip_mc,
+    )
+    metrics["sl_hits"] = int(sl_hits)
+
+    # Audit DNA Portfolio Synergy Metrics
+    pair_corrs: list[float] = []
+    for a in range(k):
+        for b_idx in range(a + 1, k):
+            pair_corrs.append(_pearson_corr(sl_state[a]["rets"][1:], sl_state[b_idx]["rets"][1:]))
+    avg_corr = sum(pair_corrs) / len(pair_corrs) if pair_corrs else 0.0
+
+    def _std(xs: list[float]) -> float:
+        if len(xs) < 2:
+            return 0.0
+        m = sum(xs) / len(xs)
+        return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+    sum_stds = sum(_std(st["rets"][1:]) for st in sl_state)
+    port_std = _std(net_r[1:])
+    div_ratio = (sum_stds / port_std) if port_std > 1e-9 else 1.0
+    eq_r2 = _log_equity_r2(eq)
+
+    # Yearly returns
+    yearly = []
+    yr_start_eq = eq[0]
+    yr_pk = eq[0]
+    yr_mdd = 0.0
+    cur_yr = all_dates[0][:4]
+    for idx_y in range(1, n_d):
+        yr = all_dates[idx_y][:4]
+        if eq[idx_y] > yr_pk:
+            yr_pk = eq[idx_y]
+        d_pct = (eq[idx_y] - yr_pk) / yr_pk * 100.0
+        if d_pct < yr_mdd:
+            yr_mdd = d_pct
+        if yr != cur_yr or idx_y == n_d - 1:
+            yret = (eq[idx_y - 1 if yr != cur_yr else idx_y] / yr_start_eq - 1.0) * 100.0
+            yearly.append({"year": cur_yr, "ret_pct": _safe_round(yret, 1), "max_dd_pct": _safe_round(yr_mdd, 1)})
+            if yr != cur_yr:
+                cur_yr = yr
+                yr_start_eq = eq[idx_y - 1]
+                yr_pk = eq[idx_y - 1]
+                yr_mdd = 0.0
+
+    pos_yrs = sum(1 for y in yearly if y["ret_pct"] > 0)
+    metrics["avg_pairwise_corr"] = _safe_round(avg_corr, 3)
+    metrics["diversification_ratio"] = _safe_round(div_ratio, 2)
+    metrics["equity_r2"] = _safe_round(eq_r2, 3)
+    metrics["daily_skew"] = metrics.get("skewness", 0.0)
+    metrics["positive_years_str"] = f"{pos_yrs}/{len(yearly)}"
+    metrics["sleeve_count"] = k
+    metrics["sleeves_list"] = [st["label"] for st in sl_state]
+
+    out: dict[str, Any] = {"metrics": metrics}
+    if include_curves:
+        step = max(1, (n_d - 1) // curve_pts)
+        idxs = list(range(0, n_d, step))
+        if idxs[-1] != n_d - 1:
+            idxs.append(n_d - 1)
+        c_dates, c_eq, c_bnh, c_dd = [], [], [], []
+        pk_c = 1.0
+        cur_pks = [1.0] * n_d
+        for idx_k in range(n_d):
+            if eq[idx_k] > pk_c:
+                pk_c = eq[idx_k]
+            cur_pks[idx_k] = pk_c
+        for idx_s in idxs:
+            c_dates.append(all_dates[idx_s])
+            c_eq.append(_safe_round(eq[idx_s] * 100.0, 1))
+            c_bnh.append(_safe_round(bnh[idx_s] * 100.0, 1))
+            c_dd.append(_safe_round((eq[idx_s] - cur_pks[idx_s]) / cur_pks[idx_s] * 100.0, 1))
+        if compact_curves:
+            out["curves"] = {"equity_idx": c_eq, "dd_pct": c_dd}
+            out["_base_curves"] = {"dates": c_dates, "bnh_idx": c_bnh, "bh_eq": c_bnh}
+        else:
+            out["curves"] = {"dates": c_dates, "equity_idx": c_eq, "bnh_idx": c_bnh, "dd_pct": c_dd}
         out["yearly"] = yearly
     return out
 
@@ -5913,8 +7061,8 @@ double GetTargetSignal()
    return 0.0;
 }"""
 
-    # supertrend_roc
-    return f"""
+    if strat_id == "supertrend_roc":
+        return f"""
 int CalcSuperTrendDir(int atrLen, double mult, int shift)
 {{
    int start = shift + 200;
@@ -5953,6 +7101,110 @@ double GetTargetSignal()
    return 0.0;
 }}"""
 
+    if strat_id == "dna_eth_coil_d1":
+        return f"""
+double GetTargetSignal()
+{{
+   static int st = 0;
+   static double ent = 0.0, pk = 0.0, tr = 0.0;
+   static bool wasCoil = false;
+   int hiIdx = iHighest(_Symbol, PERIOD_D1, MODE_HIGH, 20, 2);
+   int loIdx = iLowest(_Symbol, PERIOD_D1, MODE_LOW, 18, 2);
+   double hi20 = (hiIdx >= 0) ? iHigh(_Symbol, PERIOD_D1, hiIdx) : iHigh(_Symbol, PERIOD_D1, 2);
+   double lo18 = (loIdx >= 0) ? iLow(_Symbol, PERIOD_D1, loIdx) : iLow(_Symbol, PERIOD_D1, 2);
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double e20 = CalcEMA(20, 1), e50 = CalcEMA(50, 1), sm150 = CalcSMA(150, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9);
+   double a20 = MathMax(GetATR(20, 1), 1e-9);
+   bool coil = false;
+   for(int k = 1; k <= 5; k++)
+   {{
+      if(CalcAnnualVol(10, k) <= CalcAnnualVol(60, k) * 0.92) coil = true;
+   }}
+   if(st == 0)
+   {{
+      if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ st = 1; ent = c1; pk = c1; tr = c1 - 4.2 * a20; wasCoil = coil; }}
+      else if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ st = -1; ent = c1; pk = c1; tr = c1 + 3.0 * a20; wasCoil = coil; }}
+   }}
+   else if(st == 1)
+   {{
+      if(c1 > pk) pk = c1;
+      tr = MathMax(tr, c1 - 4.2 * a20);
+      if(c1 < tr)
+      {{
+         st = 0;
+         if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ st = -1; ent = c1; pk = c1; tr = c1 + 3.0 * a20; wasCoil = coil; }}
+      }}
+   }}
+   else if(st == -1)
+   {{
+      if(c1 < pk) pk = c1;
+      tr = MathMin(tr, c1 + 3.0 * a20);
+      if(c1 > tr)
+      {{
+         st = 0;
+         if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ st = 1; ent = c1; pk = c1; tr = c1 - 4.2 * a20; wasCoil = coil; }}
+      }}
+   }}
+   double w = 0.0;
+   if(st == 1)
+   {{
+      double g = (c1 - ent) / a14;
+      double ddp = (pk - c1) / a14;
+      double cb = wasCoil ? 1.15 : 1.00;
+      if(g >= 5.5 && ddp < 2.2) w = 3.10 * cb;
+      else if(g >= 2.8 && ddp < 2.4) w = 2.30 * cb;
+      else if(g >= 1.1 && ddp < 2.8) w = 1.60 * cb;
+      else w = 1.00 * cb;
+   }}
+   else if(st == -1)
+   {{
+      double g = (ent - c1) / a14;
+      double ddp = (c1 - pk) / a14;
+      if(g >= 3.5 && ddp < 2.0) w = -2.05;
+      else if(g >= 1.4 && ddp < 2.5) w = -1.35;
+      else w = -0.85;
+   }}
+   return MathMax(-2.40, MathMin(3.55, w));
+}}"""
+
+    if strat_id == "dna_nvda_dip_pyr_d1":
+        return f"""
+double GetTargetSignal()
+{{
+   double c1 = iClose(_Symbol, PERIOD_D1, 1);
+   double h1 = iHigh(_Symbol, PERIOD_D1, 1);
+   double l1 = iLow(_Symbol, PERIOD_D1, 1);
+   double ibs = (h1 > l1) ? (c1 - l1) / (h1 - l1) : 0.5;
+   double r2_1 = GetRSI(2, 1), r2_2 = GetRSI(2, 2);
+   double crsi2 = 0.5 * (r2_1 + r2_2);
+   double e10 = CalcEMA(10, 1), e20 = CalcEMA(20, 1), e30 = CalcEMA(30, 1), s200 = CalcSMA(200, 1);
+   double c22 = iClose(_Symbol, PERIOD_D1, 22);
+   double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+   double hi20 = CalcHighestHigh(20, 2);
+   double hi55 = CalcHighestHigh(55, 2);
+   double lo20 = CalcLowestLow(20, 2);
+   bool calm = CalcAnnualVol(10, 1) <= CalcAnnualVol(60, 1) * 1.05;
+   if(c1 > s200)
+   {{
+      if(ibs < 0.22 || crsi2 < 20.0) return 2.65;
+      if(calm && c1 > hi55) return 3.20;
+      if(calm && c1 > hi20) return 2.40;
+      if(calm || c1 > e20) return 1.65;
+      return 1.00;
+   }}
+   if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2_1 > 15.0)
+      return (c1 < lo20 || ibs > 0.75 || r2_1 > 80.0) ? -1.75 : -1.05;
+   if(c1 > e20 && ibs < 0.20) return 0.65;
+   return 0.0;
+}}"""
+
+    return """
+double GetTargetSignal()
+{
+   return 0.0;
+}"""
+
 
 def check_mql5_braces(code: str) -> bool:
     bal_b = 0
@@ -5971,6 +7223,865 @@ def check_mql5_braces(code: str) -> bool:
     return bal_b == 0 and bal_p == 0
 
 
+def _sleeve_hmr_lev(sym: str) -> float:
+    if sym in ("BTCUSD", "ETHUSD", "XRPUSD", "UKOIL", "USOIL", "XNGUSD"):
+        return 50.0
+    if sym in ("XAUUSD", "USTEC", "US500"):
+        return 100.0
+    if sym in ("NVDA", "LLY"):
+        return 20.0
+    return 200.0
+
+
+def _generate_multi_asset_mql5(
+    spec: dict[str, Any],
+    tier: dict[str, Any],
+    capital: float,
+    account_type: str,
+    leverage: int,
+    swap_free: bool,
+    magic: int,
+) -> tuple[str, str]:
+    sleeves = spec.get("sleeves", [])
+    k = len(sleeves)
+    t1, t2, t3 = [abs(x) * 100.0 for x in tier["dd_tiers"]]
+    m1, m2, m3 = tier["dd_mults"]
+    use_yz_str = "true" if spec.get("use_yz", True) else "false"
+    use_fast_str = "true" if tier.get("use_fast_vol", False) else "false"
+    max_trade_risk_pct = float(tier.get("max_trade_risk_pct", 16.0 if tier["target_vol"] >= 0.45 else 8.0))
+    fname = f"AlphaVault_IL_{spec['id']}_{tier['id']}.mq5"
+    acct_note = "Standard Cent, 1 USD = 100 USC" if account_type == "cent" else "Standard / Pro / Raw"
+    sleeve_vol_pct = (tier["target_vol"] * 100.0) / (k ** 0.50)
+    sleeve_max_lev = tier["max_lev"] / (k ** 0.35)
+
+    sym_inputs = "\n".join(
+        f'input string InpSleeveSymbol_{idx} = "{sl.get("mql5_symbol", sl["symbol"])}"; // Sleeve {idx + 1}: {sl["label"]}'
+        + (" | non-Exness try XBRUSD or BRENT" if sl.get("mql5_symbol", sl["symbol"]) == "UKOIL" else "")
+        for idx, sl in enumerate(sleeves)
+    )
+    init_defs = "\n".join(
+        f'   g_slvId[{idx}] = "{sl["id"]}"; g_slvSym[{idx}] = ResolveBrokerSymbol(InpSleeveSymbol_{idx}); '
+        f'g_slvTF[{idx}] = {TF_META.get(sl["tf"], TF_META["D1"])["mt5_period"]}; '
+        f'g_slvBPY[{idx}] = {float(TF_META.get(sl["tf"], TF_META["D1"])["bpy"]):.1f}; '
+        f'g_slvSLMult[{idx}] = {float(sl.get("sl_atr", spec["sl_atr"])):.2f}; '
+        f'g_slvHMR[{idx}] = {_sleeve_hmr_lev(sl.get("mql5_symbol", sl["symbol"])):.1f}; '
+        f'g_slvMaxSp[{idx}] = {MAX_SPREAD_PTS.get(sl.get("mql5_symbol", sl["symbol"]), 500)}; '
+        f'g_slvMagic[{idx}] = InpMagicNumber + {idx * 10}; '
+        f'g_lastBarTime[{idx}] = 0;'
+        for idx, sl in enumerate(sleeves)
+    )
+    slv_summary = " + ".join(f"{sl.get('mql5_symbol', sl['symbol'])} {sl['tf']}" for sl in sleeves)
+
+    code = f"""//+------------------------------------------------------------------+
+//| {fname}
+//| AlphaVault MT5 Multi-Asset Audit-DNA Master EA v1.40             |
+//| Strategy : {spec['name']}
+//| Sleeves  : {slv_summary}
+//| Tier     : {tier['label']} | PortVol {tier['target_vol']*100:.0f}% | SleeveVol {sleeve_vol_pct:.1f}%
+//| Parity   : Single-Chart Multi-Symbol, ResolveBrokerSymbol, HMR,  |
+//|            Global 3-Stage DD Brake, Hard SL, PartialClose, Split |
+//| Account  : {acct_note} | Ref Capital {capital:,.0f} USD | Lev 1:{leverage}
+//+------------------------------------------------------------------+
+#property copyright "AlphaVault Quant Lab"
+#property version   "1.40"
+#property strict
+
+#define AV_SLEEVE_COUNT {k}
+
+#include <Trade\\Trade.mqh>
+CTrade trade;
+
+//--- Inputs
+input group "=== 1. Portfolio Compounding & Global DD Brake ==="
+input ENUM_TIMEFRAMES InpTimeframe = PERIOD_D1;                    // Master Chart Reference TF
+input double InpTargetVolPct     = {tier['target_vol']*100.0:.1f}; // Portfolio Target Annual Vol (%)
+input double InpMaxLeverage      = {tier['max_lev']:.2f};          // Portfolio Max Effective Leverage
+input double InpMaxMarginPct     = {tier['margin_cap_pct']:.1f};   // Portfolio Max Used Margin (% Equity)
+input double InpHMRMaxLeverage   = 50.0;                           // Default Shadow HMR Leverage Floor
+input double InpMaxTradeRiskPct  = {max_trade_risk_pct:.1f};       // Max ATR-SL Risk Per Sleeve Trade (%)
+input double InpDailyLossLimitPct= {tier['daily_loss_pct']:.1f};   // Daily Equity Loss Kill Switch (%)
+input double InpDDTier1Pct       = {t1:.1f};                       // Global DD Tier 1 Brake (%)
+input double InpDDTier2Pct       = {t2:.1f};                       // Global DD Tier 2 Brake (%)
+input double InpDDTier3Pct       = {t3:.1f};                       // Global DD Tier 3 Brake (%)
+input double InpDDMult1          = {m1:.2f};                       // Lot Mult at Tier 1
+input double InpDDMult2          = {m2:.2f};                       // Lot Mult at Tier 2
+input double InpDDMult3          = {m3:.2f};                       // Lot Mult at Tier 3
+
+input group "=== 2. Execution & Multi-Symbol Sleeves ==="
+input bool   InpAllowShort       = true;                           // Allow Short Positions
+input bool   InpUseYangZhangVol  = {use_yz_str};                   // Use Yang-Zhang OHLC Vol Estimator
+input bool   InpUseFastCrashVol  = {use_fast_str};                 // Fast Crash Shield max Vol10/Vol20
+input double InpSL_ATRMult       = {spec['sl_atr']:.2f};           // Default SL Fallback x ATR14
+input double InpRebalInertia     = 0.25;                           // Rebalance Inertia Threshold 25%
+input int    InpMaxSpreadPoints  = 8500;                           // Fallback Spread Cap points
+input int    InpMagicNumber      = {magic};                        // Base Magic Number + idx*10
+input bool   InpExnessSwapFree   = {"true" if swap_free else "false"}; // Exness Extended Swap-Free Flag
+{sym_inputs}
+
+//--- Runtime State
+string          g_slvId[AV_SLEEVE_COUNT];
+string          g_slvSym[AV_SLEEVE_COUNT];
+ENUM_TIMEFRAMES g_slvTF[AV_SLEEVE_COUNT];
+double          g_slvBPY[AV_SLEEVE_COUNT];
+double          g_slvSLMult[AV_SLEEVE_COUNT];
+double          g_slvHMR[AV_SLEEVE_COUNT];
+int             g_slvMaxSp[AV_SLEEVE_COUNT];
+int             g_slvMagic[AV_SLEEVE_COUNT];
+datetime        g_lastBarTime[AV_SLEEVE_COUNT];
+int             g_stDir[AV_SLEEVE_COUNT];
+double          g_stEnt[AV_SLEEVE_COUNT];
+double          g_stPk[AV_SLEEVE_COUNT];
+double          g_stTr[AV_SLEEVE_COUNT];
+bool            g_stCoil[AV_SLEEVE_COUNT];
+double          g_hwmEquity  = 0.0;
+double          g_dayStartEq = 0.0;
+int             g_lastDayKey = -1;
+
+string ResolveBrokerSymbol(string baseSym)
+{{
+   string suffixes[5] = {{"", "m", "c", ".m", "_m"}};
+   for(int i = 0; i < 5; i++)
+   {{
+      string cand = baseSym + suffixes[i];
+      if(SymbolSelect(cand, true))
+      {{
+         double pt = SymbolInfoDouble(cand, SYMBOL_POINT);
+         if(pt > 0.0) return cand;
+      }}
+   }}
+   Print("[AlphaVault] WARNING: symbol not found in Market Watch: ", baseSym);
+   return baseSym;
+}}
+
+int OnInit()
+{{
+   trade.SetDeviationInPoints(50);
+   g_hwmEquity = AccountInfoDouble(ACCOUNT_EQUITY);
+   g_dayStartEq = g_hwmEquity;
+   for(int i = 0; i < AV_SLEEVE_COUNT; i++)
+   {{
+      g_stDir[i] = 0; g_stEnt[i] = 0.0; g_stPk[i] = 0.0; g_stTr[i] = 0.0; g_stCoil[i] = false;
+   }}
+{init_defs}
+   Print("[AlphaVault] Master Multi-Asset EA Ready: {spec['id']} | Tier={tier['id']} | Sleeves=", AV_SLEEVE_COUNT);
+   return(INIT_SUCCEEDED);
+}}
+
+void OnDeinit(const int reason)
+{{
+}}
+
+double CalcSMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sum = 0.0;
+   for(int i = 0; i < period; i++) sum += iClose(sym, tf, shift + i);
+   return sum / (double)MathMax(1, period);
+}}
+
+double CalcEMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int start = shift + period * 3;
+   int barsAvail = Bars(sym, tf);
+   if(start >= barsAvail - 2) start = barsAvail - 3;
+   if(start < shift) return iClose(sym, tf, shift);
+   double alpha = 2.0 / ((double)period + 1.0);
+   double e = iClose(sym, tf, start);
+   for(int idx = start - 1; idx >= shift; idx--)
+      e = alpha * iClose(sym, tf, idx) + (1.0 - alpha) * e;
+   return e;
+}}
+
+double CalcWMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double c = iClose(sym, tf, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(sym, tf, shift);
+}}
+
+double CalcHMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {{
+      double raw = 2.0 * CalcWMA_Sym(sym, tf, half, shift + i) - CalcWMA_Sym(sym, tf, period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }}
+   return (wsum > 0.0) ? sum / wsum : iClose(sym, tf, shift);
+}}
+
+double CalcATR_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sum = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      int idx = shift + i;
+      double h = iHigh(sym, tf, idx);
+      double l = iLow(sym, tf, idx);
+      double pc = iClose(sym, tf, idx + 1);
+      double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+      sum += tr;
+   }}
+   return sum / (double)MathMax(1, period);
+}}
+
+double CalcRSI_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double gain = 0.0, loss = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      double diff = iClose(sym, tf, shift + i) - iClose(sym, tf, shift + i + 1);
+      if(diff > 0.0) gain += diff;
+      else loss += MathAbs(diff);
+   }}
+   if(loss <= 1e-12) return (gain > 0.0) ? 100.0 : 50.0;
+   double rs = gain / loss;
+   return 100.0 - (100.0 / (1.0 + rs));
+}}
+
+double CalcHighestHigh_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int hiIdx = iHighest(sym, tf, MODE_HIGH, period, shift);
+   return (hiIdx >= 0) ? iHigh(sym, tf, hiIdx) : iHigh(sym, tf, shift);
+}}
+
+double CalcLowestLow_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int loIdx = iLowest(sym, tf, MODE_LOW, period, shift);
+   return (loIdx >= 0) ? iLow(sym, tf, loIdx) : iLow(sym, tf, shift);
+}}
+
+double CalcIBSSym(string sym, ENUM_TIMEFRAMES tf, int shift)
+{{
+   double h = iHigh(sym, tf, shift);
+   double l = iLow(sym, tf, shift);
+   double c = iClose(sym, tf, shift);
+   return (h > l) ? (c - l) / (h - l) : 0.5;
+}}
+
+double CalcChoppiness_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sumTr = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      int idx = shift + i;
+      double h = iHigh(sym, tf, idx);
+      double l = iLow(sym, tf, idx);
+      double pc = iClose(sym, tf, idx + 1);
+      sumTr += MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+   }}
+   double hh = CalcHighestHigh_Sym(sym, tf, period, shift);
+   double ll = CalcLowestLow_Sym(sym, tf, period, shift);
+   double rng = MathMax(hh - ll, 1e-9);
+   if(sumTr <= 0.0) return 50.0;
+   return 100.0 * MathLog10(sumTr / rng) / MathLog10((double)MathMax(2, period));
+}}
+
+double CalcAnnualVol_Sym(string sym, ENUM_TIMEFRAMES tf, double bpy, int win, int shift)
+{{
+   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0;
+   for(int i = 0; i < win; i++)
+   {{
+      int idx = shift + i;
+      double o = iOpen(sym, tf, idx);
+      double h = iHigh(sym, tf, idx);
+      double l = iLow(sym, tf, idx);
+      double c = iClose(sym, tf, idx);
+      double pc = iClose(sym, tf, idx + 1);
+      if(o <= 0.0 || c <= 0.0 || pc <= 0.0) continue;
+      double lo = MathLog(o / pc);
+      double oc = MathLog(c / o);
+      double ho = MathLog(MathMax(h, o) / o);
+      double llo = MathLog(MathMin(l, o) / o);
+      sumLo += lo; sumLo2 += lo * lo;
+      sumOc += oc; sumOc2 += oc * oc;
+      sumRs += ho * (ho - oc) + llo * (llo - oc);
+   }}
+   double mLo = sumLo / (double)win;
+   double mOc = sumOc / (double)win;
+   double vLo = MathMax(0.0, (sumLo2 - win * mLo * mLo) / (double)MathMax(1, win - 1));
+   double vOc = MathMax(0.0, (sumOc2 - win * mOc * mOc) / (double)MathMax(1, win - 1));
+   double rsM = sumRs / (double)win;
+   double k = 0.34 / (1.34 + ((double)(win + 1) / (double)(win - 1)));
+   double var = InpUseYangZhangVol ? (vLo + k * vOc + (1.0 - k) * rsM) : (vLo + vOc);
+   return MathMax(0.06, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * bpy)));
+}}
+
+double GetDDBrakeMult()
+{{
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(eq > g_hwmEquity) g_hwmEquity = eq;
+   double ddPct = (g_hwmEquity > 0.0) ? ((g_hwmEquity - eq) / g_hwmEquity) * 100.0 : 0.0;
+   if(ddPct >= InpDDTier3Pct) return InpDDMult3;
+   if(ddPct >= InpDDTier2Pct) return InpDDMult2;
+   if(ddPct >= InpDDTier1Pct) return InpDDMult1;
+   return 1.0;
+}}
+
+int GetVolumeDigits(double step)
+{{
+   if(step >= 1.0) return 0;
+   if(step >= 0.1) return 1;
+   if(step >= 0.01) return 2;
+   if(step >= 0.001) return 3;
+   return 4;
+}}
+
+bool IsNewBar_Sym(int idx)
+{{
+   datetime cur = iTime(g_slvSym[idx], g_slvTF[idx], 0);
+   if(cur == g_lastBarTime[idx] || cur == 0) return false;
+   g_lastBarTime[idx] = cur;
+   return true;
+}}
+
+double CalcSafeLots_Sym(string sym, double hmrLev, double targetWeightAbs, ENUM_ORDER_TYPE oType, double price, double slDist)
+{{
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+   double step   = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   double pt     = SymbolInfoDouble(sym, SYMBOL_POINT);
+   if(eq <= 0.0 || price <= 0.0 || step <= 0.0 || pt <= 0.0) return 0.0;
+
+   double lossFor1Lot = 0.0;
+   double testSl = (oType == ORDER_TYPE_BUY) ? MathMax(pt, price - slDist) : price + slDist;
+   if(!OrderCalcProfit(oType, sym, 1.0, price, testSl, lossFor1Lot))
+      return 0.0;
+   double absLoss1Lot = MathAbs(lossFor1Lot);
+   if(absLoss1Lot <= 0.0 || slDist <= 0.0) return 0.0;
+
+   double riskFrac = (slDist / price) * targetWeightAbs;
+   double maxRiskPerTrade = InpMaxTradeRiskPct / 100.0;
+   double maxLossUsd = eq * MathMin(riskFrac, maxRiskPerTrade);
+   double rawLots = maxLossUsd / absLoss1Lot;
+
+   double margin1Lot = 0.0;
+   if(OrderCalcMargin(oType, sym, 1.0, price, margin1Lot) && margin1Lot > 0.0)
+   {{
+      double effHMR = (hmrLev > 0.0) ? hmrLev : InpHMRMaxLeverage;
+      double notional1Lot = (absLoss1Lot * price) / slDist;
+      double hmrMargin1Lot = (effHMR > 0.0) ? (notional1Lot / effHMR) : margin1Lot;
+      double effMargin1Lot = MathMax(margin1Lot, hmrMargin1Lot);
+      double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+      double perSleeveCap = (eq * (InpMaxMarginPct / 100.0)) / MathSqrt((double)AV_SLEEVE_COUNT);
+      double capMargin = MathMin(perSleeveCap, freeMargin * 0.75);
+      double maxLotsByMargin = capMargin / effMargin1Lot;
+      if(rawLots > maxLotsByMargin) rawLots = maxLotsByMargin;
+   }}
+
+   double floored = MathFloor(rawLots / step) * step;
+   if(floored < minLot) return 0.0;
+   if(floored > maxLot * 15.0) floored = maxLot * 15.0;
+   return NormalizeDouble(floored, GetVolumeDigits(step));
+}}
+
+void OpenSplitPosition_Sym(string sym, int magicNum, ENUM_ORDER_TYPE oType, double totalLots, double price, double sl, string cmt)
+{{
+   trade.SetExpertMagicNumber(magicNum);
+   double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+   double step   = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   int vDigits   = GetVolumeDigits(step);
+   double rem = totalLots;
+   int chunks = 0;
+   while(rem >= minLot - 1e-9 && chunks < 15)
+   {{
+      double chunk = NormalizeDouble(MathFloor(MathMin(rem, maxLot) / step + 1e-9) * step, vDigits);
+      if(chunk < minLot) break;
+      double px = (oType == ORDER_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
+      if(px <= 0.0) px = price;
+      bool ok = (oType == ORDER_TYPE_BUY) ? trade.Buy(chunk, sym, px, sl, 0, cmt) : trade.Sell(chunk, sym, px, sl, 0, cmt);
+      if(!ok) break;
+      rem -= chunk;
+      chunks++;
+      if(rem >= minLot && !MQLInfoInteger(MQL_TESTER)) Sleep(50);
+   }}
+}}
+
+void CloseOwnPositions_Sym(string sym, int magicNum)
+{{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != magicNum) continue;
+      trade.PositionClose(tk);
+   }}
+}}
+
+void PartialCloseOwnPositions_Sym(string sym, int magicNum, double lotsToClose)
+{{
+   double rem = lotsToClose;
+   double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   int vDigits = GetVolumeDigits(step);
+   for(int i = PositionsTotal() - 1; i >= 0 && rem >= minLot - 1e-9; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != magicNum) continue;
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      if(vol <= rem + 1e-9)
+      {{
+         if(trade.PositionClose(tk)) rem -= vol;
+      }}
+      else
+      {{
+         double closeVol = NormalizeDouble(MathFloor(rem / step) * step, vDigits);
+         if(closeVol >= minLot && (vol - closeVol) >= minLot - 1e-9)
+         {{
+            if(trade.PositionClosePartial(tk, closeVol)) rem -= closeVol;
+         }}
+         else if(closeVol >= minLot)
+         {{
+            if(trade.PositionClose(tk)) rem -= vol;
+         }}
+      }}
+   }}
+}}
+
+double CurrentNetLots_Sym(string sym, int magicNum)
+{{
+   double net = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != magicNum) continue;
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      net += (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? vol : -vol;
+   }}
+   return net;
+}}
+
+double GetSleeveSignal(int idx, string sym, ENUM_TIMEFRAMES tf)
+{{
+   string sid = g_slvId[idx];
+   double bpy = g_slvBPY[idx];
+   double c1 = iClose(sym, tf, 1);
+   if(c1 <= 0.0) return 0.0;
+
+   if(sid == "pyr_squeeze_igniter_btc_d1")
+   {{
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e15 = CalcEMA_Sym(sym, tf, 15, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2), hi55 = CalcHighestHigh_Sym(sym, tf, 55, 2);
+      double lo15 = CalcLowestLow_Sym(sym, tf, 15, 2), lo40 = CalcLowestLow_Sym(sym, tf, 40, 2);
+      double c22 = iClose(sym, tf, 22), c64 = iClose(sym, tf, 64);
+      double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+      double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+      double yz10 = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1);
+      double yz60 = CalcAnnualVol_Sym(sym, tf, bpy, 60, 1);
+      double sq = yz10 / MathMax(yz60, 0.05);
+      double coilB = (sq < 0.85) ? 1.20 : ((sq > 1.65) ? 0.85 : 1.00);
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi20 && c1 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 - 3.4 * a14; }}
+         else if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0 && yz10 >= yz60 * 0.80) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 + 2.6 * a14; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         double trM = (g_stPk[idx] <= 2.0) ? 3.4 : ((g_stPk[idx] == 3.0) ? 3.1 : 2.8);
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - trM * a14);
+         if(c1 < g_stTr[idx])
+         {{
+            if(InpAllowShort && c1 < lo15 && c1 < e50 && roc21 < 0.0) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 + 2.6 * a14; }}
+            else {{ g_stDir[idx] = 0; g_stPk[idx] = 0.0; }}
+         }}
+         else
+         {{
+            double gain = (c1 - g_stEnt[idx]) / a14;
+            if(g_stPk[idx] == 1.0 && gain >= 1.2 && c1 > s200) {{ g_stPk[idx] = 2.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx]); }}
+            else if(g_stPk[idx] == 2.0 && gain >= 2.8 && c1 > hi55 && roc63 > 0.0) {{ g_stPk[idx] = 3.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx] + 0.8 * a14); }}
+            else if(g_stPk[idx] == 3.0 && gain >= 5.0 && c1 > hi55 && roc63 > 0.15) {{ g_stPk[idx] = 4.0; g_stTr[idx] = MathMax(g_stTr[idx], g_stEnt[idx] + 1.8 * a14); }}
+         }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double trM = (g_stPk[idx] == 1.0) ? 2.6 : 2.3;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + trM * a14);
+         if(c1 > g_stTr[idx] || c1 > e15)
+         {{
+            if(c1 > hi20 && c1 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = 1.0; g_stTr[idx] = c1 - 3.4 * a14; }}
+            else {{ g_stDir[idx] = 0; g_stPk[idx] = 0.0; }}
+         }}
+         else
+         {{
+            double gain = (g_stEnt[idx] - c1) / a14;
+            if(g_stPk[idx] == 1.0 && gain >= 1.5 && c1 < lo40 && c1 < s200) {{ g_stPk[idx] = 2.0; g_stTr[idx] = MathMin(g_stTr[idx], g_stEnt[idx]); }}
+         }}
+      }}
+      int ly = (int)g_stPk[idx];
+      if(g_stDir[idx] == 1)
+      {{
+         double w = (ly == 1) ? 0.95 : ((ly == 2) ? 1.80 : ((ly == 3) ? 2.65 : 3.45));
+         return w * coilB;
+      }}
+      if(g_stDir[idx] == -1) return (ly == 1) ? -0.85 : -1.65;
+      return 0.0;
+   }}
+
+   if(sid == "xau_dual_tom_hyb")
+   {{
+      double s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double c64 = iClose(sym, tf, 64), c190 = iClose(sym, tf, 190);
+      double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+      double roc189 = (c190 > 0.0) ? (c1 / c190 - 1.0) : 0.0;
+      if(c1 > s200 && (roc63 > 0.0 || roc189 > 0.0))
+      {{
+         double w = (roc63 > 0.0 && roc189 > 0.0) ? 1.15 : 0.85;
+         if(CalcIBSSym(sym, tf, 1) < 0.25) w = 1.30;
+         MqlDateTime dtBar;
+         TimeToStruct(iTime(sym, tf, 1), dtBar);
+         if(dtBar.day >= 27 || dtBar.day <= 4) w = 1.40;
+         return w;
+      }}
+      return 0.0;
+   }}
+
+   if(sid == "pyr_dual_hyper_ustec_d1" || sid == "dna_nvda_dip_pyr_d1" || sid == "dna_lly_dip_sleeve")
+   {{
+      double ibs = CalcIBSSym(sym, tf, 1);
+      double r2_1 = CalcRSI_Sym(sym, tf, 2, 1), r2_2 = CalcRSI_Sym(sym, tf, 2, 2);
+      double crsi2 = 0.5 * (r2_1 + r2_2);
+      double e10 = CalcEMA_Sym(sym, tf, 10, 1), e20 = CalcEMA_Sym(sym, tf, 20, 1), e30 = CalcEMA_Sym(sym, tf, 30, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double c22 = iClose(sym, tf, 22);
+      double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2);
+      double hi55 = CalcHighestHigh_Sym(sym, tf, 55, 2);
+      double lo20 = CalcLowestLow_Sym(sym, tf, 20, 2);
+      bool calm = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, 1) * 1.05;
+      if(c1 > s200)
+      {{
+         if(ibs < 0.22 || crsi2 < 20.0) return 2.65;
+         if(calm && c1 > hi55) return 3.20;
+         if(calm && c1 > hi20) return 2.40;
+         if(calm || c1 > e20) return 1.65;
+         return 1.00;
+      }}
+      if(InpAllowShort && e10 < e30 && roc21 < 0.0 && ibs > 0.25 && r2_1 > 15.0)
+         return (c1 < lo20 || ibs > 0.75 || r2_1 > 80.0) ? -1.75 : -1.05;
+      if(c1 > e20 && ibs < 0.20) return 0.65;
+      return 0.0;
+   }}
+
+   if(sid == "dna_eth_coil_d1" || sid == "dna_xau_convex_sleeve")
+   {{
+      double hi20 = CalcHighestHigh_Sym(sym, tf, 20, 2);
+      double lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+      double e20 = CalcEMA_Sym(sym, tf, 20, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), sm150 = CalcSMA_Sym(sym, tf, 150, 1);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      bool coil = false;
+      for(int ck = 1; ck <= 5; ck++)
+      {{
+         if(CalcAnnualVol_Sym(sym, tf, bpy, 10, ck) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, ck) * 0.92) coil = true;
+      }}
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.2 * a20; g_stCoil[idx] = coil; }}
+         else if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.0 * a20; g_stCoil[idx] = coil; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         if(c1 > g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 4.2 * a20);
+         if(c1 < g_stTr[idx])
+         {{
+            g_stDir[idx] = 0;
+            if(InpAllowShort && c1 < lo18 && c1 < sm150 && e20 < e50) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.0 * a20; g_stCoil[idx] = coil; }}
+         }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         if(c1 < g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.0 * a20);
+         if(c1 > g_stTr[idx])
+         {{
+            g_stDir[idx] = 0;
+            if(c1 > hi20 && c1 > sm150 && e20 > e50) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.2 * a20; g_stCoil[idx] = coil; }}
+         }}
+      }}
+      double w = 0.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14;
+         double ddp = (g_stPk[idx] - c1) / a14;
+         double cb = g_stCoil[idx] ? 1.15 : 1.00;
+         if(g >= 5.5 && ddp < 2.2) w = 3.10 * cb;
+         else if(g >= 2.8 && ddp < 2.4) w = 2.30 * cb;
+         else if(g >= 1.1 && ddp < 2.8) w = 1.60 * cb;
+         else w = 1.00 * cb;
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14;
+         double ddp = (c1 - g_stPk[idx]) / a14;
+         if(g >= 3.5 && ddp < 2.0) w = -2.05;
+         else if(g >= 1.4 && ddp < 2.5) w = -1.35;
+         else w = -0.85;
+      }}
+      return MathMax(-2.40, MathMin(3.55, w));
+   }}
+
+   if(sid == "pyr_fractal_dip_xau_h4")
+   {{
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e200 = CalcEMA_Sym(sym, tf, 200, 1);
+      double hi24 = CalcHighestHigh_Sym(sym, tf, 24, 2);
+      double lo24 = CalcLowestLow_Sym(sym, tf, 24, 2);
+      double r2 = CalcRSI_Sym(sym, tf, 2, 1);
+      double ibs = CalcIBSSym(sym, tf, 1);
+      double chop = CalcChoppiness_Sym(sym, tf, 14, 1);
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi24 && c1 > e200 && chop <= 60.0) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 4.0 * a14; }}
+         else if(InpAllowShort && c1 < lo24 && c1 < e200) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.2 * a14; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         if(c1 > g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 4.0 * a14);
+         if(c1 < g_stTr[idx]) {{ g_stDir[idx] = 0; }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         if(c1 < g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.2 * a14);
+         if(c1 > g_stTr[idx]) {{ g_stDir[idx] = 0; }}
+      }}
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14;
+         if(g >= 3.0 && (r2 < 25.0 || ibs < 0.30)) return 2.85;
+         if(g >= 1.5 && c1 > hi24) return 2.15;
+         return 1.15;
+      }}
+      if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14;
+         if(g >= 2.5 && (r2 > 75.0 || ibs > 0.70)) return -2.10;
+         return -1.00;
+      }}
+      return 0.0;
+   }}
+
+   if(sid == "pyr_housemoney_allregime_btc_h4")
+   {{
+      MqlDateTime dtNow;
+      TimeToStruct(iTime(sym, tf, 1), dtNow);
+      if(dtNow.day_of_week == 0 || dtNow.day_of_week == 6) return 0.0;
+      double h120 = CalcHMA_Sym(sym, tf, 120, 1);
+      double h120p = CalcHMA_Sym(sym, tf, 120, 2);
+      double h300 = CalcHMA_Sym(sym, tf, 300, 1);
+      double s720 = CalcSMA_Sym(sym, tf, 720, 1);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double chop = CalcChoppiness_Sym(sym, tf, 14, 1);
+      int rawD = (h120 > h120p && h120 > h300 && c1 > s720) ? 1 : ((InpAllowShort && h120 < h120p && h120 < h300 && c1 < s720) ? -1 : 0);
+      if(rawD != g_stDir[idx]) {{ g_stDir[idx] = rawD; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
+      else if(g_stDir[idx] == 1 && c1 > g_stPk[idx]) g_stPk[idx] = c1;
+      else if(g_stDir[idx] == -1 && c1 < g_stPk[idx]) g_stPk[idx] = c1;
+      double hmBoost = (g_hwmEquity > 0.0 && ((g_hwmEquity - AccountInfoDouble(ACCOUNT_EQUITY)) / g_hwmEquity) < 0.05) ? 1.25 : 1.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14;
+         double ddp = (g_stPk[idx] - c1) / a14;
+         double w = 1.00;
+         if(g >= 6.5 && ddp < 2.2 && chop <= 58.0) w = 2.95;
+         else if(g >= 3.2 && ddp < 2.2 && chop <= 58.0) w = 2.25;
+         else if(g >= 1.2 && ddp < 2.8) w = 1.55;
+         return w * hmBoost;
+      }}
+      if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14;
+         double ddp = (c1 - g_stPk[idx]) / a14;
+         if(g >= 4.0 && ddp < 2.2) return -2.10;
+         if(g >= 1.5 && ddp < 2.8) return -1.45;
+         return -0.90;
+      }}
+      return 0.0;
+   }}
+
+   if(sid == "en_ukoil_brk_d1")
+   {{
+      double hi15 = CalcHighestHigh_Sym(sym, tf, 15, 2);
+      double lo15 = CalcLowestLow_Sym(sym, tf, 15, 2);
+      double lo8  = CalcLowestLow_Sym(sym, tf, 8, 2);
+      double hi8  = CalcHighestHigh_Sym(sym, tf, 8, 2);
+      double a14  = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double yz10 = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1);
+      double yz60 = CalcAnnualVol_Sym(sym, tf, bpy, 60, 1);
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi15) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; }}
+         else if(InpAllowShort && c1 < lo15) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; }}
+      }}
+      else if(g_stDir[idx] == 1)
+      {{
+         if(c1 < lo8)
+         {{
+            g_stDir[idx] = (InpAllowShort && c1 < lo15) ? -1 : 0;
+            if(g_stDir[idx] == -1) g_stEnt[idx] = c1;
+         }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         if(c1 > hi8)
+         {{
+            g_stDir[idx] = (c1 > hi15) ? 1 : 0;
+            if(g_stDir[idx] == 1) g_stEnt[idx] = c1;
+         }}
+      }}
+      double vFac = (yz10 > yz60 * 1.55) ? 0.75 : 1.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14;
+         return ((g >= 2.0) ? 1.65 : 1.20) * vFac;
+      }}
+      if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14;
+         return -((g >= 2.0) ? 1.50 : 1.10) * vFac;
+      }}
+      return 0.0;
+   }}
+
+   if(sid == "fx_usdjpy_rate_d1")
+   {{
+      double c22  = iClose(sym, tf, 22);
+      double c64  = iClose(sym, tf, 64);
+      double c253 = iClose(sym, tf, 253);
+      if(c22 <= 0.0 || c64 <= 0.0 || c253 <= 0.0) return 0.0;
+      double r12_1 = c22 / c253 - 1.0;
+      double r3    = c1 / c64 - 1.0;
+      double r1    = c1 / c22 - 1.0;
+      double a14   = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e20   = CalcEMA_Sym(sym, tf, 20, 1);
+      double s200  = CalcSMA_Sym(sym, tf, 200, 1);
+      bool calm    = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, 1) * 1.15;
+      bool bull    = (r12_1 > 0.0 && r3 > 0.0);
+      bool bear    = (InpAllowShort && r12_1 < -0.02 && r3 < -0.02 && c1 < s200 && c1 < e20);
+      int rawD     = bull ? 1 : (bear ? -1 : 0);
+      if(rawD != g_stDir[idx]) {{ g_stDir[idx] = rawD; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
+      else if(g_stDir[idx] == 1 && c1 > g_stPk[idx]) g_stPk[idx] = c1;
+      else if(g_stDir[idx] == -1 && c1 < g_stPk[idx]) g_stPk[idx] = c1;
+      if(g_stDir[idx] == 1)
+      {{
+         double g   = (c1 - g_stEnt[idx]) / a14;
+         double ddp = (g_stPk[idx] - c1) / a14;
+         if(g >= 3.5 && r1 > 0.0 && ddp < 2.2) return calm ? 2.40 : 1.85;
+         if(g >= 1.5 && c1 > e20 && ddp < 2.4) return 1.75;
+         if(c1 > e20) return 1.30;
+         return 0.85;
+      }}
+      if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14;
+         return (g >= 2.0) ? -1.45 : -0.95;
+      }}
+      return 0.0;
+   }}
+   return 0.0;
+}}
+
+void OnTick()
+{{
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   MqlDateTime nowDt;
+   TimeToStruct(TimeCurrent(), nowDt);
+   int dayKey = nowDt.year * 1000 + nowDt.day_of_year;
+   if(dayKey != g_lastDayKey)
+   {{
+      g_lastDayKey = dayKey;
+      g_dayStartEq = eq;
+   }}
+   if(g_dayStartEq > 0.0 && ((g_dayStartEq - eq) / g_dayStartEq) * 100.0 >= InpDailyLossLimitPct)
+      return;
+
+   double ddMult = GetDDBrakeMult();
+   double sleeveVolTarget = (InpTargetVolPct / 100.0) / MathSqrt((double)AV_SLEEVE_COUNT);
+   double sleeveLevCap = InpMaxLeverage / MathPow((double)AV_SLEEVE_COUNT, 0.35);
+
+   for(int i = 0; i < AV_SLEEVE_COUNT; i++)
+   {{
+      if(!IsNewBar_Sym(i)) continue;
+      string sym = g_slvSym[i];
+      ENUM_TIMEFRAMES tf = g_slvTF[i];
+      int magicNum = g_slvMagic[i];
+      long spreadPts = SymbolInfoInteger(sym, SYMBOL_SPREAD);
+      if(spreadPts > g_slvMaxSp[i]) continue;
+
+      double sig = GetSleeveSignal(i, sym, tf);
+      double annVol20 = CalcAnnualVol_Sym(sym, tf, g_slvBPY[i], 20, 1);
+      double annVol = InpUseFastCrashVol ? MathMax(CalcAnnualVol_Sym(sym, tf, g_slvBPY[i], 10, 1), annVol20) : annVol20;
+      double targetWeight = sig * (sleeveVolTarget / MathMax(annVol, 0.06)) * ddMult;
+      targetWeight = MathMax(-sleeveLevCap, MathMin(sleeveLevCap, targetWeight));
+
+      if(MathAbs(targetWeight) < 0.015)
+      {{
+         CloseOwnPositions_Sym(sym, magicNum);
+         continue;
+      }}
+
+      ENUM_ORDER_TYPE oType = (targetWeight > 0.0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double price = (oType == ORDER_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
+      double atr14 = CalcATR_Sym(sym, tf, 14, 1);
+      int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      if(atr14 <= 0.0 || price <= 0.0) continue;
+
+      double slDist = atr14 * g_slvSLMult[i];
+      double targetLots = CalcSafeLots_Sym(sym, g_slvHMR[i], MathAbs(targetWeight), oType, price, slDist);
+      double curLots = CurrentNetLots_Sym(sym, magicNum);
+      double signedTarget = (targetWeight > 0.0) ? targetLots : -targetLots;
+
+      if(targetLots <= 0.0)
+      {{
+         CloseOwnPositions_Sym(sym, magicNum);
+         continue;
+      }}
+      if(curLots * signedTarget < 0.0)
+      {{
+         CloseOwnPositions_Sym(sym, magicNum);
+         curLots = 0.0;
+      }}
+      if(curLots != 0.0 && MathAbs(signedTarget - curLots) / MathMax(MathAbs(curLots), 1e-6) < InpRebalInertia)
+         continue;
+
+      double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+      double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+      double delta = MathFloor((MathAbs(signedTarget - curLots)) / step) * step;
+      if(delta < minLot) continue;
+
+      if(MathAbs(signedTarget) > MathAbs(curLots))
+      {{
+         double sl = (oType == ORDER_TYPE_BUY) ? NormalizeDouble(price - slDist, digits) : NormalizeDouble(price + slDist, digits);
+         OpenSplitPosition_Sym(sym, magicNum, oType, delta, price, sl, "AV_MA_" + g_slvId[i]);
+      }}
+      else
+      {{
+         PartialCloseOwnPositions_Sym(sym, magicNum, delta);
+      }}
+   }}
+}}
+//+------------------------------------------------------------------+
+"""
+    return code, fname
+
+
 def generate_strategy_mql5(
     strat_id: str,
     tier_id: str = "balanced",
@@ -5982,6 +8093,8 @@ def generate_strategy_mql5(
 ) -> tuple[str, str]:
     spec = next((s for s in MT5_INTERNET_STRATEGIES if s["id"] == strat_id), MT5_INTERNET_STRATEGIES[0])
     tier = TIER_MAP.get(tier_id, TIER_MAP["balanced"])
+    if spec.get("is_multi_asset"):
+        return _generate_multi_asset_mql5(spec, tier, capital, account_type, leverage, swap_free, magic)
     sym = spec["symbol"]
     tf = spec.get("timeframe", "D1")
     tf_info = TF_META.get(tf, TF_META["D1"])
@@ -5995,7 +8108,7 @@ def generate_strategy_mql5(
     use_yz_str = "true" if spec.get("use_yz", True) else "false"
     use_fast_str = "true" if tier.get("use_fast_vol", False) else "false"
     max_trade_risk_pct = float(tier.get("max_trade_risk_pct", 16.0 if tier["target_vol"] >= 0.45 else 8.0))
-    hmr_max_lev = 50.0 if sym == "BTCUSD" else (100.0 if sym in ("XAUUSD", "USTEC") else 200.0)
+    hmr_max_lev = _sleeve_hmr_lev(sym)
     fname = f"AlphaVault_IL_{spec['id']}_{tier['id']}.mq5"
     acct_note = "Standard Cent (1 USD = 100 USC)" if account_type == "cent" else "Standard / Pro / Raw"
 
@@ -6415,7 +8528,7 @@ def generate_strategy_set(
     tf = spec.get("timeframe", "D1")
     mt5_period = TF_META.get(tf, TF_META["D1"])["mt5_period"]
     max_trade_risk_pct = float(tier.get("max_trade_risk_pct", 16.0 if tier["target_vol"] >= 0.45 else 8.0))
-    hmr_max_lev = 50.0 if spec["symbol"] == "BTCUSD" else (100.0 if spec["symbol"] in ("XAUUSD", "USTEC") else 200.0)
+    hmr_max_lev = 50.0 if spec.get("is_multi_asset") else _sleeve_hmr_lev(spec["symbol"])
     lines = [
         f"; AlphaVault Multi-TF Lab Tester Preset ({spec['id']} / {tier['id']} / {tf})",
         f"InpTimeframe={mt5_period}",
@@ -6440,16 +8553,37 @@ def generate_strategy_set(
         f"InpMagicNumber={magic}",
         f"InpExnessSwapFree={'true' if swap_free else 'false'}",
     ]
+    if spec.get("is_multi_asset"):
+        for s_idx, sl in enumerate(spec.get("sleeves", [])):
+            lines.append(f"InpSleeveSymbol_{s_idx}={sl.get('mql5_symbol', sl['symbol'])}")
     return "\n".join(lines) + "\n", f"AlphaVault_IL_{spec['id']}_{tier['id']}.set"
+
+
+def _resolve_bars(
+    sym: str,
+    tf: str,
+    ohlc: dict[str, list[dict[str, Any]]],
+    mtf: dict[tuple[str, str], list[dict[str, Any]]],
+    extra: dict[tuple[str, str], list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    if (sym, tf) in extra:
+        return extra[(sym, tf)]
+    if tf == "D1":
+        return ohlc.get(sym, [])
+    return mtf.get((sym, tf), [])
 
 
 def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: bool = False) -> dict[str, Any]:
     ohlc = load_ohlc_by_symbol()
     mtf = load_or_fetch_mtf_ohlc(ohlc, force_fetch=force_fetch_mtf)
+    extra = load_or_fetch_extra_ohlc(force_fetch=force_fetch_mtf)
     as_of = ""
     for sym_bars in ohlc.values():
         if sym_bars and sym_bars[-1]["date"] > as_of:
             as_of = sym_bars[-1]["date"]
+    for eb in extra.values():
+        if eb and eb[-1]["date"][:10] > as_of:
+            as_of = eb[-1]["date"][:10]
 
     strategies_out: list[dict[str, Any]] = []
     tier_aggs: dict[str, dict[str, list[float]]] = {
@@ -6461,62 +8595,157 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
         "calmar", "profit_factor", "payoff_ratio", "win_rate_pct", "trades", "exposure_pct",
         "long_exposure_pct", "short_exposure_pct", "long_pnl_pct", "short_pnl_pct", "sl_hits",
         "min_equity_mult", "worst_day_pct", "score", "grade",
+        "avg_pairwise_corr", "diversification_ratio", "equity_r2", "daily_skew", "positive_years_str",
+        "sleeve_count", "sleeves_list",
     )
+
+    # Cache signal & precomputed inputs for multi-asset sleeve reuse
+    sleeve_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def _get_sleeve_bundle(sl_def: dict[str, Any]) -> dict[str, Any] | None:
+        key = (sl_def["id"], sl_def["symbol"], sl_def["tf"])
+        if key in sleeve_cache:
+            return sleeve_cache[key]
+        sb_bars = _resolve_bars(sl_def["symbol"], sl_def["tf"], ohlc, mtf, extra)
+        if len(sb_bars) < 200:
+            return None
+        sp_ref = next((s for s in MT5_INTERNET_STRATEGIES if s["id"] == sl_def["id"]), {
+            "id": sl_def["id"],
+            "symbol": sl_def["symbol"],
+            "timeframe": sl_def["tf"],
+            "use_yz": True,
+            "sl_atr": sl_def.get("sl_atr", 3.5),
+        })
+        sb_sig = generate_signal_series(sl_def["id"], sb_bars)
+        sb_pre = _precompute_sim_inputs({"timeframe": sl_def["tf"], "use_yz": sp_ref.get("use_yz", True)}, sb_bars)
+        bundle = {
+            "id": sl_def["id"],
+            "symbol": sl_def["symbol"],
+            "tf": sl_def["tf"],
+            "label": sl_def.get("label", f"{sl_def['symbol']} {sl_def['tf']}"),
+            "sl_atr": float(sl_def.get("sl_atr", sp_ref.get("sl_atr", 3.5))),
+            "spec": sp_ref,
+            "bars": sb_bars,
+            "sig": sb_sig,
+            "pre": sb_pre,
+        }
+        sleeve_cache[key] = bundle
+        return bundle
 
     for idx, spec in enumerate(MT5_INTERNET_STRATEGIES):
         tf = spec.get("timeframe", "D1")
-        bars = ohlc.get(spec["symbol"], []) if tf == "D1" else mtf.get((spec["symbol"], tf), [])
-        if len(bars) < 200:
-            continue
-        raw_sig = generate_signal_series(spec["id"], bars)
-        precomp = _precompute_sim_inputs(spec, bars)
-        has_p18 = bars[0]["date"][:10] < EXNESS_PARITY_START
+        is_ma = bool(spec.get("is_multi_asset"))
         tiers_res: dict[str, Any] = {}
         base_curves: dict[str, Any] = {}
         parity_base_curves: dict[str, Any] = {}
-        for t_idx, tier in enumerate(DD_TIERS):
-            sim = simulate_strategy_tier(
-                spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
-                include_curves=True, compact_curves=True, precomputed=precomp, skip_mc=False, curve_pts=75,
-            )
-            if not base_curves and "_base_curves" in sim:
-                base_curves = sim.pop("_base_curves")
-            else:
-                sim.pop("_base_curves", None)
-            m = sim["metrics"]
-            if has_p18:
-                p18 = simulate_strategy_tier(
-                    spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
-                    include_curves=True, compact_curves=True, start_date=EXNESS_PARITY_START,
-                    precomputed=precomp, skip_mc=True, curve_pts=45,
+
+        if is_ma:
+            bundles = []
+            for sl_def in spec.get("sleeves", []):
+                bd = _get_sleeve_bundle(sl_def)
+                if bd is not None:
+                    bundles.append(bd)
+            if len(bundles) < 2:
+                continue
+            def_start = spec.get("default_start", EXNESS_PARITY_START)
+            has_p18 = def_start <= EXNESS_PARITY_START
+            data_dates_all = sorted({
+                b["date"][:10]
+                for bd in bundles
+                for b in bd["bars"]
+                if b["date"][:10] >= def_start
+            })
+            bar_count = len(data_dates_all)
+            data_range = f"{data_dates_all[0]} -> {data_dates_all[-1]}"
+            for t_idx, tier in enumerate(DD_TIERS):
+                sim = simulate_multi_asset_tier(
+                    spec, bundles, tier, seed=100 + idx * 17 + t_idx,
+                    include_curves=True, compact_curves=True, start_date=def_start, skip_mc=False, curve_pts=75,
                 )
-                if not parity_base_curves and "_base_curves" in p18:
-                    parity_base_curves = p18.pop("_base_curves")
+                if not base_curves and "_base_curves" in sim:
+                    base_curves = sim.pop("_base_curves")
                 else:
-                    p18.pop("_base_curves", None)
-                pm = {k: p18["metrics"][k] for k in p18_keys if k in p18["metrics"]}
-                sim["parity_2018"] = {"metrics": pm, "curves": p18["curves"]}
-                tier_aggs[tier["id"]]["cagr18"].append(pm["cagr_pct"])
-                tier_aggs[tier["id"]]["mdd18"].append(pm["max_dd_pct"])
-            else:
-                tier_aggs[tier["id"]]["cagr18"].append(m["cagr_pct"])
-                tier_aggs[tier["id"]]["mdd18"].append(m["max_dd_pct"])
-            tiers_res[tier["id"]] = sim
-            tier_aggs[tier["id"]]["cagr"].append(m["cagr_pct"])
-            tier_aggs[tier["id"]]["mdd"].append(m["max_dd_pct"])
-            tier_aggs[tier["id"]]["sr"].append(m["sharpe"])
-            tier_aggs[tier["id"]]["ruin"].append(m["mc_ruin_prob_pct"])
-            tier_aggs[tier["id"]]["blow"].append(m["mc_dyn_blowup_pct"])
-            tier_aggs[tier["id"]]["mult"].append(m["final_mult"])
+                    sim.pop("_base_curves", None)
+                m = sim["metrics"]
+                if has_p18:
+                    p18 = simulate_multi_asset_tier(
+                        spec, bundles, tier, seed=100 + idx * 17 + t_idx,
+                        include_curves=True, compact_curves=True, start_date=EXNESS_PARITY_START, skip_mc=True, curve_pts=45,
+                    )
+                    if not parity_base_curves and "_base_curves" in p18:
+                        parity_base_curves = p18.pop("_base_curves")
+                    else:
+                        p18.pop("_base_curves", None)
+                    pm = {k_p: p18["metrics"][k_p] for k_p in p18_keys if k_p in p18["metrics"]}
+                    sim["parity_2018"] = {"metrics": pm, "curves": p18["curves"]}
+                    tier_aggs[tier["id"]]["cagr18"].append(pm["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(pm["max_dd_pct"])
+                else:
+                    tier_aggs[tier["id"]]["cagr18"].append(m["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(m["max_dd_pct"])
+                tiers_res[tier["id"]] = sim
+                tier_aggs[tier["id"]]["cagr"].append(m["cagr_pct"])
+                tier_aggs[tier["id"]]["mdd"].append(m["max_dd_pct"])
+                tier_aggs[tier["id"]]["sr"].append(m["sharpe"])
+                tier_aggs[tier["id"]]["ruin"].append(m["mc_ruin_prob_pct"])
+                tier_aggs[tier["id"]]["blow"].append(m["mc_dyn_blowup_pct"])
+                tier_aggs[tier["id"]]["mult"].append(m["final_mult"])
+            oos_label = "2020+" if def_start < "2020-01-01" else "Last 40% OOS"
+            parity_start_out = EXNESS_PARITY_START if has_p18 else def_start
+        else:
+            bars = _resolve_bars(spec["symbol"], tf, ohlc, mtf, extra)
+            if len(bars) < 200:
+                continue
+            raw_sig = generate_signal_series(spec["id"], bars)
+            precomp = _precompute_sim_inputs(spec, bars)
+            has_p18 = bars[0]["date"][:10] < EXNESS_PARITY_START
+            bar_count = len(bars)
+            data_range = f"{bars[0]['date']} -> {bars[-1]['date']}"
+            for t_idx, tier in enumerate(DD_TIERS):
+                sim = simulate_strategy_tier(
+                    spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
+                    include_curves=True, compact_curves=True, precomputed=precomp, skip_mc=False, curve_pts=75,
+                )
+                if not base_curves and "_base_curves" in sim:
+                    base_curves = sim.pop("_base_curves")
+                else:
+                    sim.pop("_base_curves", None)
+                m = sim["metrics"]
+                if has_p18:
+                    p18 = simulate_strategy_tier(
+                        spec, bars, tier, raw_sig=raw_sig, seed=100 + idx * 17 + t_idx,
+                        include_curves=True, compact_curves=True, start_date=EXNESS_PARITY_START,
+                        precomputed=precomp, skip_mc=True, curve_pts=45,
+                    )
+                    if not parity_base_curves and "_base_curves" in p18:
+                        parity_base_curves = p18.pop("_base_curves")
+                    else:
+                        p18.pop("_base_curves", None)
+                    pm = {k_p: p18["metrics"][k_p] for k_p in p18_keys if k_p in p18["metrics"]}
+                    sim["parity_2018"] = {"metrics": pm, "curves": p18["curves"]}
+                    tier_aggs[tier["id"]]["cagr18"].append(pm["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(pm["max_dd_pct"])
+                else:
+                    tier_aggs[tier["id"]]["cagr18"].append(m["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(m["max_dd_pct"])
+                tiers_res[tier["id"]] = sim
+                tier_aggs[tier["id"]]["cagr"].append(m["cagr_pct"])
+                tier_aggs[tier["id"]]["mdd"].append(m["max_dd_pct"])
+                tier_aggs[tier["id"]]["sr"].append(m["sharpe"])
+                tier_aggs[tier["id"]]["ruin"].append(m["mc_ruin_prob_pct"])
+                tier_aggs[tier["id"]]["blow"].append(m["mc_dyn_blowup_pct"])
+                tier_aggs[tier["id"]]["mult"].append(m["final_mult"])
+            oos_label = "2020+" if (tf in ("D1", "W1") and bars[0]["date"][:10] < "2020-01-01") else "Last 40% OOS"
+            parity_start_out = EXNESS_PARITY_START if has_p18 else bars[0]["date"][:10]
 
         code_sample, _ = generate_strategy_mql5(spec["id"], "balanced")
         code_apex, _ = generate_strategy_mql5(spec["id"], "apex70")
         tf_meta = TF_META.get(tf, TF_META["D1"])
-        oos_label = "2020+" if (tf in ("D1", "W1") and bars[0]["date"][:10] < "2020-01-01") else "Last 40% OOS"
         tf_counts[tf] = tf_counts.get(tf, 0) + 1
         strat_entry: dict[str, Any] = {
             "id": spec["id"],
             "origin": spec.get("origin", "internet_research"),
+            "is_multi_asset": is_ma,
             "name": spec["name"],
             "name_th": spec["name_th"],
             "symbol": spec["symbol"],
@@ -6534,11 +8763,11 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
             "strengths_th": spec["strengths_th"],
             "risks_th": spec["risks_th"],
             "infographic_steps": spec["infographic_steps"],
-            "data_range": f"{bars[0]['date']} -> {bars[-1]['date']}",
-            "bars": len(bars),
+            "data_range": data_range,
+            "bars": bar_count,
             "braces_ok": check_mql5_braces(code_sample) and check_mql5_braces(code_apex),
             "has_parity_2018": has_p18,
-            "exness_parity_start": EXNESS_PARITY_START if has_p18 else bars[0]["date"][:10],
+            "exness_parity_start": parity_start_out,
             "base_curves": base_curves,
             "tiers": tiers_res,
         }
@@ -6551,7 +8780,7 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
     bal_tier = TIER_MAP["balanced"]
     for idx, myth in enumerate(REJECTED_MYTHS):
         tf = myth.get("timeframe", "D1")
-        bars = ohlc.get(myth["symbol"], []) if tf == "D1" else mtf.get((myth["symbol"], tf), [])
+        bars = _resolve_bars(myth["symbol"], tf, ohlc, mtf, extra)
         if len(bars) < 200:
             continue
         raw_sig = generate_signal_series(myth["id"], bars)
@@ -6599,17 +8828,21 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
     n_orig = sum(1 for s in strategies_out if s["origin"] == "alphavault_original")
     n_all_reg = sum(1 for s in strategies_out if s["origin"] == "all_regime_swarm")
     n_pyr = sum(1 for s in strategies_out if s["origin"] == "pyramid_turbo")
+    n_dna = sum(1 for s in strategies_out if s["origin"] == "audit_dna_portfolio")
+    n_macro = sum(1 for s in strategies_out if s["origin"] == "nonstock_macro_4p")
     n_net = sum(1 for s in strategies_out if s["origin"] == "internet_research")
     report = {
         "as_of_date": as_of,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "engine": "pure_stdlib_mt5_parity_open_sl_inertia",
+        "engine": "pure_stdlib_mt5_parity_open_sl_inertia_multi_asset",
         "exness_parity_cutoff": EXNESS_PARITY_START,
         "total_tested": len(strategies_out) + len(rejected_out),
         "total_passed": len(strategies_out),
         "total_original": n_orig,
         "total_all_regime": n_all_reg,
         "total_pyramid": n_pyr,
+        "total_audit_dna": n_dna,
+        "total_nonstock_macro": n_macro,
         "total_internet": n_net,
         "total_rejected": len(rejected_out),
         "by_timeframe": tf_counts,
@@ -6639,7 +8872,12 @@ if __name__ == "__main__":
     rep = build_mt5_internet_lab_report(save_snapshot=True)
     snap_bytes = SNAPSHOT_PATH.stat().st_size
     print(f"SNAPSHOT_OK: {SNAPSHOT_PATH} ({snap_bytes / 1024:.1f} KB) | as_of={rep['as_of_date']} | TFs={rep['by_timeframe']}")
-    print(f"PASSED={rep['total_passed']} (INTERNET={rep['total_internet']}, ORIGINAL={rep['total_original']}, ALL_REGIME={rep['total_all_regime']}, PYRAMID={rep['total_pyramid']}) | REJECTED={rep['total_rejected']}")
+    print(
+        f"PASSED={rep['total_passed']} "
+        f"(INTERNET={rep['total_internet']}, ORIGINAL={rep['total_original']}, "
+        f"ALL_REGIME={rep['total_all_regime']}, PYRAMID={rep['total_pyramid']}, "
+        f"AUDIT_DNA={rep['total_audit_dna']}, NONSTOCK_MACRO={rep['total_nonstock_macro']}) | REJECTED={rep['total_rejected']}"
+    )
     max_ruin_t14 = 0.0
     max_dyn_blow_all = 0.0
     min_eq_all = 999.0
@@ -6656,36 +8894,71 @@ if __name__ == "__main__":
         for tid in ("balanced", "apex70"):
             code, fn = generate_strategy_mql5(s["id"], tid)
             assert check_mql5_braces(code), f"Brace mismatch in {fn}"
-            for kw in (
-                "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit",
-                "CalcLowestLow", "InpUseFastCrashVol", "InpTimeframe", "AV_BARS_PER_YEAR", "g_atrHandle48",
-                "PartialCloseOwnPositions", "PositionClosePartial", "InpMaxTradeRiskPct",
-                "InpHMRMaxLeverage", "OpenSplitPosition", s["mt5_period"],
-            ):
-                assert kw in code, f"Missing {kw} in {fn}"
-            if s["timeframe"] != "D1":
-                assert "PERIOD_D1" not in code, f"Hardcoded PERIOD_D1 leaked into {fn}"
-            if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4"):
-                assert "CalcWMA" in code and "CalcHMA" in code, f"Missing HMA helpers in {fn}"
-            if s["id"] == "av_gold_super_ls":
-                assert "CalcSuperTrendDir" in code, f"Missing SuperTrend helper in {fn}"
-            if s["id"] in ("ar_session_raid_xau_h1", "pyr_session_compound_xau_h1"):
-                assert "IsUK_DST" in code and "IsUS_DST" in code, f"Missing DST helpers in {fn}"
-            if s["symbol"] == "USTEC":
-                assert "InpHMRMaxLeverage   = 100.0" in code, f"USTEC HMR cap must be 100.0 in {fn}"
-        tag = "PYR-T" if s["origin"] == "pyramid_turbo" else ("AR-SW" if s["origin"] == "all_regime_swarm" else ("ORIG" if s["origin"] == "alphavault_original" else "INET"))
+            if s.get("is_multi_asset"):
+                for kw in (
+                    "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar_Sym", "OnInit", "OnTick", "OnDeinit",
+                    "ResolveBrokerSymbol", "GetSleeveSignal", "CalcSafeLots_Sym", "OpenSplitPosition_Sym",
+                    "PartialCloseOwnPositions_Sym", "CloseOwnPositions_Sym", "InpHMRMaxLeverage", "InpMaxTradeRiskPct",
+                ):
+                    assert kw in code, f"Missing {kw} in {fn}"
+                assert "USDJPY_CME" not in code, f"USDJPY_CME leaked into {fn}"
+                _, set_fn = generate_strategy_set(s["id"], tid)
+                set_txt, _ = generate_strategy_set(s["id"], tid)
+                assert "USDJPY_CME" not in set_txt, f"USDJPY_CME leaked into {set_fn}"
+                if s["origin"] == "nonstock_macro_4p":
+                    assert 'InpSleeveSymbol_0 = "USDJPY"' in code, f"Missing USDJPY live symbol in {fn}"
+                    assert "en_ukoil_brk_d1" in code and "fx_usdjpy_rate_d1" in code, f"Missing FX/Energy signal in {fn}"
+            else:
+                for kw in (
+                    "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit",
+                    "CalcLowestLow", "InpUseFastCrashVol", "InpTimeframe", "AV_BARS_PER_YEAR", "g_atrHandle48",
+                    "PartialCloseOwnPositions", "PositionClosePartial", "InpMaxTradeRiskPct",
+                    "InpHMRMaxLeverage", "OpenSplitPosition", s["mt5_period"],
+                ):
+                    assert kw in code, f"Missing {kw} in {fn}"
+                assert "USDJPY_CME" not in code, f"USDJPY_CME leaked into {fn}"
+                _, set_fn = generate_strategy_set(s["id"], tid)
+                set_txt, _ = generate_strategy_set(s["id"], tid)
+                assert "USDJPY_CME" not in set_txt, f"USDJPY_CME leaked into {set_fn}"
+                if s["origin"] == "nonstock_macro_4p":
+                    assert 'InpSleeveSymbol_0 = "USDJPY"' in code, f"Missing USDJPY live symbol in {fn}"
+                    assert "en_ukoil_brk_d1" in code and "fx_usdjpy_rate_d1" in code, f"Missing FX/Energy signal in {fn}"
+                if s["timeframe"] != "D1":
+                    assert "PERIOD_D1" not in code, f"Hardcoded PERIOD_D1 leaked into {fn}"
+                if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4"):
+                    assert "CalcWMA" in code and "CalcHMA" in code, f"Missing HMA helpers in {fn}"
+                if s["id"] == "av_gold_super_ls":
+                    assert "CalcSuperTrendDir" in code, f"Missing SuperTrend helper in {fn}"
+                if s["id"] in ("ar_session_raid_xau_h1", "pyr_session_compound_xau_h1"):
+                    assert "IsUK_DST" in code and "IsUS_DST" in code, f"Missing DST helpers in {fn}"
+                if s["symbol"] == "USTEC":
+                    assert "InpHMRMaxLeverage   = 100.0" in code, f"USTEC HMR cap must be 100.0 in {fn}"
+                if s["symbol"] == "ETHUSD":
+                    assert "InpHMRMaxLeverage   = 50.0" in code, f"ETHUSD HMR cap must be 50.0 in {fn}"
+                if s["symbol"] == "NVDA":
+                    assert "InpHMRMaxLeverage   = 20.0" in code, f"NVDA HMR cap must be 20.0 in {fn}"
+        tag = (
+            "FX-EN" if s["origin"] == "nonstock_macro_4p"
+            else ("DNA-MA" if s["origin"] == "audit_dna_portfolio"
+            else ("PYR-T" if s["origin"] == "pyramid_turbo"
+            else ("AR-SW" if s["origin"] == "all_regime_swarm"
+            else ("ORIG" if s["origin"] == "alphavault_original" else "INET"))))
+        )
         p18_info = ""
         if s.get("has_parity_2018") and "parity_2018" in s["tiers"]["apex70"]:
             pm = s["tiers"]["apex70"]["parity_2018"]["metrics"]
             p18_info = f" | 2018+:${pm['final_mult']*1000:,.0f}({pm['final_mult']:.1f}x) C={pm['cagr_pct']:.1f}% DD={pm['max_dd_pct']:.1f}% SL={pm['sl_hits']}"
+        syn_info = ""
+        if "diversification_ratio" in b:
+            syn_info = f" | Div={b['diversification_ratio']:.2f}x Corr={b['avg_pairwise_corr']:+.2f} R2={b['equity_r2']:.3f} Yr+={b['positive_years_str']}"
         print(
-            f"  [{tag}] {s['id']:20s} {s['symbol']:6s} {s['timeframe']:3s} | "
+            f"  [{tag}] {s['id']:26s} {s['symbol']:6s} {s['timeframe']:5s} | "
             f"B:{b['cagr_pct']:5.1f}%/{b['max_dd_pct']:5.1f}% SR={b['sharpe']:.2f}/OOS={b['oos_sharpe']:.2f} 2xC={b['double_cost_sharpe']:.2f} | "
             f"H5:{h['cagr_pct']:5.1f}%/{h['max_dd_pct']:5.1f}% | "
-            f"A70:{a['cagr_pct']:6.1f}% {a['final_mult']:8.1f}x DD={a['max_dd_pct']:5.1f}% MinEq={a['min_equity_mult']:.2f} Blow={a['mc_dyn_blowup_pct']:.2f}% SL={a['sl_hits']:2d} | "
-            f"L/S={a['long_pnl_pct']:+.0f}/{a['short_pnl_pct']:+.0f} braces={s['braces_ok']}{p18_info}"
+            f"A70:{a['cagr_pct']:6.1f}% {a['final_mult']:9.1f}x DD={a['max_dd_pct']:5.1f}% MinEq={a['min_equity_mult']:.2f} Blow={a['mc_dyn_blowup_pct']:.2f}% SL={a['sl_hits']:3d} | "
+            f"braces={s['braces_ok']}{syn_info}{p18_info}"
         )
     print(f"MAX_STATIC_RUIN_T14={max_ruin_t14:.2f}% | MAX_DYN_BLOWUP_ALL_{rep['total_passed']*6}={max_dyn_blow_all:.2f}% | MIN_EQ_ALL={min_eq_all:.2f}x")
     print("REJECTED MYTHS:")
     for r in rep["rejected"]:
-        print(f"  {r['id']:24s} {r['symbol']:6s} {r['timeframe']:3s} CAGR={r['cagr_pct']:5.1f}% SR={r['sharpe']:5.2f} OOS={r['oos_sharpe']:5.2f} MDD={r['max_dd_pct']:6.1f}% tr={r['trades']}")
+        print(f"  {r['id']:24s} {r['symbol']:6s} {r['timeframe']:5s} CAGR={r['cagr_pct']:5.1f}% SR={r['sharpe']:5.2f} OOS={r['oos_sharpe']:5.2f} MDD={r['max_dd_pct']:6.1f}% tr={r['trades']}")

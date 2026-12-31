@@ -1,4 +1,4 @@
-/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 105-Term Cross-Linked Glossary Controller */
+/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 117-Term Cross-Linked Glossary Controller */
 /* Flat Graphite aesthetic aligned with heydamir/unslop (no emojis, no em-dashes, no prose exclamation marks). */
 (function () {
   "use strict";
@@ -319,14 +319,14 @@
       groupLabel: "หน้าหลัก (Main Tabs)",
       title: "Quant Academy (คู่มือ 30 ค่าวัดผล, 12 Infographics & 72 คำศัพท์)",
       location: "แท็บหลักที่ 10",
-      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 105 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
+      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 117 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
       howItWorks: "เชื่อมตรงกับข้อมูลผล Backtest จริงของคลัง 69 กลยุทธ์ ให้คุณเลือกฉาย X-Ray ดูจุดแข็ง/จุดอ่อนครบ 30 ค่าวัดผลของกลยุทธ์ใดก็ได้เทียบค่ากลางคลัง",
       inputsOutputs: "Input: เลือกกลยุทธ์ใน X-Ray, ค้นหาคำศัพท์ หรือลองเปลี่ยนตัวแปรในเครื่องคิดเลข | Output: เกจวัดคะแนนทั้ง 30 ตัวและกราฟเข้าใจง่าย",
       when: "เปิดเมื่ออ่านตัวเลขในหน้าอื่นแล้วอยากเข้าใจความหมายลึกๆ หรืออยากส่อง X-Ray กลยุทธ์ทีละตัว",
       example: "1) เปิด Panel 0 ค้นคำศัพท์ที่ไม่คุ้น เช่น PBO, GEX หรือ Martingale\n2) เลือกกลยุทธ์ใน Panel 1 X-Ray เพื่อเทียบ Sortino, Ulcer และ DSR กับค่ากลางคลัง\n3) ลองกดเครื่องคิดเลข Lump Sum vs DCA ใน Panel 12",
       readout: "อย่าดู Sharpe ตัวเดียว ลองดูคู่ Sortino, Ulcer Index และ Tail Risk ไปพร้อมกันเสมอ",
       subtabs: [
-        { name: "Panel 0: 45 Systems + 5 Playbooks + 105 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
+        { name: "Panel 0: 45 Systems + 5 Playbooks + 117 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
         { name: "Panel 1: 30-Metric X-Ray", desc: "ฉายคะแนน 30 ค่าวัดผลของกลยุทธ์ที่เลือกเทียบค่ากลางคลังและเกณฑ์สถาบัน" },
         { name: "Panel 2-6: Quilt, DD, Risk Parity, Screener, Lifecycle", desc: "Asset Quilt 15 ปี กฎฟื้นตัว DD และแผนภาพ 4 สภาวะตลาด" },
         { name: "Panel 7-12: EF, Markov, GARCH, PCA, VRP & DCA", desc: "โมเดลคณิตศาสตร์และเครื่องคิดเลข Lump Sum vs DCA" }
@@ -949,7 +949,7 @@
     main: "10 หน้าหลัก",
     factory: "16 โรงงานพอร์ต",
     cockpit: "19 Live Cockpit",
-    glossary: "คำศัพท์ทั้งหมด (105)"
+    glossary: "คำศัพท์ทั้งหมด (117)"
   };
 
   const ACADEMY_PANEL_GUIDES = {
@@ -958,7 +958,7 @@
       howToRead: [
         "เลือกกลยุทธ์จากช่อง X-Ray มุมขวาบน เพื่อเปลี่ยนตัวเลขและแถบสีเกจ (เขียว = ดี, เหลือง = กลาง, แดง = ควรระวัง) ทั้ง 30 การ์ดพร้อมกัน",
         "ใช้ปุ่มกรอง 5 เสาหลัก (ผลตอบแทน / Drawdown / Tail Risk / Crisis & Alpha / Sizing & Stat) เพื่อดูเฉพาะมุมที่ต้องการ",
-        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 105 คำศัพท์"
+        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 117 คำศัพท์"
       ],
       example: "ลองเลือก Apex Cash Compounder 1.0x แล้วดูเทียบกับ SPY หรือกลยุทธ์สายอื่น สังเกตว่าตัวที่เก่งจริงไม่ได้เด่นแค่ Sharpe สูง แต่ต้องได้ PSR/DSR แน่น และ Downside Capture ต่ำกว่า Upside Capture ชัดเจน",
       terms: ["sharpe", "omega_ratio", "gain_to_pain", "martin_ratio", "smart_sharpe", "min_trl"]
@@ -1937,17 +1937,165 @@
     }
   ];
 
+  const AUDIT_DNA_GLOSSARY_GROUP = {
+    id: "audit_dna",
+    label: "10. Multi-Asset Audit DNA & Shared-Equity (8)"
+  };
+
+  const AUDIT_DNA_GLOSSARY_TERMS = [
+    {
+      id: "dna_shared_equity",
+      group: "audit_dna",
+      term: "Shared-Equity Multi-Asset Compounding (พอร์ตร่วมทุนหลายสินทรัพย์)",
+      plain: "นำกลยุทธ์ต่างสินทรัพย์มาใช้บัญชีเงินทุนเดียวกัน (Shared Equity) เพื่อให้กำไรของขาหนึ่งทบเป็นกำลังซื้อให้อีกขาหนึ่งพร้อมเบรก DD ก้อนเดียว",
+      detail: "แทนที่จะแยกพอร์ตใครพอร์ตมัน การรวมทุนในบัญชีเดียวช่วยให้กำไรจากสินทรัพย์ที่กำลังวิ่ง (เช่น XAUUSD หรือ USTEC) เสริม Margin ให้สินทรัพย์อื่นที่กำลังเริ่มคลื่นใหม่ (เช่น BTCUSD หรือ ETHUSD) โดยอาศัย Global 3-Stage DD Brake คุม Drawdown สูงสุดจาก HWM ร่วมกัน",
+      benchmark: "ลด DD ลึกกว่าขาที่แย่ที่สุดได้ 10-20 จุดเปอร์เซ็นต์ | เพิ่มอัตราปีบวก (Winning Years) เป็น 7/7 ถึง 9/9 ปี",
+      example: "ไฟล์ Audit ตัวอย่างรวม BTCUSD + XAUUSD ในบัญชีเดียวทำให้ DD รวมเหลือ -33.77% ทั้งที่ขาเดี่ยวเคยลงลึก -44.2%",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "shared equity multi asset compounding audit dna portfolio hwm global dd brake winning years"
+    },
+    {
+      id: "dna_div_ratio",
+      group: "audit_dna",
+      term: "Diversification Ratio (DR)",
+      plain: "ตัวชี้วัดว่าพอร์ตกระจายความเสี่ยงได้จริงแค่ไหน เทียบผลรวมความผันผวนของแต่ละขาเดี่ยวกับความผันผวนของพอร์ตรวม",
+      detail: "สูตร DR = sum(sigma_i) / sigma_portfolio หากทุกสินทรัพย์วิ่งเหมือนกันเป๊ะ (corr = +1) ค่า DR จะเท่ากับ 1.00x แต่ถ้าสินทรัพย์ไม่สัมพันธ์กันหรือวิ่งสวนกัน DR จะสูงเกิน 1.30x ถึง 2.00x ขึ้นไป ยิ่งสูงแปลว่ายิ่งได้ผลตอบแทนต่อความเสี่ยง (Sharpe) สูงกว่าถือขาเดียว",
+      benchmark: "1.00x = ไม่ได้ประโยชน์จากการกระจาย | 1.30x-1.55x = ดี (2-3 สินทรัพย์) | 1.60x-2.00x = แข็งแกร่งระดับสถาบัน (3-5 สินทรัพย์)",
+      example: "พอร์ต 5 สินทรัพย์ dna_ma_omni_5asset มี DR ~1.93x หมายความว่าความผันผวนรวมของพอร์ตถูกลดทอนลงเกือบครึ่งเมื่อเทียบกับผลรวมของแต่ละขา",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "diversification ratio dr volatility reduction multi asset synergy portfolio"
+    },
+    {
+      id: "dna_pairwise_corr",
+      group: "audit_dna",
+      term: "Avg Pairwise Correlation (สหสัมพันธ์เฉลี่ยรายคู่)",
+      plain: "ค่าเฉลี่ยความสัมพันธ์ของผลตอบแทนรายวันระหว่างสินทรัพย์ทุกคู่ในพอร์ต (เต็ม -1 ถึง +1)",
+      detail: "ยิ่งเข้าใกล้ 0 หรือติดลบ แสดงว่าแต่ละขาทำกำไรและขาดทุนคนละจังหวะกัน ช่วยหลีกเลี่ยงเหตุการณ์ที่ทุกบอทโดนลากพร้อมกัน (Simultaneous SL Shock) ในช่วงตลาดพัง",
+      benchmark: "ยอดเยี่ยม: -0.15 ถึง +0.15 | ยอมรับได้: <= +0.30 | ต้องระวัง: > +0.50 (เช่น ถือเหรียญคริปโตหลายตัวเกินไป)",
+      example: "พอร์ต dna_ma_mtf_trinity_h4 (BTC H4 + XAU H4 + USTEC D1) มี Avg Pairwise Corr เพียง ~+0.03 จึงบวกครบ 7/7 ปี",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "avg pairwise correlation corr orthogonality crisis correlation multi asset"
+    },
+    {
+      id: "dna_equity_r2",
+      group: "audit_dna",
+      term: "Log-Equity R² (ความเรียบเนียนของกราฟทบต้น)",
+      plain: "วัดว่ากราฟเงินทุนแบบ Log-Scale เติบโตเป็นเส้นตรงสม่ำเสมอใกล้เคียง 1.000 แค่ไหน",
+      detail: "คำนวณ R² จากสมการถดถอยเชิงเส้นของ ln(Equity) เทียบกับเวลา เนื่องจากพอร์ตทบต้น (Compound Growth) ที่สม่ำเสมอควรเป็นเส้นตรงบนสเกล Log ค่า R² สูงบอกถึงความมั่นคงในการทบต้นโดยไม่กระจุกกำไรอยู่ในปีเดียว",
+      benchmark: "< 0.70 = กำไรกระจุกเป็นก้อน | 0.80-0.91 = ดี | >= 0.92 ถึง 0.98 = สม่ำเสมอระดับพอร์ต Audit",
+      example: "ไฟล์ Audit ตัวอย่างได้ Equity R² = 0.975 และพอร์ต Macro Trinity D1 / Omni 5-Asset ในคลังทำได้ราว 0.967-0.973",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "log equity r2 linearity compound growth curve smoothness consistency"
+    },
+    {
+      id: "dna_vol_exponent",
+      group: "audit_dna",
+      term: "K^-0.50 Vol Allocation & K^-0.35 Leverage Cap",
+      plain: "สูตรปรับขนาดความเสี่ยงต่อขาตามจำนวนสินทรัพย์ K ในพอร์ต เพื่อกันโอเวอร์เลเวอเรจแต่ยังเก็บพลังทบต้น",
+      detail: "เมื่อมี K สินทรัพย์ที่ไม่สัมพันธ์กัน ความผันผวนพอร์ตรวมจะโตตาม sqrt(K) ดังนั้นการตั้ง sleeve_vol_target = TargetVol / K^0.50 จะรักษาความผันผวนพอร์ตรวมให้ใกล้เคียงเป้าหมาย Tier เสมอ ส่วนเพดาน sleeve_lev_cap = MaxLev / K^0.35 กันไม่ให้ขาเดียวกิน Margin ทั้งบัญชี",
+      benchmark: "K=2: Vol 0.71x ต่อขา | K=3: Vol 0.58x ต่อขา | K=4: Vol 0.50x ต่อขา | K=5: Vol 0.45x ต่อขา",
+      example: "ใน Tier Balanced (TargetVol 20%) พอร์ต 4 สินทรัพย์จะตั้งเป้าความผันผวนที่ 10.0% ต่อขาเพื่อให้ผลรวมพอร์ตเกาะแถว ~20%",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "k-0.50 vol allocation k-0.35 leverage cap sleeve sizing sqrt k portfolio risk budget"
+    },
+    {
+      id: "dna_resolve_symbol",
+      group: "audit_dna",
+      term: "Single-Chart Multi-Symbol Master EA (ResolveBrokerSymbol)",
+      plain: "บอท MT5 ตัวเดียวที่แปะบนกราฟใดก็ได้แต่คุมหลายสัญลักษณ์พร้อมกัน และเติม Suffix โบรกเกอร์ให้อัตโนมัติ",
+      detail: "Exness และโบรกเกอร์อื่นมักเติมท้ายชื่อสัญลักษณ์ตามประเภทบัญชี เช่น m (Standard), c (Cent), .m หรือ _m ฟังก์ชัน ResolveBrokerSymbol() จะไล่ลอง Suffix เหล่านี้และสั่ง SymbolSelect() อัตโนมัติ พร้อมแยก Magic Number ด้วย InpMagicNumber + idx * 10 เพื่อกันออเดอร์ชนกันข้ามขา",
+      benchmark: "เปิดดู Market Watch ให้ครบทุกสัญลักษณ์ก่อนรัน EA | แนะนำเปิดกราฟ D1 ของสินทรัพย์ที่เทรด 24/7 เช่น BTCUSD เพื่อรับ Tick ตลอดเวลา",
+      example: "บนบัญชี Exness Standard ฟังก์ชันจะแปลง \"XAUUSD\" เป็น \"XAUUSDm\" และ \"BTCUSD\" เป็น \"BTCUSDm\" ให้อัตโนมัติใน OnInit()",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "resolvebrokersymbol master ea single chart multi symbol suffix exness magic number offset"
+    },
+    {
+      id: "dna_hmr_tiered",
+      group: "audit_dna",
+      term: "Tiered Exness HMR Margin Caps (50 / 100 / 20)",
+      plain: "เพดาน Leverage แฝงที่แยกตามประเภทสินทรัพย์อย่างเข้มงวด เพื่อจำลองช่วงข่าวแรงและตลาดหุ้นปิด",
+      detail: "บน Exness ค่า Margin ขั้นต่ำช่วง HMR แตกต่างกันตามกลุ่มสินทรัพย์ โค้ด Master EA จึงกำหนด Shadow HMR แยกต่อขา: Crypto (BTCUSD/ETHUSD/XRPUSD) ใช้ 1:50, ทองคำและดัชนี (XAUUSD/USTEC/US500) ใช้ 1:100 และหุ้นสหรัฐฯ CFD (NVDA/LLY) ใช้ 1:20 เพื่อกันคำสั่งโดน Reject หรือ Stop-Out",
+      benchmark: "Crypto = 1:50 | Gold & Index = 1:100 | US Stock CFD = 1:20 | Floor-round ล็อตลงเสมอและมี Auto Order-Splitter",
+      example: "หากบัญชีจริงให้ 1:2000 แต่ระบบคำนวณ Lot ฝั่ง NVDA โค้ดจะบังคับคำนวณ Margin ด้วยฐาน 1:20 เพื่อสำรองเงินสดให้พอเสมอ",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "tiered exness hmr margin cap 50 100 20 stock cfd crypto metal leverage floor"
+    },
+    {
+      id: "dna_single_stock_bias",
+      group: "audit_dna",
+      term: "Single-Stock Selection Bias & Earnings-Gap Risk",
+      plain: "คำเตือนความโปร่งใสสำหรับพอร์ตที่มีหุ้นรายตัว (เช่น NVDA, LLY) ว่าผลอดีตอาจสูงกว่าจริงจากอคติการคัดผู้ชนะและแกปงบการเงิน",
+      detail: "การคัดหุ้นที่เป็นผู้ชนะในรอบ 2018-2026 (เช่น NVDA สาย AI หรือ LLY สาย GLP-1) มีความเสี่ยง Selection/Survivorship Bias สูงกว่าดัชนีรวมหรือทองคำ นอกจากนี้หุ้นรายตัวสามารถเปิดกระโดด 10-20% ข้ามจุด Stop Loss ในวันประกาศงบได้ จึงควรเปรียบเทียบควบคู่กับพอร์ต Pure Macro ที่ไร้หุ้นรายตัวเสมอ",
+      benchmark: "ควรมีพอร์ต Pure Macro เป็นแกนหลัก (BTC/ETH/XAU/USTEC) | จำกัดน้ำหนักหุ้นรายตัวไม่ให้ลากพอร์ตรวมหากเกิด Earnings Gap",
+      example: "dna_ma_omni_5asset มีกำไรย้อนหลังสูงสุดในคลัง แต่ dna_ma_macro_trinity_d1 และ dna_ma_mtf_trinity_h4 ปลอด Single-Stock Bias 100%",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "single stock selection bias earnings gap risk nvda lly pure macro disclosure transparency"
+    }
+  ];
+
+  const NONSTOCK_MACRO_GLOSSARY_GROUP = {
+    id: "nonstock_macro",
+    label: "11. Non-Stock 4-Pillar FX+Energy+Index+Crypto (4)"
+  };
+
+  const NONSTOCK_MACRO_GLOSSARY_TERMS = [
+    {
+      id: "fxen_four_pillar",
+      group: "nonstock_macro",
+      term: "4-Pillar Non-Stock Macro Portfolio (FX + Index + Energy + Crypto)",
+      plain: "พอร์ตกระจาย 4 ตลาดมหภาคหลักของโลกโดยไม่ใช้หุ้นรายตัวเลย (Forex + ดัชนี + น้ำมัน Brent + คริปโต)",
+      detail: "ออกแบบมาเพื่อลด Single-Stock Selection Bias และตัดความเสี่ยงงบการเงินกระโดดข้ามคืน (Earnings Gap) ให้เหลือศูนย์ โดยดึงแรงขับเคลื่อนที่ต่างกันคนละรอบเศรษฐกิจ ได้แก่ ส่วนต่างดอกเบี้ย FX (USDJPY), การเติบโตเทคโนโลยี (USTEC), อุปทานพลังงานโลก (UKOIL Brent) และรอบสภาพคล่องดิจิทัล (BTCUSD/ETHUSD)",
+      benchmark: "สหสัมพันธ์เฉลี่ยใกล้ศูนย์ (+0.003 ถึง +0.014) | Diversification Ratio 1.79x ถึง 1.99x | ปีบวก 7/7 ถึง 8/9 ปี",
+      example: "fxen_4pillar_core_d1 รวม USDJPY + USTEC + UKOIL + BTCUSD บน Shared Equity และได้ Dynamic Blow-Up 0.00% ทุก Tier",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "4-pillar non-stock macro forex index energy crypto usdjpy ustec ukoil brent btcusd ethusd zero stock"
+    },
+    {
+      id: "fxen_cme_clean_fx",
+      group: "nonstock_macro",
+      term: "CME 6J Clean FX OHLC Proxy (ตัดบั๊ก Yahoo Spot O==C)",
+      plain: "ใช้ข้อมูลสัญญาฟิวเจอร์สค่าเงินเยน CME 6J=F กลับค่า (1/P) แทนข้อมูล Yahoo Spot FX เพื่อความแม่นยำในการทดสอบย้อนหลัง",
+      detail: "ข้อมูล Spot FX ฟรีบน Yahoo Finance (JPY=X) มีปัญหาโครงสร้าง Open==Close สูงถึง 21.8% ซึ่งทำให้ตัวชี้วัดและ Hard SL คลาดเคลื่อนในการจำลอง MT5 Parity เราจึงใช้ CME 6J Futures (O==C เพียง 1.4%) แปลงกลับเป็น USDJPY_CME ในขั้นตอน Backtest ส่วนไฟล์โค้ด MQL5/Preset ที่ดาวน์โหลดไปรันจริงจะแมปเป็นชื่อโบรกเกอร์ USDJPY อัตโนมัติ",
+      benchmark: "O==C ลดจาก 21.8% เหลือ 1.4% | ราคาปลายปีตรงกับ Spot (162.21 เทียบ 162.38)",
+      example: "เมื่อดาวน์โหลดไฟล์ .mq5 หรือ .set ของพอร์ตกลุ่ม Non-Stock Macro ช่อง InpSleeveSymbol_0 จะระบุเป็น USDJPY ทันที",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "cme 6j clean fx ohlc proxy usdjpy yahoo spot defect open close invert"
+    },
+    {
+      id: "fxen_ukoil_don15",
+      group: "nonstock_macro",
+      term: "UKOIL Brent 15/8 Donchian Breakout + Vol-Spike Clamp",
+      plain: "ระบบพลังงานบนน้ำมันดิบ Brent (UKOIL) ใช้เบรกกรอบ 15 วันออก 8 วัน พร้อมตัวลดน้ำหนักเมื่อความผันผวนพุ่งฉับพลัน",
+      detail: "น้ำมันดิบ Brent สะท้อนตลาดพลังงานโลกได้เรียบเนียนกว่า WTI (USOIL) ซึ่งเคยติดลบเดือนเมษายน 2020 และนิ่งกว่าก๊าซธรรมชาติ (XNGUSD) ที่เคยเหวี่ยงวันเดียว 47.5% กติกา 15/8 Donchian เติมชั้นกำไร 2 ระดับเมื่อวิ่งเกิน +2.0 ATR14 (1.20 เป็น 1.65 Long / -1.10 เป็น -1.50 Short) และหดน้ำหนักเหลือ 0.75x ทันทีเมื่อ YZ10 เกิน 1.55 เท่าของ YZ60",
+      benchmark: "Balanced UKOIL 15/8 โดดเด่นกว่า WTI (USOIL) และก๊าซธรรมชาติ (XNGUSD) | ใช้ Shadow HMR 1:50 สำหรับ CFD พลังงาน",
+      example: "หากโบรกเกอร์อื่นไม่ได้ใช้ชื่อ UKOIL ให้แก้ค่า Input InpSleeveSymbol ของขาพลังงานเป็น XBRUSD หรือ BRENT",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "ukoil brent 15/8 donchian breakout vol spike clamp energy oil xbrusd usoil"
+    },
+    {
+      id: "fxen_crisis_alpha_2022",
+      group: "nonstock_macro",
+      term: "2022 Crisis Alpha (ผลตอบแทนสวนวิกฤตดอกเบี้ยขาขึ้น)",
+      plain: "ความสามารถของพอร์ตมหภาคในการทำกำไรเป็นบวกในปี 2022 ที่ทั้งตลาดหุ้นสหรัฐฯ และคริปโตร่วงหนักพร้อมกัน",
+      detail: "ในปี 2022 ดัชนี Nasdaq-100 และ Bitcoin ปรับฐานแรงจากดอกเบี้ยขาขึ้น แต่พอร์ต 4 เสาหลักที่ถือ USDJPY (ได้อานิสงส์เยนอ่อน), UKOIL (พลังงานพุ่ง) และขา Short/All-Regime จาก USTEC/BTC สามารถสร้างผลตอบแทนเป็นบวกได้ตั้งแต่ +13% ถึง +38% บน Balanced และสูงสุด +97.7% บน Apex70",
+      benchmark: "ปี 2022 ต้องไม่ขาดทุนหนักพร้อมตลาดหุ้น | เป้าหมาย Macro Crisis Alpha คือเป็นบวกหรือติดลบต่ำกว่าตลาดมาก",
+      example: "fxen_4pillar_mtf_h4 ทำผลตอบแทนปี 2022 ได้ +38.4% (Balanced) และ +97.7% (Apex70) ด้วยสหสัมพันธ์เฉลี่ย +0.003",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "2022 crisis alpha macro bear market hedge usdjpy oil short convexity"
+    }
+  ];
+
   function registerAllRegimeGlossary() {
     if (!window.AV_QUANT_GLOSSARY) return;
     const gl = window.AV_QUANT_GLOSSARY;
     if (!Array.isArray(gl.groups)) gl.groups = [];
     if (!Array.isArray(gl.terms)) gl.terms = [];
-    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP].forEach((grp) => {
+    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP, AUDIT_DNA_GLOSSARY_GROUP, NONSTOCK_MACRO_GLOSSARY_GROUP].forEach((grp) => {
       if (!gl.groups.some((g) => g.id === grp.id)) {
         gl.groups.push(grp);
       }
     });
-    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS).forEach((entry) => {
+    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS, AUDIT_DNA_GLOSSARY_TERMS, NONSTOCK_MACRO_GLOSSARY_TERMS).forEach((entry) => {
       if (!gl.terms.some((t) => t.id === entry.id)) {
         gl.terms.push(entry);
       }

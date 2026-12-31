@@ -184,6 +184,14 @@
       .join("");
   }
 
+  function isNonStockMacro(s) {
+    return Boolean(s && s.origin === "nonstock_macro_4p");
+  }
+
+  function isAuditDna(s) {
+    return Boolean(s && s.origin === "audit_dna_portfolio");
+  }
+
   function isPyramid(s) {
     return Boolean(s && s.origin === "pyramid_turbo");
   }
@@ -201,6 +209,12 @@
   }
 
   function originBadgeHtml(origin, fullLabel) {
+    if (origin === "nonstock_macro_4p") {
+      return '<span class="mil-origin-macro">FX+Energy Macro</span>';
+    }
+    if (origin === "audit_dna_portfolio") {
+      return '<span class="mil-origin-dna">Multi-Asset DNA</span>';
+    }
     if (origin === "pyramid_turbo") {
       return '<span class="mil-origin-pyr">Pyramid Turbo</span>';
     }
@@ -221,6 +235,8 @@
     const wrap = $("mil-style-filters");
     if (!wrap || !STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nMacro = all.filter(isNonStockMacro).length;
+    const nDna = all.filter(isAuditDna).length;
     const nOrig = all.filter(isOriginal).length;
     const nNet = all.filter(isInternet).length;
     const nSwarm = all.filter(isSwarm).length;
@@ -228,12 +244,14 @@
     const bySym = (sym) => all.filter((s) => s.symbol === sym).length;
     const opts = [
       ["all", `ทั้งหมด (${all.length})`],
+      ["nonstock_macro", `FX+Energy ไร้หุ้น (${nMacro})`],
+      ["audit_dna", `Multi-Asset DNA (${nDna})`],
       ["pyramid", `Pyramid เร่งกำไร (${nPyr})`],
       ["all_regime", `All-Regime ใหม่ (${nSwarm})`],
       ["original", `คิดค้นเอง L/S (${nOrig})`],
       ["internet", `งานวิจัยเน็ต (${nNet})`],
     ];
-    ["BTCUSD", "USTEC", "XAUUSD", "USDJPY", "US500"].forEach((sym) => {
+    ["MULTI", "BTCUSD", "ETHUSD", "USTEC", "XAUUSD", "NVDA", "USDJPY", "US500"].forEach((sym) => {
       const cnt = bySym(sym);
       if (cnt > 0) opts.push([sym, `${sym} (${cnt})`]);
     });
@@ -279,6 +297,8 @@
     const list = STATE.report.strategies.filter((s) => {
       const okStyle =
         STATE.styleFilter === "all" ||
+        (STATE.styleFilter === "nonstock_macro" && s.origin === "nonstock_macro_4p") ||
+        (STATE.styleFilter === "audit_dna" && s.origin === "audit_dna_portfolio") ||
         (STATE.styleFilter === "pyramid" && s.origin === "pyramid_turbo") ||
         (STATE.styleFilter === "all_regime" && s.origin === "all_regime_swarm") ||
         (STATE.styleFilter === "original" && s.origin === "alphavault_original") ||
@@ -373,11 +393,14 @@
       `<rect x="698" y="135" width="230" height="20" rx="4" fill="#1a1b20" stroke="#e5484d" stroke-opacity="0.65"/><text x="813" y="149" fill="#e5484d" font-size="10" text-anchor="middle" font-weight="600">ขั้น 3: DD ${d3} → ${m3} · Cap ${tier.margin_cap_pct.toFixed(0)}%</text>`;
 
     const originBadge = originBadgeHtml(spec.origin, true);
+    const dnaLine = m.diversification_ratio != null
+      ? ` · Div Ratio ${fmt(m.diversification_ratio, 2, "x")} · Avg Corr ${Number(m.avg_pairwise_corr || 0) >= 0 ? "+" : ""}${fmt(m.avg_pairwise_corr, 3)} · Equity R² ${fmt(m.equity_r2, 3)} · ปีบวก ${esc(m.positive_years_str || "-")} · Skew ${Number(m.daily_skew || 0) >= 0 ? "+" : ""}${fmt(m.daily_skew, 2)}`
+      : "";
     wrap.innerHTML =
       `<div class="mil-detail-head">` +
       `<div>` +
       `<h4>Infographic กลไกกลยุทธ์: ${esc(spec.name)} (${esc(spec.symbol)}) ${tfChipHtml(spec.timeframe)} ${originBadge}</h4>` +
-      `<p class="panel-sub">${esc(spec.source_ref)} · ${esc(spec.contract_note)} · Spread ${fmt(spec.spread_bps, 1)} bps · ${esc(spec.data_range)} (${spec.bars} แท่ง)${esc(p18Meta)}</p>` +
+      `<p class="panel-sub">${esc(spec.source_ref)} · ${esc(spec.contract_note)} · Spread ${fmt(spec.spread_bps, 1)} bps · ${esc(spec.data_range)} (${spec.bars} แท่ง)${dnaLine}${esc(p18Meta)}</p>` +
       `</div>` +
       `<span class="badge ${gradeCls(m.grade)}">${esc(m.grade)} · Score ${m.score}/100</span>` +
       `</div>` +
@@ -457,7 +480,7 @@
         },
         series: [
           { name: `${spec.name.split(" ")[0]} (${STATE.tierId}${winSuffix})`, type: "line", data: eqUsd, showSymbol: false, lineStyle: { color: "#58b4eb", width: 2 }, itemStyle: { color: "#58b4eb" } },
-          { name: `Buy & Hold ${spec.symbol}`, type: "line", data: bnhUsd, showSymbol: false, lineStyle: { color: "#7b7d85", width: 1.5, type: "dashed" }, itemStyle: { color: "#7b7d85" } },
+          { name: spec.is_multi_asset ? "Equal-Weight Basket B&H" : `Buy & Hold ${spec.symbol}`, type: "line", data: bnhUsd, showSymbol: false, lineStyle: { color: "#7b7d85", width: 1.5, type: "dashed" }, itemStyle: { color: "#7b7d85" } },
         ],
       }, true);
     }
@@ -535,7 +558,7 @@
         items: [
           { lbl: `IS → OOS Sharpe (${spec.oos_label || "2020+"})`, val: `${fmt(m.is_sharpe, 2)} → ${fmt(m.oos_sharpe, 2)}`, ok: m.oos_sharpe >= 0.7, warn: m.oos_sharpe >= 0.4, term: "is_oos" },
           { lbl: "WFE (Efficiency)", val: fmt(m.wfe_pct, 1, "%"), ok: m.wfe_pct >= 60, warn: m.wfe_pct >= 40, term: "wfa_wfe" },
-          { lbl: "PSR / DSR (N=28)", val: `${fmt(m.psr_pct, 1, "%")} / ${fmt(m.dsr_pct, 1, "%")}`, ok: m.dsr_pct >= 50, warn: m.psr_pct >= 90, term: "dsr_psr" },
+          { lbl: `PSR / DSR (N=${(STATE.report && STATE.report.total_tested) || 56})`, val: `${fmt(m.psr_pct, 1, "%")} / ${fmt(m.dsr_pct, 1, "%")}`, ok: m.dsr_pct >= 50, warn: m.psr_pct >= 90, term: "dsr_psr" },
           { lbl: "2x Cost Stress SR / PF", val: `${fmt(m.double_cost_sharpe, 2)} / ${fmt(m.double_cost_pf, 2)}`, ok: m.double_cost_sharpe >= 0.6, warn: m.double_cost_sharpe >= 0.35, term: "cost_drag" },
           { lbl: "MC P50 / P95 / P99 DD", val: `${fmt(m.mc_p50_dd_pct, 1)}% / ${fmt(m.mc_p95_dd_pct, 1)}% / ${fmt(m.mc_p99_dd_pct, 1)}%`, ok: Math.abs(m.mc_p95_dd_pct) <= 45, warn: Math.abs(m.mc_p95_dd_pct) <= 75, term: "monte_carlo" },
           { lbl: "Static Ruin / Min Margin", val: `${fmt(m.mc_ruin_prob_pct, 2, "%")} / ${fmt(m.min_margin_level_pct, 0, "%")}`, ok: m.mc_ruin_prob_pct === 0, warn: m.mc_ruin_prob_pct < 0.5, term: "lev_margin_so" },
@@ -544,6 +567,19 @@
         ],
       },
     ];
+    if (m.diversification_ratio != null) {
+      groups.push({
+        title: "Audit-DNA Portfolio Synergy (Multi-Asset)",
+        items: [
+          { lbl: "Diversification Ratio", val: fmt(m.diversification_ratio, 2, "x"), ok: m.diversification_ratio >= 1.45, warn: m.diversification_ratio >= 1.25, term: "dna_div_ratio" },
+          { lbl: "Avg Pairwise Corr", val: `${Number(m.avg_pairwise_corr || 0) >= 0 ? "+" : ""}${fmt(m.avg_pairwise_corr, 3)}`, ok: Math.abs(Number(m.avg_pairwise_corr || 0)) <= 0.15, warn: Math.abs(Number(m.avg_pairwise_corr || 0)) <= 0.30, term: "dna_pairwise_corr" },
+          { lbl: "Log-Equity R²", val: fmt(m.equity_r2, 3), ok: m.equity_r2 >= 0.92, warn: m.equity_r2 >= 0.80, term: "dna_equity_r2" },
+          { lbl: "Winning Years", val: m.positive_years_str || "-", ok: true, warn: true, term: "dna_shared_equity" },
+          { lbl: "Daily Return Skew", val: `${Number(m.daily_skew || 0) >= 0 ? "+" : ""}${fmt(m.daily_skew, 2)}`, ok: Number(m.daily_skew || 0) >= 0.0, warn: Number(m.daily_skew || 0) >= -0.35, term: "tail_ratio" },
+          { lbl: `Sleeves (${m.sleeve_count || 0} ขา)`, val: (m.sleeves_list || []).join(" + "), ok: true, warn: true, term: "dna_resolve_symbol" },
+        ],
+      });
+    }
 
     wrap.innerHTML = groups
       .map(
@@ -644,6 +680,14 @@
   function syncDynamicCounts() {
     if (!STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nMacro =
+      STATE.report.total_nonstock_macro != null
+        ? Number(STATE.report.total_nonstock_macro)
+        : all.filter(isNonStockMacro).length;
+    const nDna =
+      STATE.report.total_audit_dna != null
+        ? Number(STATE.report.total_audit_dna)
+        : all.filter(isAuditDna).length;
     const nPyr =
       STATE.report.total_pyramid != null
         ? Number(STATE.report.total_pyramid)
@@ -675,12 +719,16 @@
       nOrig > 0 ? `${nOrig} คิดค้นเอง` : "",
       nSwarm > 0 ? `${nSwarm} All-Regime` : "",
       nPyr > 0 ? `${nPyr} Pyramid` : "",
+      nDna > 0 ? `${nDna} Multi-Asset DNA` : "",
+      nMacro > 0 ? `${nMacro} FX+Energy ไร้หุ้น` : "",
     ].filter(Boolean);
     const subParts = [
       nNet > 0 ? `${nNet} สูตรงานวิจัยสากล` : "",
       nOrig > 0 ? `${nOrig} สูตร AlphaVault L/S` : "",
       nSwarm > 0 ? `${nSwarm} สูตร All-Regime Multi-Engine Suite` : "",
       nPyr > 0 ? `${nPyr} สูตร Pyramid Accelerators` : "",
+      nDna > 0 ? `${nDna} สูตร Audit-DNA Multi-Asset & New-Asset` : "",
+      nMacro > 0 ? `${nMacro} สูตร Non-Stock 4-Pillar FX+Energy Macro` : "",
     ].filter(Boolean);
 
     const badge = $("mil-status-badge");
@@ -690,7 +738,7 @@
     }
     const panelTitle = $("mil-panel-title");
     if (panelTitle) {
-      const titleSuffix = nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite";
+      const titleSuffix = nMacro > 0 ? "Multi-Asset DNA & FX+Energy Macro" : (nDna > 0 ? "All-Regime, Pyramid & Multi-Asset DNA" : (nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite"));
       panelTitle.textContent = `โรงงานวิจัยและคิดค้นบอท MT5 หลาย Timeframe, ${titleSuffix} (${nPassed} กลยุทธ์ × ${nTiers} ระดับ Drawdown)`;
     }
     const panelSub = $("mil-panel-sub");
