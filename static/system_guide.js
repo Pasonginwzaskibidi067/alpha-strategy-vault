@@ -1,4 +1,4 @@
-/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 121-Term Cross-Linked Glossary Controller */
+/* AlphaVault Quant Lab - Deep 45-System Encyclopedia, 5 Usage Playbooks & 128-Term Cross-Linked Glossary Controller */
 /* Flat Graphite aesthetic aligned with heydamir/unslop (no emojis, no em-dashes, no prose exclamation marks). */
 (function () {
   "use strict";
@@ -319,14 +319,14 @@
       groupLabel: "หน้าหลัก (Main Tabs)",
       title: "Quant Academy (คู่มือ 30 ค่าวัดผล, 12 Infographics & 72 คำศัพท์)",
       location: "แท็บหลักที่ 10",
-      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 121 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
+      what: "ห้องเรียน Quant ฉบับข้อมูลจริงปี 2012 ถึง 2026 รวมสารบัญ 45 ระบบ พจนานุกรม 128 คำศัพท์ สารานุกรม 30 ตัวชี้วัดระดับสถาบัน และ 12 ภาพกราฟอินเทอร์แอกทีฟพร้อมเครื่องคิดเลขสด",
       howItWorks: "เชื่อมตรงกับข้อมูลผล Backtest จริงของคลัง 69 กลยุทธ์ ให้คุณเลือกฉาย X-Ray ดูจุดแข็ง/จุดอ่อนครบ 30 ค่าวัดผลของกลยุทธ์ใดก็ได้เทียบค่ากลางคลัง",
       inputsOutputs: "Input: เลือกกลยุทธ์ใน X-Ray, ค้นหาคำศัพท์ หรือลองเปลี่ยนตัวแปรในเครื่องคิดเลข | Output: เกจวัดคะแนนทั้ง 30 ตัวและกราฟเข้าใจง่าย",
       when: "เปิดเมื่ออ่านตัวเลขในหน้าอื่นแล้วอยากเข้าใจความหมายลึกๆ หรืออยากส่อง X-Ray กลยุทธ์ทีละตัว",
       example: "1) เปิด Panel 0 ค้นคำศัพท์ที่ไม่คุ้น เช่น PBO, GEX หรือ Martingale\n2) เลือกกลยุทธ์ใน Panel 1 X-Ray เพื่อเทียบ Sortino, Ulcer และ DSR กับค่ากลางคลัง\n3) ลองกดเครื่องคิดเลข Lump Sum vs DCA ใน Panel 12",
       readout: "อย่าดู Sharpe ตัวเดียว ลองดูคู่ Sortino, Ulcer Index และ Tail Risk ไปพร้อมกันเสมอ",
       subtabs: [
-        { name: "Panel 0: 45 Systems + 5 Playbooks + 121 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
+        { name: "Panel 0: 45 Systems + 5 Playbooks + 128 Glossary", desc: "สารบัญครบทั้งเว็บ เส้นทางใช้งาน และพจนานุกรมคำศัพท์ค้นไว" },
         { name: "Panel 1: 30-Metric X-Ray", desc: "ฉายคะแนน 30 ค่าวัดผลของกลยุทธ์ที่เลือกเทียบค่ากลางคลังและเกณฑ์สถาบัน" },
         { name: "Panel 2-6: Quilt, DD, Risk Parity, Screener, Lifecycle", desc: "Asset Quilt 15 ปี กฎฟื้นตัว DD และแผนภาพ 4 สภาวะตลาด" },
         { name: "Panel 7-12: EF, Markov, GARCH, PCA, VRP & DCA", desc: "โมเดลคณิตศาสตร์และเครื่องคิดเลข Lump Sum vs DCA" }
@@ -372,6 +372,13 @@
         { name: "Exness Shadow HMR & Auto Order-Splitter", desc: "จำกัดความเสี่ยง Leverage ปลอม/จริงช่วงข่าวและวันหยุด (1:50 BTC / 1:100 XAU) พร้อมซอยออเดอร์อัตโนมัติเมื่อเกิน Max Lot" }
       ],
       keyTerms: [
+        "v2_discrete_vs_churn",
+        "v2_be_choke_myth",
+        "v2_bps_swapfree_servers",
+        "apex_dna_penta_quad",
+        "apex_cme_ratio_fx",
+        "apex_multi_horizon_donchian",
+        "apex_mc95_guard",
         "pyr_freeroll_rocket",
         "pyr_fractal_dip",
         "pyr_coil_supercycle",
@@ -949,7 +956,7 @@
     main: "10 หน้าหลัก",
     factory: "16 โรงงานพอร์ต",
     cockpit: "19 Live Cockpit",
-    glossary: "คำศัพท์ทั้งหมด (121)"
+    glossary: "คำศัพท์ทั้งหมด (128)"
   };
 
   const ACADEMY_PANEL_GUIDES = {
@@ -958,7 +965,7 @@
       howToRead: [
         "เลือกกลยุทธ์จากช่อง X-Ray มุมขวาบน เพื่อเปลี่ยนตัวเลขและแถบสีเกจ (เขียว = ดี, เหลือง = กลาง, แดง = ควรระวัง) ทั้ง 30 การ์ดพร้อมกัน",
         "ใช้ปุ่มกรอง 5 เสาหลัก (ผลตอบแทน / Drawdown / Tail Risk / Crisis & Alpha / Sizing & Stat) เพื่อดูเฉพาะมุมที่ต้องการ",
-        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 121 คำศัพท์"
+        "กดปุ่ม อ่านละเอียด → บนการ์ดใดก็ได้เพื่อเปิดคำอธิบายสูตร เกณฑ์ตัวเลข และตัวอย่างคำนวณในพจนานุกรม 128 คำศัพท์"
       ],
       example: "ลองเลือก Apex Cash Compounder 1.0x แล้วดูเทียบกับ SPY หรือกลยุทธ์สายอื่น สังเกตว่าตัวที่เก่งจริงไม่ได้เด่นแค่ Sharpe สูง แต่ต้องได้ PSR/DSR แน่น และ Downside Capture ต่ำกว่า Upside Capture ชัดเจน",
       terms: ["sharpe", "omega_ratio", "gain_to_pain", "martin_ratio", "smart_sharpe", "min_trl"]
@@ -2137,17 +2144,110 @@
     }
   ];
 
+  const APEX_DNA_GLOSSARY_GROUP = {
+    id: "apex_dna",
+    label: "13. Apex-DNA Swap-Free Multi-Engine (4)"
+  };
+
+  const APEX_DNA_GLOSSARY_TERMS = [
+    {
+      id: "apex_dna_penta_quad",
+      group: "apex_dna",
+      term: "สถาปัตยกรรม ApexPenta / ApexQuad (Trend + Squeeze + Donchian + Sniper + Anti-Stack)",
+      plain: "การรวมเครื่องยนต์หลายบทบาทไว้ในสินทรัพย์เดียว เพื่อให้ทำกำไรได้ทั้งรอบเทรนด์ แตกกรอบแคบ และจังหวะเทรนด์ทุบแรง พร้อมลดการซ้อนความเสี่ยงอัตโนมัติ",
+      detail: "ถอดโครงสร้างจาก ApexPenta (XAUUSD) และ ApexQuad (BTCUSD) โดยจัดองค์ประกอบเป็นแกนเทรนด์หลัก (EMA + CHOP Gate + VolStop), TTM Squeeze บนแท่งก่อนหน้า (s=2..7 เพื่อกันข้อมูลรั่ว), Donchian + ADX หรือ Impulse Sniper และตัวคุม Anti-Stack ที่เพิ่มน้ำหนักไม้เสริมเมื่อพอร์ตว่าง (1.30x) และหรี่ลงเมื่อทบไม้ L2+ (0.55x) พร้อมตัดคำสั่งเมื่อเปิดวันหยุดและกรอง Spread",
+      benchmark: "apex_btc_h2_quad Balanced: CAGR 30.71%, SR 1.16, OOS 0.70, 2xC 0.78, Pay 4.93, Skew +1.16, MDD -26.89% | apex_xau_h2_penta: SR 1.03, OOS 2.12, MC95 -35.2% | apex_eth_h4_quad: SR 0.96, Pay 5.29",
+      example: "apex_btc_h2_quad (BTCUSD H2, 40,870 แท่ง) ทำ 12.19x บน Balanced (Ruin 0.00% ใน T1-T4) และ 78.27x (CAGR 59.52%, Blow 0.00%) บน Apex70 ขณะที่ apex_xau_h2_penta (XAUUSD H2, 21,902 แท่ง) ทำ Balanced 17.47% (2.24x) และ Apex70 46.90% (6.83x)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "apex dna apexpenta apexquad trend squeeze donchian sniper anti stack btcusd h2 xauusd h2 ethusd h4"
+    },
+    {
+      id: "apex_cme_ratio_fx",
+      group: "apex_dna",
+      term: "การสร้างกราฟ FX/Gold Cross จาก CME Futures Ratio (XAUAUD_CME, CHFJPY_CME) แทน Yahoo Spot",
+      plain: "ใช้สัดส่วนราคาสัญญาฟิวเจอร์ส CME สองขาที่สะอาดกว่าแท่ง Spot บน Yahoo เพื่อกำจัดบั๊กแท่งแบน O==C และ Spike ช่วง Rollover",
+      detail: "กราฟ Spot FX บน Yahoo (เช่น GBPJPY=X, EURJPY=X, AUDJPY=X) มีปัญหาแท่ง O==C มากกว่า 40% หลังปี 2018 จึงเปลี่ยนมาคำนวณ OHLC สัดส่วนจากคู่ CME Futures ผ่าน _ratio_ohlc_bars ได้แก่ XAUAUD_CME จาก GC=F / 6A=F (4,780 แท่ง, O==C 0.1%) และ CHFJPY_CME จาก 6S=F / 6J=F (4,781 แท่ง, O==C 0.0%) โดยตอนสร้างไฟล์ .mq5 ระบบจะ map กลับเป็นชื่อสัญลักษณ์ Exness จริง (XAUAUD, CHFJPY, USDJPY) เพื่อไม่ให้มีชื่อ _CME หลุดเข้าบอท",
+      benchmark: "XAUAUD_CME D1: 4,780 แท่ง (O==C 0.1%) | CHFJPY_CME D1: 4,781 แท่ง (O==C 0.0%) | 122 ไฟล์ .mq5/.set ผ่านการตรวจ 0 _CME leaks",
+      example: "ใน apex_ma_global6_d1 และ apex_ma_quad6_mtf18 ใช้ XAUAUD_CME เป็นขาเสริมทองคำต้านดอลลาร์อ่อน และใน apex_ma_penta7_mtf20 เพิ่ม CHFJPY_CME เป็นขา FX Safe-Haven Carry เพื่อช่วยประคองช่วงวิกฤตปี 2022",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "cme futures ratio xauaud_cme chfjpy_cme usdjpy_cme gc=f 6a=f 6s=f 6j=f yahoo spot o==c mql5 symbol"
+    },
+    {
+      id: "apex_multi_horizon_donchian",
+      group: "apex_dna",
+      term: "Multi-Horizon Donchian Ensemble ({10,20,40,80} + CHOP Gate) บน BNBUSD/SOLUSD",
+      plain: "การรวมกรอบทะลุราคา 4 ระยะเวลา (10, 20, 40 และ 80 วัน) คู่กับตัวกรองสภาวะไซด์เวย์ CHOP เพื่อลดการโดนสับหลอกและจับรอบใหญ่คริปโต",
+      detail: "ปรับแนวคิด Donchian หลายช่วงเวลาเข้ากับกฎกรองแนวโน้ม EMA50 และ CHOP<=58 พร้อม Trailing Stop 3.6/2.8x ATR14 และผสาน Dual-Hull 34/89 YZ10/YZ60 Vol-Squeeze เพื่อให้ได้ Payoff Ratio สูงและ Skew บวกแรง ต่างจากการเล่น Bollinger Band Mean Reversion ดิบที่แพ้รอบกระชากแรงของเหรียญ Beta สูง",
+      benchmark: "apex_bnb_d1_ens Balanced: CAGR 17.64% (4.43x), SR 0.65, OOS 0.57, 2xC 0.62, Pay 6.05, Skew +1.32, MDD -28.13%, 2021 +112.9%, 2022 +8.2%, 97 ไม้ | Apex70: 46.03% (32.04x, SR 0.79, OOS 0.76, Blow 0.00%)",
+      example: "ชุดตัวสร้างเดียวกันขับเคลื่อนขาเสริม apex_sol_d1_ens (SOLUSD D1, 2,336 แท่ง) ใน apex_ma_penta7_mtf20 ขณะที่สูตรสวนกรอบดิบ myth_sol_bb20_mr_h4_raw ถูกคัดตกที่ CAGR -7.65%, SR -1.12, OOS -0.55, MDD -44.15% (748 ไม้)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "multi horizon donchian ensemble 10 20 40 80 chop gate bnbusd solusd dual hull vol squeeze"
+    },
+    {
+      id: "apex_mc95_guard",
+      group: "apex_dna",
+      term: "การกด MC P95 DD ให้ต่ำกว่า -45% ด้วย 6-7 สินทรัพย์ไร้หุ้น + True Free-Roll + Vol-Target",
+      plain: "การคุมความเสี่ยงหางร้าย (Tail Risk) ของพอร์ตบอทให้ลึกไม่เกิน -45% บน Balanced ด้วยการกระจายข้ามกลุ่มสินทรัพย์และการทบไม้เฉพาะเมื่อล็อกจุดคุ้มทุนครบทุกชั้น",
+      detail: "พอร์ตอ้างอิงที่มีแค่ทองและบิตคอยน์มี MC P95 DD ลึกเกิน -50% เพราะเสี่ยงซ้อนกันช่วงดึงสภาพคล่อง ชุด Apex-DNA Swap-Free จึงรวม 6-7 ขาที่ไร้หุ้นรายตัว (Crypto, Gold/XAUAUD, Index, Energy, JPY/CHF FX) ใช้การจัดงบความเสี่ยงแบบ Vol-Target พร้อม DD Brake, เปิดทบไม้แบบ True Free-Roll และบังคับใช้ตัวกรอง Spread และ Margin (50x/100x/200x) เพื่อคง Dynamic Blow-Up ที่ 0.00% ครบทุก 408 เคส (68 กลยุทธ์ x 6 ระดับ)",
+      benchmark: "apex_ma_global6_d1 Bal: CAGR 71.89% (122.84x), SR 1.50, OOS 1.45, MDD -23.32%, MC95 -43.0%, R2 0.963 | apex_ma_quad6_mtf18 Bal: 61.86% (72.01x), SR 1.46, MDD -25.85%, MC95 -40.5%, Skew +1.25 | apex_ma_penta7_mtf20 Bal: 72.18% (31.26x), SR 1.64, OOS 1.59, MDD -19.73%, MC95 -36.4%, Div 2.15x, R2 0.969",
+      example: "บน Apex70 ทั้ง 3 พอร์ตยังรักษา Blow-Up 0.00%: global6_d1 259.48% (86,145.29x, MDD -60.38%, Ruin 0.40%), quad6_mtf18 202.52% (18,612.67x, MDD -63.16%, Ruin 0.30%), และ penta7_mtf20 267.61% (3,818.71x, SR 1.57, OOS 1.62, MDD -53.82%, Ruin 0.10%)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "mc p95 dd guard tail risk 6 7 assets swap free true free roll vol target blowup 0 ruin diversification"
+    }
+  ];
+
+  const V2_DISCRETE_GLOSSARY_GROUP = {
+    id: "v2_discrete",
+    label: "14. v2.00 Discrete Multi-Ticket Apex (3)"
+  };
+
+  const V2_DISCRETE_GLOSSARY_TERMS = [
+    {
+      id: "v2_discrete_vs_churn",
+      group: "v2_discrete",
+      term: "Discrete Multi-Ticket vs Continuous Vol-Target Churn",
+      plain: "การเปิดไม้แยกอิสระต่อเครื่องยนต์พร้อม Stop Loss คงที่และเลื่อนตามเทรนด์ แทนการซอยเปิด/ปิดบางส่วน (PartialClose) ทุกแท่งตามความผันผวน",
+      detail: "การปรับพอร์ตแบบ Continuous Vol-Target ทำให้เกิดการตัดไม้ชนะทิ้งช่วงราคาเร่งตัวและเพิ่มจำนวนไม้ซ้ำซ้อน (เช่น QUAD6 บน MT5 จริงปั่นถึง 8,466 ไม้, PF 1.18, Payoff 1.86) สถาปัตยกรรม v2.00 เปลี่ยนมาใช้ตั๋วแยกอิสระ magic = InpMagicNumber + slvIdx*100 + engIdx*10 + (layer-1) ไร้ PartialClose และ OpenSplit rebalancing churn โดย DD Throttle ปรับขนาดเฉพาะไม้เปิดใหม่เท่านั้น",
+      benchmark: "v2_ma_quad_9y Bal: CAGR +79.5% (179.6x), SR 1.40 (IS22 2.26, OO22 1.13, 2xCost 1.28), PF 1.61, Payoff 2.27, Skew +2.98, MDD -29.3%, MC95 -47.2%, 3,015 ไม้ (MedH 52h, 0% churn), CrC(XAU/USTEC) -0.515, Ruin 0.00%, Blow-Up 0.00% | Apex70: +251.1% (69,307.6x, MDD -59.3%, Blow-Up 0.00%)",
+      example: "Standalone v2.00 ยังรักษา PF 1.45-1.73 และ Blow-Up 0.00%: v2_btc_h4_convex (40.7%, SR 1.12, 2xCost 1.07, PF 1.65, Pay 2.38, 1,298 ไม้), v2_xau_d1_convex (PF 1.73, Pay 2.30), v2_ustec_d1_convex (PF 1.68, MDD -15.7%), v2_xau_h4_convex (OO22 1.22, 2025 +112.0%) และพอร์ต MTF อย่าง v2_ma_trinity_mtf (MC95 -41.3%, 2025 +212.6%, Apex70 +2,323.6%) กับ v2_ma_quad_mtf (Div 1.70x, 2025 +233.7%)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "v2.00 discrete multi ticket continuous vol target partial close churn payoff pf 3015 8466 quad trinity"
+    },
+    {
+      id: "v2_be_choke_myth",
+      group: "v2_discrete",
+      term: "Premature Break-Even Choke Myth & Monotonic Chandelier + ALL-Layer Free-Roll",
+      plain: "การรีบล็อก Stop Loss กันทุนเร็วเกินไป (เช่น BE+0.15xATR ที่กำไร +0.8xATR) ทำให้ Win Rate ดูสวยแต่บั่นทอนกำไรรอบใหญ่จน Payoff พัง",
+      detail: "ผลทดสอบควบคุมจริงใน myth_v2_premature_be_choke พิสูจน์ว่าการรีบล็อก BE บนเครื่องยนต์เทรนด์ทำให้ถูกเขย่าหลุดก่อนรอบใหญ่ทำงาน ชุด v2.00 จึงตัดการล็อก BE ก่อนเวลาออก ใช้ Monotonic Bar-Close Chandelier Trail (PositionModify บีบแคบลงอย่างเดียว ห้ามถ่างออก) คู่กับกฎ ALL-Layer Free-Roll ที่เปิดทบไม้ L2/L3 ได้ก็ต่อเมื่อตั๋วทุกชั้นที่ถืออยู่ของ (sym, eng, side) มี SL คุ้มทุนแล้วเท่านั้น",
+      benchmark: "myth_v2_premature_be_choke: CAGR +60.42%, SR 1.20, OOS(22+) 0.60, MDD -27.11%, Payoff 0.68, WR 68.6%, 4,900 ไม้ (รอบแรกที่ BE+0.15 บน base engine ร่วงเหลือ +42.0%, Payoff 0.87) | เทียบ v2_ma_quad_9y สะอาด: +79.5%, SR 1.40, OO22 1.13, PF 1.61, Payoff 2.27, 3,015 ไม้",
+      example: "ตั๋วที่ล็อก Free-Roll แล้วถูกนับเป็นความเสี่ยงเปิด 0% ต่อเพดาน maxPortRisk/maxSymRisk ทำให้พอร์ตเร่งผลตอบแทนช่วงเทรนด์แรงได้โดยไม่ต้องถอดกำไรไม้นำออกก่อนเวลา",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "premature break even choke myth_v2_premature_be_choke monotonic chandelier trail all layer free roll"
+    },
+    {
+      id: "v2_bps_swapfree_servers",
+      group: "v2_discrete",
+      term: "Digit-Independent Basis-Point Spread Guard & ALL-Server Exness Swap-Free",
+      plain: "การกรองค่า Spread เป็นหน่วย Basis Point (bps) แทนหน่วยจุดดิบ เพื่อให้ใช้ได้ตรงกันทุกสัญลักษณ์ไม่ว่าจะมีกี่ตำแหน่งทศนิยม และคัดเฉพาะสินทรัพย์ที่มีจริงบนทุกเซิร์ฟเวอร์ Exness",
+      detail: "สูตร ((ask - bid) / mid) * 10000.0 <= max_bps ช่วยแก้บั๊กเพดานจุดดิบที่เคยฆ่าออเดอร์ XAUAUD (3 digits: 900 pt เท่ากับ 1.38 bps บล็อกออเดอร์ราว 99% เหลือแค่ 11-12 ไม้) พร้อมกฎยกเลิกสัญญาณหลัง 1 แท่งไม่ให้ค้าง pending เก่า, รัน D1 ก่อน H4 ใน OnTick, และตัดน้ำหนักสัญลักษณ์ที่ไม่พร้อมใน OnInit ผ่าน g_activeWtSum",
+      benchmark: "max_bps ใน v2.00: XAUUSD 6.0, BTCUSD 15.0, ETHUSD 25.0, USTEC 6.0 | HMR Caps: XAUUSD/USTEC 100x, BTCUSD/ETHUSD 50x",
+      example: "พอร์ต v2.00 คัดเฉพาะ 4 สินทรัพย์ Swap-Free ไร้หุ้นที่มีอยู่จริงทุกเซิร์ฟเวอร์ Exness Standard/Pro/Raw (XAUUSD, BTCUSD, USTEC, ETHUSD) แทน XAUAUD (Spread/Swap ฆ่า), BNBUSD (ไม่มีบน Pro/Raw: 0 ไม้) และ UKOIL (SR 0.03-0.20)",
+      usedIn: ["mt5-internet-lab-panel"],
+      keywords: "basis point bps spread guard all server exness swap free xauusd btcusd ustec ethusd xauaud bnbusd ukoil hmr"
+    }
+  ];
+
   function registerAllRegimeGlossary() {
     if (!window.AV_QUANT_GLOSSARY) return;
     const gl = window.AV_QUANT_GLOSSARY;
     if (!Array.isArray(gl.groups)) gl.groups = [];
     if (!Array.isArray(gl.terms)) gl.terms = [];
-    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP, AUDIT_DNA_GLOSSARY_GROUP, NONSTOCK_MACRO_GLOSSARY_GROUP, OMNI_HYB_GLOSSARY_GROUP].forEach((grp) => {
+    [ALL_REGIME_GLOSSARY_GROUP, PYRAMID_GLOSSARY_GROUP, AUDIT_DNA_GLOSSARY_GROUP, NONSTOCK_MACRO_GLOSSARY_GROUP, OMNI_HYB_GLOSSARY_GROUP, APEX_DNA_GLOSSARY_GROUP, V2_DISCRETE_GLOSSARY_GROUP].forEach((grp) => {
       if (!gl.groups.some((g) => g.id === grp.id)) {
         gl.groups.push(grp);
       }
     });
-    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS, AUDIT_DNA_GLOSSARY_TERMS, NONSTOCK_MACRO_GLOSSARY_TERMS, OMNI_HYB_GLOSSARY_TERMS).forEach((entry) => {
+    ALL_REGIME_GLOSSARY_TERMS.concat(PYRAMID_GLOSSARY_TERMS, AUDIT_DNA_GLOSSARY_TERMS, NONSTOCK_MACRO_GLOSSARY_TERMS, OMNI_HYB_GLOSSARY_TERMS, APEX_DNA_GLOSSARY_TERMS, V2_DISCRETE_GLOSSARY_TERMS).forEach((entry) => {
       if (!gl.terms.some((t) => t.id === entry.id)) {
         gl.terms.push(entry);
       }

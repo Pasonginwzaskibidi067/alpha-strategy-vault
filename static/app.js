@@ -10871,7 +10871,7 @@ function _escHtml(txt) {
 async function loadMarketPulse(force = false) {
   try {
     if ($("pulse-regime-verdict") && !STATE.marketPulse) {
-      $("pulse-regime-verdict").textContent = "กำลังโหลดข้อมูลมหภาค FRED, Breadth 73 หุ้น และข้อมูล 54 กลยุทธ์...";
+      $("pulse-regime-verdict").textContent = "กำลังโหลดข้อมูลมหภาค FRED, Breadth 73 หุ้น และข้อมูล 68 กลยุทธ์...";
     }
     const qs = force ? "?refresh=1" : "";
     const data = await apiFetch(`/api/market-pulse${qs}`);
@@ -19955,9 +19955,9 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดวิจัยและคิดค้นบอท MT5 (54 กลยุทธ์ M30-W1, FX+Energy & Omni Multi-Engine × 6 DD Tiers + MQL5)",
+        label: "เปิดวิจัยและคิดค้นบอท MT5 (68 กลยุทธ์ M30-W1, Apex-DNA & v2.00 Discrete Multi-Ticket × 6 DD Tiers + MQL5)",
         meta: "MT5 MTF Lab",
-        search: "mt5 multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short hull squeeze hyper kelly apex 70 drawdown mql5 บอท all-regime pyramid freeroll house-money multi asset audit dna ethusd nvda lly forex energy ukoil brent usdjpy non-stock ไร้หุ้น omni multi engine swap free hybrid trend mean reversion",
+        search: "mt5 multi timeframe m30 h1 h2 h4 d1 w1 internet lab original long short hull squeeze hyper kelly apex 70 drawdown mql5 บอท all-regime pyramid freeroll house-money multi asset audit dna ethusd nvda lly forex energy ukoil brent usdjpy non-stock ไร้หุ้น omni multi engine swap free hybrid trend mean reversion apex-dna apexpenta apexquad bnbusd solusd xauaud chfjpy cme ratio donchian mc95 v2.00 discrete ticket chandelier free-roll bps spread trinity quad",
         run: () => {
           document.querySelector('.nav-tab[data-view="factory"]')?.click();
           setTimeout(() => $("btn-jump-mil")?.click(), 160);
@@ -19965,8 +19965,8 @@ $("ac-bs-type")?.addEventListener("change", runBlackScholesLive);
       },
       {
         group: "Quick Actions",
-        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 121 คำ (Glossary)",
-        meta: "121 Terms",
+        label: "เปิดพจนานุกรมคำศัพท์ Quant & MT5 ครบ 128 คำ (Glossary)",
+        meta: "128 Terms",
         search: "glossary dictionary terms คำศัพท์ พจนานุกรม sharpe dsr pbo bocpd e-value lot martingale",
         run: () => window.openQuantGlossary?.(),
       },
@@ -20614,16 +20614,19 @@ function renderMt5Basket() {
   }
   if (!list) return;
   const scheme = $("mt5a-port-scheme")?.value || "custom";
-  list.innerHTML = basket.map((a, idx) => `
+  list.innerHTML = basket.map((a, idx) => {
+    const symsList = Array.isArray(a.symbols_found) && a.symbols_found.length > 1 ? ` • ${_escHtml(a.symbols_found.join(", "))}` : "";
+    return `
     <div class="mt5a-asset-row ${a.enabled === false ? "is-disabled" : ""}" data-aidx="${idx}">
       <input type="checkbox" class="mt5a-asset-en" data-aidx="${idx}" ${a.enabled !== false ? "checked" : ""} aria-label="เปิดใช้งาน ${_escHtml(a.symbol)}" />
-      <div><strong>${_escHtml(a.symbol)}</strong> <span style="color:var(--text-muted);">${_escHtml(a.expert)}</span><div style="font-size:10.5px;color:var(--text-dim);">${_escHtml(a.filename)} • ${a.closed_trades} trades</div></div>
+      <div><strong>${_escHtml(a.symbol)}</strong> <span style="color:var(--text-muted);">${_escHtml(a.expert)}</span><div style="font-size:10.5px;color:var(--text-dim);">${_escHtml(a.filename)} • ${a.closed_trades} trades${symsList}</div></div>
       <div class="num" style="font-size:11px;color:var(--text-muted);">${_escHtml(a.start_date)} → ${_escHtml(a.end_date)}</div>
       <div class="num" style="font-size:11px;">SR <strong>${fmtNum(a.standalone_sharpe, 2, "")}</strong> • MDD <span class="text-rose">${fmtNum(a.standalone_mdd_pct, 1, "%")}</span></div>
       <label class="mt5a-asset-wt">Wt <input type="number" class="select-input select-xs mt5a-asset-w" data-aidx="${idx}" value="${Number(a.weight || 1).toFixed(2)}" min="0.05" max="10" step="0.1" ${scheme !== "custom" ? "disabled" : ""} /></label>
       <button type="button" class="btn btn-ghost btn-xs mt5a-asset-rm" data-aidx="${idx}" title="ลบออกจากพอร์ต">×</button>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 async function handleMt5AuditFiles(fileList) {
@@ -21335,7 +21338,8 @@ $("btn-mt5a-export")?.addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(STATE.mt5AuditResult, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `mt5_audit_${(STATE.mt5AuditResult.meta?.symbol || "report").toLowerCase().replace(/[^a-z0-9]+/g, "_")}.json`;
+  const symSlug = (STATE.mt5AuditResult.meta?.symbol || "report").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "report";
+  a.download = `mt5_audit_${symSlug}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
 });

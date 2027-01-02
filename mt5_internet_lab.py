@@ -39,13 +39,19 @@ TF_META: dict[str, dict[str, Any]] = {
 SPREAD_BPS = {
     "BTCUSD": 8.0,
     "ETHUSD": 9.0,
+    "BNBUSD": 10.0,
+    "SOLUSD": 11.0,
     "XRPUSD": 10.0,
     "XAUUSD": 3.5,
+    "XAUAUD": 5.5,
+    "XAUAUD_CME": 5.5,
     "USTEC": 2.0,
     "US500": 1.8,
     "EURUSD": 1.2,
     "USDJPY": 1.4,
     "USDJPY_CME": 1.4,
+    "CHFJPY": 2.4,
+    "CHFJPY_CME": 2.4,
     "USOIL": 6.0,
     "UKOIL": 6.0,
     "XNGUSD": 12.0,
@@ -58,14 +64,18 @@ SPREAD_BPS = {
 CONTRACT_NOTES = {
     "BTCUSD": "1.0 Lot = 1 BTC (Exness Crypto CFD)",
     "ETHUSD": "1.0 Lot = 1 ETH (Exness Crypto CFD)",
+    "BNBUSD": "1.0 Lot = 1 BNB (Exness Crypto CFD, Swap-Free)",
+    "SOLUSD": "1.0 Lot = 1 SOL (Exness Crypto CFD, Swap-Free)",
     "XRPUSD": "1.0 Lot = 100 XRP (Exness Crypto CFD)",
     "XAUUSD": "1.0 Lot = 100 oz (Exness Gold)",
+    "XAUAUD_CME": "1.0 Lot = 100 oz Gold/AUD (CME GC/6A clean OHLC proxy for Exness XAUAUD)",
     "XPTUSD": "1.0 Lot = 100 oz (Exness Platinum Swap-Free)",
     "USTEC": "1.0 Lot = 1 Index Contract (Nasdaq 100)",
     "US500": "1.0 Lot = 1 Index Contract (S&P 500)",
     "EURUSD": "1.0 Lot = 100,000 EUR",
     "USDJPY": "1.0 Lot = 100,000 USD (Exness FX Major)",
     "USDJPY_CME": "1.0 Lot = 100,000 USD (CME 6J Futures inverted clean OHLC proxy for USDJPY)",
+    "CHFJPY_CME": "1.0 Lot = 100,000 CHF (CME 6S/6J clean OHLC proxy for Exness CHFJPY)",
     "UKOIL": "1.0 Lot = 1,000 Barrels (Exness Brent Crude Oil CFD)",
     "XNGUSD": "1.0 Lot = 10,000 MMBtu (Exness Natural Gas CFD)",
     "NVDA": "1.0 Lot = 1 Share (Exness US Stock CFD)",
@@ -76,14 +86,20 @@ CONTRACT_NOTES = {
 MAX_SPREAD_PTS = {
     "BTCUSD": 8500,
     "ETHUSD": 600,
+    "BNBUSD": 400,
+    "SOLUSD": 300,
     "XRPUSD": 250,
     "XAUUSD": 600,
+    "XAUAUD": 900,
+    "XAUAUD_CME": 900,
     "XPTUSD": 400,
     "USTEC": 350,
     "US500": 150,
     "EURUSD": 80,
     "USDJPY": 60,
     "USDJPY_CME": 60,
+    "CHFJPY": 90,
+    "CHFJPY_CME": 90,
     "UKOIL": 120,
     "XNGUSD": 150,
     "NVDA": 120,
@@ -186,6 +202,61 @@ DD_TIERS: list[dict[str, Any]] = [
 ]
 
 TIER_MAP = {t["id"]: t for t in DD_TIERS}
+
+# v2.00 Discrete Multi-Ticket Tier Presets & Verified ALL-Server Exness Swap-Free Config
+V2_SPREAD_BPS = {
+    "XAUUSD": 3.5,
+    "BTCUSD": 8.0,
+    "ETHUSD": 10.0,
+    "USTEC": 2.0,
+}
+
+V2_MAX_SPREAD_BPS = {
+    "XAUUSD": 6.0,
+    "BTCUSD": 15.0,
+    "ETHUSD": 25.0,
+    "USTEC": 6.0,
+}
+
+V2_HMR_LEV = {
+    "XAUUSD": 100.0,
+    "BTCUSD": 50.0,
+    "ETHUSD": 50.0,
+    "USTEC": 100.0,
+}
+
+V2_DISCRETE_TIERS: dict[str, dict[str, Any]] = {
+    "fortress": {
+        "id": "fortress", "risk_scale": 0.45, "max_port_risk_pct": 5.5, "max_sym_risk_pct": 3.5,
+        "max_margin_pct": 12.0, "max_lev": 2.8,
+        "dd_tiers": (-0.08, -0.14, -0.20), "dd_mults": (0.70, 0.45, 0.25),
+    },
+    "balanced": {
+        "id": "balanced", "risk_scale": 0.78, "max_port_risk_pct": 9.5, "max_sym_risk_pct": 5.8,
+        "max_margin_pct": 20.0, "max_lev": 5.0,
+        "dd_tiers": (-0.14, -0.21, -0.29), "dd_mults": (0.68, 0.42, 0.22),
+    },
+    "growth": {
+        "id": "growth", "risk_scale": 1.15, "max_port_risk_pct": 13.0, "max_sym_risk_pct": 7.8,
+        "max_margin_pct": 27.0, "max_lev": 7.0,
+        "dd_tiers": (-0.17, -0.26, -0.35), "dd_mults": (0.68, 0.42, 0.22),
+    },
+    "turbo": {
+        "id": "turbo", "risk_scale": 1.50, "max_port_risk_pct": 16.0, "max_sym_risk_pct": 9.8,
+        "max_margin_pct": 33.0, "max_lev": 9.5,
+        "dd_tiers": (-0.20, -0.30, -0.40), "dd_mults": (0.65, 0.40, 0.20),
+    },
+    "hyper": {
+        "id": "hyper", "risk_scale": 2.00, "max_port_risk_pct": 20.0, "max_sym_risk_pct": 12.0,
+        "max_margin_pct": 40.0, "max_lev": 13.0,
+        "dd_tiers": (-0.24, -0.36, -0.48), "dd_mults": (0.65, 0.40, 0.18),
+    },
+    "apex70": {
+        "id": "apex70", "risk_scale": 2.55, "max_port_risk_pct": 24.0, "max_sym_risk_pct": 14.5,
+        "max_margin_pct": 46.0, "max_lev": 16.0,
+        "dd_tiers": (-0.28, -0.42, -0.56), "dd_mults": (0.62, 0.36, 0.16),
+    },
+}
 
 # 10 Empirically Verified Internet-Sourced Strategies
 MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
@@ -1696,9 +1767,452 @@ MT5_INTERNET_STRATEGIES: list[dict[str, Any]] = [
             {"stage": "4. Armor", "title": "A70 19.6x · OOS 0.80", "sub": "151 ไม้ · HMR 1:50"},
         ],
     },
+    # 7 Swap-Free Apex-DNA Strategies (3 Multi-Asset Flagships + 4 Standalone Apex Bots, Zero Stocks)
+    {
+        "id": "apex_ma_global6_d1",
+        "origin": "apex_swapfree_dna",
+        "is_multi_asset": True,
+        "name": "Apex-DNA Global 6-Asset Swap-Free D1 (BTC+BNB+XAUAUD+USTEC+UKOIL+USDJPY)",
+        "name_th": "เรือธง Apex-DNA 6 สินทรัพย์ทั่วโลก D1 ปลอดสวอป (ไร้หุ้น 9/9 ปีบวก)",
+        "symbol": "MULTI",
+        "timeframe": "D1",
+        "style": "Apex-DNA 6-Asset Macro",
+        "source_ref": "Apex-DNA Swap-Free Lab (Reverse-Engineered ApexPenta/Quad Fixes, CME Ratio XAUAUD & USDJPY, 0 Stocks)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "omni_btc_hybrid_d1", "symbol": "BTCUSD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.05, "label": "BTCUSD D1 Omni Hybrid"},
+            {"id": "apex_bnb_d1_ens", "symbol": "BNBUSD", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.70, "label": "BNBUSD D1 Donchian+Hull"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUAUD_CME", "mql5_symbol": "XAUAUD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.15, "label": "XAUAUD D1 TOM Hybrid"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "apex_ukoil_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.55, "label": "UKOIL D1 Donchian+PB"},
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.50, "label": "USDJPY D1 Rate-Cycle"},
+        ],
+        "params": {"k": 6, "alpha_weighted": True},
+        "summary_th": "ยกระดับ Benchmark XAUUSD+BTCUSD โดยแทนที่ความกระจุกตัว 2 สินทรัพย์เป็น 6 สินทรัพย์ไร้หุ้นที่ปลอดสวอป Exness 100%: เสริม BNBUSD Multi-Horizon Donchian, ทองคำเทียบดอลลาร์ออสเตรเลีย XAUAUD (CME Ratio ไร้อาการ O==C), UKOIL Pullback และ USDJPY Rate-Cycle เพื่อกด MC95 ลงต่ำกว่า -45% และเก็บกำไรครบทุกปีวิกฤต",
+        "rules_th": "จัดงบความผันผวนด้วย g_slvWt: BTC Omni (1.05, 1:50) + BNB Ens (0.70, 1:50) + XAUAUD TOM (1.15, 1:100) + USTEC Omni (0.95, 1:100) + UKOIL Hyb (0.55, 1:50) + USDJPY Rate (0.50, 1:200) | ไร้หุ้นรายตัว 100%",
+        "strengths_th": "Balanced CAGR 71.9% (122.8x), MaxDD -23.3%, MC95 -43.0% (ต่ำกว่า Benchmark -51.15%), Sharpe 1.50 (OOS 1.45, 2xCost 1.41), DSR 99.5%, Payoff 4.22, Div 1.91x, ปีบวก 9/9 ปีเต็ม (10/10 รวม 2027, 2021 +54.6%, 2022 +17.6%) และ Apex70 259.5% (86,145.3x, Blow-Up 0.00%)",
+        "risks_th": "ใช้กราฟ D1 6 สัญลักษณ์ (เปิด Market Watch ครบ BTCUSD, BNBUSD, XAUAUD, USTEC, UKOIL, USDJPY และเช็กสิทธิ์ Extended Swap-Free) | หมายเหตุประวัติ Exness MT5: ข้อมูล USTEC เริ่มราวปี 2020 และ UKOIL เริ่มราวปี 2021 จึงไม่มีหุ้นรายตัวแต่ช่วงทับซ้อนครบ 6 ขาจริงคือ 2021-2026 | กราฟ XAUAUD/USDJPY ในแล็บสร้างจาก CME Futures Ratio",
+        "infographic_steps": [
+            {"stage": "1. Cry 2x", "title": "BTC + BNB D1", "sub": "Omni 3-Eng + Donchian Ens"},
+            {"stage": "2. Metal+Idx", "title": "XAUAUD + USTEC", "sub": "CME GC/6A TOM + Hyb"},
+            {"stage": "3. Macro 2x", "title": "UKOIL + USDJPY", "sub": "Pullback + Rate-Cycle"},
+            {"stage": "4. Apex DNA", "title": "9/9 Yr+ · MC95 -43%", "sub": "Bal 71.9% · A70 259.5%"},
+        ],
+    },
+    {
+        "id": "apex_ma_quad6_mtf18",
+        "origin": "apex_swapfree_dna",
+        "is_multi_asset": True,
+        "name": "Apex-DNA Quad 6-Asset MTF Swap-Free (H2+H4+D1 Positive Skew)",
+        "name_th": "พอร์ต Apex-DNA 6 สินทรัพย์ 3 Timeframe (H2+H4+D1 Skew บวกสูง)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Apex-DNA 3-TF Positive Skew",
+        "source_ref": "Apex-DNA Swap-Free Lab (BTC H2 Quad + ETH H4 Quad + XAUAUD + USTEC + UKOIL + USDJPY, 0 Stocks)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2018-02-14",
+        "sleeves": [
+            {"id": "apex_btc_h2_quad", "symbol": "BTCUSD", "tf": "H2", "sl_atr": 3.5, "risk_wt": 1.10, "label": "BTCUSD H2 ApexQuad"},
+            {"id": "apex_eth_h4_quad", "symbol": "ETHUSD", "tf": "H4", "sl_atr": 3.6, "risk_wt": 0.75, "label": "ETHUSD H4 ApexQuad"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUAUD_CME", "mql5_symbol": "XAUAUD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 1.15, "label": "XAUAUD D1 TOM Hybrid"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "apex_ukoil_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.55, "label": "UKOIL D1 Donchian+PB"},
+            {"id": "fx_usdjpy_rate_d1", "symbol": "USDJPY_CME", "mql5_symbol": "USDJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.50, "label": "USDJPY D1 Rate-Cycle"},
+        ],
+        "params": {"k": 6, "alpha_weighted": True},
+        "summary_th": "นำ DNA ของ AlphaVault_BTCUSD_ApexQuad_v2 มาพอร์ตเป็น 2 ไทม์เฟรมเร็ว (BTCUSD H2 + ETHUSD H4) พร้อมอุดช่องโหว่ Squeeze Lookahead, CHOP Filter และ Spread Cap แล้วประกบกับ 4 เสาหลักมหภาคไร้หุ้น เพื่อให้ได้ Daily Skew เป็นบวกจัดและ Crisis Correlation ติดลบหนักในทุก Tier",
+        "rules_th": "6 ขา 3 TF ด้วย g_slvWt: BTC H2 Quad (1.10) + ETH H4 Quad (0.75) + XAUAUD D1 TOM (1.15) + USTEC D1 Omni (0.95) + UKOIL D1 Hyb (0.55) + USDJPY D1 Rate (0.50) | ตรวจ New Bar แยก H2/H4/D1 อัตโนมัติ",
+        "strengths_th": "Balanced CAGR 61.9% (72.0x), MaxDD -25.9%, MC95 -40.5%, Sharpe 1.46 (OOS 1.38, 2xCost 1.16), DSR 99.6%, Payoff 4.34, Daily Skew +1.25 (A70 +1.80), Div 1.96x, ปีบวก 9/9 ปีเต็มครบทั้ง 6 Tier (2021 +56.5%, 2022 +16.2%) และ Blow-Up 0.00%",
+        "risks_th": "ขาคริปโต H2/H4 มีจำนวนไม้สูงขึ้นจึงไวต่อค่า Spread จริงช่วงกลางคืน ควรตั้ง MaxSpreadPoints ตามค่า Preset | หมายเหตุประวัติ Exness MT5: ข้อมูล USTEC เริ่มราวปี 2020 และ UKOIL เริ่มราวปี 2021 และไม่มีหุ้นรายตัว",
+        "infographic_steps": [
+            {"stage": "1. Intraday", "title": "BTC H2 + ETH H4", "sub": "ApexQuad + Anti-Stack"},
+            {"stage": "2. Metal+Idx", "title": "XAUAUD + USTEC", "sub": "Gold TOM + Dip/Bear Hyb"},
+            {"stage": "3. Macro 2x", "title": "UKOIL + USDJPY", "sub": "2021-2022 Crisis Hedge"},
+            {"stage": "4. Tail Armor", "title": "Skew +1.25 · 9/9 Yr+", "sub": "MC95 -40.5% · 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "apex_ma_penta7_mtf20",
+        "origin": "apex_swapfree_dna",
+        "is_multi_asset": True,
+        "name": "Apex-DNA Penta 7-Asset MTF Swap-Free (2020+ Low-DD Champion)",
+        "name_th": "พอร์ต Apex-DNA 7 สินทรัพย์ 3 Timeframe (แชมป์ DD ต่ำ ปีบวก 7/7)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "Apex-DNA 7-Asset MTF",
+        "source_ref": "Apex-DNA Swap-Free Lab (BTC H2 + SOL D1 + XAU H4 + XAUAUD + USTEC + UKOIL + CHFJPY, 0 Stocks)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.8,
+        "default_start": "2020-09-01",
+        "sleeves": [
+            {"id": "apex_btc_h2_quad", "symbol": "BTCUSD", "tf": "H2", "sl_atr": 3.5, "risk_wt": 0.95, "label": "BTCUSD H2 ApexQuad"},
+            {"id": "apex_sol_d1_ens", "symbol": "SOLUSD", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.70, "label": "SOLUSD D1 Donchian+Hull"},
+            {"id": "pyr_fractal_dip_xau_h4", "symbol": "XAUUSD", "tf": "H4", "sl_atr": 3.8, "risk_wt": 1.05, "label": "XAUUSD H4 Fractal Dip"},
+            {"id": "xau_dual_tom_hyb", "symbol": "XAUAUD_CME", "mql5_symbol": "XAUAUD", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.75, "label": "XAUAUD D1 TOM Hybrid"},
+            {"id": "omni_ustec_hybrid_d1", "symbol": "USTEC", "tf": "D1", "sl_atr": 3.0, "risk_wt": 0.95, "label": "USTEC D1 Omni Hybrid"},
+            {"id": "apex_ukoil_d1", "symbol": "UKOIL", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.60, "label": "UKOIL D1 Donchian+PB"},
+            {"id": "apex_chfjpy_d1", "symbol": "CHFJPY_CME", "mql5_symbol": "CHFJPY", "tf": "D1", "sl_atr": 3.4, "risk_wt": 0.55, "label": "CHFJPY D1 Rate-Cycle"},
+        ],
+        "params": {"k": 7, "alpha_weighted": True},
+        "summary_th": "พอร์ตกระจายความเสี่ยงสูงสุดในคลัง 7 สินทรัพย์ไร้หุ้น (BTC H2 + SOL D1 + XAU H4 + XAUAUD D1 + USTEC D1 + UKOIL D1 + CHFJPY D1): เพิ่ม CHFJPY Rate-Cycle และ SOLUSD Multi-Horizon Donchian เข้ามาช่วยกระจายความเสี่ยงจน Diversification Ratio ทะลุ 2.15x และ R2 0.969",
+        "rules_th": "7 ขาด้วย g_slvWt: BTC H2 (0.95) + SOL D1 (0.70) + XAU H4 (1.05) + XAUAUD D1 (0.75) + USTEC D1 (0.95) + UKOIL D1 (0.60) + CHFJPY D1 (0.55) | เริ่ม 2020-09-01 ตามประวัติ SOLUSD/XAU H4 จริง",
+        "strengths_th": "Balanced CAGR 72.2% (31.3x), MaxDD เพียง -19.7%, MC95 -36.4% (ต่ำสุดในพอร์ตเรือธง!), Sharpe 1.64 (OOS 1.59, 2xCost 1.34), DSR 98.7%, Payoff 4.30, Div 2.15x, R2 0.969, ปีบวก 7/7 ปีเต็มครบทั้ง 6 Tier (8/8 รวม 2027, 2021 +102.2%, 2022 +26.6%) และ Apex70 267.6% (3,818.7x, DD -53.8%, Ruin 0.10%, Blow-Up 0.00%)",
+        "risks_th": "ช่วงประวัติข้อมูลทับซ้อนครบ 7 ขาเริ่ม 2020-09 (ตามวันเกิด SOLUSD และ PAXGUSDT H4) และบน Exness MT5 ข้อมูล UKOIL เริ่มราวปี 2021, USTEC ราวปี 2020 จึงควรใช้คู่กับ apex_ma_global6_d1 ที่ตรวจย้อนหลัง 9 ปี | ไร้หุ้นรายตัว 100%",
+        "infographic_steps": [
+            {"stage": "1. Cry 2x", "title": "BTC H2 + SOL D1", "sub": "ApexQuad + Donchian Ens"},
+            {"stage": "2. Gold 2x", "title": "XAU H4 + XAUAUD", "sub": "Fractal Dip + CME TOM"},
+            {"stage": "3. Macro 3x", "title": "USTEC+Oil+CHFJPY", "sub": "Hyb + PB + CME 6S/6J"},
+            {"stage": "4. Champion", "title": "SR 1.64 · DD -19.7%", "sub": "MC95 -36.4% · 7/7 Yr+"},
+        ],
+    },
+    {
+        "id": "apex_btc_h2_quad",
+        "origin": "apex_swapfree_dna",
+        "name": "BTCUSD H2 ApexQuad 4-Engine (Spread-Hygienic Anti-Stack)",
+        "name_th": "บิทคอยน์ BTCUSD H2 ApexQuad 4 เครื่องยนต์ (พอร์ตตรงจากต้นแบบ)",
+        "symbol": "BTCUSD",
+        "timeframe": "H2",
+        "style": "Apex-DNA Single-Asset 4-Eng",
+        "source_ref": "Apex-DNA Swap-Free Lab (Direct H2 Port of AlphaVault_BTCUSD_ApexQuad_v2 + Strict s=2..7 & CHOP Fixes)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.5,
+        "trail_atr": 3.2,
+        "params": {"core_ema": 400, "macro_ema": 600, "chop_max": 55.0},
+        "summary_th": "พอร์ตตรงรุ่นจาก AlphaVault_BTCUSD_ApexQuad_v2 ลงไทม์เฟรม H2 โดยแก้จุดอ่อนครบชุด: บังคับ TTM Squeeze เฉพาะแท่งก่อนหน้า (s=2..7), ใส่ CHOP Gate กันสับขาหลอก, เพิ่ม Cooldown หลังชน Fail-Cut, บล็อกวันเสาร์-อาทิตย์ และใส่ MaxSpreadPoints ชัดเจน",
+        "rules_th": "E1 Core (EMA400+EMA600+CHOP<=55+3L Free-Roll 1.05/1.75/2.45) + E2 Bear Short (6-bar Rocket Shield) + E3 TTM Squeeze (s=2..7, Don9, 16-bar cut) + E4 ADX>=24 Don18 (20-bar cut) + Anti-Stack 1.30x/0.55x | HMR 1:50",
+        "strengths_th": "Balanced CAGR 30.7% (12.2x), Sharpe 1.16 (IS 1.43, OOS 0.70, 2xCost 0.78), Payoff 4.93, Daily Skew +1.16, MaxDD -26.9%, 2021 +23.7%, Ruin 0.00% T1-T4 และ Apex70 59.5% (78.3x, Blow-Up 0.00%)",
+        "risks_th": "เทรดสินทรัพย์เดียว (BTCUSD H2, ~713 ไม้) และปี 2022 ติดลบ -15.7% จึงเหมาะใช้ร่วมกับทองคำและมหภาคในพอร์ต Multi-Asset | ข้อมูล Binance BTCUSDT 2h เริ่ม 2017-09",
+        "infographic_steps": [
+            {"stage": "1. Core", "title": "EMA400/600 3L", "sub": "Free-Roll + VolStop"},
+            {"stage": "2. Squeeze", "title": "TTM s=2..7 Don9", "sub": "CHOP<=52 · 16b Fail-Cut"},
+            {"stage": "3. ADX", "title": "ADX>=24 Don18", "sub": "20b Cut · 6b Cooldown"},
+            {"stage": "4. Shield", "title": "Pay 4.93 · Skew +1.16", "sub": "Wknd Block · HMR 1:50"},
+        ],
+    },
+    {
+        "id": "apex_xau_h2_penta",
+        "origin": "apex_swapfree_dna",
+        "name": "XAUUSD H2 ApexPenta 3-Engine (Keltner MR + Channel + TTM Squeeze)",
+        "name_th": "ทองคำ XAUUSD H2 ApexPenta 3 เครื่องยนต์ (Keltner MR + เบรกเอาต์ + Squeeze)",
+        "symbol": "XAUUSD",
+        "timeframe": "H2",
+        "style": "Apex-DNA Single-Asset 3-Eng",
+        "source_ref": "Apex-DNA Swap-Free Lab (PAXGUSDT 2h 2022-2026: Keltner Chop MR + Hi90/Lo60 + TTM Squeeze)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.6,
+        "trail_atr": 4.4,
+        "params": {"w_kc": 0.72, "w_brk": 0.65, "w_sq": 0.45},
+        "summary_th": "จำลองจิตวิญญาณ ApexPenta บนทองคำ H2 ในรูปแบบที่สะอาดและคุม Spread ได้จริง: หลอมรวม Keltner Chop Mean-Reversion (ช่วงตลาดแกว่ง) + Channel Breakout Hi90/Lo60 (ช่วงเทรนด์แรง) + TTM Squeeze Don14 บนแท่งก่อนหน้า (s=2..7)",
+        "rules_th": "w = 0.72 * ar_keltner_chop_xau_h2 + 0.65 * mtf_xau_h2_brk_ls + 0.45 * TTM_Squeeze(s=2..7, Don14, EMA400, 4.4/3.4 ATR20) | Clamp [-2.20, +3.10], HMR 1:100",
+        "strengths_th": "OOS Sharpe แรงมากถึง 2.12 (Balanced Sharpe 1.03, 2xCost 0.70), Payoff 4.57, MaxDD -23.9%, MC95 -35.2%, Ruin 0.00% T1-T5 และ Apex70 46.9% (6.8x, Blow-Up 0.00%)",
+        "risks_th": "ข้อมูล PAXGUSDT 2h เริ่มต้นปี 2022 (5 ปี, 21,902 แท่ง) ทำให้ช่วง IS สั้นและควรทดสอบ Demo Forward ควบคู่พอร์ต 9 ปีอย่าง apex_ma_global6_d1",
+        "infographic_steps": [
+            {"stage": "1. MR 0.72", "title": "Keltner Chop H2", "sub": "CHOP>=46 & ADX<=30"},
+            {"stage": "2. Brk 0.65", "title": "Hi90 / Lo60 L/S", "sub": "EMA400 Asymmetric Trail"},
+            {"stage": "3. Sqz 0.45", "title": "TTM s=2..7 Don14", "sub": "4.4 / 3.4 ATR20"},
+            {"stage": "4. Result", "title": "OOS 2.12 · MC95 -35%", "sub": "Pay 4.57 · HMR 1:100"},
+        ],
+    },
+    {
+        "id": "apex_eth_h4_quad",
+        "origin": "apex_swapfree_dna",
+        "name": "ETHUSD H4 ApexQuad 4-Engine (Dual-Hull + Squeeze + Crash Short + RSI3)",
+        "name_th": "อีเธอเรียม ETHUSD H4 ApexQuad 4 เครื่องยนต์ (Dual-Hull + Squeeze + Crash Short)",
+        "symbol": "ETHUSD",
+        "timeframe": "H4",
+        "style": "Apex-DNA Single-Asset 4-Eng",
+        "source_ref": "Apex-DNA Swap-Free Lab (ETHUSDT 4h 2017-2026: Dual HMA 120/300 + TTM Squeeze + RSI3 Dip)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.6,
+        "trail_atr": 3.0,
+        "params": {"hma_f": 120, "hma_s": 300, "ema_mac": 360, "sma_mac": 720},
+        "summary_th": "ขยาย DNA แบบ ApexQuad ไปยังอีเธอเรียม H4 ด้วย Dual-Hull 120/300 + EMA360/SMA720 3-Layer Pyramid ประกบ Crash Short 3 ชั้น (มี Rocket Shield 3 แท่งกันลาก), TTM Squeeze s=2..7 Don12 และ RSI(3) Dip/Bounce Add",
+        "rules_th": "E1 Dual-Hull 3L (+1.15/+1.90/+2.65) & Strong Bear Short (-1.20/-1.80/-2.60) + E3 TTM Squeeze (s=2..7, Don12, CHOP<=56, 10b cut) + E4 RSI(3) <15/>85 Add + Anti-Stack + Wknd Block | HMR 1:50",
+        "strengths_th": "Balanced CAGR 20.1% (5.5x), Sharpe 0.96 (IS 1.23, 2xCost 0.78), Payoff 5.29, MaxDD -31.4%, 2021 +26.1%, Ruin 0.00% T1-T4 และ Apex70 41.3% (25.3x, Blow-Up 0.00%)",
+        "risks_th": "ความผันผวนของ ETHUSD สูงและ Spread 9 bps ทำให้ช่วง OOS เดี่ยวลดลง (0.34) จึงแนะนำให้ใช้เป็นขาเสริมในพอร์ต Multi-Asset อย่าง apex_ma_quad6_mtf18 | ข้อมูล Binance ETHUSDT 4h เริ่ม 2017-09",
+        "infographic_steps": [
+            {"stage": "1. Core 3L", "title": "HMA 120/300 L/S", "sub": "EMA360 + SMA720 Gate"},
+            {"stage": "2. Squeeze", "title": "TTM s=2..7 Don12", "sub": "CHOP<=56 · 10b Cut"},
+            {"stage": "3. RSI3 Add", "title": "Dip <15 / Rip >85", "sub": "Anti-Stack 1.30x/0.50x"},
+            {"stage": "4. Armor", "title": "Pay 5.29 · 2xC 0.78", "sub": "Wknd Block · HMR 1:50"},
+        ],
+    },
+    {
+        "id": "apex_bnb_d1_ens",
+        "origin": "apex_swapfree_dna",
+        "name": "BNBUSD D1 Multi-Horizon Donchian + Hull Vol-Squeeze Ensemble",
+        "name_th": "ไบแนนซ์ BNBUSD D1 Ensemble (Donchian 4 ช่วงเวลา + Hull Vol-Squeeze)",
+        "symbol": "BNBUSD",
+        "timeframe": "D1",
+        "style": "Apex-DNA Ensemble L/S",
+        "source_ref": "Zarattini (2025) Multi-Horizon Donchian {10,20,40,80} + Dual-Hull 34/89 YZ Squeeze (BNBUSDT 1d)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": True,
+        "sl_atr": 3.4,
+        "trail_atr": 3.6,
+        "params": {"bear_scale": 1.20, "w_don": 0.62, "w_hma": 0.45},
+        "summary_th": "นำแนวคิด Multi-Horizon Donchian {10,20,40,80} มาผสาน CHOP Gate และ Dual-Hull 34/89 YZ10/YZ60 Vol-Squeeze บน BNBUSD D1 ปลอดสวอป เพื่อลดสัญญาณหลอกของเหรียญ Altcoin ขนาดใหญ่และเร่งผลตอบแทนช่วงปี 2021-2022",
+        "rules_th": "w = 0.62 * DonchianEns(10,20,40,80, EMA50, CHOP<=58, trail 3.6/2.8 ATR14, bear 1.20x) + 0.45 * Hull34/89(SMA150, YZ10/YZ60 boost) | Clamp [-2.65, +3.30], HMR 1:50",
+        "strengths_th": "Payoff สูงถึง 6.05 และ Skew +1.32, เอาชนะช่วงวิกฤต 2021 (+112.9%) และ 2022 (+8.2%), 2xCost 0.62 (แทบไม่ตกจาก SR 0.65), Ruin 0.00% T1-T4 และ Apex70 46.0% (32.0x, SR 0.79, OOS 0.76, Blow-Up 0.00%)",
+        "risks_th": "จำนวนไม้ต่ำ (~97 ไม้) และ MC95 เดี่ยวสูง (-59.1%) เพราะเป็น Altcoin ตัวเดียว ควรใช้ร่วมในพอร์ตกระจายความเสี่ยง apex_ma_global6_d1 | ข้อมูล Binance BNBUSDT 1d เริ่ม 2017-11",
+        "infographic_steps": [
+            {"stage": "1. Don 4x", "title": "{10,20,40,80} Ens", "sub": "EMA50 & CHOP<=58 Gate"},
+            {"stage": "2. Hull", "title": "HMA 34/89 YZ", "sub": "YZ10/YZ60 Coil Boost"},
+            {"stage": "3. Crisis", "title": "Bear Scale 1.20x", "sub": "2021 +113% · 2022 +8%"},
+            {"stage": "4. Skew", "title": "Pay 6.05 · Skew +1.32", "sub": "A70 OOS 0.76 · HMR 1:50"},
+        ],
+    },
+    # 7 v2.00 Discrete Multi-Ticket Apex Strategies (3 Multi-Asset Master EAs + 4 Standalone Bots, ZERO PartialClose Churn)
+    {
+        "id": "v2_ma_quad_9y",
+        "origin": "v2_discrete_apex",
+        "is_multi_asset": True,
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete Quad 9Y Swap-Free (XAU D1 + BTC H4 + USTEC D1 + ETH H4)",
+        "name_th": "เรือธง v2.00 ตั๋วแยกอิสระ 4 สินทรัพย์ 9 ปี (XAU D1 + BTC H4 + USTEC D1 + ETH H4)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "v2.00 Discrete Multi-Ticket",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (All-Server Exness Swap-Free, Zero PartialClose, True ALL-Layer Free-Roll)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.6,
+        "trail_atr": 2.8,
+        "default_start": "2018-02-14",
+        "v2_engines": [
+            {"kind": "XAU_D1", "symbol": "XAUUSD", "tf": "D1", "risk_mult": 1.25, "label": "XAUUSD D1 Convex 3-Eng"},
+            {"kind": "INDEX_D1", "symbol": "USTEC", "tf": "D1", "risk_mult": 1.10, "label": "USTEC D1 Convex 3-Eng"},
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "BTCUSD", "tf": "H4", "risk_mult": 0.85, "label": "BTCUSD H4 Convex 3-Eng"},
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "ETHUSD", "tf": "H4", "risk_mult": 0.75, "label": "ETHUSD H4 Convex 3-Eng"},
+        ],
+        "params": {"k": 4, "discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "สถาปัตยกรรม v2.00 แท้ที่แก้ปัญหา v1.50 PartialClose Churn (30% เทรด 0 ชม.) และตัดสินทรัพย์ที่หาย/Spread ตัน (BNBUSD/XAUAUD/UKOIL) ออกหมด: ทุก Sub-Engine เปิดตั๋วแยกอิสระตาม Magic Number พร้อม ATR SL แบบเลื่อนทางเดียว (ห้าม BE Choke ก่อนเวลา) และ True ALL-Layer Free-Roll Pyramid บน 4 สินทรัพย์ที่ผ่าน LOO Sharpe ครบทุกตัว",
+        "rules_th": "XAUUSD D1 (1.25, 1:100) + USTEC D1 (1.10, 1:100) + BTCUSD H4 (0.85, 1:50) + ETHUSD H4 (0.75, 1:50) | รัน D1 ก่อน H4 | แยก Magic = Base + slv*100 + eng*10 + (layer-1) | Spread Guard แบบ bps (XAU/USTEC 6, BTC 15, ETH 25) หมดอายุใน 1 แท่ง | DD Throttle เฉพาะตั๋วใหม่",
+        "strengths_th": "Balanced CAGR +79.5% (179.6x), SR 1.40 (IS22 2.26, OO22 1.13, 2xCost 1.28), PF 1.61, Payoff 2.27, Skew +2.98, MDD -29.3%, MC95 -47.2%, CrisisCorr(XAU/USTEC) -0.515, Div 1.62x, ปีบวก 8/9 (2025 +70.4%), 3,015 ไม้ (MedH 52h, 0% churn), Bal Ruin 0.00% & Blow-Up 0.00% | Apex70 +251.1% (69,308x, MDD -59.3%, Blow-Up 0.00%)",
+        "risks_th": "ข้อมูล USTEC บน Exness MT5 จริงเริ่มราวปี 2020 (XAU/BTC/ETH เริ่มตั้งแต่ 2018) และปี 2022 ติดลบ -18.5% บน Balanced จากรอบขาลงคริปโตและดอกเบี้ยขึ้นพร้อมกัน | ห้ามปรับไปใช้ BE+0.15 ก่อนเวลาเพราะจะทำลาย Payoff และ PF ทันที",
+        "infographic_steps": [
+            {"stage": "1. D1 Macro", "title": "XAU + USTEC D1", "sub": "Convex 3L Free-Roll + Bear"},
+            {"stage": "2. H4 Crypto", "title": "BTC + ETH H4", "sub": "EMA200+D1_EMA50 Gate"},
+            {"stage": "3. v2.00 Exec", "title": "Discrete Tickets", "sub": "0 PartialClose · bps Guard"},
+            {"stage": "4. Result", "title": "PF 1.61 · Pay 2.27", "sub": "Bal 79.5% · A70 251.1%"},
+        ],
+    },
+    {
+        "id": "v2_ma_trinity_mtf",
+        "origin": "v2_discrete_apex",
+        "is_multi_asset": True,
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete Trinity MTF Swap-Free (XAU H4 + BTC H4 + USTEC D1)",
+        "name_th": "พอร์ต v2.00 ตั๋วแยก 3 เสาหลัก (XAU H4 + BTC H4 + USTEC D1)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "v2.00 Discrete Trinity MTF",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (Focused 3-Asset MTF Core, PAXG H4 2020-09+ / COMEX GC Verified)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.6,
+        "trail_atr": 2.6,
+        "default_start": "2020-09-01",
+        "v2_engines": [
+            {"kind": "INDEX_D1", "symbol": "USTEC", "tf": "D1", "risk_mult": 1.10, "label": "USTEC D1 Convex 3-Eng"},
+            {"kind": "XAU_H4_CLEAN", "symbol": "XAUUSD", "tf": "H4", "risk_mult": 1.15, "label": "XAUUSD H4 Clean 3-Eng"},
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "BTCUSD", "tf": "H4", "risk_mult": 0.95, "label": "BTCUSD H4 Convex 3-Eng"},
+        ],
+        "params": {"k": 3, "discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "พอร์ต 3 เสาหลักที่คมและเบาที่สุด (XAUUSD H4 + BTCUSD H4 + USTEC D1): ตัดเหรียญรองออกเพื่อโฟกัสเฉพาะสินทรัพย์ที่ทำ SR สูงสุดในผล Exness MT5 จริง เก็บระเบิดเทรนด์ทองคำปี 2025 ได้เต็มที่ด้วยตั๋วแยกอิสระ + Free-Roll 3 ชั้น",
+        "rules_th": "USTEC D1 (1.10, 1:100) + XAUUSD H4 Clean 3-Eng (1.15, 1:100) + BTCUSD H4 (0.95, 1:50) | รัน D1 ก่อน H4 | Spread Guard bps (XAU/USTEC 6, BTC 15) | Waterfall + D1-ATR CB ปิดทุกตั๋ว Long ของ XAUUSD",
+        "strengths_th": "Balanced CAGR +58.8% (18.7x), SR 1.33 (OO22 1.55, 2xCost 1.16), PF 1.47, Payoff 2.10, MC95 -41.3% (ต่ำสุดในพอร์ต v2.00!), CrisisCorr -0.542, ปี 2025 พุ่ง +212.6% (Apex70 +2,323.6%!), 1,797 ไม้, Blow-Up 0.00% ทุก Tier",
+        "risks_th": "ประวัติ PAXGUSDT H4 เริ่ม 2020-09 จึงสั้นกว่า v2_ma_quad_9y (ตรวจสอบคู่กับ COMEX GC=F H4 ปี 2024-08 ถึง 2026-12 แล้วได้ SR 1.84 / PF 2.06) และปี 2022 ติดลบ -27.0% บน Balanced",
+        "infographic_steps": [
+            {"stage": "1. Gold H4", "title": "XAUUSD H4 3-Eng", "sub": "2025 +213% Bal / +2324% A70"},
+            {"stage": "2. BTC H4", "title": "BTCUSD H4 3-Eng", "sub": "EMA200 + D1_EMA50 Gate"},
+            {"stage": "3. Index D1", "title": "USTEC D1 3-Eng", "sub": "Trend + Dip + Bear Short"},
+            {"stage": "4. Armor", "title": "MC95 -41.3% · 1.8k Tr", "sub": "OO22 1.55 · 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "v2_ma_quad_mtf",
+        "origin": "v2_discrete_apex",
+        "is_multi_asset": True,
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete Quad MTF Swap-Free (XAU H4 + BTC H4 + USTEC D1 + ETH H4)",
+        "name_th": "พอร์ต v2.00 ตั๋วแยก 4 สินทรัพย์ MTF (XAU H4 + BTC H4 + USTEC D1 + ETH H4)",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "style": "v2.00 Discrete Quad MTF",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (4-Asset MTF High-Conviction Swap-Free Portfolio, 2020-09+)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.6,
+        "trail_atr": 2.6,
+        "default_start": "2020-09-01",
+        "v2_engines": [
+            {"kind": "INDEX_D1", "symbol": "USTEC", "tf": "D1", "risk_mult": 1.05, "label": "USTEC D1 Convex 3-Eng"},
+            {"kind": "XAU_H4_CLEAN", "symbol": "XAUUSD", "tf": "H4", "risk_mult": 1.15, "label": "XAUUSD H4 Clean 3-Eng"},
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "BTCUSD", "tf": "H4", "risk_mult": 0.85, "label": "BTCUSD H4 Convex 3-Eng"},
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "ETHUSD", "tf": "H4", "risk_mult": 0.75, "label": "ETHUSD H4 Convex 3-Eng"},
+        ],
+        "params": {"k": 4, "discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "เวอร์ชัน MTF เต็มกำลังที่รวม XAUUSD H4 แทน XAUUSD D1 คู่กับ BTC H4, ETH H4 และ USTEC D1 เพื่อเพิ่ม Diversification Ratio สูงสุด (1.70x) และจับคลื่นทองคำ 2025 แรงกว่าเดิมบนระบบตั๋วแยก v2.00",
+        "rules_th": "USTEC D1 (1.05, 1:100) + XAUUSD H4 (1.15, 1:100) + BTCUSD H4 (0.85, 1:50) + ETHUSD H4 (0.75, 1:50) | Zero PartialClose | True ALL-Layer Free-Roll | Spread Guard bps",
+        "strengths_th": "Diversification Ratio สูงถึง 1.70x, Balanced CAGR +58.5% (18.5x), OO22 1.42, PF 1.39, Payoff 2.13, ปี 2025 พุ่ง +233.7%, MC95 -46.6%, 2,736 ไม้, Bal Ruin 0.00% & Blow-Up 0.00% ทุก Tier",
+        "risks_th": "มีขาคริปโต H4 ทั้ง BTC และ ETH จึงมี MDD -30.4% และ 2xCost SR 0.99 บน Balanced (ควรเทียบกับ v2_ma_quad_9y ที่ให้ 2xCost SR 1.28 บนประวัติ 9 ปีเต็ม)",
+        "infographic_steps": [
+            {"stage": "1. Gold H4", "title": "XAUUSD H4 Clean", "sub": "2025 +233.7% Portfolio"},
+            {"stage": "2. Cry H4", "title": "BTC + ETH H4", "sub": "2L Bear Short Free-Roll"},
+            {"stage": "3. Index D1", "title": "USTEC D1 3-Eng", "sub": "Anti-Rip Rocket Cover"},
+            {"stage": "4. Synergy", "title": "Div 1.70x · OO22 1.42", "sub": "2.7k Tr · 0% Blow-Up"},
+        ],
+    },
+    {
+        "id": "v2_btc_h4_convex",
+        "origin": "v2_discrete_apex",
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete BTCUSD H4 Convex 3-Engine (ApexQuad Clean)",
+        "name_th": "บิทคอยน์ v2.00 BTCUSD H4 ตั๋วแยกอิสระ (Convex 3-Eng + Bear Free-Roll)",
+        "symbol": "BTCUSD",
+        "timeframe": "H4",
+        "style": "v2.00 Discrete Standalone",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (Fixed E1 L1 is_bull Gate, 2L Bear Short Free-Roll, Zero PartialClose)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.5,
+        "trail_atr": 2.5,
+        "default_start": "2018-02-14",
+        "v2_engines": [
+            {"kind": "CRYPTO_H4_CLEAN", "symbol": "BTCUSD", "tf": "H4", "risk_mult": 1.00, "label": "BTCUSD H4 Convex 3-Eng"},
+        ],
+        "params": {"discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "บอท BTCUSD H4 เดี่ยวรุ่น v2.00 ที่ตัด PartialClose ออกทั้งหมดและแก้บั๊ก E1 L1 ขาด D1 EMA50 Gate ทำให้กำจัดกับดัก Bull Trap ปี 2022 ได้ 24 ไม้ พร้อมปล่อยเทรนด์รันยาวด้วย Bar-Close ATR7 Trail และ Short L1/L2 Free-Roll",
+        "rules_th": "E1 Core (H4 EMA200 + D1 EMA50, Long 3L FR 2.40/1.75/1.15, Short 2L FR 1.65/1.15) + E3 TTM Squeeze (s=2..7, Don10) + E4 ADX>=23 Don18 + Short-Rocket Shield 3.5*ATR | Wknd Block | Spread <= 15 bps | HMR 1:50",
+        "strengths_th": "Balanced SR 1.12, 2xCost SR 1.07, PF 1.65, Payoff 2.38, Skew +4.13, MC95 -41.8%, Blow-Up 0.00% ทุก Tier — นำไปจับคู่กับ v2_xau_h4_convex หรือ v2_ustec_d1_convex บน MT5 ได้ทันทีเหมือน ApexQuad_v2",
+        "risks_th": "เทรดสินทรัพย์เดียว (BTCUSD H4) จึงมีความผันผวนเฉพาะเหรียญและช่วงไซด์เวย์คริปโต | ควรเปิดร่วมกับทองคำและดัชนีในพอร์ต v2_ma_quad_9y หรือ v2_ma_trinity_mtf",
+        "infographic_steps": [
+            {"stage": "1. Core E1", "title": "EMA200+D1 Gate", "sub": "3L Long / 2L Short FR"},
+            {"stage": "2. Sat E3/E4", "title": "TTM + ADX Don18", "sub": "Fail-Cut + Post-Loss CD"},
+            {"stage": "3. Shield", "title": "Rocket 3.5*ATR", "sub": "Wknd Block · 15 bps Cap"},
+            {"stage": "4. Edge", "title": "PF 1.65 · Pay 2.38", "sub": "Skew +4.13 · 2xSR 1.07"},
+        ],
+    },
+    {
+        "id": "v2_xau_h4_convex",
+        "origin": "v2_discrete_apex",
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete XAUUSD H4 Convex 3-Engine (ApexPenta Clean)",
+        "name_th": "ทองคำ v2.00 XAUUSD H4 ตั๋วแยกอิสระ (Clean 3-Eng + Parabolic FR)",
+        "symbol": "XAUUSD",
+        "timeframe": "H4",
+        "style": "v2.00 Discrete Standalone",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (PAXG H4 2020-09+ & COMEX GC=F H4 Cross-Verified SR 1.84 / PF 2.06)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.6,
+        "trail_atr": 2.6,
+        "default_start": "2020-09-01",
+        "v2_engines": [
+            {"kind": "XAU_H4_CLEAN", "symbol": "XAUUSD", "tf": "H4", "risk_mult": 1.00, "label": "XAUUSD H4 Clean 3-Eng"},
+        ],
+        "params": {"discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "บอททองคำ H4 เดี่ยวรุ่น v2.00 ที่ตัด E4 Momentum Sniper (ขาดทุนทั้งปี 2022 และ 2025) ออก เหลือ 3 เครื่องยนต์คมที่สุด: Core Trend 3L Free-Roll + TTM Squeeze (s=2..7) + ADX Donchian พร้อม Waterfall และ D1-ATR CB ปิดทุกตั๋ว Long",
+        "rules_th": "E1 Core (EMA55/160 + D1 EMA50 + CHOP<=52, 3L FR 2.60/1.85/1.35) + E2 TTM Squeeze (s=2..7, Don9) + E3 ADX>=22 Don18 | Waterfall + D1-ATR CB All-Long Exit | Spread <= 6 bps | HMR 1:100",
+        "strengths_th": "Balanced CAGR +16.9%, OO22 SR 1.22, MC95 -31.3%, PF 1.45, Payoff 2.06, Skew +3.36, 2025 +112.0%, 703 ไม้, Blow-Up 0.00% ทุก Tier (Cross-verify บน COMEX GC=F H4 2024-08..2026-12 ได้ SR 1.84, PF 2.06, MDD -10.5%!)",
+        "risks_th": "ข้อมูล PAXGUSDT H4 เริ่ม 2020-09 (6.3 ปี) และปี 2022 ติดลบ -12.3% จาก Real Yield ขาขึ้น | บน Exness MT5 ควรตรวจ Spread ทองคำช่วง Rollover 22:00-01:00 UTC",
+        "infographic_steps": [
+            {"stage": "1. Core E1", "title": "EMA55/160 3L FR", "sub": "Trail 2.6 -> 1.2 ATR"},
+            {"stage": "2. Sat E2/E3", "title": "TTM + ADX Don18", "sub": "Drop Losing E4 Sniper"},
+            {"stage": "3. Shield", "title": "WF + D1-ATR CB", "sub": "All-Long Exit · 6 bps"},
+            {"stage": "4. Parity", "title": "GC H4 SR 1.84 · 2.06", "sub": "2025 +112% · MC95 -31%"},
+        ],
+    },
+    {
+        "id": "v2_xau_d1_convex",
+        "origin": "v2_discrete_apex",
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete XAUUSD D1 Convex 3-Engine (9Y Gold Core)",
+        "name_th": "ทองคำ v2.00 XAUUSD D1 ตั๋วแยกอิสระ 9 ปี (Trend + TOM/IBS + Squeeze)",
+        "symbol": "XAUUSD",
+        "timeframe": "D1",
+        "style": "v2.00 Discrete Standalone",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (Full 9Y 2018-2026 Gold Discrete 3-Engine, Zero PartialClose)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.6,
+        "trail_atr": 2.8,
+        "default_start": "2018-02-14",
+        "v2_engines": [
+            {"kind": "XAU_D1", "symbol": "XAUUSD", "tf": "D1", "risk_mult": 1.00, "label": "XAUUSD D1 Convex 3-Eng"},
+        ],
+        "params": {"discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "บอททองคำรายวัน (D1) ประวัติเต็ม 9 ปีรุ่น v2.00 ใช้เป็นขาหลักในพอร์ต v2_ma_quad_9y: ผสาน Macro Trend 3L Free-Roll + Turn-of-Month/IBS Pullback + TTM Squeeze (s=2..7) เพื่อจับคลื่นทองคำ 2020/2024/2025 แบบไม่โดนสับขาหลอก",
+        "rules_th": "E1 Macro Trend (EMA50/SMA200 + Don18/KC, 3L FR 2.60/1.80/1.30) + E2 TOM/IBS Dip-Reclaim (1.50*as_b) + E3 TTM Squeeze (s=2..7, Don9) | 3D Waterfall Shield | Spread <= 6 bps | HMR 1:100",
+        "strengths_th": "PF สูงถึง 1.73, Payoff 2.30, OO22 SR 0.86, MC95 -31.8%, 2022 -2.2% (ทนทานสูง), 2025 +26.0%, 207 ไม้, Bal Ruin 0.00% & Blow-Up 0.00% ทุก Tier",
+        "risks_th": "จำนวนไม้ต่ำ (~207 ไม้ใน 9 ปี) และ CAGR เดี่ยวบน Balanced อยู่ที่ +7.8% จึงเหมาะใช้เป็นเสาหลักลด DD ในพอร์ต Multi-Asset มากกว่าทุ่มทั้งพอร์ต",
+        "infographic_steps": [
+            {"stage": "1. Trend", "title": "Macro 3L FR", "sub": "Trail 2.8 -> 1.45 ATR"},
+            {"stage": "2. Flow", "title": "TOM + IBS Dip", "sub": "Uncapped Trail 2.4 ATR"},
+            {"stage": "3. Squeeze", "title": "TTM s=2..7 Don9", "sub": "Long + Bear Breakdown"},
+            {"stage": "4. Edge", "title": "PF 1.73 · Pay 2.30", "sub": "MC95 -31.8% · 207 Tr"},
+        ],
+    },
+    {
+        "id": "v2_ustec_d1_convex",
+        "origin": "v2_discrete_apex",
+        "is_v2_discrete": True,
+        "name": "v2.00 Discrete USTEC D1 Convex 3-Engine (Trend + Dip + Crisis Short)",
+        "name_th": "แนสแด็ก v2.00 USTEC D1 ตั๋วแยกอิสระ (Trend + Dip + Crisis Short)",
+        "symbol": "USTEC",
+        "timeframe": "D1",
+        "style": "v2.00 Discrete Standalone",
+        "source_ref": "AlphaVault v2.00 Discrete Lab (Leveraging USTEC Real MT5 Star SR 2.06, Zero PartialClose)",
+        "allow_short": True,
+        "use_yz": True,
+        "use_inertia": False,
+        "sl_atr": 2.8,
+        "trail_atr": 3.0,
+        "default_start": "2018-02-14",
+        "v2_engines": [
+            {"kind": "INDEX_D1", "symbol": "USTEC", "tf": "D1", "risk_mult": 1.00, "label": "USTEC D1 Convex 3-Eng"},
+        ],
+        "params": {"discrete_v2": True, "zero_partial_close": True},
+        "summary_th": "นำจุดแข็ง USTEC ที่ทำ SR 2.06 บนผล Exness MT5 จริงมาแปลงเป็นตั๋วแยก 3 เครื่องยนต์: Structural Bull 3L Free-Roll + Connors IBS/CumRSI2 Dip-Reclaim (ปล่อยรันไร้ TP แคบ) + Crisis Breakdown Short 2 ชั้นใต้ SMA200",
+        "rules_th": "E1 Bull Trend (SMA200+EMA50, Calm YZ10/60, 3L FR 2.40/1.65/1.15) + E2 Dip-Reclaim (IBS<0.22 หรือ CRSI2<20) + E3 Bear Short 2L (2.00/1.35 ใต้ SMA200+EMA10<30) + Anti-Rip Cover 3.2*ATR | Spread <= 6 bps | HMR 1:100",
+        "strengths_th": "Balanced MDD ต่ำเพียง -15.7%, MC95 -28.2%, PF 1.68, SR 0.75, 2xCost SR 0.74 (แทบไม่ตก!), 2021 +12.4%, 2022 -7.5%, 210 ไม้, Blow-Up 0.00% ทุก Tier",
+        "risks_th": "บน Exness MT5 ประวัติกราฟ USTEC เริ่มราวปี 2020 และ CAGR เดี่ยว Balanced อยู่ที่ +7.7% แนะนำให้ใช้ร่วมกับทองคำและคริปโตในพอร์ต v2.00",
+        "infographic_steps": [
+            {"stage": "1. Bull E1", "title": "SMA200 3L FR", "sub": "Calm YZ10/YZ60 Pyramid"},
+            {"stage": "2. Dip E2", "title": "Connors IBS/RSI2", "sub": "Uncapped Trail 2.2 ATR"},
+            {"stage": "3. Bear E3", "title": "2L Crisis Short", "sub": "Anti-Rip Cover 3.2 ATR"},
+            {"stage": "4. Armor", "title": "MDD -15.7% · PF 1.68", "sub": "2xSR 0.74 · MC95 -28%"},
+        ],
+    },
 ]
 
-# 16 Honestly Rejected Myths (8 Daily + 8 Intraday/Pyramid/New-Asset Anti-Survivorship Transparency)
+# 19 Honestly Rejected Myths (8 Daily + 11 Intraday/Pyramid/New-Asset/Swap-Free/v2.00 Anti-Survivorship Transparency)
 REJECTED_MYTHS: list[dict[str, Any]] = [
     {
         "id": "av_apex_3eng_jpy_raw",
@@ -1827,6 +2341,31 @@ REJECTED_MYTHS: list[dict[str, Any]] = [
         "timeframe": "D1",
         "source_ref": "Omni Swap-Free Lab (Yahoo PL=F Platinum Futures, Exness Swap-Free Metal Test)",
         "reason_th": "ทดสอบนำสูตร 3 เครื่องยนต์ของทองคำไปรันบนโลหะมีค่าปลอดสวอปอีกตัวอย่างแพลทินัม (XPTUSD) พบว่าโครงสร้างราคาแพลทินัมแกว่งไซด์เวย์ยาวและขาดแรงเทรนด์เชิงมหภาคแบบทองคำ ทำให้ผลทดสอบติดลบทั้ง IS และ OOS จึงคัดตกทันที",
+    },
+    {
+        "id": "myth_sol_bb20_mr_h4_raw",
+        "name": "SOLUSD H4 Naive Unfiltered Bollinger(20, 2.0) Mean-Reversion (Raw)",
+        "symbol": "SOLUSD",
+        "timeframe": "H4",
+        "source_ref": "Apex-DNA Swap-Free Lab (SOLUSDT 4h 2020-2026, Spread 11 bps, Unfiltered Band Fade)",
+        "reason_th": "การสวนกรอบ Bollinger(20, 2.0) แบบไม่กรองเทรนด์บน SOLUSD H4 โดนแรงกระชากเทรนด์แรงของคริปโตเบต้าสูง + ค่า Spread 11 bps กัดกินหนัก (748 ไม้, CAGR -7.65%, Sharpe -1.12, OOS -0.55, MaxDD -44.15%) จึงห้ามสวนกรอบดิบและเลือกใช้ Multi-Horizon Trend Ensemble แทน",
+    },
+    {
+        "id": "myth_ustec_h1_ny_orb_raw",
+        "name": "USTEC H1 Naive NY Open ORB + Overnight Drift (Raw CFD Test)",
+        "symbol": "USTEC",
+        "timeframe": "H1",
+        "source_ref": "Apex-DNA Swap-Free Lab (NQ=F 1h, Spread 2 bps, Cash-Equity ORB Granularity Test)",
+        "reason_th": "Edge ของ Opening Range Breakout 5 นาทีในหุ้นเงินสดไม่สามารถย่อข้ามมาใช้บนแท่ง H1 CFD พร้อมค่า Spread 2 bps ได้ (476 ไม้, CAGR -10.10%, Sharpe -1.23, OOS -1.00, MaxDD -24.87%) จึงคัดตกทันทีและคงการใช้ D1 Omni Hybrid บน USTEC แทน",
+    },
+    {
+        "id": "myth_v2_premature_be_choke",
+        "name": "Premature Break-Even Lock (BE+0.15xATR at +0.8xATR) on Discrete Trend Portfolio",
+        "symbol": "MULTI",
+        "timeframe": "MULTI",
+        "is_v2_discrete_myth": True,
+        "source_ref": "AlphaVault v2.00 Discrete Lab (Live Control Test vs v2_ma_quad_9y Clean Bar-Close Trail)",
+        "reason_th": "การรีบล็อก BE+0.15xATR ที่กำไร +0.8xATR บนพอร์ต v2_ma_quad_9y สร้างภาพลวงตา Win Rate สูง (68.6%) แต่ตัดไม้ชนะก่อนวิ่งเทรนด์ ทำให้ Payoff พังทลายจาก 2.27 เหลือ 0.68, CAGR ร่วงจาก +79.5% เหลือ +60.4%, SR 1.40 -> 1.20, OO22 1.13 -> 0.60, MC95 แย่ลง (-47.2% -> -52.3%) และไม้พุ่ง 3,015 -> 4,900 (ผลรอบแรกที่ BE+0.15 บน base engine ร่วงหนักถึง +42.0%, Pay 0.87)",
     },
 ]
 
@@ -2047,6 +2586,26 @@ def _invert_ohlc_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _ratio_ohlc_bars(num_bars: list[dict[str, Any]], den_bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build synthetic clean CME cross OHLC (avoids Yahoo =X 40%+ O==C defect)."""
+    dmap = {b["date"]: b for b in den_bars}
+    out: list[dict[str, Any]] = []
+    for a in num_bars:
+        b = dmap.get(a["date"])
+        if not b or min(a["o"], a["h"], a["l"], a["c"], b["o"], b["h"], b["l"], b["c"]) <= 0.0:
+            continue
+        o = a["o"] / b["o"]
+        c = a["c"] / b["c"]
+        b_mid = 0.5 * (b["o"] + b["c"])
+        a_mid = 0.5 * (a["o"] + a["c"])
+        h = max(o, c, a["h"] / b_mid, a_mid / b["l"])
+        l = min(o, c, a["l"] / b_mid, a_mid / b["h"])
+        if h < l:
+            h, l = l, h
+        out.append({"date": a["date"], "o": o, "h": h, "l": l, "c": c})
+    return out
+
+
 def load_or_fetch_extra_ohlc(force_fetch: bool = False) -> dict[tuple[str, str], list[dict[str, Any]]]:
     extra: dict[tuple[str, str], list[dict[str, Any]]] = {}
     if EXTRA_OHLC_CACHE_PATH.exists() and not force_fetch:
@@ -2077,6 +2636,13 @@ def load_or_fetch_extra_ohlc(force_fetch: bool = False) -> dict[tuple[str, str],
         (("UKOIL", "D1"), lambda: _fetch_yahoo_d1_stdlib("BZ=F", "2008-01-01")),
         (("XNGUSD", "D1"), lambda: _fetch_yahoo_d1_stdlib("NG=F", "2008-01-01")),
         (("XPTUSD", "D1"), lambda: _fetch_yahoo_d1_stdlib("PL=F", "2008-01-01")),
+        (("BTCUSD", "H2"), lambda: _fetch_binance_klines("BTCUSDT", "2h", "2017-09-01", max_reqs=46)),
+        (("ETHUSD", "H4"), lambda: _fetch_binance_klines("ETHUSDT", "4h", "2017-09-01", max_reqs=25)),
+        (("BNBUSD", "D1"), lambda: _bn_d1("BNBUSDT", "2017-11-06")),
+        (("SOLUSD", "D1"), lambda: _bn_d1("SOLUSDT", "2020-08-11")),
+        (("SOLUSD", "H4"), lambda: _fetch_binance_klines("SOLUSDT", "4h", "2020-08-11", max_reqs=20)),
+        (("XAUAUD_CME", "D1"), lambda: _ratio_ohlc_bars(_fetch_yahoo_d1_stdlib("GC=F", "2008-01-01"), _fetch_yahoo_d1_stdlib("6A=F", "2008-01-01"))),
+        (("CHFJPY_CME", "D1"), lambda: _ratio_ohlc_bars(_fetch_yahoo_d1_stdlib("6S=F", "2008-01-01"), _fetch_yahoo_d1_stdlib("6J=F", "2008-01-01"))),
     ]
     fetched_new = False
     for key, fn in specs:
@@ -4545,6 +5111,313 @@ def generate_signal_series(strat_id: str, bars: list[dict[str, Any]]) -> list[fl
             sig[i] = max(-2.20, min(3.10, 0.55 * e1 + 0.55 * e2 + 0.55 * e3))
         return sig
 
+    # --- Swap-Free Apex-DNA Single-Asset & Sleeve Signal Generators ---
+    if strat_id == "apex_btc_h2_quad":
+        opens = [b["o"] for b in bars]
+        e_core = _ema(closes, 400)
+        e_d50 = _ema(closes, 600)
+        e20 = _ema(closes, 20)
+        a14 = _atr(bars, 14)
+        a20 = _atr(bars, 20)
+        r19 = _rsi(closes, 19)
+        chop = _choppiness(bars, 14)
+        adx, pdi, mdi = _adx(bars, 14)
+        _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        e1_st = 0; e1_ent = 0.0; e1_pk = 0.0; e1_tr = 0.0; e1_cd = 0; sqz_cd = 0
+        e3_st = 0; e3_ent = 0.0; e3_tr = 0.0; e3_age = 0; e3_cd = 0
+        e4_st = 0; e4_ent = 0.0; e4_tr = 0.0; e4_age = 0; e4_cd = 0
+        for i in range(610, n):
+            c = closes[i]; o = opens[i]; h = highs[i]; l = lows[i]
+            atr = max(a14[i], 1e-9); atr20 = max(a20[i], 1e-9)
+            ds = bars[i]["date"]
+            is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+            if e1_cd > 0: e1_cd -= 1
+            if sqz_cd > 0: sqz_cd -= 1
+            if e3_cd > 0: e3_cd -= 1
+            if e4_cd > 0: e4_cd -= 1
+            if (c - min(lows[i - 5 : i + 1])) > 3.5 * atr and c > closes[i - 1] and (c - o) > 1.0 * atr:
+                sqz_cd = 12
+                if e1_st == -1: e1_st = 0
+                if e3_st == -1: e3_st = 0
+                if e4_st == -1: e4_st = 0
+            vol_stop = c < (max(highs[i - 160 : i]) - 6.0 * atr)
+            if e1_st == 1:
+                if c > e1_pk: e1_pk = c
+                e1_tr = max(e1_tr, c - 3.2 * atr)
+                if c < e1_tr: e1_st = 0; e1_cd = 6
+            elif e1_st == -1:
+                if c < e1_pk: e1_pk = c
+                e1_tr = min(e1_tr, c + 3.0 * atr)
+                if c > e1_tr: e1_st = 0; e1_cd = 6
+            if e1_st == 0 and e1_cd == 0 and not is_wknd:
+                if c > e_core[i] + 0.20 * atr and c > e_d50[i] and r19[i] < 72.0 and chop[i] <= 55.0 and not vol_stop:
+                    e1_st = 1; e1_ent = c; e1_pk = c; e1_tr = c - 3.2 * atr
+                elif sqz_cd == 0 and c < e_core[i] - 0.20 * atr and c < e_d50[i] and r19[i] > 28.0 and chop[i] <= 55.0:
+                    e1_st = -1; e1_ent = c; e1_pk = c; e1_tr = c + 3.0 * atr
+            e1_layer = 0; e1_w = 0.0
+            if e1_st == 1:
+                g = (c - e1_ent) / atr; ddp = (e1_pk - c) / atr; fr = (e1_tr >= e1_ent)
+                if g >= 5.5 and fr and ddp < 2.2 and chop[i] <= 55.0: e1_layer = 3; e1_w = 2.45
+                elif g >= 2.2 and (fr or g >= 2.8) and ddp < 2.4 and chop[i] <= 55.0: e1_layer = 2; e1_w = 1.75
+                else: e1_layer = 1; e1_w = 1.05
+            elif e1_st == -1:
+                g = (e1_ent - c) / atr; ddp = (c - e1_pk) / atr; fr = (e1_tr <= e1_ent)
+                if g >= 3.5 and fr and ddp < 2.0: e1_layer = 2; e1_w = -1.65
+                else: e1_layer = 1; e1_w = -1.00
+            if e3_st == 1:
+                e3_age += 1
+                if (c - e3_ent) >= 1.2 * atr20: e3_tr = max(e3_tr, c - 2.4 * atr20)
+                if c < e3_tr or (e3_age >= 16 and (c - e3_ent) < 0.3 * atr20): e3_st = 0; e3_cd = 6
+            elif e3_st == -1:
+                e3_age += 1
+                if (e3_ent - c) >= 1.2 * atr20: e3_tr = min(e3_tr, c + 2.2 * atr20)
+                if c > e3_tr or (e3_age >= 16 and (e3_ent - c) < 0.3 * atr20): e3_st = 0; e3_cd = 6
+            if e3_st == 0 and e3_cd == 0 and not is_wknd and chop[i] <= 52.0 and (h - l) <= 2.8 * atr20:
+                sqz_p = any(bbu[i - s] < e20[i - s] + 1.8 * a20[i - s] and bbl[i - s] > e20[i - s] - 1.8 * a20[i - s] for s in range(2, 8))
+                if sqz_p:
+                    hi9 = max(highs[i - 9 : i]); lo9 = min(lows[i - 9 : i])
+                    if c > hi9 and c > o and c > e_d50[i] and not vol_stop:
+                        e3_st = 1; e3_ent = c; e3_tr = c - 2.4 * atr20; e3_age = 0
+                    elif sqz_cd == 0 and c < lo9 and c < o and c < e_d50[i]:
+                        e3_st = -1; e3_ent = c; e3_tr = c + 2.2 * atr20; e3_age = 0
+            if e4_st == 1:
+                e4_age += 1
+                if (c - e4_ent) >= 1.2 * atr: e4_tr = max(e4_tr, c - 2.6 * atr)
+                if c < e4_tr or (e4_age >= 20 and (c - e4_ent) < 0.25 * atr): e4_st = 0; e4_cd = 6
+            elif e4_st == -1:
+                e4_age += 1
+                if (e4_ent - c) >= 1.2 * atr: e4_tr = min(e4_tr, c + 2.4 * atr)
+                if c > e4_tr or (e4_age >= 20 and (e4_ent - c) < 0.25 * atr): e4_st = 0; e4_cd = 6
+            if e4_st == 0 and e4_cd == 0 and not is_wknd and adx[i] >= 24.0 and chop[i] <= 52.0 and (h - l) <= 2.8 * atr:
+                hi18 = max(highs[i - 18 : i]); lo18 = min(lows[i - 18 : i])
+                if c > hi18 and c > o and pdi[i] > mdi[i] and c > e_d50[i] and not vol_stop:
+                    e4_st = 1; e4_ent = c; e4_tr = c - 2.6 * atr; e4_age = 0
+                elif sqz_cd == 0 and c < lo18 and c < o and mdi[i] > pdi[i] and c < e_d50[i]:
+                    e4_st = -1; e4_ent = c; e4_tr = c + 2.4 * atr; e4_age = 0
+            as_buy = 1.30 if e1_st <= 0 else (0.55 if e1_layer >= 2 else 0.90)
+            as_sell = 1.20 if e1_st >= 0 else 0.60
+            e3_w = (0.75 * as_buy) if e3_st == 1 else ((-0.65 * as_sell) if e3_st == -1 else 0.0)
+            e4_w = (0.65 * as_buy) if e4_st == 1 else ((-0.55 * as_sell) if e4_st == -1 else 0.0)
+            sig[i] = max(-2.50, min(3.30, e1_w + e3_w + e4_w))
+        return sig
+
+    if strat_id == "apex_eth_h4_quad":
+        opens = [b["o"] for b in bars]
+        hm_f = _hma(closes, 120); hm_s = _hma(closes, 300)
+        e_mac = _ema(closes, 360); s_mac = _sma(closes, 720); e20 = _ema(closes, 20)
+        a14 = _atr(bars, 14); a20 = _atr(bars, 20)
+        chop = _choppiness(bars, 14); adx, _, _ = _adx(bars, 14)
+        r3 = _rsi(closes, 3); _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        core_dir = 0; core_ent = 0.0; core_pk = 0.0
+        e3_st = 0; e3_ent = 0.0; e3_tr = 0.0; e3_age = 0; sqz_cd = 0
+        for i in range(725, n):
+            c = closes[i]; o = opens[i]; h = highs[i]; l = lows[i]
+            atr = max(a14[i], 1e-9); atr20 = max(a20[i], 1e-9)
+            ds = bars[i]["date"]
+            is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+            if sqz_cd > 0: sqz_cd -= 1
+            if (c - min(lows[i - 2], lows[i - 1], l)) > 3.8 * atr and c > closes[i - 1] and (c - o) > 1.0 * atr:
+                sqz_cd = 6
+                if e3_st == -1: e3_st = 0
+            strong_bull = (hm_f[i] > hm_f[i - 1] and hm_f[i] > hm_s[i] and c > e_mac[i] and c > s_mac[i])
+            mild_bull = (hm_f[i] > hm_f[i - 1] and c > s_mac[i])
+            strong_bear = (hm_f[i] < hm_f[i - 1] and hm_f[i] < hm_s[i] and c < e_mac[i] and c < s_mac[i])
+            mild_bear = (hm_f[i] < hm_f[i - 1] and c < e_mac[i] and c < s_mac[i] and adx[i] >= 20.0)
+            raw_dir = 1 if (strong_bull or mild_bull) else (-1 if ((strong_bear or mild_bear) and sqz_cd == 0) else 0)
+            if raw_dir != core_dir: core_dir = raw_dir; core_ent = c; core_pk = c
+            elif core_dir == 1 and c > core_pk: core_pk = c
+            elif core_dir == -1 and c < core_pk: core_pk = c
+            e1_layer = 0; e1_w = 0.0
+            if core_dir == 1:
+                g = (c - core_ent) / atr; ddp = (core_pk - c) / atr
+                if not strong_bull: e1_layer = 1; e1_w = 0.70
+                elif g >= 5.5 and ddp < 2.2 and chop[i] <= 58.0: e1_layer = 3; e1_w = 2.65
+                elif g >= 2.5 and ddp < 2.4 and chop[i] <= 58.0: e1_layer = 2; e1_w = 1.90
+                else: e1_layer = 1; e1_w = 1.15
+            elif core_dir == -1:
+                g = (core_ent - c) / atr; ddp = (c - core_pk) / atr
+                if strong_bear and g >= 4.0 and ddp < 2.0 and chop[i] <= 58.0: e1_layer = 3; e1_w = -2.60
+                elif strong_bear and g >= 1.8 and ddp < 2.4: e1_layer = 2; e1_w = -1.80
+                else: e1_layer = 1; e1_w = -1.20
+            if e3_st == 1:
+                e3_age += 1
+                if (c - e3_ent) >= 1.2 * atr20: e3_tr = max(e3_tr, c - 3.0 * atr20)
+                if c < e3_tr or (e3_age >= 10 and (c - e3_ent) < 0.35 * atr20): e3_st = 0
+            elif e3_st == -1:
+                e3_age += 1
+                if (e3_ent - c) >= 1.2 * atr20: e3_tr = min(e3_tr, c + 2.6 * atr20)
+                if c > e3_tr or (e3_age >= 10 and (e3_ent - c) < 0.35 * atr20): e3_st = 0
+            if e3_st == 0 and not is_wknd and chop[i] <= 56.0 and (h - l) <= 2.8 * atr20:
+                sqz_p = any(bbu[i - s] < e20[i - s] + 1.8 * a20[i - s] and bbl[i - s] > e20[i - s] - 1.8 * a20[i - s] for s in range(2, 8))
+                if sqz_p:
+                    hi12 = max(highs[i - 12 : i]); lo12 = min(lows[i - 12 : i])
+                    if c > hi12 and c > o and c > e_mac[i]: e3_st = 1; e3_ent = c; e3_tr = c - 3.0 * atr20; e3_age = 0
+                    elif sqz_cd == 0 and c < lo12 and c < o and c < e_mac[i]: e3_st = -1; e3_ent = c; e3_tr = c + 2.6 * atr20; e3_age = 0
+            as_b = 1.30 if core_dir <= 0 else (0.50 if e1_layer >= 2 else 0.85)
+            as_s = 1.25 if core_dir >= 0 else (0.50 if e1_layer >= 2 else 0.85)
+            e3_w = (0.95 * as_b) if e3_st == 1 else ((-1.10 * as_s) if e3_st == -1 else 0.0)
+            e4_w = 0.45 if (core_dir == 1 and r3[i] < 15.0) else (-0.55 if (core_dir == -1 and r3[i] > 85.0 and sqz_cd == 0) else 0.0)
+            sig[i] = max(-2.80, min(3.35, e1_w + e3_w + e4_w))
+        return sig
+
+    if strat_id in ("apex_bnb_d1_ens", "apex_sol_d1_ens"):
+        bear_scale = 1.25 if strat_id == "apex_sol_d1_ens" else 1.20
+        e20 = _ema(closes, 20); e50 = _ema(closes, 50); s150 = _sma(closes, 150)
+        hm34 = _hma(closes, 34); hm89 = _hma(closes, 89)
+        a14 = _atr(bars, 14); chop = _choppiness(bars, 14)
+        yz10 = _yang_zhang_vol(bars, 10); yz60 = _yang_zhang_vol(bars, 60)
+        lbs = (10, 20, 40, 80); sts = [0, 0, 0, 0]; trs = [0.0, 0.0, 0.0, 0.0]
+        for i in range(155, n):
+            c = closes[i]; atr = max(a14[i], 1e-9); tot = 0.0
+            for idx, L in enumerate(lbs):
+                hi = max(highs[i - L : i]); lo = min(lows[i - L : i]); st = sts[idx]
+                if st == 1:
+                    trs[idx] = max(trs[idx], c - 3.6 * atr)
+                    if c < trs[idx] or c < lo: st = -1 if (c < lo and c < e50[i]) else 0; trs[idx] = c + 2.8 * atr
+                elif st == -1:
+                    trs[idx] = min(trs[idx], c + 2.8 * atr)
+                    if c > trs[idx] or c > hi: st = 1 if (c > hi and c > e50[i]) else 0; trs[idx] = c - 3.6 * atr
+                else:
+                    if c > hi and c > e50[i] and chop[i] <= 58.0: st = 1; trs[idx] = c - 3.6 * atr
+                    elif c < lo and c < e50[i] and chop[i] <= 58.0: st = -1; trs[idx] = c + 2.8 * atr
+                sts[idx] = st
+                tot += (1.0 if st == 1 else (-1.0 * bear_scale if st == -1 else 0.0))
+            avg = tot / 4.0
+            e1 = 2.60 if avg >= 0.99 else (-2.15 * bear_scale if avg <= -0.95 * bear_scale else avg * 1.85)
+            sq = yz10[i] / max(yz60[i], 0.05)
+            boost = 1.28 if sq < 0.85 else (0.78 if sq > 1.65 else 1.0)
+            e2 = 0.0
+            if hm34[i] > hm34[i - 1] and hm34[i] > hm89[i] and c > s150[i]: e2 = 1.20 * boost
+            elif hm34[i] < hm34[i - 1] and hm34[i] < hm89[i] and c < s150[i]: e2 = -1.15 * boost * bear_scale
+            elif hm34[i] < hm34[i - 1] and c < e20[i] and e20[i] < e50[i]: e2 = -0.65 * bear_scale
+            sig[i] = max(-2.65, min(3.30, 0.62 * e1 + 0.45 * e2))
+        return sig
+
+    if strat_id == "apex_xau_h2_penta":
+        opens = [b["o"] for b in bars]
+        s_kc = generate_signal_series("ar_keltner_chop_xau_h2", bars)
+        s_brk = generate_signal_series("mtf_xau_h2_brk_ls", bars)
+        e20 = _ema(closes, 20); e400 = _ema(closes, 400)
+        a20 = _atr(bars, 20); _, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        sq_st = 0; sq_tr = 0.0
+        for i in range(410, n):
+            c = closes[i]; o = opens[i]; atr20 = max(a20[i], 1e-9)
+            if sq_st == 1:
+                sq_tr = max(sq_tr, c - 4.4 * atr20)
+                if c < sq_tr: sq_st = 0
+            elif sq_st == -1:
+                sq_tr = min(sq_tr, c + 3.4 * atr20)
+                if c > sq_tr: sq_st = 0
+            if sq_st == 0 and (highs[i] - lows[i]) <= 2.6 * atr20:
+                sqz_p = any(bbu[i - s] < e20[i - s] + 1.8 * a20[i - s] and bbl[i - s] > e20[i - s] - 1.8 * a20[i - s] for s in range(2, 8))
+                if sqz_p:
+                    hi14 = max(highs[i - 14 : i]); lo14 = min(lows[i - 14 : i])
+                    if c > hi14 and c > o and c > e400[i]: sq_st = 1; sq_tr = c - 4.4 * atr20
+                    elif c < lo14 and c < o and c < e400[i]: sq_st = -1; sq_tr = c + 3.4 * atr20
+            sq_w = 0.90 if sq_st == 1 else (-0.80 if sq_st == -1 else 0.0)
+            sig[i] = max(-2.20, min(3.10, 0.72 * s_kc[i] + 0.65 * s_brk[i] + 0.45 * sq_w))
+        return sig
+
+    if strat_id == "apex_ukoil_d1":
+        e100 = _ema(closes, 100); a14 = _atr(bars, 14)
+        r4 = _rsi(closes, 4); ibs = _ibs_list(bars)
+        yz10 = _yang_zhang_vol(bars, 10); yz60 = _yang_zhang_vol(bars, 60)
+        st = 0; ent = 0.0; pb = 0; pb_age = 0
+        for i in range(130, n):
+            c = closes[i]; atr = max(a14[i], 1e-9)
+            hi15 = max(highs[i - 15 : i]); lo15 = min(lows[i - 15 : i])
+            hi8 = max(highs[i - 8 : i]); lo8 = min(lows[i - 8 : i])
+            roc63 = c / closes[i - 63] - 1.0
+            if st == 0:
+                if c > hi15: st = 1; ent = c
+                elif c < lo15: st = -1; ent = c
+            elif st == 1 and c < lo8:
+                st = -1 if c < lo15 else 0
+                if st == -1: ent = c
+            elif st == -1 and c > hi8:
+                st = 1 if c > hi15 else 0
+                if st == 1: ent = c
+            e1 = (2.15 if ((c - ent) / atr >= 3.0 and roc63 > 0.0) else (1.65 if (c - ent) / atr >= 1.5 else 1.20)) if st == 1 else (
+                (-1.90 if ((ent - c) / atr >= 3.0 and roc63 < 0.0) else (-1.50 if (ent - c) / atr >= 1.5 else -1.10)) if st == -1 else 0.0
+            )
+            if pb == 1:
+                pb_age += 1
+                if c > highs[i - 1] or ibs[i] > 0.78 or pb_age >= 5: pb = 0
+            elif pb == -1:
+                pb_age += 1
+                if c < lows[i - 1] or ibs[i] < 0.22 or pb_age >= 5: pb = 0
+            if pb == 0:
+                if c > e100[i] and roc63 > 0.0 and (r4[i] < 24.0 or ibs[i] < 0.20): pb = 1; pb_age = 0
+                elif c < e100[i] and roc63 < 0.0 and (r4[i] > 76.0 or ibs[i] > 0.80): pb = -1; pb_age = 0
+            e2 = 0.85 if pb == 1 else (-0.85 if pb == -1 else 0.0)
+            v_fac = 0.75 if yz10[i] > yz60[i] * 1.55 else (1.10 if yz10[i] < yz60[i] * 0.90 else 1.0)
+            sig[i] = max(-2.40, min(2.60, (0.72 * e1 + 0.42 * e2) * v_fac))
+        return sig
+
+    if strat_id == "apex_chfjpy_d1":
+        e20 = _ema(closes, 20); s200 = _sma(closes, 200); a14 = _atr(bars, 14)
+        yz10 = _yang_zhang_vol(bars, 10); yz60 = _yang_zhang_vol(bars, 60)
+        st = 0; ent = 0.0; pk = 0.0
+        for i in range(256, n):
+            c = closes[i]; atr = max(a14[i], 1e-9)
+            r12_1 = closes[i - 21] / closes[i - 252] - 1.0; r3 = c / closes[i - 63] - 1.0; r1 = c / closes[i - 21] - 1.0
+            calm = yz10[i] <= yz60[i] * 1.15
+            bull = (r12_1 > 0.0 and r3 > 0.0 and c > s200[i])
+            bear = (r12_1 < -0.02 and r3 < -0.02 and c < s200[i] and c < e20[i])
+            raw_d = 1 if bull else (-1 if bear else 0)
+            if raw_d != st: st = raw_d; ent = c; pk = c
+            elif st == 1 and c > pk: pk = c
+            elif st == -1 and c < pk: pk = c
+            if st == 1:
+                g = (c - ent) / atr; ddp = (pk - c) / atr
+                if g >= 3.5 and r1 > 0.0 and ddp < 2.2: sig[i] = 2.40 if calm else 1.85
+                elif g >= 1.5 and c > e20[i] and ddp < 2.4: sig[i] = 1.75
+                else: sig[i] = 1.25 if c > e20[i] else 0.85
+            elif st == -1:
+                sig[i] = -1.55 if (ent - c) / atr >= 2.0 else -1.00
+        return sig
+
+    # --- 2 Honestly Documented Failed Swap-Free Myths ---
+    if strat_id == "myth_sol_bb20_mr_h4_raw":
+        mid, bbu, bbl = _bb_bands(closes, 20, 2.0)
+        st = 0
+        for i in range(25, n):
+            if st == 0:
+                if closes[i] < bbl[i]: st = 1
+                elif closes[i] > bbu[i]: st = -1
+            elif st == 1 and closes[i] >= mid[i]: st = 0
+            elif st == -1 and closes[i] <= mid[i]: st = 0
+            sig[i] = float(st)
+        return sig
+
+    if strat_id == "myth_ustec_h1_ny_orb_raw":
+        a20 = _atr(bars, 20); e_d50 = _ema(closes, 600)
+        cday = ""; or_h = 0.0; or_l = 1e18; or_ready = False; orb_st = 0; orb_tr = 0.0; orb_done = False
+        for i in range(605, n):
+            ds = bars[i]["date"]; dk = ds[:10]; hr = int(ds[11:13]) if len(ds) >= 13 else 0
+            ny_open = 13 if _is_us_dst(ds) else 14
+            if dk != cday:
+                cday = dk; or_h = 0.0; or_l = 1e18; or_ready = False; orb_st = 0; orb_done = False
+            c = closes[i]; atr = max(a20[i], 1e-9)
+            if hr == ny_open:
+                or_h = highs[i]; or_l = lows[i]; or_ready = (or_h - or_l) <= 1.5 * atr
+            if ny_open < hr <= ny_open + 6:
+                if orb_st == 1:
+                    orb_tr = max(orb_tr, c - 1.5 * atr)
+                    if c < orb_tr: orb_st = 0
+                elif orb_st == -1:
+                    orb_tr = min(orb_tr, c + 1.5 * atr)
+                    if c > orb_tr: orb_st = 0
+                if orb_st == 0 and or_ready and not orb_done:
+                    if c > or_h and c > e_d50[i]: orb_st = 1; orb_tr = 0.5 * (or_h + or_l); orb_done = True
+                    elif c < or_l and c < e_d50[i]: orb_st = -1; orb_tr = 0.5 * (or_h + or_l); orb_done = True
+                sig[i] = 1.45 if orb_st == 1 else (-1.45 if orb_st == -1 else 0.0)
+            elif 7 <= hr < ny_open:
+                if c > e_d50[i]: sig[i] = 0.90
+            else:
+                orb_st = 0
+        return sig
+
     return sig
 
 
@@ -5529,6 +6402,1004 @@ def simulate_multi_asset_tier(
             c_eq.append(_safe_round(eq[idx_s] * 100.0, 1))
             c_bnh.append(_safe_round(bnh[idx_s] * 100.0, 1))
             c_dd.append(_safe_round((eq[idx_s] - cur_pks[idx_s]) / cur_pks[idx_s] * 100.0, 1))
+        if compact_curves:
+            out["curves"] = {"equity_idx": c_eq, "dd_pct": c_dd}
+            out["_base_curves"] = {"dates": c_dates, "bnh_idx": c_bnh, "bh_eq": c_bnh}
+        else:
+            out["curves"] = {"dates": c_dates, "equity_idx": c_eq, "bnh_idx": c_bnh, "dd_pct": c_dd}
+        out["yearly"] = yearly
+    return out
+
+
+# ---------------------------------------------------------------------------
+# v2.00 Discrete Multi-Ticket Event-Driven Simulator (Pure Python Stdlib)
+# ---------------------------------------------------------------------------
+def _v2_align_d1_to_bars(
+    bars: list[dict[str, Any]],
+    d1_bars: list[dict[str, Any]],
+) -> tuple[list[float], list[float], list[float], list[float]]:
+    """Strictly causal alignment: bar i only sees completed D1 strictly BEFORE bars[i]['date'][:10]."""
+    d_c = [b["c"] for b in d1_bars]
+    d_e50 = _ema(d_c, 50)
+    d_e200 = _ema(d_c, 200)
+    d_a14 = _atr(d1_bars, 14)
+    d_dates = [b["date"][:10] for b in d1_bars]
+    n = len(bars)
+    out_c = [0.0] * n
+    out_e50 = [0.0] * n
+    out_e200 = [0.0] * n
+    out_a14 = [0.0] * n
+    p = -1
+    nd = len(d_dates)
+    for i in range(n):
+        dk = bars[i]["date"][:10]
+        while p + 1 < nd and d_dates[p + 1] < dk:
+            p += 1
+        if p >= 0:
+            out_c[i] = d_c[p]
+            out_e50[i] = d_e50[p]
+            out_e200[i] = d_e200[p]
+            out_a14[i] = d_a14[p]
+    return out_c, out_e50, out_e200, out_a14
+
+
+class _V2Ticket:
+    __slots__ = (
+        "sym", "eng", "side", "layer", "entry_px", "sl_px", "notional",
+        "entry_bar_ts", "entry_eq", "init_risk_usd", "be_locked",
+        "hh", "ll", "age", "be_trig", "be_off", "trail_wide", "trail_tight",
+        "tight_trig", "trail_mode", "fail_bars", "fail_min_atr", "max_hold",
+        "atr_ref", "trail_act_atr", "post_loss_cd",
+    )
+
+    def __init__(
+        self, sym: str, eng: str, side: int, layer: int, entry_px: float,
+        sl_px: float, notional: float, entry_bar_ts: str, entry_eq: float,
+        init_risk_usd: float, atr_ref: float, *,
+        be_trig: float = 99.0, be_off: float = 0.0,
+        trail_wide: float = 2.6, trail_tight: float = 1.4, tight_trig: float = 3.0,
+        trail_mode: str = "barclose", fail_bars: int = 0, fail_min_atr: float = 0.30,
+        max_hold: int = 0, trail_act_atr: float = 0.0, post_loss_cd: int = 0,
+    ) -> None:
+        self.sym = sym
+        self.eng = eng
+        self.side = side
+        self.layer = layer
+        self.entry_px = entry_px
+        self.sl_px = sl_px
+        self.notional = notional
+        self.entry_bar_ts = entry_bar_ts
+        self.entry_eq = entry_eq
+        self.init_risk_usd = init_risk_usd
+        self.be_locked = False
+        self.hh = entry_px
+        self.ll = entry_px
+        self.age = 0
+        self.be_trig = be_trig
+        self.be_off = be_off
+        self.trail_wide = trail_wide
+        self.trail_tight = trail_tight
+        self.tight_trig = tight_trig
+        self.trail_mode = trail_mode
+        self.fail_bars = fail_bars
+        self.fail_min_atr = fail_min_atr
+        self.max_hold = max_hold
+        self.atr_ref = atr_ref
+        self.trail_act_atr = trail_act_atr
+        self.post_loss_cd = post_loss_cd
+
+
+class _V2EngineBase:
+    def __init__(self, sym: str, tf: str, bars: list[dict[str, Any]], d1_bars: list[dict[str, Any]], risk_mult: float = 1.0) -> None:
+        self.sym = sym
+        self.tf = tf
+        self.bars = bars
+        self.d1_bars = d1_bars
+        self.risk_mult = risk_mult
+        self.n = len(bars)
+        self.closes = [b["c"] for b in bars]
+        self.opens = [b["o"] for b in bars]
+        self.highs = [b["h"] for b in bars]
+        self.lows = [b["l"] for b in bars]
+        self.dates = [b["date"] for b in bars]
+        self.d1_c, self.d1_e50, self.d1_e200, self.d1_a14 = _v2_align_d1_to_bars(bars, d1_bars)
+        self.prepare_indicators()
+        self.reset_state()
+
+    def prepare_indicators(self) -> None:
+        pass
+
+    def reset_state(self) -> None:
+        pass
+
+    def on_ticket_closed(self, tk: _V2Ticket, pnl: float) -> None:
+        pass
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]) -> tuple[list[tuple[_V2Ticket, str]], list[dict[str, Any]]]:
+        return [], []
+
+
+class _V2XauConvexH4(_V2EngineBase):
+    """Clean 3-Engine XAUUSD H4 (E1 Core 3L FR + E2 Squeeze s=2..7 + E3 ADX-Don18; losing E4 dropped)."""
+    def prepare_indicators(self) -> None:
+        self.e20 = _ema(self.closes, 20)
+        self.e55 = _ema(self.closes, 55)
+        self.e160 = _ema(self.closes, 160)
+        self.a14 = _atr(self.bars, 14)
+        self.a20 = _atr(self.bars, 20)
+        self.r12 = _rsi(self.closes, 12)
+        self.chop14 = _choppiness(self.bars, 14)
+        self.adx14, self.pdi14, self.mdi14 = _adx(self.bars, 14)
+        _, self.bbu, self.bbl = _bb_bands(self.closes, 20, 2.0)
+
+    def reset_state(self) -> None:
+        self.wf_cd = 0
+        self.sqz_cd = 0
+        self.eng_cd = {"E1": 0, "E2": 0, "E3": 0}
+
+    def on_ticket_closed(self, tk: _V2Ticket, pnl: float) -> None:
+        if pnl < 0 and tk.post_loss_cd > 0:
+            self.eng_cd[tk.eng] = max(self.eng_cd.get(tk.eng, 0), tk.post_loss_cd)
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]):
+        if i < 185:
+            return [], []
+        k = i - 1
+        c1 = self.closes[k]; o1 = self.opens[k]; h1 = self.highs[k]; l1 = self.lows[k]
+        o0 = self.opens[i]
+        atr = max(self.a14[k], 1e-9); atr20 = max(self.a20[k], 1e-9)
+        d1_c = self.d1_c[i]; d1_e50 = self.d1_e50[i]; d1_a14 = max(self.d1_a14[i], atr)
+        if d1_c <= 0 or d1_e50 <= 0:
+            return [], []
+        ds = self.dates[i]
+        hr = int(ds[11:13]) if len(ds) >= 13 else 12
+        in_roll = (hr >= 22 or hr < 1)
+        if self.wf_cd > 0: self.wf_cd -= 1
+        if self.sqz_cd > 0: self.sqz_cd -= 1
+        for ek in self.eng_cd:
+            if self.eng_cd[ek] > 0: self.eng_cd[ek] -= 1
+
+        closes_req: list[tuple[_V2Ticket, str]] = []
+        orders: list[dict[str, Any]] = []
+        waterfall = ((max(self.highs[k - 2 : k + 1]) - c1) > 3.3 * atr and c1 < self.closes[k - 1] and (o1 - c1) > 0.85 * atr)
+        d1_cb = (o0 < d1_e50 - 0.50 * d1_a14)
+        short_rocket = ((c1 - min(self.lows[k - 2 : k + 1])) > 3.3 * atr and c1 > self.closes[k - 1] and (c1 - o1) > 0.85 * atr)
+        if waterfall:
+            self.wf_cd = 6
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == 1:
+                    closes_req.append((tk, "waterfall"))
+        elif d1_cb:
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == 1:
+                    closes_req.append((tk, "d1_cb"))
+        if short_rocket:
+            self.sqz_cd = 6
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == -1:
+                    closes_req.append((tk, "short_rocket"))
+
+        cset = {id(t) for t, _ in closes_req}
+        my_tks = [t for t in open_tickets if t.sym == self.sym and id(t) not in cset]
+        e1_longs = [t for t in my_tks if t.eng == "E1" and t.side == 1]
+        e1_shorts = [t for t in my_tks if t.eng == "E1" and t.side == -1]
+        e2_cnt = sum(1 for t in my_tks if t.eng == "E2")
+        e3_cnt = sum(1 for t in my_tks if t.eng == "E3")
+        is_bull = (d1_c >= d1_e50) and (o0 >= d1_e50)
+        is_bear = (d1_c < d1_e50)
+
+        if len(e1_longs) == 0 and len(e1_shorts) == 0 and self.eng_cd["E1"] == 0 and not in_roll:
+            if self.wf_cd == 0 and is_bull and self.chop14[k] <= 52.0 and self.e55[k] > self.e160[k] + 0.18 * atr and c1 > self.e55[k] and self.r12[k] < 72.0:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": 1,
+                    "risk_pct": 2.60 * self.risk_mult, "sl_dist": 2.60 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.60, "trail_tight": 1.20,
+                    "tight_trig": 2.80, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 3,
+                })
+            elif self.sqz_cd == 0 and is_bear and self.chop14[k] <= 52.0 and self.e55[k] < self.e160[k] - 0.18 * atr and c1 < self.e55[k] and self.r12[k] > 28.0:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": -1, "layer": 1,
+                    "risk_pct": 1.40 * self.risk_mult, "sl_dist": 2.30 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.30, "trail_tight": 1.15,
+                    "tight_trig": 2.50, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 3,
+                })
+        elif 1 <= len(e1_longs) < 3 and self.wf_cd == 0 and is_bull and not in_roll:
+            if all(t.be_locked for t in e1_longs) and self.chop14[k] <= 54.0 and (o0 - max(t.entry_px for t in e1_longs)) >= 0.90 * atr and c1 > self.e55[k]:
+                nxt = len(e1_longs) + 1
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": nxt,
+                    "risk_pct": (1.85 if nxt == 2 else 1.35) * self.risk_mult,
+                    "sl_dist": 2.40 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.40, "trail_tight": 1.15,
+                    "tight_trig": 2.60, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+
+        as_b = 1.30 if len(e1_longs) == 0 else (0.55 if len(e1_longs) >= 2 else 0.85)
+        rng = max(h1 - l1, 1e-9)
+        if e2_cnt == 0 and self.eng_cd["E2"] == 0 and not in_roll and self.chop14[k] <= 54.0 and rng <= 2.80 * atr20:
+            sqz_p = any(
+                self.bbu[k - s] < self.e20[k - s] + 1.80 * self.a20[k - s]
+                and self.bbl[k - s] > self.e20[k - s] - 1.80 * self.a20[k - s]
+                for s in range(1, 7)
+            )
+            if sqz_p:
+                hi9 = max(self.highs[k - 9 : k]); lo9 = min(self.lows[k - 9 : k])
+                if c1 > hi9 and c1 > o1 and self.wf_cd == 0 and is_bull:
+                    orders.append({
+                        "sym": self.sym, "eng": "E2", "side": 1, "layer": 1,
+                        "risk_pct": 1.40 * as_b * self.risk_mult, "sl_dist": 2.00 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.00, "trail_tight": 1.30,
+                        "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 6, "fail_min_atr": 0.30, "post_loss_cd": 3,
+                    })
+                elif c1 < lo9 and c1 < o1 and self.sqz_cd == 0 and is_bear:
+                    orders.append({
+                        "sym": self.sym, "eng": "E2", "side": -1, "layer": 1,
+                        "risk_pct": 1.05 * self.risk_mult, "sl_dist": 1.90 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 1.90, "trail_tight": 1.20,
+                        "tight_trig": 2.60, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 6, "fail_min_atr": 0.30, "post_loss_cd": 3,
+                    })
+        if e3_cnt == 0 and self.eng_cd["E3"] == 0 and not in_roll and self.adx14[k] >= 22.0 and self.chop14[k] <= 53.0 and rng <= 2.60 * atr:
+            hi18 = max(self.highs[k - 18 : k]); lo18 = min(self.lows[k - 18 : k])
+            if c1 > hi18 and c1 > o1 and self.pdi14[k] > self.mdi14[k] and self.wf_cd == 0 and is_bull:
+                orders.append({
+                    "sym": self.sym, "eng": "E3", "side": 1, "layer": 1,
+                    "risk_pct": 1.25 * as_b * self.risk_mult, "sl_dist": 2.20 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.35,
+                    "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                    "fail_bars": 8, "fail_min_atr": 0.25, "post_loss_cd": 3,
+                })
+            elif c1 < lo18 and c1 < o1 and self.mdi14[k] > self.pdi14[k] and self.sqz_cd == 0 and is_bear:
+                orders.append({
+                    "sym": self.sym, "eng": "E3", "side": -1, "layer": 1,
+                    "risk_pct": 1.00 * self.risk_mult, "sl_dist": 2.00 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.00, "trail_tight": 1.25,
+                    "tight_trig": 2.60, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                    "fail_bars": 8, "fail_min_atr": 0.25, "post_loss_cd": 3,
+                })
+        return closes_req, orders
+
+
+class _V2XauConvexD1(_V2EngineBase):
+    """Convex 3-Engine XAUUSD D1 (Full 9Y 2018-2026)."""
+    def prepare_indicators(self) -> None:
+        self.e20 = _ema(self.closes, 20)
+        self.e50 = _ema(self.closes, 50)
+        self.s200 = _sma(self.closes, 200)
+        self.a14 = _atr(self.bars, 14)
+        self.a20 = _atr(self.bars, 20)
+        self.chop14 = _choppiness(self.bars, 14)
+        self.r4 = _rsi(self.closes, 4)
+        self.ibs = _ibs_list(self.bars)
+        _, self.bbu, self.bbl = _bb_bands(self.closes, 20, 2.0)
+
+    def reset_state(self) -> None:
+        self.wf_cd = 0
+        self.eng_cd = {"E1": 0, "E2": 0, "E3": 0}
+
+    def on_ticket_closed(self, tk: _V2Ticket, pnl: float) -> None:
+        if pnl < 0 and tk.post_loss_cd > 0:
+            self.eng_cd[tk.eng] = max(self.eng_cd.get(tk.eng, 0), tk.post_loss_cd)
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]):
+        if i < 205:
+            return [], []
+        k = i - 1
+        c1 = self.closes[k]; o1 = self.opens[k]; h1 = self.highs[k]; l1 = self.lows[k]
+        o0 = self.opens[i]; atr = max(self.a14[k], 1e-9); atr20 = max(self.a20[k], 1e-9)
+        if self.wf_cd > 0: self.wf_cd -= 1
+        for ek in self.eng_cd:
+            if self.eng_cd[ek] > 0: self.eng_cd[ek] -= 1
+
+        closes_req: list[tuple[_V2Ticket, str]] = []
+        orders: list[dict[str, Any]] = []
+        if (max(self.highs[k - 2 : k + 1]) - c1) > 3.5 * atr and c1 < self.closes[k - 1] and (o1 - c1) > 1.0 * atr:
+            self.wf_cd = 4
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == 1:
+                    closes_req.append((tk, "waterfall"))
+
+        cset = {id(t) for t, _ in closes_req}
+        my_tks = [t for t in open_tickets if t.sym == self.sym and id(t) not in cset]
+        e1_longs = [t for t in my_tks if t.eng == "E1" and t.side == 1]
+        e1_shorts = [t for t in my_tks if t.eng == "E1" and t.side == -1]
+        e2_cnt = sum(1 for t in my_tks if t.eng == "E2")
+        e3_cnt = sum(1 for t in my_tks if t.eng == "E3")
+        roc63 = c1 / self.closes[k - 63] - 1.0
+        macro_bull = (c1 > self.e50[k] and c1 > self.s200[k])
+        macro_bear = (c1 < self.e50[k] and c1 < self.s200[k] and roc63 < -0.025)
+        hi18 = max(self.highs[k - 18 : k]); lo18 = min(self.lows[k - 18 : k])
+
+        if len(e1_longs) == 0 and len(e1_shorts) == 0 and self.eng_cd["E1"] == 0:
+            if self.wf_cd == 0 and macro_bull and self.chop14[k] <= 55.0 and (c1 > hi18 or c1 > self.e20[k] + 1.3 * atr20):
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": 1,
+                    "risk_pct": 2.60 * self.risk_mult, "sl_dist": 2.60 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.80, "trail_tight": 1.45,
+                    "tight_trig": 3.80, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+            elif macro_bear and self.chop14[k] <= 54.0 and c1 < lo18:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": -1, "layer": 1,
+                    "risk_pct": 1.30 * self.risk_mult, "sl_dist": 2.20 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.30,
+                    "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+        elif 1 <= len(e1_longs) < 3 and self.wf_cd == 0 and macro_bull:
+            if all(t.be_locked for t in e1_longs) and (o0 - max(t.entry_px for t in e1_longs)) >= 1.00 * atr and c1 > self.e20[k]:
+                nxt = len(e1_longs) + 1
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": nxt,
+                    "risk_pct": (1.80 if nxt == 2 else 1.30) * self.risk_mult,
+                    "sl_dist": 2.40 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.60, "trail_tight": 1.40,
+                    "tight_trig": 3.20, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+
+        as_b = 1.30 if len(e1_longs) == 0 else (0.55 if len(e1_longs) >= 2 else 0.85)
+        day = int(self.dates[k][8:10])
+        tom = (day >= 27 or day <= 4)
+        if e2_cnt == 0 and self.eng_cd["E2"] == 0 and self.wf_cd == 0 and c1 > self.s200[k] and roc63 > 0.0:
+            if (self.ibs[k] < 0.25 or self.r4[k] < 24.0) or (tom and self.ibs[k] < 0.45 and c1 > self.e50[k]):
+                orders.append({
+                    "sym": self.sym, "eng": "E2", "side": 1, "layer": 1,
+                    "risk_pct": 1.50 * as_b * self.risk_mult, "sl_dist": 2.20 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.40, "trail_tight": 1.40,
+                    "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 1.00, "post_loss_cd": 2,
+                })
+        if e3_cnt == 0 and self.eng_cd["E3"] == 0 and (h1 - l1) <= 2.6 * atr20 and self.chop14[k] <= 55.0:
+            sqz_p = any(
+                self.bbu[k - s] < self.e20[k - s] + 1.80 * self.a20[k - s]
+                and self.bbl[k - s] > self.e20[k - s] - 1.80 * self.a20[k - s]
+                for s in range(1, 7)
+            )
+            if sqz_p:
+                hi9 = max(self.highs[k - 9 : k]); lo9 = min(self.lows[k - 9 : k])
+                if c1 > hi9 and c1 > o1 and self.wf_cd == 0 and c1 > self.e50[k]:
+                    orders.append({
+                        "sym": self.sym, "eng": "E3", "side": 1, "layer": 1,
+                        "risk_pct": 1.35 * as_b * self.risk_mult, "sl_dist": 2.00 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.35,
+                        "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 6, "fail_min_atr": 0.30, "post_loss_cd": 2,
+                    })
+                elif c1 < lo9 and c1 < o1 and macro_bear:
+                    orders.append({
+                        "sym": self.sym, "eng": "E3", "side": -1, "layer": 1,
+                        "risk_pct": 1.05 * self.risk_mult, "sl_dist": 1.90 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.00, "trail_tight": 1.20,
+                        "tight_trig": 2.60, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 6, "fail_min_atr": 0.30, "post_loss_cd": 2,
+                    })
+        return closes_req, orders
+
+
+class _V2CryptoConvexH4(_V2EngineBase):
+    """Clean 3-Engine Crypto H4 (BTC/ETH): E1 (is_bull fixed on L1 Long, 2L Bear Short FR) + E3 Squeeze + E4 ADX-Don18."""
+    def prepare_indicators(self) -> None:
+        self.e20 = _ema(self.closes, 20)
+        self.e_core = _ema(self.closes, 200)
+        self.a7 = _atr(self.bars, 7)
+        self.a14 = _atr(self.bars, 14)
+        self.a20 = _atr(self.bars, 20)
+        self.r19 = _rsi(self.closes, 19)
+        self.chop14 = _choppiness(self.bars, 14)
+        self.adx14, self.pdi14, self.mdi14 = _adx(self.bars, 14)
+        _, self.bbu, self.bbl = _bb_bands(self.closes, 20, 2.0)
+
+    def reset_state(self) -> None:
+        self.sqz_cd = 0
+        self.eng_cd = {"E1": 0, "E3": 0, "E4": 0}
+
+    def on_ticket_closed(self, tk: _V2Ticket, pnl: float) -> None:
+        if tk.eng == "E1":
+            self.eng_cd["E1"] = max(self.eng_cd["E1"], 4)
+        elif pnl < 0 and tk.post_loss_cd > 0:
+            self.eng_cd[tk.eng] = max(self.eng_cd.get(tk.eng, 0), tk.post_loss_cd)
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]):
+        if i < 215:
+            return [], []
+        k = i - 1
+        c1 = self.closes[k]; o1 = self.opens[k]; h1 = self.highs[k]; l1 = self.lows[k]
+        o0 = self.opens[i]
+        atr = max(self.a14[k], 1e-9); atr7 = max(self.a7[k], 1e-9); atr20 = max(self.a20[k], 1e-9)
+        d1_c = self.d1_c[i]; d1_e50 = self.d1_e50[i]; d1_a14 = max(self.d1_a14[i], atr)
+        if d1_c <= 0 or d1_e50 <= 0:
+            return [], []
+        ds = self.dates[i]
+        is_wknd = dt.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10])).weekday() >= 5
+        if self.sqz_cd > 0: self.sqz_cd -= 1
+        for ek in self.eng_cd:
+            if self.eng_cd[ek] > 0: self.eng_cd[ek] -= 1
+
+        closes_req: list[tuple[_V2Ticket, str]] = []
+        orders: list[dict[str, Any]] = []
+        min_l3 = min(self.lows[k - 2 : k + 1])
+        if (c1 - min_l3) > 3.5 * atr and c1 > self.closes[k - 1] and (c1 - o1) > 1.0 * atr:
+            self.sqz_cd = 6
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == -1:
+                    closes_req.append((tk, "short_rocket"))
+
+        cset = {id(t) for t, _ in closes_req}
+        my_tks = [t for t in open_tickets if t.sym == self.sym and id(t) not in cset]
+        e1_longs = [t for t in my_tks if t.eng == "E1" and t.side == 1]
+        e1_shorts = [t for t in my_tks if t.eng == "E1" and t.side == -1]
+        e3_cnt = sum(1 for t in my_tks if t.eng == "E3")
+        e4_cnt = sum(1 for t in my_tks if t.eng == "E4")
+        hi_20d = max(self.highs[k - 120 : k])
+        vol_stop = (o0 < hi_20d - 2.50 * d1_a14)
+        is_bull = (d1_c > d1_e50); is_bear = (d1_c < d1_e50)
+
+        if len(e1_longs) == 0 and len(e1_shorts) == 0 and self.eng_cd["E1"] == 0 and not is_wknd:
+            if is_bull and c1 > self.e_core[k] + 0.20 * atr7 and self.r19[k] < 70.0 and not vol_stop:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": 1,
+                    "risk_pct": 2.40 * self.risk_mult, "sl_dist": 2.50 * atr7, "atr_ref": atr7,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.50, "trail_tight": 1.80,
+                    "tight_trig": 4.50, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 4,
+                })
+            elif self.sqz_cd == 0 and c1 < self.e_core[k] - 0.20 * atr7 and is_bear and self.r19[k] > 30.0 and self.chop14[k] <= 55.0:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": -1, "layer": 1,
+                    "risk_pct": 1.65 * self.risk_mult, "sl_dist": 2.65 * atr7, "atr_ref": atr7,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.65, "trail_tight": 1.75,
+                    "tight_trig": 4.00, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 3,
+                })
+        elif 1 <= len(e1_longs) < 3 and is_bull and not is_wknd and not vol_stop:
+            if all(t.be_locked for t in e1_longs) and self.r19[k] > 50.0 and (o0 - max(t.entry_px for t in e1_longs)) >= 0.85 * atr:
+                nxt = len(e1_longs) + 1
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": nxt,
+                    "risk_pct": (1.75 if nxt == 2 else 1.15) * self.risk_mult,
+                    "sl_dist": 2.40 * atr7, "atr_ref": atr7,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.40, "trail_tight": 1.70,
+                    "tight_trig": 4.00, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 3,
+                })
+        elif len(e1_shorts) == 1 and is_bear and self.sqz_cd == 0 and not is_wknd:
+            if e1_shorts[0].be_locked and (e1_shorts[0].entry_px - o0) >= 1.10 * atr and self.r19[k] < 50.0:
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": -1, "layer": 2,
+                    "risk_pct": 1.15 * self.risk_mult, "sl_dist": 2.45 * atr7, "atr_ref": atr7,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.45, "trail_tight": 1.65,
+                    "tight_trig": 3.80, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 3,
+                })
+
+        as_b = 1.35 if len(e1_longs) == 0 else (0.55 if len(e1_longs) >= 2 else 0.85)
+        as_s = 1.25 if len(e1_shorts) == 0 else 0.60
+        rng = max(h1 - l1, 1e-9)
+        if e3_cnt == 0 and self.eng_cd["E3"] == 0 and not is_wknd and self.chop14[k] <= 54.0 and rng <= 2.80 * atr20:
+            sqz_p = any(
+                self.bbu[k - s] < self.e20[k - s] + 1.80 * self.a20[k - s]
+                and self.bbl[k - s] > self.e20[k - s] - 1.80 * self.a20[k - s]
+                for s in range(1, 7)
+            )
+            if sqz_p:
+                hi10 = max(self.highs[k - 10 : k]); lo10 = min(self.lows[k - 10 : k])
+                if c1 > hi10 and c1 > o1 and is_bull and not vol_stop:
+                    orders.append({
+                        "sym": self.sym, "eng": "E3", "side": 1, "layer": 1,
+                        "risk_pct": 1.35 * as_b * self.risk_mult, "sl_dist": 2.20 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.50,
+                        "tight_trig": 3.50, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 8, "fail_min_atr": 0.25, "post_loss_cd": 5,
+                    })
+                elif self.sqz_cd == 0 and c1 < lo10 and c1 < o1 and is_bear:
+                    orders.append({
+                        "sym": self.sym, "eng": "E3", "side": -1, "layer": 1,
+                        "risk_pct": 1.20 * as_s * self.risk_mult, "sl_dist": 2.10 * atr20, "atr_ref": atr20,
+                        "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.10, "trail_tight": 1.40,
+                        "tight_trig": 3.20, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                        "fail_bars": 8, "fail_min_atr": 0.25, "post_loss_cd": 5,
+                    })
+        if e4_cnt == 0 and self.eng_cd["E4"] == 0 and not is_wknd and self.adx14[k] >= 23.0 and self.chop14[k] <= 53.0 and rng <= 2.70 * atr:
+            hi18 = max(self.highs[k - 18 : k]); lo18 = min(self.lows[k - 18 : k])
+            if c1 > hi18 and c1 > o1 and self.pdi14[k] > self.mdi14[k] and is_bull and not vol_stop:
+                orders.append({
+                    "sym": self.sym, "eng": "E4", "side": 1, "layer": 1,
+                    "risk_pct": 1.15 * as_b * self.risk_mult, "sl_dist": 2.30 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.30, "trail_tight": 1.50,
+                    "tight_trig": 3.50, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                    "fail_bars": 9, "fail_min_atr": 0.25, "post_loss_cd": 5,
+                })
+            elif self.sqz_cd == 0 and c1 < lo18 and c1 < o1 and self.mdi14[k] > self.pdi14[k] and is_bear:
+                orders.append({
+                    "sym": self.sym, "eng": "E4", "side": -1, "layer": 1,
+                    "risk_pct": 1.10 * as_s * self.risk_mult, "sl_dist": 2.20 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.40,
+                    "tight_trig": 3.20, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                    "fail_bars": 9, "fail_min_atr": 0.25, "post_loss_cd": 5,
+                })
+        return closes_req, orders
+
+
+class _V2IndexConvexD1(_V2EngineBase):
+    """Convex 3-Engine Index D1 (USTEC): E1 Bull 3L FR + E2 Connors Dip + E3 Crisis Short 2L."""
+    def prepare_indicators(self) -> None:
+        self.e10 = _ema(self.closes, 10)
+        self.e20 = _ema(self.closes, 20)
+        self.e30 = _ema(self.closes, 30)
+        self.e50 = _ema(self.closes, 50)
+        self.s200 = _sma(self.closes, 200)
+        self.a14 = _atr(self.bars, 14)
+        self.r2 = _rsi(self.closes, 2)
+        self.ibs = _ibs_list(self.bars)
+        self.yz10 = _yang_zhang_vol(self.bars, 10)
+        self.yz60 = _yang_zhang_vol(self.bars, 60)
+
+    def reset_state(self) -> None:
+        self.short_cd = 0
+        self.eng_cd = {"E1": 0, "E2": 0, "E3": 0}
+
+    def on_ticket_closed(self, tk: _V2Ticket, pnl: float) -> None:
+        if pnl < 0 and tk.post_loss_cd > 0:
+            self.eng_cd[tk.eng] = max(self.eng_cd.get(tk.eng, 0), tk.post_loss_cd)
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]):
+        if i < 205:
+            return [], []
+        k = i - 1
+        c1 = self.closes[k]; o1 = self.opens[k]; o0 = self.opens[i]; atr = max(self.a14[k], 1e-9)
+        if self.short_cd > 0: self.short_cd -= 1
+        for ek in self.eng_cd:
+            if self.eng_cd[ek] > 0: self.eng_cd[ek] -= 1
+
+        closes_req: list[tuple[_V2Ticket, str]] = []
+        orders: list[dict[str, Any]] = []
+        if (c1 - min(self.lows[k - 2 : k + 1])) > 3.2 * atr and c1 > self.closes[k - 1] and (c1 - o1) > 1.0 * atr:
+            self.short_cd = 4
+            for tk in open_tickets:
+                if tk.sym == self.sym and tk.side == -1:
+                    closes_req.append((tk, "short_rocket"))
+
+        cset = {id(t) for t, _ in closes_req}
+        my_tks = [t for t in open_tickets if t.sym == self.sym and id(t) not in cset]
+        e1_longs = [t for t in my_tks if t.eng == "E1" and t.side == 1]
+        e2_longs = [t for t in my_tks if t.eng == "E2" and t.side == 1]
+        e3_shorts = [t for t in my_tks if t.eng == "E3" and t.side == -1]
+        crsi2 = 0.5 * (self.r2[k] + self.r2[k - 1])
+        roc21 = c1 / self.closes[k - 21] - 1.0
+        calm = self.yz10[k] <= self.yz60[k] * 1.15
+        hi18 = max(self.highs[k - 18 : k]); lo15 = min(self.lows[k - 15 : k])
+
+        if len(e1_longs) == 0 and self.eng_cd["E1"] == 0 and c1 > self.s200[k] and c1 > self.e50[k] and (c1 > hi18 or (calm and c1 > self.e20[k])):
+            orders.append({
+                "sym": self.sym, "eng": "E1", "side": 1, "layer": 1,
+                "risk_pct": 2.40 * self.risk_mult, "sl_dist": 2.80 * atr, "atr_ref": atr,
+                "be_trig": 99.0, "be_off": 0.0, "trail_wide": 3.00, "trail_tight": 1.75,
+                "tight_trig": 4.20, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+            })
+        elif 1 <= len(e1_longs) < 3 and c1 > self.s200[k] and c1 > self.e20[k]:
+            if all(t.be_locked for t in e1_longs) and (o0 - max(t.entry_px for t in e1_longs)) >= 1.25 * atr and calm:
+                nxt = len(e1_longs) + 1
+                orders.append({
+                    "sym": self.sym, "eng": "E1", "side": 1, "layer": nxt,
+                    "risk_pct": (1.65 if nxt == 2 else 1.15) * self.risk_mult,
+                    "sl_dist": 2.50 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.70, "trail_tight": 1.60,
+                    "tight_trig": 3.60, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+        as_b = 1.25 if len(e1_longs) == 0 else (0.60 if len(e1_longs) >= 2 else 0.90)
+        if len(e2_longs) == 0 and self.eng_cd["E2"] == 0 and c1 > self.s200[k] and self.yz10[k] <= self.yz60[k] * 1.85:
+            if self.ibs[k] < 0.22 or crsi2 < 20.0:
+                orders.append({
+                    "sym": self.sym, "eng": "E2", "side": 1, "layer": 1,
+                    "risk_pct": 1.90 * as_b * self.risk_mult, "sl_dist": 2.40 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.30,
+                    "tight_trig": 2.80, "trail_mode": "barclose", "trail_act_atr": 1.00, "post_loss_cd": 2,
+                })
+        if len(e3_shorts) == 0 and self.eng_cd["E3"] == 0 and self.short_cd == 0 and c1 < self.s200[k] and self.e10[k] < self.e30[k] and roc21 < 0.0:
+            if (self.ibs[k] > 0.72 or self.r2[k] > 78.0) or (c1 < lo15 and self.r2[k] > 18.0 and c1 < o1):
+                orders.append({
+                    "sym": self.sym, "eng": "E3", "side": -1, "layer": 1,
+                    "risk_pct": 2.00 * self.risk_mult, "sl_dist": 2.20 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.20, "trail_tight": 1.30,
+                    "tight_trig": 3.00, "trail_mode": "barclose", "trail_act_atr": 1.00,
+                    "fail_bars": 8, "fail_min_atr": 0.30, "post_loss_cd": 3,
+                })
+        elif len(e3_shorts) == 1 and self.short_cd == 0 and c1 < self.s200[k] and self.e10[k] < self.e30[k] and roc21 < -0.025:
+            if e3_shorts[0].be_locked and (e3_shorts[0].entry_px - o0) >= 1.20 * atr and c1 < lo15:
+                orders.append({
+                    "sym": self.sym, "eng": "E3", "side": -1, "layer": 2,
+                    "risk_pct": 1.35 * self.risk_mult, "sl_dist": 2.00 * atr, "atr_ref": atr,
+                    "be_trig": 99.0, "be_off": 0.0, "trail_wide": 2.00, "trail_tight": 1.20,
+                    "tight_trig": 2.60, "trail_mode": "barclose", "trail_act_atr": 0.0, "post_loss_cd": 2,
+                })
+        return closes_req, orders
+
+
+class _V2PrematureBEWrap:
+    """Wrapper forcing premature BE+0.15*ATR lock at +0.8*ATR (for myth_v2_premature_be_choke)."""
+    def __init__(self, eng: _V2EngineBase, be_trig: float = 0.8, be_off: float = 0.15) -> None:
+        self._e = eng
+        self._bt = be_trig
+        self._bo = be_off
+
+    def __getattr__(self, k: str) -> Any:
+        return getattr(self._e, k)
+
+    def on_bar_open(self, i: int, open_tickets: list[_V2Ticket]):
+        cl, ords = self._e.on_bar_open(i, open_tickets)
+        for o in ords:
+            o["be_trig"] = self._bt
+            o["be_off"] = self._bo
+        return cl, ords
+
+
+def _build_v2_engines(
+    spec: dict[str, Any],
+    ohlc: dict[str, list[dict[str, Any]]],
+    mtf: dict[tuple[str, str], list[dict[str, Any]]],
+    extra: dict[tuple[str, str], list[dict[str, Any]]],
+) -> list[_V2EngineBase]:
+    def _trim(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [b for b in bars if b["date"][:10] <= "2026-12-31"]
+
+    cls_map = {
+        "XAU_H4_CLEAN": _V2XauConvexH4,
+        "XAU_D1": _V2XauConvexD1,
+        "CRYPTO_H4_CLEAN": _V2CryptoConvexH4,
+        "INDEX_D1": _V2IndexConvexD1,
+    }
+    engines: list[_V2EngineBase] = []
+    for cfg in spec.get("v2_engines", []):
+        sym = cfg["symbol"]
+        tf = cfg["tf"]
+        bars = _trim(_resolve_bars(sym, tf, ohlc, mtf, extra))
+        d1_bars = _trim(_resolve_bars(sym, "D1", ohlc, mtf, extra))
+        if len(bars) < 220 or len(d1_bars) < 220:
+            continue
+        engines.append(cls_map[cfg["kind"]](sym, tf, bars, d1_bars, float(cfg.get("risk_mult", 1.0))))
+    return engines
+
+
+def simulate_v2_discrete_tier(
+    engines: list[_V2EngineBase],
+    tier_cfg: dict[str, Any],
+    start_date: str = "2018-02-14",
+    cost_mult: float = 1.0,
+    seed: int = 700,
+    include_curves: bool = True,
+    compact_curves: bool = True,
+    skip_mc: bool = False,
+    curve_pts: int = 75,
+    sp500_ret_map: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    for eng in engines:
+        eng.reset_state()
+    eng_by_sym = {e.sym: e for e in engines}
+    tf_rank_map = {"D1": 0, "H4": 1, "H2": 2, "H1": 3}
+    events_by_day: dict[str, list[tuple[str, int, int, int]]] = {}
+    for e_idx, eng in enumerate(engines):
+        r_tf = tf_rank_map.get(eng.tf, 2)
+        for bi, b in enumerate(eng.bars):
+            dk = b["date"][:10]
+            if dk < start_date:
+                continue
+            ts = b["date"] if len(b["date"]) >= 16 else (dk + " 00:00")
+            events_by_day.setdefault(dk, []).append((ts, r_tf, e_idx, bi))
+
+    all_days = sorted(events_by_day.keys())
+    if len(all_days) < 60:
+        return {"metrics": {}, "curves": {}, "yearly": []}
+
+    r_scale = tier_cfg["risk_scale"]
+    max_port_risk = tier_cfg["max_port_risk_pct"] / 100.0
+    max_sym_risk = tier_cfg["max_sym_risk_pct"] / 100.0
+    max_margin_frac = tier_cfg["max_margin_pct"] / 100.0
+    max_lev_total = tier_cfg["max_lev"]
+    t1, t2, t3 = tier_cfg["dd_tiers"]
+    m1, m2, m3 = tier_cfg["dd_mults"]
+
+    balance = 1.0
+    peak_eq = 1.0
+    open_tickets: list[_V2Ticket] = []
+    last_close: dict[str, float] = {}
+    first_close: dict[str, float] = {}
+    sym_pnl_daily: dict[str, list[float]] = {eng.sym: [] for eng in engines}
+
+    daily_eq: list[float] = [1.0]
+    daily_bnh: list[float] = [1.0]
+    daily_dates: list[str] = [all_days[0]]
+    daily_rets: list[float] = [0.0]
+    daily_unbraked: list[float] = [0.0]
+    trade_rets: list[float] = []
+    trade_hold_hrs: list[float] = []
+    trade_by_sym: dict[str, list[float]] = {eng.sym: [] for eng in engines}
+    max_conc = 0
+    peak_margin_pct = 0.0
+    exposure_days = 0
+    sl_hits = 0
+
+    def _current_equity() -> float:
+        eq = balance
+        for tk in open_tickets:
+            px = last_close.get(tk.sym, tk.entry_px)
+            eq += tk.notional * tk.side * (px / tk.entry_px - 1.0)
+        return max(1e-6, eq)
+
+    def _close_ticket(tk: _V2Ticket, exit_px: float, cur_ts: str) -> float:
+        nonlocal balance
+        half_sp = 0.5 * (V2_SPREAD_BPS.get(tk.sym, 4.0) * cost_mult) / 10000.0
+        eff_exit = exit_px * (1.0 - half_sp) if tk.side == 1 else exit_px * (1.0 + half_sp)
+        pnl = tk.notional * tk.side * (eff_exit / tk.entry_px - 1.0)
+        balance = max(1e-6, balance + pnl)
+        t_ret = pnl / max(tk.entry_eq, 1e-6)
+        trade_rets.append(t_ret)
+        trade_by_sym.setdefault(tk.sym, []).append(t_ret)
+        eng_obj = eng_by_sym.get(tk.sym)
+        if eng_obj is not None:
+            eng_obj.on_ticket_closed(tk, pnl)
+        try:
+            t0 = dt.datetime.fromisoformat(tk.entry_bar_ts[:16])
+            t1_dt = dt.datetime.fromisoformat(cur_ts[:16])
+            hrs = max(1.0, (t1_dt - t0).total_seconds() / 3600.0)
+        except Exception:
+            hrs = max(1.0, tk.age * 4.0)
+        trade_hold_hrs.append(hrs)
+        return pnl
+
+    prev_eq = 1.0
+    prev_sym_eq = {eng.sym: 0.0 for eng in engines}
+    for day in all_days:
+        evs = events_by_day[day]
+        evs.sort()
+        day_sym_realized = {eng.sym: 0.0 for eng in engines}
+        for ts, _rtf, e_idx, bi in evs:
+            eng = engines[e_idx]
+            b = eng.bars[bi]
+            o_px, h_px, l_px, c_px = b["o"], b["h"], b["l"], b["c"]
+            if eng.sym not in first_close and c_px > 0.0:
+                first_close[eng.sym] = c_px
+            if bi < 2 or o_px <= 0.0:
+                last_close[eng.sym] = c_px
+                continue
+            pb = eng.bars[bi - 1]
+            to_close_open: list[tuple[_V2Ticket, str]] = []
+            for tk in open_tickets:
+                if tk.sym != eng.sym:
+                    continue
+                tk.age += 1
+                if pb["h"] > tk.hh: tk.hh = pb["h"]
+                if pb["l"] < tk.ll: tk.ll = pb["l"]
+                atr_u = max(tk.atr_ref, 1e-9)
+                if tk.side == 1:
+                    fav_pk = (tk.hh - tk.entry_px) / atr_u
+                    fav_c = (pb["c"] - tk.entry_px) / atr_u
+                    if fav_pk >= tk.be_trig:
+                        tk.sl_px = max(tk.sl_px, tk.entry_px + tk.be_off * atr_u)
+                    if max(fav_pk, fav_c) >= tk.trail_act_atr:
+                        k_tr = tk.trail_tight if fav_c >= tk.tight_trig else tk.trail_wide
+                        ref_p = pb["c"] if tk.trail_mode == "barclose" else tk.hh
+                        tk.sl_px = max(tk.sl_px, ref_p - k_tr * atr_u)
+                    tk.be_locked = (tk.sl_px >= tk.entry_px - 1e-12)
+                    if tk.fail_bars > 0 and tk.age >= tk.fail_bars and ((o_px - tk.entry_px) / atr_u) < tk.fail_min_atr:
+                        to_close_open.append((tk, "fail_cut"))
+                    elif tk.max_hold > 0 and tk.age >= tk.max_hold:
+                        to_close_open.append((tk, "max_hold"))
+                else:
+                    fav_pk = (tk.entry_px - tk.ll) / atr_u
+                    fav_c = (tk.entry_px - pb["c"]) / atr_u
+                    if fav_pk >= tk.be_trig:
+                        tk.sl_px = min(tk.sl_px, tk.entry_px - tk.be_off * atr_u)
+                    if max(fav_pk, fav_c) >= tk.trail_act_atr:
+                        k_tr = tk.trail_tight if fav_c >= tk.tight_trig else tk.trail_wide
+                        ref_p = pb["c"] if tk.trail_mode == "barclose" else tk.ll
+                        tk.sl_px = min(tk.sl_px, ref_p + k_tr * atr_u)
+                    tk.be_locked = (tk.sl_px <= tk.entry_px + 1e-12)
+                    if tk.fail_bars > 0 and tk.age >= tk.fail_bars and ((tk.entry_px - o_px) / atr_u) < tk.fail_min_atr:
+                        to_close_open.append((tk, "fail_cut"))
+                    elif tk.max_hold > 0 and tk.age >= tk.max_hold:
+                        to_close_open.append((tk, "max_hold"))
+
+            eng_closes, new_orders = eng.on_bar_open(bi, open_tickets)
+            close_map = {id(t): (t, r) for t, r in to_close_open}
+            for t, r in eng_closes:
+                close_map[id(t)] = (t, r)
+            if close_map:
+                rem_tks = []
+                for tk in open_tickets:
+                    if id(tk) in close_map:
+                        pnl = _close_ticket(tk, o_px, ts)
+                        day_sym_realized[tk.sym] = day_sym_realized.get(tk.sym, 0.0) + pnl
+                    else:
+                        rem_tks.append(tk)
+                open_tickets = rem_tks
+
+            if new_orders:
+                last_close[eng.sym] = o_px
+                cur_eq = _current_equity()
+                if cur_eq > peak_eq:
+                    peak_eq = cur_eq
+                dd = (cur_eq - peak_eq) / peak_eq
+                dd_mult = m3 if dd <= t3 else (m2 if dd <= t2 else (m1 if dd <= t1 else 1.0))
+                cap = min(balance, cur_eq)
+                port_open_risk = 0.0; sym_open_risk = 0.0; used_margin = 0.0; gross_notional = 0.0
+                for tk in open_tickets:
+                    gross_notional += tk.notional
+                    used_margin += tk.notional / V2_HMR_LEV.get(tk.sym, 100.0)
+                    if not tk.be_locked:
+                        r_usd = tk.notional * abs(tk.entry_px - tk.sl_px) / max(tk.entry_px, 1e-9)
+                        port_open_risk += r_usd
+                        if tk.sym == eng.sym:
+                            sym_open_risk += r_usd
+
+                half_sp = 0.5 * (V2_SPREAD_BPS.get(eng.sym, 4.0) * cost_mult) / 10000.0
+                hmr_l = V2_HMR_LEV.get(eng.sym, 100.0)
+                for req in new_orders:
+                    side = req["side"]
+                    sl_dist = max(req["sl_dist"], o_px * 0.002)
+                    entry_px = o_px * (1.0 + half_sp) if side == 1 else o_px * (1.0 - half_sp)
+                    sl_px = (entry_px - sl_dist) if side == 1 else (entry_px + sl_dist)
+                    sl_pct = sl_dist / max(entry_px, 1e-9)
+                    eff_risk_frac = (req["risk_pct"] / 100.0) * r_scale * dd_mult
+                    rem_port = max(0.0, max_port_risk * cap - port_open_risk)
+                    rem_sym = max(0.0, max_sym_risk * cap - sym_open_risk)
+                    risk_usd = min(cap * eff_risk_frac, rem_port, rem_sym)
+                    if risk_usd < cap * 0.0015:
+                        continue
+                    notional = risk_usd / max(sl_pct, 1e-4)
+                    rem_margin = max(0.0, max_margin_frac * cur_eq - used_margin)
+                    rem_lev_not = max(0.0, max_lev_total * cur_eq - gross_notional)
+                    notional = min(notional, rem_margin * hmr_l, rem_lev_not)
+                    if notional < cur_eq * 0.02:
+                        continue
+                    actual_risk_usd = notional * sl_pct
+                    tk = _V2Ticket(
+                        sym=eng.sym, eng=req["eng"], side=side, layer=req["layer"],
+                        entry_px=entry_px, sl_px=sl_px, notional=notional,
+                        entry_bar_ts=ts, entry_eq=cur_eq, init_risk_usd=actual_risk_usd,
+                        atr_ref=req["atr_ref"],
+                        be_trig=req.get("be_trig", 99.0), be_off=req.get("be_off", 0.0),
+                        trail_wide=req.get("trail_wide", 2.5), trail_tight=req.get("trail_tight", 1.4),
+                        tight_trig=req.get("tight_trig", 3.0), trail_mode=req.get("trail_mode", "barclose"),
+                        fail_bars=req.get("fail_bars", 0), fail_min_atr=req.get("fail_min_atr", 0.30),
+                        max_hold=req.get("max_hold", 0),
+                        trail_act_atr=req.get("trail_act_atr", 0.0),
+                        post_loss_cd=req.get("post_loss_cd", 0),
+                    )
+                    open_tickets.append(tk)
+                    port_open_risk += actual_risk_usd
+                    sym_open_risk += actual_risk_usd
+                    used_margin += notional / hmr_l
+                    gross_notional += notional
+
+            rem_after_sl: list[_V2Ticket] = []
+            for tk in open_tickets:
+                if tk.sym != eng.sym:
+                    rem_after_sl.append(tk)
+                    continue
+                hit = False; fill = tk.sl_px
+                if tk.side == 1 and l_px <= tk.sl_px:
+                    hit = True; fill = min(o_px, tk.sl_px)
+                elif tk.side == -1 and h_px >= tk.sl_px:
+                    hit = True; fill = max(o_px, tk.sl_px)
+                if hit:
+                    sl_hits += 1
+                    pnl = _close_ticket(tk, fill, ts)
+                    day_sym_realized[tk.sym] = day_sym_realized.get(tk.sym, 0.0) + pnl
+                else:
+                    rem_after_sl.append(tk)
+            open_tickets = rem_after_sl
+            last_close[eng.sym] = c_px
+            if len(open_tickets) > max_conc:
+                max_conc = len(open_tickets)
+
+        eq_now = _current_equity()
+        if eq_now > peak_eq:
+            peak_eq = eq_now
+        if open_tickets:
+            exposure_days += 1
+            m_pct = sum(tk.notional / V2_HMR_LEV.get(tk.sym, 100.0) for tk in open_tickets) / max(eq_now, 1e-6) * 100.0
+            if m_pct > peak_margin_pct:
+                peak_margin_pct = m_pct
+
+        d_ret = max(-0.85, eq_now / max(prev_eq, 1e-9) - 1.0)
+        dd_eod = (eq_now - peak_eq) / peak_eq
+        dm_eod = m3 if dd_eod <= t3 else (m2 if dd_eod <= t2 else (m1 if dd_eod <= t1 else 1.0))
+        daily_dates.append(day); daily_eq.append(eq_now); daily_rets.append(d_ret)
+        daily_unbraked.append(max(-0.85, d_ret / max(dm_eod, 0.25)))
+        bnh_ratios = [last_close[s] / first_close[s] for s in first_close if s in last_close and first_close[s] > 0.0]
+        daily_bnh.append(sum(bnh_ratios) / len(bnh_ratios) if bnh_ratios else 1.0)
+
+        for eng in engines:
+            s = eng.sym
+            unr = sum(tk.notional * tk.side * (last_close.get(s, tk.entry_px) / tk.entry_px - 1.0) for tk in open_tickets if tk.sym == s)
+            s_delta = day_sym_realized.get(s, 0.0) + (unr - prev_sym_eq[s])
+            sym_pnl_daily[s].append(s_delta / max(prev_eq, 1e-6))
+            prev_sym_eq[s] = unr
+        prev_eq = eq_now
+
+    for tk in open_tickets:
+        _close_ticket(tk, last_close.get(tk.sym, tk.entry_px), all_days[-1] + " 23:59")
+    open_tickets.clear()
+
+    d0 = dt.date.fromisoformat(daily_dates[0]); d1 = dt.date.fromisoformat(daily_dates[-1])
+    yrs = max((d1 - d0).days / 365.25, 0.5)
+    eff_bpy = max(12.0, len(daily_rets) / yrs)
+    m = _compute_metrics_from_returns(
+        daily_dates, daily_rets, daily_eq, trade_rets, exposure_days,
+        daily_rets, [9999.0], n_trials=len(MT5_INTERNET_STRATEGIES) + len(REJECTED_MYTHS), seed=seed,
+        unbraked_r=daily_unbraked, dd_tiers=tier_cfg["dd_tiers"],
+        dd_mults=tier_cfg["dd_mults"], use_fast_vol=(tier_cfg["id"] in ("hyper", "apex70")),
+        timeframe="D1", bpy=eff_bpy, skip_mc=skip_mc,
+    )
+    def _sr_arr(arr: list[float]) -> float:
+        if len(arr) < 30:
+            return 0.0
+        mu = sum(arr) / len(arr)
+        sd = math.sqrt(sum((x - mu) ** 2 for x in arr) / max(1, len(arr) - 1))
+        return (mu / sd) * math.sqrt(eff_bpy) if sd > 1e-12 else 0.0
+
+    m["sl_hits"] = sl_hits
+    m["daily_skew"] = m["skewness"]
+    m["is_22_sr"] = _safe_round(_sr_arr([daily_rets[j] for j in range(1, len(daily_rets)) if daily_dates[j] < "2022-01-01"]), 2)
+    m["oos_22_sr"] = _safe_round(_sr_arr([daily_rets[j] for j in range(1, len(daily_rets)) if daily_dates[j] >= "2022-01-01"]), 2)
+    m["med_hold_h"] = _safe_round(sorted(trade_hold_hrs)[len(trade_hold_hrs) // 2], 1) if trade_hold_hrs else 0.0
+    m["max_conc"] = max_conc
+    m["peak_margin_pct"] = _safe_round(peak_margin_pct, 1)
+    m["equity_r2"] = _safe_round(_log_equity_r2(daily_eq), 3)
+
+    yearly: list[dict[str, Any]] = []
+    yr_s = daily_eq[0]; yr_pk = daily_eq[0]; yr_mdd = 0.0; cur_y = daily_dates[0][:4]
+    for j in range(1, len(daily_eq)):
+        y = daily_dates[j][:4]
+        if daily_eq[j] > yr_pk:
+            yr_pk = daily_eq[j]
+        dd_y = (daily_eq[j] - yr_pk) / max(yr_pk, 1e-9) * 100.0
+        if dd_y < yr_mdd:
+            yr_mdd = dd_y
+        if y != cur_y or j == len(daily_eq) - 1:
+            end_e = daily_eq[j - 1] if y != cur_y else daily_eq[j]
+            yearly.append({"year": cur_y, "ret_pct": _safe_round((end_e / yr_s - 1.0) * 100.0, 1), "max_dd_pct": _safe_round(yr_mdd, 1)})
+            if y != cur_y:
+                cur_y = y; yr_s = daily_eq[j - 1]; yr_pk = daily_eq[j - 1]; yr_mdd = 0.0
+    m["positive_years_str"] = f"{sum(1 for y in yearly if y['ret_pct'] > 0)}/{len(yearly)}"
+
+    syms = [e.sym for e in engines]
+    m["sleeve_count"] = len(syms)
+    m["sleeves_list"] = [f"{e.sym} {e.tf}" for e in engines]
+    m["per_sym_trades"] = {s: len(trade_by_sym.get(s, [])) for s in syms}
+    if len(syms) >= 2:
+        pcorrs = [_pearson_corr(sym_pnl_daily[syms[a]], sym_pnl_daily[syms[b]]) for a in range(len(syms)) for b in range(a + 1, len(syms))]
+        m["avg_pairwise_corr"] = _safe_round(sum(pcorrs) / len(pcorrs), 3)
+        def _sd(xs: list[float]) -> float:
+            mu = sum(xs) / max(1, len(xs))
+            return math.sqrt(sum((x - mu) ** 2 for x in xs) / max(1, len(xs) - 1))
+        m["diversification_ratio"] = _safe_round(sum(_sd(sym_pnl_daily[s]) for s in syms) / max(_sd(daily_rets[1:]), 1e-9), 2)
+        r0 = sym_pnl_daily[syms[0]]; r1 = sym_pnl_daily[syms[1]]
+        comb = [(r0[j] + r1[j], r0[j], r1[j]) for j in range(min(len(r0), len(r1))) if abs(r0[j]) + abs(r1[j]) > 1e-6]
+        if len(comb) > 30:
+            comb.sort(key=lambda x: x[0]); cut = max(10, int(0.15 * len(comb)))
+            m["sleeve01_crisis_corr"] = _safe_round(_pearson_corr([x[1] for x in comb[:cut]], [x[2] for x in comb[:cut]]), 3)
+    if sp500_ret_map:
+        paired = [(daily_rets[j], sp500_ret_map[daily_dates[j]]) for j in range(1, len(daily_dates)) if daily_dates[j] in sp500_ret_map]
+        if len(paired) > 30:
+            thr = sorted(x[1] for x in paired)[int(0.15 * len(paired))]
+            cr = [x for x in paired if x[1] <= thr]
+            m["sp500_crisis_corr"] = _safe_round(_pearson_corr([x[0] for x in cr], [x[1] for x in cr]), 3)
+
+    out: dict[str, Any] = {"metrics": m}
+    if include_curves:
+        n_d = len(daily_eq)
+        step = max(1, (n_d - 1) // curve_pts)
+        idxs = list(range(0, n_d, step))
+        if idxs[-1] != n_d - 1:
+            idxs.append(n_d - 1)
+        c_dates, c_eq, c_bnh, c_dd = [], [], [], []
+        pk_c = 1.0
+        cur_pks = [1.0] * n_d
+        for idx_k in range(n_d):
+            if daily_eq[idx_k] > pk_c:
+                pk_c = daily_eq[idx_k]
+            cur_pks[idx_k] = pk_c
+        for idx_s in idxs:
+            c_dates.append(daily_dates[idx_s])
+            c_eq.append(_safe_round(daily_eq[idx_s] * 100.0, 1))
+            c_bnh.append(_safe_round(daily_bnh[idx_s] * 100.0, 1))
+            c_dd.append(_safe_round((daily_eq[idx_s] - cur_pks[idx_s]) / cur_pks[idx_s] * 100.0, 1))
         if compact_curves:
             out["curves"] = {"equity_idx": c_eq, "dd_pct": c_dd}
             out["_base_curves"] = {"dates": c_dates, "bnh_idx": c_bnh, "bh_eq": c_bnh}
@@ -7757,6 +9628,421 @@ double GetTargetSignal()
    return MathMax(-2.20, MathMin(2.40, base));
 }}"""
 
+    # --- Swap-Free Apex-DNA Standalone 1:1 Strict Parity MQL5 Signal Generators ---
+    hma_helpers_tf = """
+double CalcWMA(int period, int shift)
+{
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < period; i++)
+   {
+      double c = iClose(_Symbol, InpTimeframe, shift + i);
+      double w = (double)(period - i);
+      sum += c * w;
+      wsum += w;
+   }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+
+double CalcHMA(int period, int shift)
+{
+   int half = MathMax(2, period / 2);
+   int sq   = MathMax(2, (int)MathRound(MathSqrt((double)period)));
+   double sum = 0.0, wsum = 0.0;
+   for(int i = 0; i < sq; i++)
+   {
+      double raw = 2.0 * CalcWMA(half, shift + i) - CalcWMA(period, shift + i);
+      double w = (double)(sq - i);
+      sum += raw * w;
+      wsum += w;
+   }
+   return (wsum > 0.0) ? sum / wsum : iClose(_Symbol, InpTimeframe, shift);
+}
+"""
+
+    if strat_id == "apex_btc_h2_quad":
+        return ar_helpers + """
+int    g_aqE1St = 0, g_aqE1Cd = 0, g_aqSqzCd = 0;
+double g_aqE1Ent = 0.0, g_aqE1Pk = 0.0, g_aqE1Tr = 0.0;
+int    g_aqE3St = 0, g_aqE3Age = 0, g_aqE3Cd = 0;
+double g_aqE3Ent = 0.0, g_aqE3Tr = 0.0;
+int    g_aqE4St = 0, g_aqE4Age = 0, g_aqE4Cd = 0;
+double g_aqE4Ent = 0.0, g_aqE4Tr = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), c2 = iClose(_Symbol, InpTimeframe, 2);
+   double o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double eCore = CalcEMA(400, 1), eD50 = CalcEMA(600, 1);
+   double r19 = GetRSI(19, 1);
+   double chop14 = CalcCHOP(14, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+   MqlDateTime dtBar; TimeToStruct(iTime(_Symbol, InpTimeframe, 1), dtBar);
+   bool isWknd = (dtBar.day_of_week == 0 || dtBar.day_of_week == 6);
+
+   if(g_aqE1Cd > 0) g_aqE1Cd--;
+   if(g_aqSqzCd > 0) g_aqSqzCd--;
+   if(g_aqE3Cd > 0) g_aqE3Cd--;
+   if(g_aqE4Cd > 0) g_aqE4Cd--;
+
+   double lo6 = CalcLowestLow(6, 1);
+   if((c1 - lo6) > 3.5 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14)
+   {
+      g_aqSqzCd = 12;
+      if(g_aqE1St == -1) g_aqE1St = 0;
+      if(g_aqE3St == -1) g_aqE3St = 0;
+      if(g_aqE4St == -1) g_aqE4St = 0;
+   }
+   bool volStop = (c1 < (CalcHighestHigh(160, 2) - 6.0 * a14));
+
+   if(g_aqE1St == 1)
+   {
+      if(c1 > g_aqE1Pk) g_aqE1Pk = c1;
+      g_aqE1Tr = MathMax(g_aqE1Tr, c1 - 3.2 * a14);
+      if(c1 < g_aqE1Tr) { g_aqE1St = 0; g_aqE1Cd = 6; }
+   }
+   else if(g_aqE1St == -1)
+   {
+      if(c1 < g_aqE1Pk) g_aqE1Pk = c1;
+      g_aqE1Tr = MathMin(g_aqE1Tr, c1 + 3.0 * a14);
+      if(c1 > g_aqE1Tr) { g_aqE1St = 0; g_aqE1Cd = 6; }
+   }
+   if(g_aqE1St == 0 && g_aqE1Cd == 0 && !isWknd)
+   {
+      if(c1 > eCore + 0.20 * a14 && c1 > eD50 && r19 < 72.0 && chop14 <= 55.0 && !volStop)
+      { g_aqE1St = 1; g_aqE1Ent = c1; g_aqE1Pk = c1; g_aqE1Tr = c1 - 3.2 * a14; }
+      else if(InpAllowShort && g_aqSqzCd == 0 && c1 < eCore - 0.20 * a14 && c1 < eD50 && r19 > 28.0 && chop14 <= 55.0)
+      { g_aqE1St = -1; g_aqE1Ent = c1; g_aqE1Pk = c1; g_aqE1Tr = c1 + 3.0 * a14; }
+   }
+   int e1Layer = 0; double e1W = 0.0;
+   if(g_aqE1St == 1)
+   {
+      double g = (c1 - g_aqE1Ent) / a14, ddp = (g_aqE1Pk - c1) / a14;
+      bool fr = (g_aqE1Tr >= g_aqE1Ent);
+      if(g >= 5.5 && fr && ddp < 2.2 && chop14 <= 55.0) { e1Layer = 3; e1W = 2.45; }
+      else if(g >= 2.2 && (fr || g >= 2.8) && ddp < 2.4 && chop14 <= 55.0) { e1Layer = 2; e1W = 1.75; }
+      else { e1Layer = 1; e1W = 1.05; }
+   }
+   else if(g_aqE1St == -1)
+   {
+      double g = (g_aqE1Ent - c1) / a14, ddp = (c1 - g_aqE1Pk) / a14;
+      bool fr = (g_aqE1Tr <= g_aqE1Ent);
+      if(g >= 3.5 && fr && ddp < 2.0) { e1Layer = 2; e1W = -1.65; }
+      else { e1Layer = 1; e1W = -1.00; }
+   }
+
+   if(g_aqE3St == 1)
+   {
+      g_aqE3Age++;
+      if((c1 - g_aqE3Ent) >= 1.2 * a20) g_aqE3Tr = MathMax(g_aqE3Tr, c1 - 2.4 * a20);
+      if(c1 < g_aqE3Tr || (g_aqE3Age >= 16 && (c1 - g_aqE3Ent) < 0.3 * a20)) { g_aqE3St = 0; g_aqE3Cd = 6; }
+   }
+   else if(g_aqE3St == -1)
+   {
+      g_aqE3Age++;
+      if((g_aqE3Ent - c1) >= 1.2 * a20) g_aqE3Tr = MathMin(g_aqE3Tr, c1 + 2.2 * a20);
+      if(c1 > g_aqE3Tr || (g_aqE3Age >= 16 && (g_aqE3Ent - c1) < 0.3 * a20)) { g_aqE3St = 0; g_aqE3Cd = 6; }
+   }
+   if(g_aqE3St == 0 && g_aqE3Cd == 0 && !isWknd && chop14 <= 52.0 && (h1 - l1) <= 2.8 * a20)
+   {
+      bool sqzP = false;
+      for(int s = 3; s <= 8; s++)
+      {
+         double bm = 0.0, bu = 0.0, bl = 0.0;
+         CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+         double ke = CalcEMA(20, s), ka = GetATR(20, s);
+         if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) { sqzP = true; break; }
+      }
+      if(sqzP)
+      {
+         double hi9 = CalcHighestHigh(9, 2), lo9 = CalcLowestLow(9, 2);
+         if(c1 > hi9 && c1 > o1 && c1 > eD50 && !volStop)
+         { g_aqE3St = 1; g_aqE3Ent = c1; g_aqE3Tr = c1 - 2.4 * a20; g_aqE3Age = 0; }
+         else if(InpAllowShort && g_aqSqzCd == 0 && c1 < lo9 && c1 < o1 && c1 < eD50)
+         { g_aqE3St = -1; g_aqE3Ent = c1; g_aqE3Tr = c1 + 2.2 * a20; g_aqE3Age = 0; }
+      }
+   }
+
+   if(g_aqE4St == 1)
+   {
+      g_aqE4Age++;
+      if((c1 - g_aqE4Ent) >= 1.2 * a14) g_aqE4Tr = MathMax(g_aqE4Tr, c1 - 2.6 * a14);
+      if(c1 < g_aqE4Tr || (g_aqE4Age >= 20 && (c1 - g_aqE4Ent) < 0.25 * a14)) { g_aqE4St = 0; g_aqE4Cd = 6; }
+   }
+   else if(g_aqE4St == -1)
+   {
+      g_aqE4Age++;
+      if((g_aqE4Ent - c1) >= 1.2 * a14) g_aqE4Tr = MathMin(g_aqE4Tr, c1 + 2.4 * a14);
+      if(c1 > g_aqE4Tr || (g_aqE4Age >= 20 && (g_aqE4Ent - c1) < 0.25 * a14)) { g_aqE4St = 0; g_aqE4Cd = 6; }
+   }
+   if(g_aqE4St == 0 && g_aqE4Cd == 0 && !isWknd && adx14 >= 24.0 && chop14 <= 52.0 && (h1 - l1) <= 2.8 * a14)
+   {
+      double hi18 = CalcHighestHigh(18, 2), lo18 = CalcLowestLow(18, 2);
+      if(c1 > hi18 && c1 > o1 && pdi14 > mdi14 && c1 > eD50 && !volStop)
+      { g_aqE4St = 1; g_aqE4Ent = c1; g_aqE4Tr = c1 - 2.6 * a14; g_aqE4Age = 0; }
+      else if(InpAllowShort && g_aqSqzCd == 0 && c1 < lo18 && c1 < o1 && mdi14 > pdi14 && c1 < eD50)
+      { g_aqE4St = -1; g_aqE4Ent = c1; g_aqE4Tr = c1 + 2.4 * a14; g_aqE4Age = 0; }
+   }
+
+   double asBuy  = (g_aqE1St <= 0) ? 1.30 : ((e1Layer >= 2) ? 0.55 : 0.90);
+   double asSell = (g_aqE1St >= 0) ? 1.20 : 0.60;
+   double e3W = (g_aqE3St == 1) ? (0.75 * asBuy) : ((g_aqE3St == -1) ? (-0.65 * asSell) : 0.0);
+   double e4W = (g_aqE4St == 1) ? (0.65 * asBuy) : ((g_aqE4St == -1) ? (-0.55 * asSell) : 0.0);
+   return MathMax(-2.50, MathMin(3.30, e1W + e3W + e4W));
+}"""
+
+    if strat_id == "apex_eth_h4_quad":
+        return ar_helpers + hma_helpers_tf + """
+int    g_eqCoreDir = 0, g_eqE3St = 0, g_eqE3Age = 0, g_eqSqzCd = 0;
+double g_eqCoreEnt = 0.0, g_eqCorePk = 0.0, g_eqE3Ent = 0.0, g_eqE3Tr = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), c2 = iClose(_Symbol, InpTimeframe, 2);
+   double o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double l2 = iLow(_Symbol, InpTimeframe, 2), l3 = iLow(_Symbol, InpTimeframe, 3);
+   double a14 = MathMax(GetATR(14, 1), 1e-9), a20 = MathMax(GetATR(20, 1), 1e-9);
+   double hmF = CalcHMA(120, 1), hmFp = CalcHMA(120, 2), hmS = CalcHMA(300, 1);
+   double eMac = CalcEMA(360, 1), sMac = CalcSMA(720, 1);
+   double chop14 = CalcCHOP(14, 1), r3 = GetRSI(3, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+   MqlDateTime dtBar; TimeToStruct(iTime(_Symbol, InpTimeframe, 1), dtBar);
+   bool isWknd = (dtBar.day_of_week == 0 || dtBar.day_of_week == 6);
+
+   if(g_eqSqzCd > 0) g_eqSqzCd--;
+   double lo3 = MathMin(l1, MathMin(l2, l3));
+   if((c1 - lo3) > 3.8 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14)
+   {
+      g_eqSqzCd = 6;
+      if(g_eqE3St == -1) g_eqE3St = 0;
+   }
+
+   bool strongBull = (hmF > hmFp && hmF > hmS && c1 > eMac && c1 > sMac);
+   bool mildBull   = (hmF > hmFp && c1 > sMac);
+   bool strongBear = (InpAllowShort && hmF < hmFp && hmF < hmS && c1 < eMac && c1 < sMac);
+   bool mildBear   = (InpAllowShort && hmF < hmFp && c1 < eMac && c1 < sMac && adx14 >= 20.0);
+   int rawDir = (strongBull || mildBull) ? 1 : (((strongBear || mildBear) && g_eqSqzCd == 0) ? -1 : 0);
+   if(rawDir != g_eqCoreDir) { g_eqCoreDir = rawDir; g_eqCoreEnt = c1; g_eqCorePk = c1; }
+   else if(g_eqCoreDir == 1 && c1 > g_eqCorePk) g_eqCorePk = c1;
+   else if(g_eqCoreDir == -1 && c1 < g_eqCorePk) g_eqCorePk = c1;
+
+   int e1Layer = 0; double e1W = 0.0;
+   if(g_eqCoreDir == 1)
+   {
+      double g = (c1 - g_eqCoreEnt) / a14, ddp = (g_eqCorePk - c1) / a14;
+      if(!strongBull) { e1Layer = 1; e1W = 0.70; }
+      else if(g >= 5.5 && ddp < 2.2 && chop14 <= 58.0) { e1Layer = 3; e1W = 2.65; }
+      else if(g >= 2.5 && ddp < 2.4 && chop14 <= 58.0) { e1Layer = 2; e1W = 1.90; }
+      else { e1Layer = 1; e1W = 1.15; }
+   }
+   else if(g_eqCoreDir == -1)
+   {
+      double g = (g_eqCoreEnt - c1) / a14, ddp = (c1 - g_eqCorePk) / a14;
+      if(strongBear && g >= 4.0 && ddp < 2.0 && chop14 <= 58.0) { e1Layer = 3; e1W = -2.60; }
+      else if(strongBear && g >= 1.8 && ddp < 2.4) { e1Layer = 2; e1W = -1.80; }
+      else { e1Layer = 1; e1W = -1.20; }
+   }
+
+   if(g_eqE3St == 1)
+   {
+      g_eqE3Age++;
+      if((c1 - g_eqE3Ent) >= 1.2 * a20) g_eqE3Tr = MathMax(g_eqE3Tr, c1 - 3.0 * a20);
+      if(c1 < g_eqE3Tr || (g_eqE3Age >= 10 && (c1 - g_eqE3Ent) < 0.35 * a20)) g_eqE3St = 0;
+   }
+   else if(g_eqE3St == -1)
+   {
+      g_eqE3Age++;
+      if((g_eqE3Ent - c1) >= 1.2 * a20) g_eqE3Tr = MathMin(g_eqE3Tr, c1 + 2.6 * a20);
+      if(c1 > g_eqE3Tr || (g_eqE3Age >= 10 && (g_eqE3Ent - c1) < 0.35 * a20)) g_eqE3St = 0;
+   }
+   if(g_eqE3St == 0 && !isWknd && chop14 <= 56.0 && (h1 - l1) <= 2.8 * a20)
+   {
+      bool sqzP = false;
+      for(int s = 3; s <= 8; s++)
+      {
+         double bm = 0.0, bu = 0.0, bl = 0.0;
+         CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+         double ke = CalcEMA(20, s), ka = GetATR(20, s);
+         if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) { sqzP = true; break; }
+      }
+      if(sqzP)
+      {
+         double hi12 = CalcHighestHigh(12, 2), lo12 = CalcLowestLow(12, 2);
+         if(c1 > hi12 && c1 > o1 && c1 > eMac)
+         { g_eqE3St = 1; g_eqE3Ent = c1; g_eqE3Tr = c1 - 3.0 * a20; g_eqE3Age = 0; }
+         else if(InpAllowShort && g_eqSqzCd == 0 && c1 < lo12 && c1 < o1 && c1 < eMac)
+         { g_eqE3St = -1; g_eqE3Ent = c1; g_eqE3Tr = c1 + 2.6 * a20; g_eqE3Age = 0; }
+      }
+   }
+
+   double asB = (g_eqCoreDir <= 0) ? 1.30 : ((e1Layer >= 2) ? 0.50 : 0.85);
+   double asS = (g_eqCoreDir >= 0) ? 1.25 : ((e1Layer >= 2) ? 0.50 : 0.85);
+   double e3W = (g_eqE3St == 1) ? (0.95 * asB) : ((g_eqE3St == -1) ? (-1.10 * asS) : 0.0);
+   double e4W = (g_eqCoreDir == 1 && r3 < 15.0) ? 0.45 : ((InpAllowShort && g_eqCoreDir == -1 && r3 > 85.0 && g_eqSqzCd == 0) ? -0.55 : 0.0);
+   return MathMax(-2.80, MathMin(3.35, e1W + e3W + e4W));
+}"""
+
+    if strat_id == "apex_bnb_d1_ens":
+        return ar_helpers + hma_helpers_tf + """
+int    g_dnSt[4] = {0, 0, 0, 0};
+double g_dnTr[4] = {0.0, 0.0, 0.0, 0.0};
+
+double GetTargetSignal()
+{
+   double bearScale = 1.20;
+   double c1 = iClose(_Symbol, InpTimeframe, 1);
+   double a14 = MathMax(GetATR(14, 1), 1e-9);
+   double e20 = CalcEMA(20, 1), e50 = CalcEMA(50, 1), s150 = CalcSMA(150, 1);
+   double hm34 = CalcHMA(34, 1), hm34p = CalcHMA(34, 2), hm89 = CalcHMA(89, 1);
+   double chop14 = CalcCHOP(14, 1);
+   double yz10 = CalcAnnualVol(10, 1), yz60 = CalcAnnualVol(60, 1);
+   int lbs[4] = {10, 20, 40, 80};
+   double tot = 0.0;
+   for(int k = 0; k < 4; k++)
+   {
+      int L = lbs[k];
+      double hi = CalcHighestHigh(L, 2), lo = CalcLowestLow(L, 2);
+      int st = g_dnSt[k];
+      if(st == 1)
+      {
+         g_dnTr[k] = MathMax(g_dnTr[k], c1 - 3.6 * a14);
+         if(c1 < g_dnTr[k] || c1 < lo)
+         {
+            st = (InpAllowShort && c1 < lo && c1 < e50) ? -1 : 0;
+            g_dnTr[k] = c1 + 2.8 * a14;
+         }
+      }
+      else if(st == -1)
+      {
+         g_dnTr[k] = MathMin(g_dnTr[k], c1 + 2.8 * a14);
+         if(c1 > g_dnTr[k] || c1 > hi)
+         {
+            st = (c1 > hi && c1 > e50) ? 1 : 0;
+            g_dnTr[k] = c1 - 3.6 * a14;
+         }
+      }
+      else
+      {
+         if(c1 > hi && c1 > e50 && chop14 <= 58.0) { st = 1; g_dnTr[k] = c1 - 3.6 * a14; }
+         else if(InpAllowShort && c1 < lo && c1 < e50 && chop14 <= 58.0) { st = -1; g_dnTr[k] = c1 + 2.8 * a14; }
+      }
+      g_dnSt[k] = st;
+      tot += (st == 1) ? 1.0 : ((st == -1) ? (-1.0 * bearScale) : 0.0);
+   }
+   double avg = tot / 4.0;
+   double e1 = (avg >= 0.99) ? 2.60 : ((avg <= -0.95 * bearScale) ? (-2.15 * bearScale) : (avg * 1.85));
+   double sq = yz10 / MathMax(yz60, 0.05);
+   double boost = (sq < 0.85) ? 1.28 : ((sq > 1.65) ? 0.78 : 1.0);
+   double e2 = 0.0;
+   if(hm34 > hm34p && hm34 > hm89 && c1 > s150) e2 = 1.20 * boost;
+   else if(InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < s150) e2 = -1.15 * boost * bearScale;
+   else if(InpAllowShort && hm34 < hm34p && c1 < e20 && e20 < e50) e2 = -0.65 * bearScale;
+   return MathMax(-2.65, MathMin(3.30, 0.62 * e1 + 0.45 * e2));
+}"""
+
+    if strat_id == "apex_xau_h2_penta":
+        return ar_helpers + """
+int    g_xpKcSt = 0, g_xpBrkSt = 0, g_xpSqSt = 0;
+double g_xpKcTr = 0.0, g_xpBrkTr = 0.0, g_xpSqTr = 0.0;
+
+double GetTargetSignal()
+{
+   double c1 = iClose(_Symbol, InpTimeframe, 1), o1 = iOpen(_Symbol, InpTimeframe, 1);
+   double h1 = iHigh(_Symbol, InpTimeframe, 1), l1 = iLow(_Symbol, InpTimeframe, 1);
+   double h2 = iHigh(_Symbol, InpTimeframe, 2), l2 = iLow(_Symbol, InpTimeframe, 2);
+   double a20 = MathMax(GetATR(20, 1), 1e-9), a20p = MathMax(GetATR(20, 2), 1e-9);
+   double e48 = CalcEMA(48, 1), e48p = CalcEMA(48, 2);
+   double e360 = CalcEMA(360, 1), e400 = CalcEMA(400, 1);
+   double chop20 = CalcCHOP(20, 1);
+   double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+   CalcADX_Full(14, 1, adx14, pdi14, mdi14);
+
+   // Sub-engine 1: ar_keltner_chop_xau_h2
+   double kcU = e48 + 1.6 * a20, kcL = e48 - 1.6 * a20;
+   double kcU1 = e48p + 1.6 * a20p, kcL1 = e48p - 1.6 * a20p;
+   if(g_xpKcSt == 0)
+   {
+      if(chop20 >= 46.0 && adx14 <= 30.0)
+      {
+         if(l2 < kcL1 && c1 > kcL && c1 > o1 && c1 > e360) { g_xpKcSt = 1; g_xpKcTr = c1 - 4.5 * a20; }
+         else if(InpAllowShort && h2 > kcU1 && c1 < kcU && c1 < o1 && c1 < e360) { g_xpKcSt = -1; g_xpKcTr = c1 + 3.2 * a20; }
+      }
+   }
+   else if(g_xpKcSt == 1)
+   {
+      g_xpKcTr = MathMax(g_xpKcTr, c1 - 4.5 * a20);
+      if(c1 < g_xpKcTr) g_xpKcSt = 0;
+   }
+   else
+   {
+      g_xpKcTr = MathMin(g_xpKcTr, c1 + 3.2 * a20);
+      if(c1 > g_xpKcTr) g_xpKcSt = 0;
+   }
+   double sKc = (g_xpKcSt == 1) ? 1.25 : ((g_xpKcSt == -1 && InpAllowShort) ? -0.95 : 0.0);
+
+   // Sub-engine 2: mtf_xau_h2_brk_ls (Hi90 / Lo60 / EMA400 / 5.2 & 4.0 ATR20)
+   double hi90 = CalcHighestHigh(90, 2), lo60 = CalcLowestLow(60, 2);
+   if(g_xpBrkSt == 0)
+   {
+      if(c1 > hi90 && c1 > e400) { g_xpBrkSt = 1; g_xpBrkTr = c1 - 5.2 * a20; }
+      else if(InpAllowShort && c1 < lo60 && c1 < e400) { g_xpBrkSt = -1; g_xpBrkTr = c1 + 4.0 * a20; }
+   }
+   else if(g_xpBrkSt == 1)
+   {
+      g_xpBrkTr = MathMax(g_xpBrkTr, c1 - 5.2 * a20);
+      if(c1 < g_xpBrkTr)
+      {
+         if(InpAllowShort && c1 < lo60 && c1 < e400) { g_xpBrkSt = -1; g_xpBrkTr = c1 + 4.0 * a20; }
+         else g_xpBrkSt = 0;
+      }
+   }
+   else
+   {
+      g_xpBrkTr = MathMin(g_xpBrkTr, c1 + 4.0 * a20);
+      if(c1 > g_xpBrkTr)
+      {
+         if(c1 > hi90 && c1 > e400) { g_xpBrkSt = 1; g_xpBrkTr = c1 - 5.2 * a20; }
+         else g_xpBrkSt = 0;
+      }
+   }
+   double sBrk = (g_xpBrkSt == 1) ? 1.25 : ((g_xpBrkSt == -1 && InpAllowShort) ? -0.95 : 0.0);
+
+   // Sub-engine 3: Strictly prior TTM Squeeze (s=2..7 => shifts 3..8, Don14, EMA400)
+   if(g_xpSqSt == 1)
+   {
+      g_xpSqTr = MathMax(g_xpSqTr, c1 - 4.4 * a20);
+      if(c1 < g_xpSqTr) g_xpSqSt = 0;
+   }
+   else if(g_xpSqSt == -1)
+   {
+      g_xpSqTr = MathMin(g_xpSqTr, c1 + 3.4 * a20);
+      if(c1 > g_xpSqTr) g_xpSqSt = 0;
+   }
+   if(g_xpSqSt == 0 && (h1 - l1) <= 2.6 * a20)
+   {
+      bool sqzP = false;
+      for(int s = 3; s <= 8; s++)
+      {
+         double bm = 0.0, bu = 0.0, bl = 0.0;
+         CalcBB_Bands(20, 2.0, s, bm, bu, bl);
+         double ke = CalcEMA(20, s), ka = GetATR(20, s);
+         if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) { sqzP = true; break; }
+      }
+      if(sqzP)
+      {
+         double hi14 = CalcHighestHigh(14, 2), lo14 = CalcLowestLow(14, 2);
+         if(c1 > hi14 && c1 > o1 && c1 > e400) { g_xpSqSt = 1; g_xpSqTr = c1 - 4.4 * a20; }
+         else if(InpAllowShort && c1 < lo14 && c1 < o1 && c1 < e400) { g_xpSqSt = -1; g_xpSqTr = c1 + 3.4 * a20; }
+      }
+   }
+   double sqW = (g_xpSqSt == 1) ? 0.90 : ((g_xpSqSt == -1 && InpAllowShort) ? -0.80 : 0.0);
+   return MathMax(-2.20, MathMin(3.10, 0.72 * sKc + 0.65 * sBrk + 0.45 * sqW));
+}"""
+
     return """
 double GetTargetSignal()
 {
@@ -7782,9 +10068,9 @@ def check_mql5_braces(code: str) -> bool:
 
 
 def _sleeve_hmr_lev(sym: str) -> float:
-    if sym in ("BTCUSD", "ETHUSD", "XRPUSD", "UKOIL", "USOIL", "XNGUSD"):
+    if sym in ("BTCUSD", "ETHUSD", "BNBUSD", "SOLUSD", "XRPUSD", "UKOIL", "USOIL", "XNGUSD"):
         return 50.0
-    if sym in ("XAUUSD", "XPTUSD", "USTEC", "US500"):
+    if sym in ("XAUUSD", "XAUAUD", "XAUAUD_CME", "XPTUSD", "USTEC", "US500"):
         return 100.0
     if sym in ("NVDA", "LLY"):
         return 20.0
@@ -7796,7 +10082,7 @@ def _exness_mql5_bpy(sym: str, tf: str) -> float:
         return 252.0
     if tf == "W1":
         return 52.0
-    if sym in ("BTCUSD", "ETHUSD", "XRPUSD"):
+    if sym in ("BTCUSD", "ETHUSD", "XRPUSD", "BNBUSD", "SOLUSD"):
         return {"M30": 17520.0, "H1": 8760.0, "H2": 4380.0, "H4": 2190.0}.get(tf, 252.0)
     return {"M30": 11600.0, "H1": 5800.0, "H2": 2900.0, "H4": 1450.0}.get(tf, 252.0)
 
@@ -7839,7 +10125,7 @@ def _generate_multi_asset_mql5(
         f'g_slvSLMult[{idx}] = {float(sl.get("sl_atr", spec["sl_atr"])):.2f}; '
         f'g_slvHMR[{idx}] = {_sleeve_hmr_lev(sl.get("mql5_symbol", sl["symbol"])):.1f}; '
         f'g_slvWt[{idx}] = {float(sl.get("risk_wt", 1.0)):.4f}; '
-        f'g_slvMaxSp[{idx}] = {MAX_SPREAD_PTS.get(sl.get("mql5_symbol", sl["symbol"]), 500)}; '
+        f'g_slvMaxSp[{idx}] = {MAX_SPREAD_PTS.get(sl.get("mql5_symbol", sl["symbol"]), MAX_SPREAD_PTS.get(sl["symbol"], 500))}; '
         f'g_slvMagic[{idx}] = InpMagicNumber + {idx * 10}; '
         f'g_lastBarTime[{idx}] = 0;'
         for idx, sl in enumerate(sleeves)
@@ -7924,6 +10210,17 @@ double          g_stAuxTr[AV_SLEEVE_COUNT];
 double          g_stHmEq[AV_SLEEVE_COUNT];
 double          g_stHmHwm[AV_SLEEVE_COUNT];
 double          g_stPrevW[AV_SLEEVE_COUNT];
+int             g_stCd2[AV_SLEEVE_COUNT];
+int             g_stCd3[AV_SLEEVE_COUNT];
+int             g_stCd4[AV_SLEEVE_COUNT];
+int             g_stAuxSt2[AV_SLEEVE_COUNT];
+int             g_stAge[AV_SLEEVE_COUNT];
+int             g_stAge2[AV_SLEEVE_COUNT];
+double          g_stEnt2[AV_SLEEVE_COUNT];
+double          g_stEnt3[AV_SLEEVE_COUNT];
+double          g_stAuxTr2[AV_SLEEVE_COUNT];
+int             g_stDirArr[AV_SLEEVE_COUNT][4];
+double          g_stTrArr[AV_SLEEVE_COUNT][4];
 bool            g_useCustomWt = {"true" if use_custom_wt else "false"};
 double          g_wtNormL2    = {wt_norm_l2:.6f};
 double          g_wtNormL1    = {wt_norm_l1:.6f};
@@ -7960,6 +10257,10 @@ int OnInit()
       g_stReg[i] = 0; g_stDwell[i] = 0; g_stPanic[i] = 0;
       g_stAuxSt[i] = 0; g_stAuxMode[i] = 0; g_stWash[i] = 999; g_stAuxTr[i] = 0.0;
       g_stHmEq[i] = 1.0; g_stHmHwm[i] = 1.0; g_stPrevW[i] = 0.0;
+      g_stCd2[i] = 0; g_stCd3[i] = 0; g_stCd4[i] = 0;
+      g_stAuxSt2[i] = 0; g_stAge[i] = 0; g_stAge2[i] = 0;
+      g_stEnt2[i] = 0.0; g_stEnt3[i] = 0.0; g_stAuxTr2[i] = 0.0;
+      for(int k = 0; k < 4; k++) {{ g_stDirArr[i][k] = 0; g_stTrArr[i][k] = 0.0; }}
    }}
 {init_defs}
    Print("[AlphaVault] Master Multi-Asset EA Ready: {spec['id']} | Tier={tier['id']} | Sleeves=", AV_SLEEVE_COUNT);
@@ -9015,6 +11316,349 @@ double GetSleeveSignal(int idx, string sym, ENUM_TIMEFRAMES tf)
       }}
       return MathMax(-2.20, MathMin(2.40, base));
    }}
+
+   if(sid == "apex_btc_h2_quad")
+   {{
+      double c2 = iClose(sym, tf, 2), o1 = iOpen(sym, tf, 1);
+      double h1 = iHigh(sym, tf, 1), l1 = iLow(sym, tf, 1);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9), a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      double eCore = CalcEMA_Sym(sym, tf, 400, 1), eD50 = CalcEMA_Sym(sym, tf, 600, 1);
+      double r19 = CalcRSI_Sym(sym, tf, 19, 1);
+      double chop14 = CalcChoppiness_Sym(sym, tf, 14, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+      CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      MqlDateTime dtBar; TimeToStruct(iTime(sym, tf, 1), dtBar);
+      bool isWknd = (dtBar.day_of_week == 0 || dtBar.day_of_week == 6);
+
+      if(g_stCd[idx] > 0) g_stCd[idx]--;
+      if(g_stCd2[idx] > 0) g_stCd2[idx]--;
+      if(g_stCd3[idx] > 0) g_stCd3[idx]--;
+      if(g_stCd4[idx] > 0) g_stCd4[idx]--;
+
+      double lo6 = CalcLowestLow_Sym(sym, tf, 6, 1);
+      if((c1 - lo6) > 3.5 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14)
+      {{
+         g_stCd2[idx] = 12;
+         if(g_stDir[idx] == -1) g_stDir[idx] = 0;
+         if(g_stAuxSt[idx] == -1) g_stAuxSt[idx] = 0;
+         if(g_stAuxSt2[idx] == -1) g_stAuxSt2[idx] = 0;
+      }}
+      bool volStop = (c1 < (CalcHighestHigh_Sym(sym, tf, 160, 2) - 6.0 * a14));
+
+      if(g_stDir[idx] == 1)
+      {{
+         if(c1 > g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMax(g_stTr[idx], c1 - 3.2 * a14);
+         if(c1 < g_stTr[idx]) {{ g_stDir[idx] = 0; g_stCd[idx] = 6; }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         if(c1 < g_stPk[idx]) g_stPk[idx] = c1;
+         g_stTr[idx] = MathMin(g_stTr[idx], c1 + 3.0 * a14);
+         if(c1 > g_stTr[idx]) {{ g_stDir[idx] = 0; g_stCd[idx] = 6; }}
+      }}
+      if(g_stDir[idx] == 0 && g_stCd[idx] == 0 && !isWknd)
+      {{
+         if(c1 > eCore + 0.20 * a14 && c1 > eD50 && r19 < 72.0 && chop14 <= 55.0 && !volStop)
+         {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 - 3.2 * a14; }}
+         else if(InpAllowShort && g_stCd2[idx] == 0 && c1 < eCore - 0.20 * a14 && c1 < eD50 && r19 > 28.0 && chop14 <= 55.0)
+         {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; g_stPk[idx] = c1; g_stTr[idx] = c1 + 3.0 * a14; }}
+      }}
+      int e1Layer = 0; double e1W = 0.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14, ddp = (g_stPk[idx] - c1) / a14;
+         bool fr = (g_stTr[idx] >= g_stEnt[idx]);
+         if(g >= 5.5 && fr && ddp < 2.2 && chop14 <= 55.0) {{ e1Layer = 3; e1W = 2.45; }}
+         else if(g >= 2.2 && (fr || g >= 2.8) && ddp < 2.4 && chop14 <= 55.0) {{ e1Layer = 2; e1W = 1.75; }}
+         else {{ e1Layer = 1; e1W = 1.05; }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14, ddp = (c1 - g_stPk[idx]) / a14;
+         bool fr = (g_stTr[idx] <= g_stEnt[idx]);
+         if(g >= 3.5 && fr && ddp < 2.0) {{ e1Layer = 2; e1W = -1.65; }}
+         else {{ e1Layer = 1; e1W = -1.00; }}
+      }}
+
+      if(g_stAuxSt[idx] == 1)
+      {{
+         g_stAge[idx]++;
+         if((c1 - g_stEnt2[idx]) >= 1.2 * a20) g_stAuxTr[idx] = MathMax(g_stAuxTr[idx], c1 - 2.4 * a20);
+         if(c1 < g_stAuxTr[idx] || (g_stAge[idx] >= 16 && (c1 - g_stEnt2[idx]) < 0.3 * a20)) {{ g_stAuxSt[idx] = 0; g_stCd3[idx] = 6; }}
+      }}
+      else if(g_stAuxSt[idx] == -1)
+      {{
+         g_stAge[idx]++;
+         if((g_stEnt2[idx] - c1) >= 1.2 * a20) g_stAuxTr[idx] = MathMin(g_stAuxTr[idx], c1 + 2.2 * a20);
+         if(c1 > g_stAuxTr[idx] || (g_stAge[idx] >= 16 && (g_stEnt2[idx] - c1) < 0.3 * a20)) {{ g_stAuxSt[idx] = 0; g_stCd3[idx] = 6; }}
+      }}
+      if(g_stAuxSt[idx] == 0 && g_stCd3[idx] == 0 && !isWknd && chop14 <= 52.0 && (h1 - l1) <= 2.8 * a20)
+      {{
+         bool sqzP = false;
+         for(int s = 3; s <= 8; s++)
+         {{
+            double bm = 0.0, bu = 0.0, bl = 0.0;
+            CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+            double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+            if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) {{ sqzP = true; break; }}
+         }}
+         if(sqzP)
+         {{
+            double hi9 = CalcHighestHigh_Sym(sym, tf, 9, 2), lo9 = CalcLowestLow_Sym(sym, tf, 9, 2);
+            if(c1 > hi9 && c1 > o1 && c1 > eD50 && !volStop)
+            {{ g_stAuxSt[idx] = 1; g_stEnt2[idx] = c1; g_stAuxTr[idx] = c1 - 2.4 * a20; g_stAge[idx] = 0; }}
+            else if(InpAllowShort && g_stCd2[idx] == 0 && c1 < lo9 && c1 < o1 && c1 < eD50)
+            {{ g_stAuxSt[idx] = -1; g_stEnt2[idx] = c1; g_stAuxTr[idx] = c1 + 2.2 * a20; g_stAge[idx] = 0; }}
+         }}
+      }}
+
+      if(g_stAuxSt2[idx] == 1)
+      {{
+         g_stAge2[idx]++;
+         if((c1 - g_stEnt3[idx]) >= 1.2 * a14) g_stAuxTr2[idx] = MathMax(g_stAuxTr2[idx], c1 - 2.6 * a14);
+         if(c1 < g_stAuxTr2[idx] || (g_stAge2[idx] >= 20 && (c1 - g_stEnt3[idx]) < 0.25 * a14)) {{ g_stAuxSt2[idx] = 0; g_stCd4[idx] = 6; }}
+      }}
+      else if(g_stAuxSt2[idx] == -1)
+      {{
+         g_stAge2[idx]++;
+         if((g_stEnt3[idx] - c1) >= 1.2 * a14) g_stAuxTr2[idx] = MathMin(g_stAuxTr2[idx], c1 + 2.4 * a14);
+         if(c1 > g_stAuxTr2[idx] || (g_stAge2[idx] >= 20 && (g_stEnt3[idx] - c1) < 0.25 * a14)) {{ g_stAuxSt2[idx] = 0; g_stCd4[idx] = 6; }}
+      }}
+      if(g_stAuxSt2[idx] == 0 && g_stCd4[idx] == 0 && !isWknd && adx14 >= 24.0 && chop14 <= 52.0 && (h1 - l1) <= 2.8 * a14)
+      {{
+         double hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2), lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+         if(c1 > hi18 && c1 > o1 && pdi14 > mdi14 && c1 > eD50 && !volStop)
+         {{ g_stAuxSt2[idx] = 1; g_stEnt3[idx] = c1; g_stAuxTr2[idx] = c1 - 2.6 * a14; g_stAge2[idx] = 0; }}
+         else if(InpAllowShort && g_stCd2[idx] == 0 && c1 < lo18 && c1 < o1 && mdi14 > pdi14 && c1 < eD50)
+         {{ g_stAuxSt2[idx] = -1; g_stEnt3[idx] = c1; g_stAuxTr2[idx] = c1 + 2.4 * a14; g_stAge2[idx] = 0; }}
+      }}
+
+      double asBuy  = (g_stDir[idx] <= 0) ? 1.30 : ((e1Layer >= 2) ? 0.55 : 0.90);
+      double asSell = (g_stDir[idx] >= 0) ? 1.20 : 0.60;
+      double e3W = (g_stAuxSt[idx] == 1) ? (0.75 * asBuy) : ((g_stAuxSt[idx] == -1) ? (-0.65 * asSell) : 0.0);
+      double e4W = (g_stAuxSt2[idx] == 1) ? (0.65 * asBuy) : ((g_stAuxSt2[idx] == -1) ? (-0.55 * asSell) : 0.0);
+      return MathMax(-2.50, MathMin(3.30, e1W + e3W + e4W));
+   }}
+
+   if(sid == "apex_eth_h4_quad")
+   {{
+      double c2 = iClose(sym, tf, 2), o1 = iOpen(sym, tf, 1);
+      double h1 = iHigh(sym, tf, 1), l1 = iLow(sym, tf, 1);
+      double l2 = iLow(sym, tf, 2), l3 = iLow(sym, tf, 3);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9), a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+      double hmF = CalcHMA_Sym(sym, tf, 120, 1), hmFp = CalcHMA_Sym(sym, tf, 120, 2), hmS = CalcHMA_Sym(sym, tf, 300, 1);
+      double eMac = CalcEMA_Sym(sym, tf, 360, 1), sMac = CalcSMA_Sym(sym, tf, 720, 1);
+      double chop14 = CalcChoppiness_Sym(sym, tf, 14, 1), r3 = CalcRSI_Sym(sym, tf, 3, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0;
+      CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      MqlDateTime dtBar; TimeToStruct(iTime(sym, tf, 1), dtBar);
+      bool isWknd = (dtBar.day_of_week == 0 || dtBar.day_of_week == 6);
+
+      if(g_stCd2[idx] > 0) g_stCd2[idx]--;
+      double lo3 = MathMin(l1, MathMin(l2, l3));
+      if((c1 - lo3) > 3.8 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14)
+      {{
+         g_stCd2[idx] = 6;
+         if(g_stAuxSt[idx] == -1) g_stAuxSt[idx] = 0;
+      }}
+
+      bool strongBull = (hmF > hmFp && hmF > hmS && c1 > eMac && c1 > sMac);
+      bool mildBull   = (hmF > hmFp && c1 > sMac);
+      bool strongBear = (InpAllowShort && hmF < hmFp && hmF < hmS && c1 < eMac && c1 < sMac);
+      bool mildBear   = (InpAllowShort && hmF < hmFp && c1 < eMac && c1 < sMac && adx14 >= 20.0);
+      int rawDir = (strongBull || mildBull) ? 1 : (((strongBear || mildBear) && g_stCd2[idx] == 0) ? -1 : 0);
+      if(rawDir != g_stDir[idx]) {{ g_stDir[idx] = rawDir; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
+      else if(g_stDir[idx] == 1 && c1 > g_stPk[idx]) g_stPk[idx] = c1;
+      else if(g_stDir[idx] == -1 && c1 < g_stPk[idx]) g_stPk[idx] = c1;
+
+      int e1Layer = 0; double e1W = 0.0;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14, ddp = (g_stPk[idx] - c1) / a14;
+         if(!strongBull) {{ e1Layer = 1; e1W = 0.70; }}
+         else if(g >= 5.5 && ddp < 2.2 && chop14 <= 58.0) {{ e1Layer = 3; e1W = 2.65; }}
+         else if(g >= 2.5 && ddp < 2.4 && chop14 <= 58.0) {{ e1Layer = 2; e1W = 1.90; }}
+         else {{ e1Layer = 1; e1W = 1.15; }}
+      }}
+      else if(g_stDir[idx] == -1)
+      {{
+         double g = (g_stEnt[idx] - c1) / a14, ddp = (c1 - g_stPk[idx]) / a14;
+         if(strongBear && g >= 4.0 && ddp < 2.0 && chop14 <= 58.0) {{ e1Layer = 3; e1W = -2.60; }}
+         else if(strongBear && g >= 1.8 && ddp < 2.4) {{ e1Layer = 2; e1W = -1.80; }}
+         else {{ e1Layer = 1; e1W = -1.20; }}
+      }}
+
+      if(g_stAuxSt[idx] == 1)
+      {{
+         g_stAge[idx]++;
+         if((c1 - g_stEnt2[idx]) >= 1.2 * a20) g_stAuxTr[idx] = MathMax(g_stAuxTr[idx], c1 - 3.0 * a20);
+         if(c1 < g_stAuxTr[idx] || (g_stAge[idx] >= 10 && (c1 - g_stEnt2[idx]) < 0.35 * a20)) g_stAuxSt[idx] = 0;
+      }}
+      else if(g_stAuxSt[idx] == -1)
+      {{
+         g_stAge[idx]++;
+         if((g_stEnt2[idx] - c1) >= 1.2 * a20) g_stAuxTr[idx] = MathMin(g_stAuxTr[idx], c1 + 2.6 * a20);
+         if(c1 > g_stAuxTr[idx] || (g_stAge[idx] >= 10 && (g_stEnt2[idx] - c1) < 0.35 * a20)) g_stAuxSt[idx] = 0;
+      }}
+      if(g_stAuxSt[idx] == 0 && !isWknd && chop14 <= 56.0 && (h1 - l1) <= 2.8 * a20)
+      {{
+         bool sqzP = false;
+         for(int s = 3; s <= 8; s++)
+         {{
+            double bm = 0.0, bu = 0.0, bl = 0.0;
+            CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+            double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+            if(bu < ke + 1.8 * ka && bl > ke - 1.8 * ka) {{ sqzP = true; break; }}
+         }}
+         if(sqzP)
+         {{
+            double hi12 = CalcHighestHigh_Sym(sym, tf, 12, 2), lo12 = CalcLowestLow_Sym(sym, tf, 12, 2);
+            if(c1 > hi12 && c1 > o1 && c1 > eMac)
+            {{ g_stAuxSt[idx] = 1; g_stEnt2[idx] = c1; g_stAuxTr[idx] = c1 - 3.0 * a20; g_stAge[idx] = 0; }}
+            else if(InpAllowShort && g_stCd2[idx] == 0 && c1 < lo12 && c1 < o1 && c1 < eMac)
+            {{ g_stAuxSt[idx] = -1; g_stEnt2[idx] = c1; g_stAuxTr[idx] = c1 + 2.6 * a20; g_stAge[idx] = 0; }}
+         }}
+      }}
+
+      double asB = (g_stDir[idx] <= 0) ? 1.30 : ((e1Layer >= 2) ? 0.50 : 0.85);
+      double asS = (g_stDir[idx] >= 0) ? 1.25 : ((e1Layer >= 2) ? 0.50 : 0.85);
+      double e3W = (g_stAuxSt[idx] == 1) ? (0.95 * asB) : ((g_stAuxSt[idx] == -1) ? (-1.10 * asS) : 0.0);
+      double e4W = (g_stDir[idx] == 1 && r3 < 15.0) ? 0.45 : ((InpAllowShort && g_stDir[idx] == -1 && r3 > 85.0 && g_stCd2[idx] == 0) ? -0.55 : 0.0);
+      return MathMax(-2.80, MathMin(3.35, e1W + e3W + e4W));
+   }}
+
+   if(sid == "apex_bnb_d1_ens" || sid == "apex_sol_d1_ens")
+   {{
+      double bearScale = (sid == "apex_sol_d1_ens") ? 1.25 : 1.20;
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e20 = CalcEMA_Sym(sym, tf, 20, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), s150 = CalcSMA_Sym(sym, tf, 150, 1);
+      double hm34 = CalcHMA_Sym(sym, tf, 34, 1), hm34p = CalcHMA_Sym(sym, tf, 34, 2), hm89 = CalcHMA_Sym(sym, tf, 89, 1);
+      double chop14 = CalcChoppiness_Sym(sym, tf, 14, 1);
+      double yz10 = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1), yz60 = CalcAnnualVol_Sym(sym, tf, bpy, 60, 1);
+      int lbs[4] = {{10, 20, 40, 80}};
+      double tot = 0.0;
+      for(int k = 0; k < 4; k++)
+      {{
+         int L = lbs[k];
+         double hi = CalcHighestHigh_Sym(sym, tf, L, 2), lo = CalcLowestLow_Sym(sym, tf, L, 2);
+         int st = g_stDirArr[idx][k];
+         if(st == 1)
+         {{
+            g_stTrArr[idx][k] = MathMax(g_stTrArr[idx][k], c1 - 3.6 * a14);
+            if(c1 < g_stTrArr[idx][k] || c1 < lo)
+            {{
+               st = (InpAllowShort && c1 < lo && c1 < e50) ? -1 : 0;
+               g_stTrArr[idx][k] = c1 + 2.8 * a14;
+            }}
+         }}
+         else if(st == -1)
+         {{
+            g_stTrArr[idx][k] = MathMin(g_stTrArr[idx][k], c1 + 2.8 * a14);
+            if(c1 > g_stTrArr[idx][k] || c1 > hi)
+            {{
+               st = (c1 > hi && c1 > e50) ? 1 : 0;
+               g_stTrArr[idx][k] = c1 - 3.6 * a14;
+            }}
+         }}
+         else
+         {{
+            if(c1 > hi && c1 > e50 && chop14 <= 58.0) {{ st = 1; g_stTrArr[idx][k] = c1 - 3.6 * a14; }}
+            else if(InpAllowShort && c1 < lo && c1 < e50 && chop14 <= 58.0) {{ st = -1; g_stTrArr[idx][k] = c1 + 2.8 * a14; }}
+         }}
+         g_stDirArr[idx][k] = st;
+         tot += (st == 1) ? 1.0 : ((st == -1) ? (-1.0 * bearScale) : 0.0);
+      }}
+      double avg = tot / 4.0;
+      double e1 = (avg >= 0.99) ? 2.60 : ((avg <= -0.95 * bearScale) ? (-2.15 * bearScale) : (avg * 1.85));
+      double sq = yz10 / MathMax(yz60, 0.05);
+      double boost = (sq < 0.85) ? 1.28 : ((sq > 1.65) ? 0.78 : 1.0);
+      double e2 = 0.0;
+      if(hm34 > hm34p && hm34 > hm89 && c1 > s150) e2 = 1.20 * boost;
+      else if(InpAllowShort && hm34 < hm34p && hm34 < hm89 && c1 < s150) e2 = -1.15 * boost * bearScale;
+      else if(InpAllowShort && hm34 < hm34p && c1 < e20 && e20 < e50) e2 = -0.65 * bearScale;
+      return MathMax(-2.65, MathMin(3.30, 0.62 * e1 + 0.45 * e2));
+   }}
+
+   if(sid == "apex_ukoil_d1")
+   {{
+      double c64 = iClose(sym, tf, 64);
+      if(c64 <= 0.0) return 0.0;
+      double e100 = CalcEMA_Sym(sym, tf, 100, 1);
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double r4 = CalcRSI_Sym(sym, tf, 4, 1);
+      double ibs = CalcIBSSym(sym, tf, 1);
+      double yz10 = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1), yz60 = CalcAnnualVol_Sym(sym, tf, bpy, 60, 1);
+      double hi15 = CalcHighestHigh_Sym(sym, tf, 15, 2), lo15 = CalcLowestLow_Sym(sym, tf, 15, 2);
+      double hi8 = CalcHighestHigh_Sym(sym, tf, 8, 2), lo8 = CalcLowestLow_Sym(sym, tf, 8, 2);
+      double roc63 = c1 / c64 - 1.0;
+      if(g_stDir[idx] == 0)
+      {{
+         if(c1 > hi15) {{ g_stDir[idx] = 1; g_stEnt[idx] = c1; }}
+         else if(InpAllowShort && c1 < lo15) {{ g_stDir[idx] = -1; g_stEnt[idx] = c1; }}
+      }}
+      else if(g_stDir[idx] == 1 && c1 < lo8)
+      {{
+         g_stDir[idx] = (InpAllowShort && c1 < lo15) ? -1 : 0;
+         if(g_stDir[idx] == -1) g_stEnt[idx] = c1;
+      }}
+      else if(g_stDir[idx] == -1 && c1 > hi8)
+      {{
+         g_stDir[idx] = (c1 > hi15) ? 1 : 0;
+         if(g_stDir[idx] == 1) g_stEnt[idx] = c1;
+      }}
+      double e1 = 0.0;
+      if(g_stDir[idx] == 1)
+         e1 = ((c1 - g_stEnt[idx]) / a14 >= 3.0 && roc63 > 0.0) ? 2.15 : (((c1 - g_stEnt[idx]) / a14 >= 1.5) ? 1.65 : 1.20);
+      else if(g_stDir[idx] == -1)
+         e1 = ((g_stEnt[idx] - c1) / a14 >= 3.0 && roc63 < 0.0) ? -1.90 : (((g_stEnt[idx] - c1) / a14 >= 1.5) ? -1.50 : -1.10);
+
+      double h2 = iHigh(sym, tf, 2), l2 = iLow(sym, tf, 2);
+      if(g_stAuxSt[idx] == 1)
+      {{
+         g_stAge[idx]++;
+         if(c1 > h2 || ibs > 0.78 || g_stAge[idx] >= 5) g_stAuxSt[idx] = 0;
+      }}
+      else if(g_stAuxSt[idx] == -1)
+      {{
+         g_stAge[idx]++;
+         if(c1 < l2 || ibs < 0.22 || g_stAge[idx] >= 5) g_stAuxSt[idx] = 0;
+      }}
+      if(g_stAuxSt[idx] == 0)
+      {{
+         if(c1 > e100 && roc63 > 0.0 && (r4 < 24.0 || ibs < 0.20)) {{ g_stAuxSt[idx] = 1; g_stAge[idx] = 0; }}
+         else if(InpAllowShort && c1 < e100 && roc63 < 0.0 && (r4 > 76.0 || ibs > 0.80)) {{ g_stAuxSt[idx] = -1; g_stAge[idx] = 0; }}
+      }}
+      double e2 = (g_stAuxSt[idx] == 1) ? 0.85 : ((g_stAuxSt[idx] == -1) ? -0.85 : 0.0);
+      double vFac = (yz10 > yz60 * 1.55) ? 0.75 : ((yz10 < yz60 * 0.90) ? 1.10 : 1.0);
+      return MathMax(-2.40, MathMin(2.60, (0.72 * e1 + 0.42 * e2) * vFac));
+   }}
+
+   if(sid == "apex_chfjpy_d1")
+   {{
+      double c22 = iClose(sym, tf, 22), c64 = iClose(sym, tf, 64), c253 = iClose(sym, tf, 253);
+      if(c22 <= 0.0 || c64 <= 0.0 || c253 <= 0.0) return 0.0;
+      double r12_1 = c22 / c253 - 1.0, r3 = c1 / c64 - 1.0, r1 = c1 / c22 - 1.0;
+      double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+      double e20 = CalcEMA_Sym(sym, tf, 20, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      bool calm = CalcAnnualVol_Sym(sym, tf, bpy, 10, 1) <= CalcAnnualVol_Sym(sym, tf, bpy, 60, 1) * 1.15;
+      bool bull = (r12_1 > 0.0 && r3 > 0.0 && c1 > s200);
+      bool bear = (InpAllowShort && r12_1 < -0.02 && r3 < -0.02 && c1 < s200 && c1 < e20);
+      int rawD = bull ? 1 : (bear ? -1 : 0);
+      if(rawD != g_stDir[idx]) {{ g_stDir[idx] = rawD; g_stEnt[idx] = c1; g_stPk[idx] = c1; }}
+      else if(g_stDir[idx] == 1 && c1 > g_stPk[idx]) g_stPk[idx] = c1;
+      else if(g_stDir[idx] == -1 && c1 < g_stPk[idx]) g_stPk[idx] = c1;
+      if(g_stDir[idx] == 1)
+      {{
+         double g = (c1 - g_stEnt[idx]) / a14, ddp = (g_stPk[idx] - c1) / a14;
+         if(g >= 3.5 && r1 > 0.0 && ddp < 2.2) return calm ? 2.40 : 1.85;
+         if(g >= 1.5 && c1 > e20 && ddp < 2.4) return 1.75;
+         return (c1 > e20) ? 1.25 : 0.85;
+      }}
+      if(g_stDir[idx] == -1)
+         return ((g_stEnt[idx] - c1) / a14 >= 2.0) ? -1.55 : -1.00;
+      return 0.0;
+   }}
    return 0.0;
 }}
 
@@ -9127,6 +11771,972 @@ void OnTick()
     return code, fname
 
 
+def _generate_v2_discrete_mql5(
+    spec: dict[str, Any],
+    tier: dict[str, Any],
+    capital: float,
+    account_type: str,
+    leverage: int,
+    swap_free: bool,
+    magic: int,
+) -> tuple[str, str]:
+    """Generate true v2.00 Discrete Multi-Ticket MQL5 EA (zero rebal-trim churn, bps guard, ALL-layer Free-Roll)."""
+    v2_tier = V2_DISCRETE_TIERS.get(tier["id"], V2_DISCRETE_TIERS["balanced"])
+    tf_order = {"D1": 0, "H4": 1}
+    raw_engines = list(spec.get("v2_engines", []))
+    engines = sorted(raw_engines, key=lambda e: tf_order.get(e["tf"], 2))
+    k = len(engines)
+    t1, t2, t3 = [abs(x) * 100.0 for x in v2_tier["dd_tiers"]]
+    m1, m2, m3 = v2_tier["dd_mults"]
+    kind_id_map = {"XAU_H4_CLEAN": 1, "XAU_D1": 2, "CRYPTO_H4_CLEAN": 3, "INDEX_D1": 4}
+    fname = f"AlphaVault_V2_{spec['id']}_{v2_tier['id']}.mq5"
+    acct_note = "Standard Cent, 1 USD = 100 USC" if account_type == "cent" else "Standard / Pro / Raw"
+    total_base_mult = sum(float(e.get("risk_mult", 1.0)) for e in engines)
+    slv_summary = " + ".join(f"{e['symbol']} {e['tf']}" for e in engines)
+    sym_inputs = "\n".join(
+        f'input string InpSleeveSymbol_{idx} = "{e["symbol"]}"; // Sleeve {idx + 1}: {e["label"]} ({e["tf"]})'
+        for idx, e in enumerate(engines)
+    )
+    init_defs = "\n".join(
+        f'   g_slvKind[{idx}] = {kind_id_map[e["kind"]]}; '
+        f'g_slvBaseSym[{idx}] = InpSleeveSymbol_{idx}; '
+        f'g_slvTF[{idx}] = {TF_META.get(e["tf"], TF_META["D1"])["mt5_period"]}; '
+        f'g_slvBPY[{idx}] = {_exness_mql5_bpy(e["symbol"], e["tf"]):.1f}; '
+        f'g_slvBaseMult[{idx}] = {float(e.get("risk_mult", 1.0)):.4f}; '
+        f'g_slvHMR[{idx}] = {V2_HMR_LEV.get(e["symbol"], 100.0):.1f}; '
+        f'g_slvMaxBps[{idx}] = {V2_MAX_SPREAD_BPS.get(e["symbol"], 10.0):.1f}; '
+        f'g_lastBarTime[{idx}] = 0; g_wfCd[{idx}] = 0; g_sqzCd[{idx}] = 0;'
+        for idx, e in enumerate(engines)
+    )
+    primary_hmr = V2_HMR_LEV.get(engines[0]["symbol"], 100.0) if k == 1 else 100.0
+
+    code = f"""//+------------------------------------------------------------------+
+//| {fname}
+//| AlphaVault MT5 v2.00 Discrete Multi-Ticket Apex EA               |
+//| Strategy : {spec['name']}
+//| Sleeves  : {slv_summary} (D1 executes BEFORE H4)
+//| Tier     : {tier['label']} | RiskScale {v2_tier['risk_scale']:.2f}x | PortRisk {v2_tier['max_port_risk_pct']:.1f}%
+//| Parity   : v2.00 Zero Rebal-Trim Churn, Per-Engine Magic,        |
+//|            Monotonic Bar-Close Trail (NO Premature BE-Choke),    |
+//|            True ALL-Layer Free-Roll, Digit-Free bps Spread Guard |
+//| Account  : {acct_note} | Ref Capital {capital:,.0f} USD | Lev 1:{leverage}
+//+------------------------------------------------------------------+
+#property copyright "AlphaVault Quant Lab"
+#property version   "2.00"
+#property strict
+
+#define AV2_SLEEVE_COUNT {k}
+#define AV2_KIND_XAU_H4   1
+#define AV2_KIND_XAU_D1   2
+#define AV2_KIND_CRP_H4   3
+#define AV2_KIND_IDX_D1   4
+
+#include <Trade\\Trade.mqh>
+CTrade trade;
+
+//--- Inputs
+input group "=== 1. v2.00 Discrete Risk & Drawdown Brake ==="
+input double InpRiskScale        = {v2_tier['risk_scale']:.2f};          // Base Ticket Risk Multiplier
+input double InpMaxPortRiskPct   = {v2_tier['max_port_risk_pct']:.1f};   // Max Un-Locked Portfolio Risk (%)
+input double InpMaxSymRiskPct    = {v2_tier['max_sym_risk_pct']:.1f};    // Max Un-Locked Per-Symbol Risk (%)
+input double InpMaxMarginPct     = {v2_tier['max_margin_pct']:.1f};      // Max Used Margin Cap (% Equity)
+input double InpMaxLeverage      = {v2_tier['max_lev']:.2f};             // Max Gross Leverage Cap (x)
+input double InpHMRMaxLeverage   = {primary_hmr:.1f};                    // Default Shadow HMR Leverage Floor
+input double InpDDTier1Pct       = {t1:.1f};                             // Global DD Brake Tier 1 (%)
+input double InpDDTier2Pct       = {t2:.1f};                             // Global DD Brake Tier 2 (%)
+input double InpDDTier3Pct       = {t3:.1f};                             // Global DD Brake Tier 3 (%)
+input double InpDDMult1          = {m1:.2f};                             // New-Ticket Risk Mult at Tier 1
+input double InpDDMult2          = {m2:.2f};                             // New-Ticket Risk Mult at Tier 2
+input double InpDDMult3          = {m3:.2f};                             // New-Ticket Risk Mult at Tier 3
+
+input group "=== 2. Execution & Verified Swap-Free Symbols ==="
+input bool   InpAllowShort       = true;                                 // Allow Short Sub-Engines
+input int    InpMagicNumber      = {magic};                              // Base Magic (slv*100 + eng*10 + layer-1)
+input bool   InpExnessSwapFree   = {"true" if swap_free else "false"};   // Exness Extended Swap-Free Flag
+{sym_inputs}
+
+//--- Runtime State (strictly isolated per sleeve & engine)
+int             g_slvKind[AV2_SLEEVE_COUNT];
+string          g_slvBaseSym[AV2_SLEEVE_COUNT];
+string          g_slvSym[AV2_SLEEVE_COUNT];
+bool            g_slvActive[AV2_SLEEVE_COUNT];
+ENUM_TIMEFRAMES g_slvTF[AV2_SLEEVE_COUNT];
+double          g_slvBPY[AV2_SLEEVE_COUNT];
+double          g_slvBaseMult[AV2_SLEEVE_COUNT];
+double          g_slvEffMult[AV2_SLEEVE_COUNT];
+double          g_slvHMR[AV2_SLEEVE_COUNT];
+double          g_slvMaxBps[AV2_SLEEVE_COUNT];
+datetime        g_lastBarTime[AV2_SLEEVE_COUNT];
+int             g_wfCd[AV2_SLEEVE_COUNT];
+int             g_sqzCd[AV2_SLEEVE_COUNT];
+int             g_engCd[AV2_SLEEVE_COUNT][6];
+double          g_activeWtSum   = 0.0;
+double          g_totalBaseMult = {total_base_mult:.6f};
+double          g_hwmEquity     = 0.0;
+
+int MagicFor(int slvIdx, int engIdx, int layer)
+{{
+   return InpMagicNumber + slvIdx * 100 + engIdx * 10 + (layer - 1);
+}}
+
+string GVKeyAtr(int magicNum)
+{{
+   return "AV2_M_" + IntegerToString(magicNum) + "_ATR";
+}}
+
+string ResolveBrokerSymbol(string baseSym, bool &okOut)
+{{
+   string suffixes[5] = {{"", "m", "c", ".m", "_m"}};
+   for(int i = 0; i < 5; i++)
+   {{
+      string cand = baseSym + suffixes[i];
+      if(SymbolSelect(cand, true))
+      {{
+         double pt = SymbolInfoDouble(cand, SYMBOL_POINT);
+         if(pt > 0.0) {{ okOut = true; return cand; }}
+      }}
+   }}
+   okOut = false;
+   Print("[AV2] WARNING: symbol unavailable in Market Watch, excluding from active weight: ", baseSym);
+   return baseSym;
+}}
+
+int OnInit()
+{{
+   trade.SetDeviationInPoints(50);
+   g_hwmEquity = AccountInfoDouble(ACCOUNT_EQUITY);
+   for(int i = 0; i < AV2_SLEEVE_COUNT; i++)
+   {{
+      g_slvActive[i] = false;
+      for(int e = 0; e < 6; e++) g_engCd[i][e] = 0;
+   }}
+{init_defs}
+   g_activeWtSum = 0.0;
+   for(int i = 0; i < AV2_SLEEVE_COUNT; i++)
+   {{
+      bool ok = false;
+      g_slvSym[i] = ResolveBrokerSymbol(g_slvBaseSym[i], ok);
+      g_slvActive[i] = ok;
+      if(ok) g_activeWtSum += g_slvBaseMult[i];
+   }}
+   for(int i = 0; i < AV2_SLEEVE_COUNT; i++)
+   {{
+      if(g_slvActive[i] && g_activeWtSum > 0.0)
+         g_slvEffMult[i] = g_slvBaseMult[i] * (g_totalBaseMult / g_activeWtSum);
+      else
+         g_slvEffMult[i] = 0.0;
+   }}
+   Print("[AV2] Ready v2.00 Discrete Multi-Ticket: {spec['id']} | Tier={v2_tier['id']} | ActiveWt=", DoubleToString(g_activeWtSum, 2));
+   return(INIT_SUCCEEDED);
+}}
+
+void OnDeinit(const int reason) {{}}
+
+//--- Strict Wilder Indicators (1:1 Python Parity)
+double CalcSMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sum = 0.0;
+   for(int i = 0; i < period; i++) sum += iClose(sym, tf, shift + i);
+   return sum / (double)MathMax(1, period);
+}}
+
+double CalcEMA_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + period * 5, barsAvail - 3);
+   if(start < shift) return iClose(sym, tf, shift);
+   double alpha = 2.0 / ((double)period + 1.0);
+   double e = iClose(sym, tf, start);
+   for(int idx = start - 1; idx >= shift; idx--)
+      e = alpha * iClose(sym, tf, idx) + (1.0 - alpha) * e;
+   return e;
+}}
+
+double CalcATR_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + MathMax(period * 6, 60), barsAvail - 3);
+   if(start < shift || period <= 0) return 0.0;
+   double alpha = 1.0 / (double)period;
+   double atr = 0.0; bool init = false;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double h = iHigh(sym, tf, idx), l = iLow(sym, tf, idx), pc = iClose(sym, tf, idx + 1);
+      double tr = MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+      if(!init) {{ atr = tr; init = true; }}
+      else atr = alpha * tr + (1.0 - alpha) * atr;
+   }}
+   return atr;
+}}
+
+double CalcRSI_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + MathMax(period * 10, 40), barsAvail - 3);
+   if(start < shift || period <= 0) return 50.0;
+   double alpha = 1.0 / (double)period;
+   double upE = 0.0, dnE = 0.0; bool init = false;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double d = iClose(sym, tf, idx) - iClose(sym, tf, idx + 1);
+      double up = (d > 0.0) ? d : 0.0;
+      double dn = (d < 0.0) ? -d : 0.0;
+      if(!init) {{ upE = up; dnE = dn; init = true; }}
+      else {{ upE = alpha * up + (1.0 - alpha) * upE; dnE = alpha * dn + (1.0 - alpha) * dnE; }}
+   }}
+   if(dnE <= 1e-12) return (upE > 0.0) ? 100.0 : 50.0;
+   return 100.0 - (100.0 / (1.0 + upE / dnE));
+}}
+
+void CalcADX_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift, double &adxOut, double &pdiOut, double &ndiOut)
+{{
+   int barsAvail = Bars(sym, tf);
+   int start = MathMin(shift + period * 6, barsAvail - 3);
+   if(start < shift || period <= 0) {{ adxOut = 0.0; pdiOut = 0.0; ndiOut = 0.0; return; }}
+   double alpha = 1.0 / (double)period;
+   double ps = 0.0, ns = 0.0, trs = 0.0, adx = 0.0, pdi = 0.0, ndi = 0.0;
+   bool init = false;
+   for(int idx = start; idx >= shift; idx--)
+   {{
+      double h0 = iHigh(sym, tf, idx), h1 = iHigh(sym, tf, idx + 1);
+      double l0 = iLow(sym, tf, idx),  l1 = iLow(sym, tf, idx + 1);
+      double c1 = iClose(sym, tf, idx + 1);
+      double up = h0 - h1, dn = l1 - l0;
+      double pdm = (up > dn && up > 0.0) ? up : 0.0;
+      double ndm = (dn > up && dn > 0.0) ? dn : 0.0;
+      double tr  = MathMax(h0 - l0, MathMax(MathAbs(h0 - c1), MathAbs(l0 - c1)));
+      if(!init) {{ ps = pdm; ns = ndm; trs = tr; init = true; }}
+      else {{ ps = alpha * pdm + (1.0 - alpha) * ps; ns = alpha * ndm + (1.0 - alpha) * ns; trs = alpha * tr + (1.0 - alpha) * trs; }}
+      double av = MathMax(trs, 1e-12);
+      pdi = 100.0 * ps / av; ndi = 100.0 * ns / av;
+      double dx = (pdi + ndi > 1e-12) ? (100.0 * MathAbs(pdi - ndi) / (pdi + ndi)) : 0.0;
+      adx = (idx == start) ? dx : (alpha * dx + (1.0 - alpha) * adx);
+   }}
+   adxOut = adx; pdiOut = pdi; ndiOut = ndi;
+}}
+
+void CalcBB_Bands_Sym(string sym, ENUM_TIMEFRAMES tf, int period, double mult, int shift, double &midOut, double &upOut, double &loOut)
+{{
+   double s1 = 0.0, s2 = 0.0;
+   for(int i = 0; i < period; i++) {{ double c = iClose(sym, tf, shift + i); s1 += c; s2 += c * c; }}
+   double m = s1 / (double)MathMax(1, period);
+   double sd = MathSqrt(MathMax(0.0, s2 / (double)MathMax(1, period) - m * m));
+   midOut = m; upOut = m + mult * sd; loOut = m - mult * sd;
+}}
+
+double CalcHighestHigh_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int hiIdx = iHighest(sym, tf, MODE_HIGH, period, shift);
+   return (hiIdx >= 0) ? iHigh(sym, tf, hiIdx) : iHigh(sym, tf, shift);
+}}
+
+double CalcLowestLow_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   int loIdx = iLowest(sym, tf, MODE_LOW, period, shift);
+   return (loIdx >= 0) ? iLow(sym, tf, loIdx) : iLow(sym, tf, shift);
+}}
+
+double CalcIBSSym(string sym, ENUM_TIMEFRAMES tf, int shift)
+{{
+   double h = iHigh(sym, tf, shift), l = iLow(sym, tf, shift), c = iClose(sym, tf, shift);
+   return (h > l) ? (c - l) / (h - l) : 0.5;
+}}
+
+double CalcChoppiness_Sym(string sym, ENUM_TIMEFRAMES tf, int period, int shift)
+{{
+   double sumTr = 0.0;
+   for(int i = 0; i < period; i++)
+   {{
+      int idx = shift + i;
+      double h = iHigh(sym, tf, idx), l = iLow(sym, tf, idx), pc = iClose(sym, tf, idx + 1);
+      sumTr += MathMax(h - l, MathMax(MathAbs(h - pc), MathAbs(l - pc)));
+   }}
+   double rng = MathMax(CalcHighestHigh_Sym(sym, tf, period, shift) - CalcLowestLow_Sym(sym, tf, period, shift), 1e-9);
+   if(sumTr <= 0.0) return 50.0;
+   return MathMax(0.0, MathMin(100.0, 100.0 * MathLog10(MathMax(sumTr / rng, 1.0)) / MathLog10((double)MathMax(2, period))));
+}}
+
+double CalcYZVol_Sym(string sym, ENUM_TIMEFRAMES tf, double bpy, int win, int shift)
+{{
+   double sumLo = 0.0, sumLo2 = 0.0, sumOc = 0.0, sumOc2 = 0.0, sumRs = 0.0;
+   for(int i = 0; i < win; i++)
+   {{
+      int idx = shift + i;
+      double o = iOpen(sym, tf, idx), h = iHigh(sym, tf, idx), l = iLow(sym, tf, idx), c = iClose(sym, tf, idx), pc = iClose(sym, tf, idx + 1);
+      if(o <= 0.0 || c <= 0.0 || pc <= 0.0) continue;
+      double lo = MathLog(o / pc), oc = MathLog(c / o), ho = MathLog(MathMax(h, o) / o), llo = MathLog(MathMin(l, o) / o);
+      sumLo += lo; sumLo2 += lo * lo; sumOc += oc; sumOc2 += oc * oc;
+      sumRs += ho * (ho - oc) + llo * (llo - oc);
+   }}
+   double mLo = sumLo / (double)win, mOc = sumOc / (double)win;
+   double vLo = MathMax(0.0, (sumLo2 - win * mLo * mLo) / (double)MathMax(1, win - 1));
+   double vOc = MathMax(0.0, (sumOc2 - win * mOc * mOc) / (double)MathMax(1, win - 1));
+   double k = 0.34 / (1.34 + ((double)(win + 1) / (double)(win - 1)));
+   double var = vLo + k * vOc + (1.0 - k) * (sumRs / (double)win);
+   return MathMax(0.05, MathMin(3.5, MathSqrt(MathMax(1e-8, var) * bpy)));
+}}
+
+int GetCompletedD1Shift(string sym, datetime bar0Time)
+{{
+   MqlDateTime b0; TimeToStruct(bar0Time, b0);
+   int b0Key = b0.year * 10000 + b0.mon * 100 + b0.day;
+   int dBars = Bars(sym, PERIOD_D1);
+   int lim = MathMin(dBars - 2, 10);
+   for(int s = 1; s <= lim; s++)
+   {{
+      MqlDateTime ds; TimeToStruct(iTime(sym, PERIOD_D1, s), ds);
+      int dKey = ds.year * 10000 + ds.mon * 100 + ds.day;
+      if(dKey < b0Key) return s;
+   }}
+   return 1;
+}}
+
+double GetDDBrakeMult()
+{{
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(eq > g_hwmEquity) g_hwmEquity = eq;
+   double ddPct = (g_hwmEquity > 0.0) ? ((g_hwmEquity - eq) / g_hwmEquity) * 100.0 : 0.0;
+   if(ddPct >= InpDDTier3Pct) return InpDDMult3;
+   if(ddPct >= InpDDTier2Pct) return InpDDMult2;
+   if(ddPct >= InpDDTier1Pct) return InpDDMult1;
+   return 1.0;
+}}
+
+int GetVolumeDigits(double step)
+{{
+   if(step >= 1.0) return 0;
+   if(step >= 0.1) return 1;
+   if(step >= 0.01) return 2;
+   if(step >= 0.001) return 3;
+   return 4;
+}}
+
+bool IsFreeRollPos(string sym, long pType, double openPx, double slPx)
+{{
+   double pt = SymbolInfoDouble(sym, SYMBOL_POINT);
+   if(slPx <= 0.0) return false;
+   if(pType == POSITION_TYPE_BUY)  return (slPx >= openPx - pt * 0.5);
+   if(pType == POSITION_TYPE_SELL) return (slPx <= openPx + pt * 0.5);
+   return false;
+}}
+
+void GetRuleParams(int kind, int engIdx, int side, int layer, double &tWide, double &tTight, double &tightTrig, double &tAct, int &failBars, double &failMinAtr, int &postLossCd)
+{{
+   tWide = 2.5; tTight = 1.4; tightTrig = 3.0; tAct = 0.0; failBars = 0; failMinAtr = 0.30; postLossCd = 2;
+   if(kind == AV2_KIND_XAU_H4)
+   {{
+      if(engIdx == 1 && side == 1 && layer == 1) {{ tWide = 2.60; tTight = 1.20; tightTrig = 2.80; tAct = 0.0; postLossCd = 3; }}
+      else if(engIdx == 1 && side == 1)          {{ tWide = 2.40; tTight = 1.15; tightTrig = 2.60; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 1 && side == -1)         {{ tWide = 2.30; tTight = 1.15; tightTrig = 2.50; tAct = 0.0; postLossCd = 3; }}
+      else if(engIdx == 2 && side == 1)          {{ tWide = 2.00; tTight = 1.30; tightTrig = 3.00; tAct = 1.00; failBars = 6; failMinAtr = 0.30; postLossCd = 3; }}
+      else if(engIdx == 2 && side == -1)         {{ tWide = 1.90; tTight = 1.20; tightTrig = 2.60; tAct = 1.00; failBars = 6; failMinAtr = 0.30; postLossCd = 3; }}
+      else if(engIdx == 3 && side == 1)          {{ tWide = 2.20; tTight = 1.35; tightTrig = 3.00; tAct = 1.00; failBars = 8; failMinAtr = 0.25; postLossCd = 3; }}
+      else if(engIdx == 3 && side == -1)         {{ tWide = 2.00; tTight = 1.25; tightTrig = 2.60; tAct = 1.00; failBars = 8; failMinAtr = 0.25; postLossCd = 3; }}
+   }}
+   else if(kind == AV2_KIND_XAU_D1)
+   {{
+      if(engIdx == 1 && side == 1 && layer == 1) {{ tWide = 2.80; tTight = 1.45; tightTrig = 3.80; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 1 && side == 1)          {{ tWide = 2.60; tTight = 1.40; tightTrig = 3.20; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 1 && side == -1)         {{ tWide = 2.20; tTight = 1.30; tightTrig = 3.00; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 2 && side == 1)          {{ tWide = 2.40; tTight = 1.40; tightTrig = 3.00; tAct = 1.00; postLossCd = 2; }}
+      else if(engIdx == 3 && side == 1)          {{ tWide = 2.20; tTight = 1.35; tightTrig = 3.00; tAct = 1.00; failBars = 6; failMinAtr = 0.30; postLossCd = 2; }}
+      else if(engIdx == 3 && side == -1)         {{ tWide = 2.00; tTight = 1.20; tightTrig = 2.60; tAct = 1.00; failBars = 6; failMinAtr = 0.30; postLossCd = 2; }}
+   }}
+   else if(kind == AV2_KIND_CRP_H4)
+   {{
+      if(engIdx == 1 && side == 1 && layer == 1) {{ tWide = 2.50; tTight = 1.80; tightTrig = 4.50; tAct = 0.0; postLossCd = 4; }}
+      else if(engIdx == 1 && side == 1)          {{ tWide = 2.40; tTight = 1.70; tightTrig = 4.00; tAct = 0.0; postLossCd = 3; }}
+      else if(engIdx == 1 && side == -1 && layer == 1) {{ tWide = 2.65; tTight = 1.75; tightTrig = 4.00; tAct = 0.0; postLossCd = 3; }}
+      else if(engIdx == 1 && side == -1)         {{ tWide = 2.45; tTight = 1.65; tightTrig = 3.80; tAct = 0.0; postLossCd = 3; }}
+      else if(engIdx == 3 && side == 1)          {{ tWide = 2.20; tTight = 1.50; tightTrig = 3.50; tAct = 1.00; failBars = 8; failMinAtr = 0.25; postLossCd = 5; }}
+      else if(engIdx == 3 && side == -1)         {{ tWide = 2.10; tTight = 1.40; tightTrig = 3.20; tAct = 1.00; failBars = 8; failMinAtr = 0.25; postLossCd = 5; }}
+      else if(engIdx == 4 && side == 1)          {{ tWide = 2.30; tTight = 1.50; tightTrig = 3.50; tAct = 1.00; failBars = 9; failMinAtr = 0.25; postLossCd = 5; }}
+      else if(engIdx == 4 && side == -1)         {{ tWide = 2.20; tTight = 1.40; tightTrig = 3.20; tAct = 1.00; failBars = 9; failMinAtr = 0.25; postLossCd = 5; }}
+   }}
+   else if(kind == AV2_KIND_IDX_D1)
+   {{
+      if(engIdx == 1 && side == 1 && layer == 1) {{ tWide = 3.00; tTight = 1.75; tightTrig = 4.20; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 1 && side == 1)          {{ tWide = 2.70; tTight = 1.60; tightTrig = 3.60; tAct = 0.0; postLossCd = 2; }}
+      else if(engIdx == 2 && side == 1)          {{ tWide = 2.20; tTight = 1.30; tightTrig = 2.80; tAct = 1.00; postLossCd = 2; }}
+      else if(engIdx == 3 && side == -1 && layer == 1) {{ tWide = 2.20; tTight = 1.30; tightTrig = 3.00; tAct = 1.00; failBars = 8; failMinAtr = 0.30; postLossCd = 3; }}
+      else if(engIdx == 3 && side == -1)         {{ tWide = 2.00; tTight = 1.20; tightTrig = 2.60; tAct = 0.0; postLossCd = 2; }}
+   }}
+}}
+
+double RecoverAtrRef(int magicNum, string cmt, string sym, ENUM_TIMEFRAMES tf)
+{{
+   string gv = GVKeyAtr(magicNum);
+   if(GlobalVariableCheck(gv))
+   {{
+      double v = GlobalVariableGet(gv);
+      if(v > 0.0) return v;
+   }}
+   string parts[];
+   int cnt = StringSplit(cmt, '|', parts);
+   if(cnt >= 4 && parts[0] == "AV2")
+   {{
+      double cv = StringToDouble(parts[3]);
+      if(cv > 0.0) return cv;
+   }}
+   return MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+}}
+
+void ModifySLMonotonic(ulong tk, string sym, long pType, double curSl, double newSl)
+{{
+   int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double pt = SymbolInfoDouble(sym, SYMBOL_POINT);
+   double stopLvl = (double)SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL) * pt;
+   double refPx = (pType == POSITION_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_BID) : SymbolInfoDouble(sym, SYMBOL_ASK);
+   if(pt <= 0.0 || refPx <= 0.0 || newSl <= 0.0) return;
+   double normSl = NormalizeDouble(newSl, digits);
+   if(pType == POSITION_TYPE_BUY)
+   {{
+      if(normSl <= curSl + pt * 2.0) return; // STRICT MONOTONIC: NEVER widen!
+      if((refPx - normSl) <= stopLvl) return;
+   }}
+   else
+   {{
+      if(curSl > 0.0 && normSl >= curSl - pt * 2.0) return; // STRICT MONOTONIC: NEVER widen!
+      if((normSl - refPx) <= stopLvl) return;
+   }}
+   trade.PositionModify(tk, normSl, 0);
+}}
+
+void ManageOpenTickets_V2(int slvIdx)
+{{
+   string sym = g_slvSym[slvIdx];
+   ENUM_TIMEFRAMES tf = g_slvTF[slvIdx];
+   int kind = g_slvKind[slvIdx];
+   double c1 = iClose(sym, tf, 1);
+   double o0 = iOpen(sym, tf, 0);
+   if(c1 <= 0.0 || o0 <= 0.0) return;
+   int baseMin = InpMagicNumber + slvIdx * 100;
+   int baseMax = baseMin + 99;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      int mag = (int)PositionGetInteger(POSITION_MAGIC);
+      if(mag < baseMin || mag > baseMax) continue;
+      int rel = mag - baseMin;
+      int engIdx = rel / 10;
+      int layer = (rel % 10) + 1;
+      long pType = PositionGetInteger(POSITION_TYPE);
+      int side = (pType == POSITION_TYPE_BUY) ? 1 : -1;
+      double openPx = PositionGetDouble(POSITION_PRICE_OPEN);
+      double curSl  = PositionGetDouble(POSITION_SL);
+      datetime openTime = (datetime)PositionGetInteger(POSITION_TIME);
+      string cmt = PositionGetString(POSITION_COMMENT);
+      double atrRef = MathMax(RecoverAtrRef(mag, cmt, sym, tf), 1e-9);
+
+      double tWide, tTight, tightTrig, tAct, failMinAtr; int failBars, postLossCd;
+      GetRuleParams(kind, engIdx, side, layer, tWide, tTight, tightTrig, tAct, failBars, failMinAtr, postLossCd);
+
+      int ageBars = MathMax(1, iBarShift(sym, tf, openTime, false));
+      double hh = MathMax(openPx, CalcHighestHigh_Sym(sym, tf, ageBars, 1));
+      double ll = MathMin(openPx, CalcLowestLow_Sym(sym, tf, ageBars, 1));
+      double favPk = ((side == 1) ? (hh - openPx) : (openPx - ll)) / atrRef;
+      double favC  = ((side == 1) ? (c1 - openPx) : (openPx - c1)) / atrRef;
+
+      // Monotonic bar-close trailing stop ONLY (NO premature BE lock!)
+      if(MathMax(favPk, favC) >= tAct)
+      {{
+         double kTr = (favC >= tightTrig) ? tTight : tWide;
+         double newSl = (side == 1) ? (c1 - kTr * atrRef) : (c1 + kTr * atrRef);
+         ModifySLMonotonic(tk, sym, pType, curSl, newSl);
+      }}
+      double favOpen = ((side == 1) ? (o0 - openPx) : (openPx - o0)) / atrRef;
+      if(failBars > 0 && ageBars >= failBars && favOpen < failMinAtr)
+      {{
+         if(trade.PositionClose(tk))
+         {{
+            if(engIdx >= 1 && engIdx <= 4)
+               g_engCd[slvIdx][engIdx] = MathMax(g_engCd[slvIdx][engIdx], MathMax(1, postLossCd));
+            GlobalVariableDel(GVKeyAtr(mag));
+         }}
+      }}
+   }}
+}}
+
+void CloseSleeveSideAll(int slvIdx, int sideToClose)
+{{
+   string sym = g_slvSym[slvIdx];
+   int baseMin = InpMagicNumber + slvIdx * 100;
+   int baseMax = baseMin + 99;
+   long wantType = (sideToClose == 1) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      int mag = (int)PositionGetInteger(POSITION_MAGIC);
+      if(mag < baseMin || mag > baseMax) continue;
+      if(PositionGetInteger(POSITION_TYPE) == wantType)
+         trade.PositionClose(tk);
+   }}
+}}
+
+int CountEngineSide(int slvIdx, int engIdx, int side, bool &allFR, double &maxEntry, double &minEntry, int &freeLayer)
+{{
+   string sym = g_slvSym[slvIdx];
+   int magMin = InpMagicNumber + slvIdx * 100 + engIdx * 10;
+   int magMax = magMin + 9;
+   long wantType = (side == 1) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+   bool used[4] = {{false, false, false, false}};
+   int cnt = 0; allFR = true; maxEntry = 0.0; minEntry = 1e18;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != sym) continue;
+      int mag = (int)PositionGetInteger(POSITION_MAGIC);
+      if(mag < magMin || mag > magMax) continue;
+      if(PositionGetInteger(POSITION_TYPE) != wantType) continue;
+      int lyr = (mag - magMin) + 1;
+      if(lyr >= 1 && lyr <= 3) used[lyr] = true;
+      double op = PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl = PositionGetDouble(POSITION_SL);
+      if(!IsFreeRollPos(sym, wantType, op, sl)) allFR = false;
+      if(op > maxEntry) maxEntry = op;
+      if(op < minEntry) minEntry = op;
+      cnt++;
+   }}
+   freeLayer = cnt + 1;
+   for(int l = 1; l <= 3; l++) if(!used[l]) {{ freeLayer = l; break; }}
+   return cnt;
+}}
+
+void CalcOpenRiskAndMargin(string symFilter, double &portRiskUsd, double &symRiskUsd, double &usedMargin, double &grossNotional)
+{{
+   portRiskUsd = 0.0; symRiskUsd = 0.0; usedMargin = 0.0; grossNotional = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {{
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      int mag = (int)PositionGetInteger(POSITION_MAGIC);
+      if(mag < InpMagicNumber || mag >= InpMagicNumber + AV2_SLEEVE_COUNT * 100) continue;
+      string psym = PositionGetString(POSITION_SYMBOL);
+      long pType  = PositionGetInteger(POSITION_TYPE);
+      double vol  = PositionGetDouble(POSITION_VOLUME);
+      double op   = PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl   = PositionGetDouble(POSITION_SL);
+      ENUM_ORDER_TYPE oType = (pType == POSITION_TYPE_BUY) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double hmr = InpHMRMaxLeverage;
+      for(int s = 0; s < AV2_SLEEVE_COUNT; s++) if(g_slvSym[s] == psym) hmr = g_slvHMR[s];
+      double m1 = 0.0;
+      OrderCalcMargin(oType, psym, vol, op, m1);
+      double pRef = 0.0;
+      double posNot = 0.0;
+      if(op > 0.0 && OrderCalcProfit(ORDER_TYPE_BUY, psym, vol, op, op * 1.01, pRef))
+         posNot = MathAbs(pRef) * 100.0;
+      grossNotional += posNot;
+      double lossSl = 0.0;
+      // TRUE ALL-LAYER FREE-ROLL: free-rolled tickets count 0.0% un-locked risk!
+      if(sl > 0.0 && !IsFreeRollPos(psym, pType, op, sl) && OrderCalcProfit(oType, psym, vol, op, sl, lossSl))
+      {{
+         double ru = MathAbs(lossSl);
+         portRiskUsd += ru;
+         if(psym == symFilter) symRiskUsd += ru;
+      }}
+      double hmrM = (hmr > 0.0 && posNot > 0.0) ? (posNot / hmr) : m1;
+      usedMargin += MathMax(m1, hmrM);
+   }}
+}}
+
+bool OpenDiscreteTicket_V2(int slvIdx, int engIdx, int side, int layer, double riskPct, double slDistRaw, double atrRef)
+{{
+   if(side == -1 && !InpAllowShort) return false;
+   string sym = g_slvSym[slvIdx];
+   ENUM_ORDER_TYPE oType = (side == 1) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(sym, SYMBOL_BID);
+   double price = (side == 1) ? ask : bid;
+   double pt = SymbolInfoDouble(sym, SYMBOL_POINT);
+   int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   if(price <= 0.0 || pt <= 0.0) return false;
+
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   double bal = AccountInfoDouble(ACCOUNT_BALANCE);
+   double cap = MathMin(bal, eq);
+   double ddMult = GetDDBrakeMult();
+
+   double portRisk, symRisk, usedMargin, grossNot;
+   CalcOpenRiskAndMargin(sym, portRisk, symRisk, usedMargin, grossNot);
+   double remPort = MathMax(0.0, (InpMaxPortRiskPct / 100.0) * cap - portRisk);
+   double remSym  = MathMax(0.0, (InpMaxSymRiskPct  / 100.0) * cap - symRisk);
+   double effRiskFrac = (riskPct / 100.0) * InpRiskScale * ddMult;
+   double riskUsd = MathMin(cap * effRiskFrac, MathMin(remPort, remSym));
+   if(riskUsd < cap * 0.0015) return false;
+
+   double stopsMin = (double)SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL) * pt + pt * 2.0;
+   double slDist = MathMax(MathMax(slDistRaw, price * 0.002), stopsMin);
+   if(slDist <= 0.0) return false;
+   double testSl = (side == 1) ? MathMax(pt, price - slDist) : price + slDist;
+   double loss1Lot = 0.0;
+   if(!OrderCalcProfit(oType, sym, 1.0, price, testSl, loss1Lot)) return false;
+   double absLoss1Lot = MathAbs(loss1Lot);
+   if(absLoss1Lot <= 0.0) return false;
+
+   double rawLots = riskUsd / absLoss1Lot;
+   double notional1Lot = (absLoss1Lot * price) / slDist;
+   double hmrLev = (g_slvHMR[slvIdx] > 0.0) ? g_slvHMR[slvIdx] : InpHMRMaxLeverage;
+   double m1Lot = 0.0;
+   OrderCalcMargin(oType, sym, 1.0, price, m1Lot);
+   double effM1Lot = MathMax(m1Lot, notional1Lot / hmrLev);
+   double remMargin = MathMax(0.0, (InpMaxMarginPct / 100.0) * eq - usedMargin);
+   double remLevNot = MathMax(0.0, InpMaxLeverage * eq - grossNot);
+   if(effM1Lot > 0.0) rawLots = MathMin(rawLots, remMargin / effM1Lot);
+   if(notional1Lot > 0.0) rawLots = MathMin(rawLots, remLevNot / notional1Lot);
+
+   double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   double minLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+   if(step <= 0.0 || minLot <= 0.0 || maxLot <= 0.0) return false;
+   double lots = NormalizeDouble(MathFloor(MathMin(rawLots, maxLot) / step) * step, GetVolumeDigits(step));
+   if(lots < minLot || (lots * notional1Lot) < eq * 0.02) return false;
+
+   double sl = NormalizeDouble((side == 1) ? (price - slDist) : (price + slDist), digits);
+   int mag = MagicFor(slvIdx, engIdx, layer);
+   trade.SetExpertMagicNumber(mag);
+   string cmt = "AV2|" + IntegerToString(engIdx) + "|" + IntegerToString(layer) + "|" + DoubleToString(atrRef, digits);
+   bool ok = (side == 1) ? trade.Buy(lots, sym, price, sl, 0, cmt) : trade.Sell(lots, sym, price, sl, 0, cmt);
+   if(ok) GlobalVariableSet(GVKeyAtr(mag), atrRef);
+   return ok;
+}}
+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+{{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD) return;
+   ulong dealTk = trans.deal;
+   if(dealTk == 0 || !HistoryDealSelect(dealTk)) return;
+   long entryType = HistoryDealGetInteger(dealTk, DEAL_ENTRY);
+   if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_OUT_BY) return;
+   int mag = (int)HistoryDealGetInteger(dealTk, DEAL_MAGIC);
+   if(mag < InpMagicNumber || mag >= InpMagicNumber + AV2_SLEEVE_COUNT * 100) return;
+   int relAll = mag - InpMagicNumber;
+   int slvIdx = relAll / 100;
+   int rel    = relAll % 100;
+   int engIdx = rel / 10;
+   int layer  = (rel % 10) + 1;
+   if(slvIdx < 0 || slvIdx >= AV2_SLEEVE_COUNT || engIdx < 1 || engIdx > 5) return;
+   double netPnl = HistoryDealGetDouble(dealTk, DEAL_PROFIT) + HistoryDealGetDouble(dealTk, DEAL_SWAP) + HistoryDealGetDouble(dealTk, DEAL_COMMISSION);
+   int kind = g_slvKind[slvIdx];
+   double tWide, tTight, tightTrig, tAct, failMinAtr; int failBars, postLossCd;
+   int side = (HistoryDealGetInteger(dealTk, DEAL_TYPE) == DEAL_TYPE_SELL) ? 1 : -1;
+   GetRuleParams(kind, engIdx, side, layer, tWide, tTight, tightTrig, tAct, failBars, failMinAtr, postLossCd);
+   if(kind == AV2_KIND_CRP_H4 && engIdx == 1)
+      g_engCd[slvIdx][1] = MathMax(g_engCd[slvIdx][1], 4);
+   else if(netPnl < 0.0 && postLossCd > 0)
+      g_engCd[slvIdx][engIdx] = MathMax(g_engCd[slvIdx][engIdx], postLossCd);
+   GlobalVariableDel(GVKeyAtr(mag));
+}}
+
+void ProcessSleeveNewBar(int idx)
+{{
+   string sym = g_slvSym[idx];
+   ENUM_TIMEFRAMES tf = g_slvTF[idx];
+   int kind = g_slvKind[idx];
+   double rm = g_slvEffMult[idx];
+   if(rm <= 0.0 || Bars(sym, tf) < 220) return;
+
+   // Tick cooldowns for prior bars BEFORE ManageOpenTickets_V2 so same-bar fail-cut sets cd >= 1 cleanly!
+   if(g_wfCd[idx] > 0) g_wfCd[idx]--;
+   if(g_sqzCd[idx] > 0) g_sqzCd[idx]--;
+   for(int e = 1; e <= 4; e++) if(g_engCd[idx][e] > 0) g_engCd[idx][e]--;
+
+   // 1. Manage existing discrete tickets FIRST (monotonic bar-close trailing SL + fail-cut)
+   ManageOpenTickets_V2(idx);
+
+   double c1 = iClose(sym, tf, 1), c2 = iClose(sym, tf, 2), o1 = iOpen(sym, tf, 1);
+   double h1 = iHigh(sym, tf, 1),  l1 = iLow(sym, tf, 1),  o0 = iOpen(sym, tf, 0);
+   double a14 = MathMax(CalcATR_Sym(sym, tf, 14, 1), 1e-9);
+   double a20 = MathMax(CalcATR_Sym(sym, tf, 20, 1), 1e-9);
+   double rng = MathMax(h1 - l1, 1e-9);
+   datetime t0 = iTime(sym, tf, 0);
+   MqlDateTime dt0; TimeToStruct(t0, dt0);
+   bool isWknd = (dt0.day_of_week == 0 || dt0.day_of_week == 6);
+   bool inRoll = (dt0.hour >= 22 || dt0.hour < 1);
+
+   // 2. Emergency Crash / Short-Rocket Shields (propagated to ALL long/short magics!)
+   double hh3 = CalcHighestHigh_Sym(sym, tf, 3, 1);
+   double ll3 = CalcLowestLow_Sym(sym, tf, 3, 1);
+   bool d1Ok = true;
+   double d1C = c1, d1E50 = c1, d1A14 = a14;
+   if(kind == AV2_KIND_XAU_H4 || kind == AV2_KIND_CRP_H4)
+   {{
+      int dSh = GetCompletedD1Shift(sym, t0);
+      d1C   = iClose(sym, PERIOD_D1, dSh);
+      d1E50 = CalcEMA_Sym(sym, PERIOD_D1, 50, dSh);
+      d1A14 = MathMax(CalcATR_Sym(sym, PERIOD_D1, 14, dSh), a14);
+      if(d1C <= 0.0 || d1E50 <= 0.0) d1Ok = false;
+   }}
+   if(kind == AV2_KIND_XAU_H4)
+   {{
+      bool waterfall = ((hh3 - c1) > 3.3 * a14 && c1 < c2 && (o1 - c1) > 0.85 * a14);
+      bool d1Cb      = (d1Ok && o0 < d1E50 - 0.50 * d1A14);
+      bool sRocket   = ((c1 - ll3) > 3.3 * a14 && c1 > c2 && (c1 - o1) > 0.85 * a14);
+      if(waterfall) {{ g_wfCd[idx] = 6; CloseSleeveSideAll(idx, 1); }}
+      else if(d1Cb) {{ CloseSleeveSideAll(idx, 1); }}
+      if(sRocket)   {{ g_sqzCd[idx] = 6; CloseSleeveSideAll(idx, -1); }}
+   }}
+   else if(kind == AV2_KIND_XAU_D1)
+   {{
+      if((hh3 - c1) > 3.5 * a14 && c1 < c2 && (o1 - c1) > 1.0 * a14) {{ g_wfCd[idx] = 4; CloseSleeveSideAll(idx, 1); }}
+   }}
+   else if(kind == AV2_KIND_CRP_H4)
+   {{
+      if((c1 - ll3) > 3.5 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14) {{ g_sqzCd[idx] = 6; CloseSleeveSideAll(idx, -1); }}
+   }}
+   else if(kind == AV2_KIND_IDX_D1)
+   {{
+      if((c1 - ll3) > 3.2 * a14 && c1 > c2 && (c1 - o1) > 1.0 * a14) {{ g_sqzCd[idx] = 4; CloseSleeveSideAll(idx, -1); }}
+   }}
+   if(!d1Ok) return;
+
+   // 3. Digit-Independent bps Spread Guard (expires signal after 1 bar — NO stale pending!)
+   double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(sym, SYMBOL_BID);
+   double mid = 0.5 * (ask + bid);
+   double spBps = (mid > 0.0) ? ((ask - bid) / mid) * 10000.0 : 9999.0;
+   if(spBps > g_slvMaxBps[idx]) return;
+
+   bool frE1L, frE1S, frTmp; double maxE1L, minE1L, maxE1S, minE1S, tMx, tMn;
+   int flE1L, flE1S, flTmp;
+   int nE1L = CountEngineSide(idx, 1, 1, frE1L, maxE1L, minE1L, flE1L);
+   int nE1S = CountEngineSide(idx, 1, -1, frE1S, maxE1S, minE1S, flE1S);
+
+   // 4. Per-Kind Exact 1:1 Sub-Engine Rules
+   if(kind == AV2_KIND_XAU_H4)
+   {{
+      if(inRoll) return;
+      double e55 = CalcEMA_Sym(sym, tf, 55, 1), e160 = CalcEMA_Sym(sym, tf, 160, 1);
+      double r12 = CalcRSI_Sym(sym, tf, 12, 1), chop14 = CalcChoppiness_Sym(sym, tf, 14, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0; CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      bool isBull = (d1C >= d1E50 && o0 >= d1E50), isBear = (d1C < d1E50);
+      if(nE1L == 0 && nE1S == 0 && g_engCd[idx][1] == 0)
+      {{
+         if(g_wfCd[idx] == 0 && isBull && chop14 <= 52.0 && e55 > e160 + 0.18 * a14 && c1 > e55 && r12 < 72.0)
+            OpenDiscreteTicket_V2(idx, 1, 1, 1, 2.60 * rm, 2.60 * a14, a14);
+         else if(g_sqzCd[idx] == 0 && isBear && chop14 <= 52.0 && e55 < e160 - 0.18 * a14 && c1 < e55 && r12 > 28.0)
+            OpenDiscreteTicket_V2(idx, 1, -1, 1, 1.40 * rm, 2.30 * a14, a14);
+      }}
+      else if(nE1L >= 1 && nE1L < 3 && g_wfCd[idx] == 0 && isBull && frE1L && chop14 <= 54.0 && (o0 - maxE1L) >= 0.90 * a14 && c1 > e55)
+      {{
+         int nxt = nE1L + 1;
+         OpenDiscreteTicket_V2(idx, 1, 1, flE1L, ((nxt == 2) ? 1.85 : 1.35) * rm, 2.40 * a14, a14);
+      }}
+      double asB = (nE1L == 0) ? 1.30 : ((nE1L >= 2) ? 0.55 : 0.85);
+      int nE2 = CountEngineSide(idx, 2, 1, frTmp, tMx, tMn, flTmp) + CountEngineSide(idx, 2, -1, frTmp, tMx, tMn, flTmp);
+      if(nE2 == 0 && g_engCd[idx][2] == 0 && chop14 <= 54.0 && rng <= 2.80 * a20)
+      {{
+         bool sqzP = false;
+         for(int s = 2; s <= 7; s++)
+         {{
+            double bm, bu, bl; CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+            double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+            if(bu < ke + 1.80 * ka && bl > ke - 1.80 * ka) {{ sqzP = true; break; }}
+         }}
+         if(sqzP)
+         {{
+            double hi9 = CalcHighestHigh_Sym(sym, tf, 9, 2), lo9 = CalcLowestLow_Sym(sym, tf, 9, 2);
+            if(c1 > hi9 && c1 > o1 && g_wfCd[idx] == 0 && isBull) OpenDiscreteTicket_V2(idx, 2, 1, 1, 1.40 * asB * rm, 2.00 * a20, a20);
+            else if(c1 < lo9 && c1 < o1 && g_sqzCd[idx] == 0 && isBear) OpenDiscreteTicket_V2(idx, 2, -1, 1, 1.05 * rm, 1.90 * a20, a20);
+         }}
+      }}
+      int nE3 = CountEngineSide(idx, 3, 1, frTmp, tMx, tMn, flTmp) + CountEngineSide(idx, 3, -1, frTmp, tMx, tMn, flTmp);
+      if(nE3 == 0 && g_engCd[idx][3] == 0 && adx14 >= 22.0 && chop14 <= 53.0 && rng <= 2.60 * a14)
+      {{
+         double hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2), lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+         if(c1 > hi18 && c1 > o1 && pdi14 > mdi14 && g_wfCd[idx] == 0 && isBull) OpenDiscreteTicket_V2(idx, 3, 1, 1, 1.25 * asB * rm, 2.20 * a14, a14);
+         else if(c1 < lo18 && c1 < o1 && mdi14 > pdi14 && g_sqzCd[idx] == 0 && isBear) OpenDiscreteTicket_V2(idx, 3, -1, 1, 1.00 * rm, 2.00 * a14, a14);
+      }}
+   }}
+   else if(kind == AV2_KIND_XAU_D1)
+   {{
+      double e20 = CalcEMA_Sym(sym, tf, 20, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double chop14 = CalcChoppiness_Sym(sym, tf, 14, 1), r4 = CalcRSI_Sym(sym, tf, 4, 1), ibs = CalcIBSSym(sym, tf, 1);
+      double c64 = iClose(sym, tf, 64); double roc63 = (c64 > 0.0) ? (c1 / c64 - 1.0) : 0.0;
+      bool macroBull = (c1 > e50 && c1 > s200), macroBear = (c1 < e50 && c1 < s200 && roc63 < -0.025);
+      double hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2), lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+      if(nE1L == 0 && nE1S == 0 && g_engCd[idx][1] == 0)
+      {{
+         if(g_wfCd[idx] == 0 && macroBull && chop14 <= 55.0 && (c1 > hi18 || c1 > e20 + 1.3 * a20))
+            OpenDiscreteTicket_V2(idx, 1, 1, 1, 2.60 * rm, 2.60 * a14, a14);
+         else if(macroBear && chop14 <= 54.0 && c1 < lo18)
+            OpenDiscreteTicket_V2(idx, 1, -1, 1, 1.30 * rm, 2.20 * a14, a14);
+      }}
+      else if(nE1L >= 1 && nE1L < 3 && g_wfCd[idx] == 0 && macroBull && frE1L && (o0 - maxE1L) >= 1.00 * a14 && c1 > e20)
+      {{
+         int nxt = nE1L + 1;
+         OpenDiscreteTicket_V2(idx, 1, 1, flE1L, ((nxt == 2) ? 1.80 : 1.30) * rm, 2.40 * a14, a14);
+      }}
+      double asB = (nE1L == 0) ? 1.30 : ((nE1L >= 2) ? 0.55 : 0.85);
+      MqlDateTime dt1; TimeToStruct(iTime(sym, tf, 1), dt1);
+      bool tom = (dt1.day >= 27 || dt1.day <= 4);
+      int nE2 = CountEngineSide(idx, 2, 1, frTmp, tMx, tMn, flTmp);
+      if(nE2 == 0 && g_engCd[idx][2] == 0 && g_wfCd[idx] == 0 && c1 > s200 && roc63 > 0.0)
+      {{
+         if((ibs < 0.25 || r4 < 24.0) || (tom && ibs < 0.45 && c1 > e50))
+            OpenDiscreteTicket_V2(idx, 2, 1, 1, 1.50 * asB * rm, 2.20 * a14, a14);
+      }}
+      int nE3 = CountEngineSide(idx, 3, 1, frTmp, tMx, tMn, flTmp) + CountEngineSide(idx, 3, -1, frTmp, tMx, tMn, flTmp);
+      if(nE3 == 0 && g_engCd[idx][3] == 0 && rng <= 2.60 * a20 && chop14 <= 55.0)
+      {{
+         bool sqzP = false;
+         for(int s = 2; s <= 7; s++)
+         {{
+            double bm, bu, bl; CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+            double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+            if(bu < ke + 1.80 * ka && bl > ke - 1.80 * ka) {{ sqzP = true; break; }}
+         }}
+         if(sqzP)
+         {{
+            double hi9 = CalcHighestHigh_Sym(sym, tf, 9, 2), lo9 = CalcLowestLow_Sym(sym, tf, 9, 2);
+            if(c1 > hi9 && c1 > o1 && g_wfCd[idx] == 0 && c1 > e50) OpenDiscreteTicket_V2(idx, 3, 1, 1, 1.35 * asB * rm, 2.00 * a20, a20);
+            else if(c1 < lo9 && c1 < o1 && macroBear) OpenDiscreteTicket_V2(idx, 3, -1, 1, 1.05 * rm, 1.90 * a20, a20);
+         }}
+      }}
+   }}
+   else if(kind == AV2_KIND_CRP_H4)
+   {{
+      if(isWknd) return;
+      double eCore = CalcEMA_Sym(sym, tf, 200, 1);
+      double a7 = MathMax(CalcATR_Sym(sym, tf, 7, 1), 1e-9);
+      double r19 = CalcRSI_Sym(sym, tf, 19, 1), chop14 = CalcChoppiness_Sym(sym, tf, 14, 1);
+      double adx14 = 0.0, pdi14 = 0.0, mdi14 = 0.0; CalcADX_Sym(sym, tf, 14, 1, adx14, pdi14, mdi14);
+      double hi20d = CalcHighestHigh_Sym(sym, tf, 120, 2);
+      bool volStop = (o0 < hi20d - 2.50 * d1A14);
+      bool isBull = (d1C > d1E50), isBear = (d1C < d1E50);
+      if(nE1L == 0 && nE1S == 0 && g_engCd[idx][1] == 0)
+      {{
+         if(isBull && c1 > eCore + 0.20 * a7 && r19 < 70.0 && !volStop)
+            OpenDiscreteTicket_V2(idx, 1, 1, 1, 2.40 * rm, 2.50 * a7, a7);
+         else if(g_sqzCd[idx] == 0 && c1 < eCore - 0.20 * a7 && isBear && r19 > 30.0 && chop14 <= 55.0)
+            OpenDiscreteTicket_V2(idx, 1, -1, 1, 1.65 * rm, 2.65 * a7, a7);
+      }}
+      else if(nE1L >= 1 && nE1L < 3 && isBull && !volStop && frE1L && r19 > 50.0 && (o0 - maxE1L) >= 0.85 * a14)
+      {{
+         int nxt = nE1L + 1;
+         OpenDiscreteTicket_V2(idx, 1, 1, flE1L, ((nxt == 2) ? 1.75 : 1.15) * rm, 2.40 * a7, a7);
+      }}
+      else if(nE1S == 1 && isBear && g_sqzCd[idx] == 0 && frE1S && (minE1S - o0) >= 1.10 * a14 && r19 < 50.0)
+      {{
+         OpenDiscreteTicket_V2(idx, 1, -1, flE1S, 1.15 * rm, 2.45 * a7, a7);
+      }}
+      double asB = (nE1L == 0) ? 1.35 : ((nE1L >= 2) ? 0.55 : 0.85);
+      double asS = (nE1S == 0) ? 1.25 : 0.60;
+      int nE3 = CountEngineSide(idx, 3, 1, frTmp, tMx, tMn, flTmp) + CountEngineSide(idx, 3, -1, frTmp, tMx, tMn, flTmp);
+      if(nE3 == 0 && g_engCd[idx][3] == 0 && chop14 <= 54.0 && rng <= 2.80 * a20)
+      {{
+         bool sqzP = false;
+         for(int s = 2; s <= 7; s++)
+         {{
+            double bm, bu, bl; CalcBB_Bands_Sym(sym, tf, 20, 2.0, s, bm, bu, bl);
+            double ke = CalcEMA_Sym(sym, tf, 20, s), ka = CalcATR_Sym(sym, tf, 20, s);
+            if(bu < ke + 1.80 * ka && bl > ke - 1.80 * ka) {{ sqzP = true; break; }}
+         }}
+         if(sqzP)
+         {{
+            double hi10 = CalcHighestHigh_Sym(sym, tf, 10, 2), lo10 = CalcLowestLow_Sym(sym, tf, 10, 2);
+            if(c1 > hi10 && c1 > o1 && isBull && !volStop) OpenDiscreteTicket_V2(idx, 3, 1, 1, 1.35 * asB * rm, 2.20 * a20, a20);
+            else if(g_sqzCd[idx] == 0 && c1 < lo10 && c1 < o1 && isBear) OpenDiscreteTicket_V2(idx, 3, -1, 1, 1.20 * asS * rm, 2.10 * a20, a20);
+         }}
+      }}
+      int nE4 = CountEngineSide(idx, 4, 1, frTmp, tMx, tMn, flTmp) + CountEngineSide(idx, 4, -1, frTmp, tMx, tMn, flTmp);
+      if(nE4 == 0 && g_engCd[idx][4] == 0 && adx14 >= 23.0 && chop14 <= 53.0 && rng <= 2.70 * a14)
+      {{
+         double hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2), lo18 = CalcLowestLow_Sym(sym, tf, 18, 2);
+         if(c1 > hi18 && c1 > o1 && pdi14 > mdi14 && isBull && !volStop) OpenDiscreteTicket_V2(idx, 4, 1, 1, 1.15 * asB * rm, 2.30 * a14, a14);
+         else if(g_sqzCd[idx] == 0 && c1 < lo18 && c1 < o1 && mdi14 > pdi14 && isBear) OpenDiscreteTicket_V2(idx, 4, -1, 1, 1.10 * asS * rm, 2.20 * a14, a14);
+      }}
+   }}
+   else if(kind == AV2_KIND_IDX_D1)
+   {{
+      double e10 = CalcEMA_Sym(sym, tf, 10, 1), e20 = CalcEMA_Sym(sym, tf, 20, 1), e30 = CalcEMA_Sym(sym, tf, 30, 1), e50 = CalcEMA_Sym(sym, tf, 50, 1), s200 = CalcSMA_Sym(sym, tf, 200, 1);
+      double r2_1 = CalcRSI_Sym(sym, tf, 2, 1), r2_2 = CalcRSI_Sym(sym, tf, 2, 2);
+      double crsi2 = 0.5 * (r2_1 + r2_2), ibs = CalcIBSSym(sym, tf, 1);
+      double c22 = iClose(sym, tf, 22); double roc21 = (c22 > 0.0) ? (c1 / c22 - 1.0) : 0.0;
+      double yz10 = CalcYZVol_Sym(sym, tf, g_slvBPY[idx], 10, 1), yz60 = CalcYZVol_Sym(sym, tf, g_slvBPY[idx], 60, 1);
+      bool calm = (yz10 <= yz60 * 1.15);
+      double hi18 = CalcHighestHigh_Sym(sym, tf, 18, 2), lo15 = CalcLowestLow_Sym(sym, tf, 15, 2);
+      if(nE1L == 0 && g_engCd[idx][1] == 0 && c1 > s200 && c1 > e50 && (c1 > hi18 || (calm && c1 > e20)))
+         OpenDiscreteTicket_V2(idx, 1, 1, 1, 2.40 * rm, 2.80 * a14, a14);
+      else if(nE1L >= 1 && nE1L < 3 && c1 > s200 && c1 > e20 && frE1L && (o0 - maxE1L) >= 1.25 * a14 && calm)
+      {{
+         int nxt = nE1L + 1;
+         OpenDiscreteTicket_V2(idx, 1, 1, flE1L, ((nxt == 2) ? 1.65 : 1.15) * rm, 2.50 * a14, a14);
+      }}
+      double asB = (nE1L == 0) ? 1.25 : ((nE1L >= 2) ? 0.60 : 0.90);
+      int nE2 = CountEngineSide(idx, 2, 1, frTmp, tMx, tMn, flTmp);
+      if(nE2 == 0 && g_engCd[idx][2] == 0 && c1 > s200 && yz10 <= yz60 * 1.85 && (ibs < 0.22 || crsi2 < 20.0))
+         OpenDiscreteTicket_V2(idx, 2, 1, 1, 1.90 * asB * rm, 2.40 * a14, a14);
+      bool frE3S; double mxE3S, mnE3S; int flE3S;
+      int nE3S = CountEngineSide(idx, 3, -1, frE3S, mxE3S, mnE3S, flE3S);
+      if(nE3S == 0 && g_engCd[idx][3] == 0 && g_sqzCd[idx] == 0 && c1 < s200 && e10 < e30 && roc21 < 0.0)
+      {{
+         if((ibs > 0.72 || r2_1 > 78.0) || (c1 < lo15 && r2_1 > 18.0 && c1 < o1))
+            OpenDiscreteTicket_V2(idx, 3, -1, 1, 2.00 * rm, 2.20 * a14, a14);
+      }}
+      else if(nE3S == 1 && g_sqzCd[idx] == 0 && c1 < s200 && e10 < e30 && roc21 < -0.025 && frE3S && (mnE3S - o0) >= 1.20 * a14 && c1 < lo15)
+      {{
+         OpenDiscreteTicket_V2(idx, 3, -1, flE3S, 1.35 * rm, 2.00 * a14, a14);
+      }}
+   }}
+}}
+
+void OnTick()
+{{
+   // Sleeves are pre-sorted so ALL PERIOD_D1 execute strictly BEFORE PERIOD_H4!
+   for(int i = 0; i < AV2_SLEEVE_COUNT; i++)
+   {{
+      if(!g_slvActive[i]) continue;
+      datetime cur = iTime(g_slvSym[i], g_slvTF[i], 0);
+      if(cur == g_lastBarTime[i] || cur == 0) continue;
+      g_lastBarTime[i] = cur;
+      ProcessSleeveNewBar(i);
+   }}
+}}
+//+------------------------------------------------------------------+
+"""
+    return code, fname
+
+
+def _generate_v2_discrete_set(
+    spec: dict[str, Any],
+    tier: dict[str, Any],
+    swap_free: bool,
+    magic: int,
+) -> tuple[str, str]:
+    v2_tier = V2_DISCRETE_TIERS.get(tier["id"], V2_DISCRETE_TIERS["balanced"])
+    tf_order = {"D1": 0, "H4": 1}
+    engines = sorted(list(spec.get("v2_engines", [])), key=lambda e: tf_order.get(e["tf"], 2))
+    t1, t2, t3 = [abs(x) * 100.0 for x in v2_tier["dd_tiers"]]
+    m1, m2, m3 = v2_tier["dd_mults"]
+    primary_hmr = V2_HMR_LEV.get(engines[0]["symbol"], 100.0) if len(engines) == 1 else 100.0
+    lines = [
+        f"; AlphaVault v2.00 Discrete Multi-Ticket Preset ({spec['id']} / {v2_tier['id']})",
+        f"InpRiskScale={v2_tier['risk_scale']:.2f}",
+        f"InpMaxPortRiskPct={v2_tier['max_port_risk_pct']:.1f}",
+        f"InpMaxSymRiskPct={v2_tier['max_sym_risk_pct']:.1f}",
+        f"InpMaxMarginPct={v2_tier['max_margin_pct']:.1f}",
+        f"InpMaxLeverage={v2_tier['max_lev']:.2f}",
+        f"InpHMRMaxLeverage={primary_hmr:.1f}",
+        f"InpDDTier1Pct={t1:.1f}",
+        f"InpDDTier2Pct={t2:.1f}",
+        f"InpDDTier3Pct={t3:.1f}",
+        f"InpDDMult1={m1:.2f}",
+        f"InpDDMult2={m2:.2f}",
+        f"InpDDMult3={m3:.2f}",
+        f"InpAllowShort={'true' if spec.get('allow_short', True) else 'false'}",
+        f"InpMagicNumber={magic}",
+        f"InpExnessSwapFree={'true' if swap_free else 'false'}",
+    ]
+    for s_idx, e in enumerate(engines):
+        lines.append(f"InpSleeveSymbol_{s_idx}={e['symbol']}")
+    return "\n".join(lines) + "\n", f"AlphaVault_V2_{spec['id']}_{v2_tier['id']}.set"
+
+
 def generate_strategy_mql5(
     strat_id: str,
     tier_id: str = "balanced",
@@ -9138,6 +12748,8 @@ def generate_strategy_mql5(
 ) -> tuple[str, str]:
     spec = next((s for s in MT5_INTERNET_STRATEGIES if s["id"] == strat_id), MT5_INTERNET_STRATEGIES[0])
     tier = TIER_MAP.get(tier_id, TIER_MAP["balanced"])
+    if spec.get("is_v2_discrete"):
+        return _generate_v2_discrete_mql5(spec, tier, capital, account_type, leverage, swap_free, magic)
     if spec.get("is_multi_asset"):
         return _generate_multi_asset_mql5(spec, tier, capital, account_type, leverage, swap_free, magic)
     sym = spec["symbol"]
@@ -9658,6 +13270,8 @@ def generate_strategy_set(
 ) -> tuple[str, str]:
     spec = next((s for s in MT5_INTERNET_STRATEGIES if s["id"] == strat_id), MT5_INTERNET_STRATEGIES[0])
     tier = TIER_MAP.get(tier_id, TIER_MAP["balanced"])
+    if spec.get("is_v2_discrete"):
+        return _generate_v2_discrete_set(spec, tier, swap_free, magic)
     t1, t2, t3 = [abs(x) * 100.0 for x in tier["dd_tiers"]]
     m1, m2, m3 = tier["dd_mults"]
     tf = spec.get("timeframe", "D1")
@@ -9767,14 +13381,82 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
         sleeve_cache[key] = bundle
         return bundle
 
+    # Precompute SP500 daily return map for crisis correlation on v2.00 strategies
+    sp500_bars = [b for b in ohlc.get("US500", []) if b["date"][:10] <= "2026-12-31"]
+    sp500_ret_map = {
+        sp500_bars[j]["date"][:10]: sp500_bars[j]["c"] / sp500_bars[j - 1]["c"] - 1.0
+        for j in range(1, len(sp500_bars))
+        if sp500_bars[j - 1]["c"] > 0.0
+    }
+
     for idx, spec in enumerate(MT5_INTERNET_STRATEGIES):
         tf = spec.get("timeframe", "D1")
         is_ma = bool(spec.get("is_multi_asset"))
+        is_v2 = bool(spec.get("is_v2_discrete"))
         tiers_res: dict[str, Any] = {}
         base_curves: dict[str, Any] = {}
         parity_base_curves: dict[str, Any] = {}
 
-        if is_ma:
+        if is_v2:
+            v2_engines = _build_v2_engines(spec, ohlc, mtf, extra)
+            if not v2_engines:
+                continue
+            def_start = spec.get("default_start", EXNESS_PARITY_START)
+            has_p18 = def_start <= EXNESS_PARITY_START
+            data_dates_all = sorted({
+                b["date"][:10]
+                for eng in v2_engines
+                for b in eng.bars
+                if b["date"][:10] >= def_start
+            })
+            bar_count = len(data_dates_all)
+            data_range = f"{data_dates_all[0]} -> {data_dates_all[-1]}"
+            for t_idx, tier in enumerate(DD_TIERS):
+                vt = V2_DISCRETE_TIERS[tier["id"]]
+                sim = simulate_v2_discrete_tier(
+                    v2_engines, vt, start_date=def_start, cost_mult=1.0, seed=700,
+                    include_curves=True, compact_curves=True, skip_mc=False, curve_pts=75,
+                    sp500_ret_map=sp500_ret_map,
+                )
+                sim2 = simulate_v2_discrete_tier(
+                    v2_engines, vt, start_date=def_start, cost_mult=2.0, seed=700,
+                    include_curves=False, skip_mc=True,
+                )
+                if sim2.get("metrics"):
+                    sim["metrics"]["double_cost_sharpe"] = sim2["metrics"]["sharpe"]
+                    sim["metrics"]["double_cost_pf"] = sim2["metrics"]["profit_factor"]
+                if not base_curves and "_base_curves" in sim:
+                    base_curves = sim.pop("_base_curves")
+                else:
+                    sim.pop("_base_curves", None)
+                m = sim["metrics"]
+                if has_p18:
+                    p18 = simulate_v2_discrete_tier(
+                        v2_engines, vt, start_date=EXNESS_PARITY_START, cost_mult=1.0, seed=700,
+                        include_curves=True, compact_curves=True, skip_mc=True, curve_pts=45,
+                        sp500_ret_map=sp500_ret_map,
+                    )
+                    if not parity_base_curves and "_base_curves" in p18:
+                        parity_base_curves = p18.pop("_base_curves")
+                    else:
+                        p18.pop("_base_curves", None)
+                    pm = {k_p: p18["metrics"][k_p] for k_p in p18_keys if k_p in p18["metrics"]}
+                    sim["parity_2018"] = {"metrics": pm, "curves": p18["curves"]}
+                    tier_aggs[tier["id"]]["cagr18"].append(pm["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(pm["max_dd_pct"])
+                else:
+                    tier_aggs[tier["id"]]["cagr18"].append(m["cagr_pct"])
+                    tier_aggs[tier["id"]]["mdd18"].append(m["max_dd_pct"])
+                tiers_res[tier["id"]] = sim
+                tier_aggs[tier["id"]]["cagr"].append(m["cagr_pct"])
+                tier_aggs[tier["id"]]["mdd"].append(m["max_dd_pct"])
+                tier_aggs[tier["id"]]["sr"].append(m["sharpe"])
+                tier_aggs[tier["id"]]["ruin"].append(m["mc_ruin_prob_pct"])
+                tier_aggs[tier["id"]]["blow"].append(m["mc_dyn_blowup_pct"])
+                tier_aggs[tier["id"]]["mult"].append(m["final_mult"])
+            oos_label = "2022+ OOS" if def_start < "2020-01-01" else "Last 40% OOS"
+            parity_start_out = EXNESS_PARITY_START if has_p18 else def_start
+        elif is_ma:
             bundles = []
             for sl_def in spec.get("sleeves", []):
                 bd = _get_sleeve_bundle(sl_def)
@@ -9881,6 +13563,7 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
             "id": spec["id"],
             "origin": spec.get("origin", "internet_research"),
             "is_multi_asset": is_ma,
+            "is_v2_discrete": is_v2,
             "name": spec["name"],
             "name_th": spec["name_th"],
             "symbol": spec["symbol"],
@@ -9914,6 +13597,28 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
     rejected_out: list[dict[str, Any]] = []
     bal_tier = TIER_MAP["balanced"]
     for idx, myth in enumerate(REJECTED_MYTHS):
+        if myth.get("is_v2_discrete_myth"):
+            q9_spec = next(s for s in MT5_INTERNET_STRATEGIES if s["id"] == "v2_ma_quad_9y")
+            wrapped = [_V2PrematureBEWrap(e, 0.8, 0.15) for e in _build_v2_engines(q9_spec, ohlc, mtf, extra)]
+            sim = simulate_v2_discrete_tier(
+                wrapped, V2_DISCRETE_TIERS["balanced"], start_date="2018-02-14",
+                cost_mult=1.0, seed=700, include_curves=False, skip_mc=False,
+            )
+            m = sim["metrics"]
+            rejected_out.append({
+                "id": myth["id"],
+                "name": myth["name"],
+                "symbol": myth["symbol"],
+                "timeframe": myth.get("timeframe", "MULTI"),
+                "source_ref": myth["source_ref"],
+                "reason_th": myth["reason_th"],
+                "cagr_pct": m["cagr_pct"],
+                "sharpe": m["sharpe"],
+                "oos_sharpe": m["oos_22_sr"],
+                "max_dd_pct": m["max_dd_pct"],
+                "trades": m["trades"],
+            })
+            continue
         tf = myth.get("timeframe", "D1")
         bars = _resolve_bars(myth["symbol"], tf, ohlc, mtf, extra)
         if len(bars) < 200:
@@ -9966,11 +13671,13 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
     n_dna = sum(1 for s in strategies_out if s["origin"] == "audit_dna_portfolio")
     n_macro = sum(1 for s in strategies_out if s["origin"] == "nonstock_macro_4p")
     n_omni = sum(1 for s in strategies_out if s["origin"] == "omni_swapfree_hyb")
+    n_apex = sum(1 for s in strategies_out if s["origin"] == "apex_swapfree_dna")
+    n_v2 = sum(1 for s in strategies_out if s["origin"] == "v2_discrete_apex")
     n_net = sum(1 for s in strategies_out if s["origin"] == "internet_research")
     report = {
         "as_of_date": as_of,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "engine": "pure_stdlib_mt5_parity_open_sl_inertia_multi_asset",
+        "engine": "pure_stdlib_mt5_parity_open_sl_inertia_multi_asset_v2_discrete",
         "exness_parity_cutoff": EXNESS_PARITY_START,
         "total_tested": len(strategies_out) + len(rejected_out),
         "total_passed": len(strategies_out),
@@ -9980,6 +13687,8 @@ def build_mt5_internet_lab_report(save_snapshot: bool = True, force_fetch_mtf: b
         "total_audit_dna": n_dna,
         "total_nonstock_macro": n_macro,
         "total_omni_hyb": n_omni,
+        "total_apex_dna": n_apex,
+        "total_v2_discrete": n_v2,
         "total_internet": n_net,
         "total_rejected": len(rejected_out),
         "by_timeframe": tf_counts,
@@ -10014,7 +13723,7 @@ if __name__ == "__main__":
         f"(INTERNET={rep['total_internet']}, ORIGINAL={rep['total_original']}, "
         f"ALL_REGIME={rep['total_all_regime']}, PYRAMID={rep['total_pyramid']}, "
         f"AUDIT_DNA={rep['total_audit_dna']}, NONSTOCK_MACRO={rep['total_nonstock_macro']}, "
-        f"OMNI_HYB={rep['total_omni_hyb']}) | REJECTED={rep['total_rejected']}"
+        f"OMNI_HYB={rep['total_omni_hyb']}, APEX_DNA={rep['total_apex_dna']}, V2_DISC={rep['total_v2_discrete']}) | REJECTED={rep['total_rejected']}"
     )
     max_ruin_t14 = 0.0
     max_dyn_blow_all = 0.0
@@ -10032,7 +13741,20 @@ if __name__ == "__main__":
         for tid in ("balanced", "apex70"):
             code, fn = generate_strategy_mql5(s["id"], tid)
             assert check_mql5_braces(code), f"Brace mismatch in {fn}"
-            if s.get("is_multi_asset"):
+            if s.get("is_v2_discrete"):
+                for kw in (
+                    '#property version   "2.00"', "OrderCalcProfit", "OrderCalcMargin", "MathFloor",
+                    "OnInit", "OnTick", "OnDeinit", "OnTradeTransaction", "ResolveBrokerSymbol",
+                    "ModifySLMonotonic", "ManageOpenTickets_V2", "OpenDiscreteTicket_V2", "IsFreeRollPos",
+                    "CalcATR_Sym", "CalcRSI_Sym", "CalcADX_Sym", "g_activeWtSum", "g_slvMaxBps", "MagicFor",
+                ):
+                    assert kw in code, f"Missing {kw} in {fn}"
+                for banned in ("PartialClose", "PositionClosePartial", "OpenSplitPosition", "InpRebalInertia", "_CME", "adxProxy", "BNBUSD", "XAUAUD", "UKOIL"):
+                    assert banned not in code, f"Banned token {banned} leaked into {fn}"
+                set_txt, set_fn = generate_strategy_set(s["id"], tid)
+                for banned in ("_CME", "BNBUSD", "XAUAUD", "UKOIL", "InpRebalInertia"):
+                    assert banned not in set_txt, f"Banned token {banned} leaked into {set_fn}"
+            elif s.get("is_multi_asset"):
                 for kw in (
                     "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar_Sym", "OnInit", "OnTick", "OnDeinit",
                     "ResolveBrokerSymbol", "GetSleeveSignal", "CalcSafeLots_Sym", "OpenSplitPosition_Sym",
@@ -10040,15 +13762,21 @@ if __name__ == "__main__":
                 ):
                     assert kw in code, f"Missing {kw} in {fn}"
                 assert "USDJPY_CME" not in code, f"USDJPY_CME leaked into {fn}"
+                assert "_CME" not in code, f"_CME symbol leaked into {fn}"
+                assert "adxProxy" not in code, f"adxProxy leaked into {fn}"
                 _, set_fn = generate_strategy_set(s["id"], tid)
                 set_txt, _ = generate_strategy_set(s["id"], tid)
                 assert "USDJPY_CME" not in set_txt, f"USDJPY_CME leaked into {set_fn}"
+                assert "_CME" not in set_txt, f"_CME symbol leaked into {set_fn}"
                 if s["origin"] == "nonstock_macro_4p":
                     assert 'InpSleeveSymbol_0 = "USDJPY"' in code, f"Missing USDJPY live symbol in {fn}"
                     assert "en_ukoil_brk_d1" in code and "fx_usdjpy_rate_d1" in code, f"Missing FX/Energy signal in {fn}"
                 if s["origin"] == "omni_swapfree_hyb":
                     assert "g_slvWt" in code and "omni_btc_hybrid_d1" in code and "omni_ustec_hybrid_d1" in code, f"Missing Omni multi-engine code in {fn}"
                     assert "g_useCustomWt = true" in code, f"Custom risk_wt not enabled in {fn}"
+                if s["origin"] == "apex_swapfree_dna":
+                    assert "g_slvWt" in code and "g_useCustomWt = true" in code, f"Missing Apex-DNA custom risk_wt in {fn}"
+                    assert "g_stDirArr" in code and "g_stCd2" in code, f"Missing Apex-DNA state arrays in {fn}"
             else:
                 for kw in (
                     "OrderCalcProfit", "OrderCalcMargin", "MathFloor", "IsNewBar", "OnInit", "OnTick", "OnDeinit",
@@ -10058,12 +13786,15 @@ if __name__ == "__main__":
                 ):
                     assert kw in code, f"Missing {kw} in {fn}"
                 assert "USDJPY_CME" not in code, f"USDJPY_CME leaked into {fn}"
+                assert "_CME" not in code, f"_CME symbol leaked into {fn}"
+                assert "adxProxy" not in code, f"adxProxy leaked into {fn}"
                 _, set_fn = generate_strategy_set(s["id"], tid)
                 set_txt, _ = generate_strategy_set(s["id"], tid)
                 assert "USDJPY_CME" not in set_txt, f"USDJPY_CME leaked into {set_fn}"
+                assert "_CME" not in set_txt, f"_CME symbol leaked into {set_fn}"
                 if s["timeframe"] != "D1":
                     assert "PERIOD_D1" not in code, f"Hardcoded PERIOD_D1 leaked into {fn}"
-                if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4", "omni_btc_hybrid_d1", "omni_eth_hybrid_d1"):
+                if s["id"] in ("av_hma_squeeze_ls", "mtf_btc_h4_hull_ls", "mtf_btc_w1_hull_ls", "ar_allregime_btc_meta_h4", "pyr_housemoney_allregime_btc_h4", "omni_btc_hybrid_d1", "omni_eth_hybrid_d1", "apex_eth_h4_quad", "apex_bnb_d1_ens"):
                     assert "CalcWMA" in code and "CalcHMA" in code, f"Missing HMA helpers in {fn}"
                 if s["id"] == "av_gold_super_ls":
                     assert "CalcSuperTrendDir" in code, f"Missing SuperTrend helper in {fn}"
@@ -10071,17 +13802,19 @@ if __name__ == "__main__":
                     assert "IsUK_DST" in code and "IsUS_DST" in code, f"Missing DST helpers in {fn}"
                 if s["symbol"] == "USTEC":
                     assert "InpHMRMaxLeverage   = 100.0" in code, f"USTEC HMR cap must be 100.0 in {fn}"
-                if s["symbol"] == "ETHUSD":
-                    assert "InpHMRMaxLeverage   = 50.0" in code, f"ETHUSD HMR cap must be 50.0 in {fn}"
+                if s["symbol"] in ("ETHUSD", "BNBUSD", "SOLUSD"):
+                    assert "InpHMRMaxLeverage   = 50.0" in code, f"{s['symbol']} HMR cap must be 50.0 in {fn}"
                 if s["symbol"] == "NVDA":
                     assert "InpHMRMaxLeverage   = 20.0" in code, f"NVDA HMR cap must be 20.0 in {fn}"
         tag = (
-            "OMNI" if s["origin"] == "omni_swapfree_hyb"
+            "V2-DISC" if s["origin"] == "v2_discrete_apex"
+            else ("APEX-DNA" if s["origin"] == "apex_swapfree_dna"
+            else ("OMNI" if s["origin"] == "omni_swapfree_hyb"
             else ("FX-EN" if s["origin"] == "nonstock_macro_4p"
             else ("DNA-MA" if s["origin"] == "audit_dna_portfolio"
             else ("PYR-T" if s["origin"] == "pyramid_turbo"
             else ("AR-SW" if s["origin"] == "all_regime_swarm"
-            else ("ORIG" if s["origin"] == "alphavault_original" else "INET")))))
+            else ("ORIG" if s["origin"] == "alphavault_original" else "INET")))))))
         )
         p18_info = ""
         if s.get("has_parity_2018") and "parity_2018" in s["tiers"]["apex70"]:

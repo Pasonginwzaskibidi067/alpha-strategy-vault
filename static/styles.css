@@ -7651,6 +7651,51 @@ body.sg-modal-open {
   white-space: nowrap;
 }
 
+.mil-origin-apexdna {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #d4b483;
+  border: 1px solid rgba(212, 180, 131, 0.42);
+  background: rgba(212, 180, 131, 0.11);
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mil-origin-v2disc {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #6ec6c0;
+  border: 1px solid rgba(110, 198, 192, 0.42);
+  background: rgba(110, 198, 192, 0.11);
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mil-v2-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #8fd4cf;
+  border: 1px solid #365e5b;
+  background: #141818;
+  margin-left: 4px;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .mil-ls-chip {
   display: inline-block;
   padding: 1px 5px;
@@ -7937,7 +7982,9 @@ body.sg-modal-open {
   .mil-origin-pyr,
   .mil-origin-dna,
   .mil-origin-macro,
-  .mil-origin-omni {
+  .mil-origin-omni,
+  .mil-origin-apexdna,
+  .mil-origin-v2disc {
     margin-left: 4px;
     margin-top: 2px;
   }

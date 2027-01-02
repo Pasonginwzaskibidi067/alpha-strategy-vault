@@ -221,22 +221,32 @@ def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[1] if "}" in tag else tag
 
 
+def _si_text(elem: ET.Element) -> str:
+    parts: list[str] = []
+    for child in elem:
+        tag = _strip_ns(child.tag)
+        if tag == "rPh":
+            continue
+        if tag == "t" and child.text:
+            parts.append(child.text)
+        else:
+            parts.append(_si_text(child))
+    return "".join(parts)
+
+
 def _parse_xlsx_rows(raw: bytes) -> list[list[str]]:
     zf = zipfile.ZipFile(io.BytesIO(raw))
     names = zf.namelist()
     shared: list[str] = []
-    if "xl/sharedStrings.xml" in names:
-        ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+    ss_name = next((n for n in names if n.lstrip("/").lower() == "xl/sharedstrings.xml"), None)
+    if ss_name is not None:
+        ss_root = ET.fromstring(zf.read(ss_name))
         for si in ss_root:
             if _strip_ns(si.tag) != "si":
                 continue
-            parts = []
-            for elem in si.iter():
-                if _strip_ns(elem.tag) == "t" and elem.text:
-                    parts.append(elem.text)
-            shared.append("".join(parts))
+            shared.append(_si_text(si))
 
-    sheet_names = sorted(n for n in names if re.match(r"^xl/worksheets/sheet\d+\.xml$", n))
+    sheet_names = sorted(n for n in names if re.match(r"^/?xl/worksheets/sheet\d+\.xml$", n, re.I))
     if not sheet_names:
         raise ValueError("ไม่พบ worksheet ภายในไฟล์ .xlsx")
 
@@ -258,7 +268,7 @@ def _parse_xlsx_rows(raw: bytes) -> list[list[str]]:
                 ctype = c.attrib.get("t", "")
                 val_txt = ""
                 if ctype == "inlineStr":
-                    val_txt = "".join(t.text or "" for t in c.iter() if _strip_ns(t.tag) == "t")
+                    val_txt = _si_text(c)
                 else:
                     v_el = next((ch for ch in c if _strip_ns(ch.tag) == "v"), None)
                     if v_el is not None and v_el.text is not None:
@@ -285,6 +295,7 @@ class _TableHTMLParser(HTMLParser):
         self.rows: list[list[str]] = []
         self._in_cell = False
         self._in_row = False
+        self._cur_colspan = 1
         self._cur_row: list[str] = []
         self._cur_buf: list[str] = []
 
@@ -296,6 +307,15 @@ class _TableHTMLParser(HTMLParser):
         elif t in ("td", "th") and self._in_row:
             self._in_cell = True
             self._cur_buf = []
+            span = 1
+            for k, v in attrs:
+                if k and k.lower() == "colspan" and v:
+                    try:
+                        span = max(1, min(20, int(str(v).strip())))
+                    except Exception:
+                        span = 1
+                    break
+            self._cur_colspan = span
         elif t == "br" and self._in_cell:
             self._cur_buf.append(" ")
 
@@ -308,6 +328,9 @@ class _TableHTMLParser(HTMLParser):
         if t in ("td", "th") and self._in_cell:
             txt = " ".join("".join(self._cur_buf).replace("\xa0", " ").split())
             self._cur_row.append(txt)
+            for _ in range(self._cur_colspan - 1):
+                self._cur_row.append("")
+            self._cur_colspan = 1
             self._in_cell = False
         elif t == "tr" and self._in_row:
             if any(c for c in self._cur_row):
@@ -333,6 +356,15 @@ def _parse_xml_spreadsheet_rows(raw: bytes) -> list[list[str]]:
         for c in elem:
             if _strip_ns(c.tag) != "Cell":
                 continue
+            for ak, av in c.attrib.items():
+                if _strip_ns(ak) == "Index" and av:
+                    try:
+                        idx = max(1, min(40, int(str(av).strip())))
+                        while len(r) < idx - 1:
+                            r.append("")
+                    except Exception:
+                        pass
+                    break
             d_el = next((ch for ch in c if _strip_ns(ch.tag) == "Data"), None)
             r.append((d_el.text or "").strip() if d_el is not None else "")
         if any(r):
@@ -405,10 +437,35 @@ def _extract_dd_pair(text: str) -> tuple[float | None, float | None]:
     return _clean_num(text), None
 
 
+_HEADER_SYM_NOISE = {
+    "TYPE", "VOLUME", "ORDER", "DEAL", "DIRECTION", "PRICE", "PROFIT", "BALANCE",
+    "SWAP", "COMMISSION", "TIME", "STATE", "COMMENT",
+    "ประเภท", "ปริมาณ", "คำสั่ง", "ดีล", "ทิศทาง", "ราคา", "กำไร", "ยอดคงเหลือ",
+}
+_CRYPTO_SYM_TOKENS = ("BTC", "ETH", "SOL", "XRP", "BNB", "LTC", "DOGE", "ADA", "AVAX", "DOT")
+
+
+def _clean_symbol_token(raw: Any) -> str:
+    s = str(raw or "").strip()
+    if "(" in s:
+        s = s.split("(", 1)[0].strip()
+    tok = re.sub(r"\s+", " ", s).strip().upper()
+    if not tok or len(tok) > 32 or tok in _HEADER_SYM_NOISE or "=" in tok:
+        return ""
+    return tok
+
+
+def _is_crypto_symbol(sym: str) -> bool:
+    su = str(sym or "").upper()
+    return any(t in su for t in _CRYPTO_SYM_TOKENS)
+
+
 def _extract_metadata(rows: list[list[str]]) -> dict[str, Any]:
     meta: dict[str, Any] = {
         "expert": "",
         "symbol": "",
+        "chart_symbol": "",
+        "symbols_found": [],
         "period": "",
         "currency": "USD",
         "initial_deposit": None,
@@ -420,6 +477,20 @@ def _extract_metadata(rows: list[list[str]]) -> dict[str, Any]:
         "mt5_reported_sharpe": None,
     }
     for row in rows[:220]:
+        joined = " ".join(c.lower() for c in row if c).strip().rstrip(":")
+        if joined in ("orders", "deals", "positions", "transactions", "คำสั่ง", "ดีล", "ข้อตกลง", "ประวัติดีล", "โพซิชั่น"):
+            break
+        matched_fields: set[str] = set()
+        for cell in row:
+            cl = cell.lower().strip().rstrip(":")
+            if not cl:
+                continue
+            for field, aliases in _COL_ALIASES.items():
+                if field not in matched_fields and cl in aliases:
+                    matched_fields.add(field)
+                    break
+        if len(matched_fields) >= 3 and ("time" in matched_fields or "profit" in matched_fields):
+            break
         non_empty = [c.strip() for c in row if c and c.strip()]
         if len(non_empty) < 2:
             continue
@@ -432,8 +503,10 @@ def _extract_metadata(rows: list[list[str]]) -> dict[str, Any]:
                 if not meta["expert"]:
                     meta["expert"] = v[:80]
             elif k in ("symbol", "สัญลักษณ์"):
-                if not meta["symbol"] and len(v) <= 24:
-                    meta["symbol"] = v.upper()
+                tok = _clean_symbol_token(v)
+                if not meta["symbol"] and tok:
+                    meta["symbol"] = tok
+                    meta["chart_symbol"] = tok
             elif k in ("period", "ช่วงเวลา", "timeframe"):
                 if not meta["period"] and len(v) <= 40:
                     meta["period"] = v
@@ -472,7 +545,7 @@ _COL_ALIASES: dict[str, tuple[str, ...]] = {
     "time": ("time", "open time", "close time", "date", "timestamp", "เวลา", "เวลาเปิด", "เวลาปิด", "วันที่"),
     "close_time": ("close time", "exit time", "เวลาปิด"),
     "deal": ("deal", "ticket", "order", "ดีล", "ตั๋ว", "คำสั่ง"),
-    "symbol": ("symbol", "pair", "instrument", "สัญลักษณ์", "คู่เงิน"),
+    "symbol": ("symbol", "pair", "instrument", "asset", "ticker", "สัญลักษณ์", "คู่เงิน", "สินทรัพย์"),
     "type": ("type", "side", "action", "ประเภท", "ฝั่ง"),
     "direction": ("direction", "dir", "ทิศทาง"),
     "volume": ("volume", "lots", "lot", "size", "ปริมาณ", "วอลุ่ม", "ล็อต"),
@@ -493,7 +566,7 @@ def _match_header_row(rows: list[list[str]]) -> tuple[int, dict[str, int]] | Non
     in_deals_section = False
     for r_idx, row in enumerate(rows):
         joined = " ".join(c.lower() for c in row if c).strip()
-        if joined in ("deals", "ดีล", "ข้อตกลง", "transactions", "ประวัติดีล"):
+        if joined.rstrip(":") in ("deals", "ดีล", "ข้อตกลง", "transactions", "ประวัติดีล"):
             in_deals_section = True
             continue
         col_map: dict[str, int] = {}
@@ -547,7 +620,8 @@ def _extract_trades(rows: list[list[str]], meta: dict[str, Any]) -> tuple[list[d
 
         typ = (row[cmap["type"]].strip().lower() if "type" in cmap and cmap["type"] < len(row) else "")
         direc = (row[cmap["direction"]].strip().lower() if "direction" in cmap and cmap["direction"] < len(row) else "")
-        sym = (row[cmap["symbol"]].strip().upper() if "symbol" in cmap and cmap["symbol"] < len(row) else "") or meta.get("symbol") or "UNKNOWN"
+        raw_sym = row[cmap["symbol"]].strip() if "symbol" in cmap and cmap["symbol"] < len(row) else ""
+        sym = _clean_symbol_token(raw_sym) or meta.get("chart_symbol") or meta.get("symbol") or "UNKNOWN"
         vol = _clean_num(row[cmap["volume"]]) if "volume" in cmap and cmap["volume"] < len(row) else 0.0
         vol = abs(vol) if vol is not None else 0.0
         px = _clean_num(row[cmap["price"]]) if "price" in cmap and cmap["price"] < len(row) else 0.0
@@ -671,7 +745,19 @@ def _extract_trades(rows: list[list[str]], meta: dict[str, Any]) -> tuple[list[d
         for i, t in enumerate(closed_trades, 1):
             t["idx"] = i
 
-    if not meta.get("symbol"):
+    chart_sym = _clean_symbol_token(meta.get("chart_symbol") or meta.get("symbol") or "")
+    traded_syms = sorted({t["symbol"] for t in closed_trades if t.get("symbol") and t["symbol"] != "UNKNOWN"})
+    if chart_sym and chart_sym in traded_syms:
+        ordered_syms = [chart_sym] + [s for s in traded_syms if s != chart_sym]
+    else:
+        ordered_syms = traded_syms
+    meta["chart_symbol"] = chart_sym or (ordered_syms[0] if ordered_syms else "UNKNOWN")
+    meta["symbols_found"] = ordered_syms
+    if len(ordered_syms) == 1:
+        meta["symbol"] = ordered_syms[0]
+    elif len(ordered_syms) >= 2:
+        meta["symbol"] = " + ".join(ordered_syms) if len(ordered_syms) <= 6 else (" + ".join(ordered_syms[:5]) + f" (+{len(ordered_syms) - 5})")
+    elif not meta.get("symbol"):
         meta["symbol"] = closed_trades[0]["symbol"]
     return closed_trades, float(initial_deposit), raw_deals_count
 
@@ -1477,6 +1563,8 @@ def _compute_stats_from_trades(
             "is_demo": is_demo,
             "expert": meta.get("expert") or "MT5 Expert Advisor",
             "symbol": meta.get("symbol") or "UNKNOWN",
+            "chart_symbol": meta.get("chart_symbol") or meta.get("symbol") or "UNKNOWN",
+            "symbols_found": meta.get("symbols_found") or sorted({t["symbol"] for t in trades if t.get("symbol")}),
             "period": meta.get("period") or "-",
             "currency": meta.get("currency") or "USD",
             "initial_deposit": round(initial_deposit, 2),
@@ -1669,8 +1757,8 @@ def analyze_mt5_report_bytes(
     rows, fmt = _parse_any_rows(raw_bytes, filename)
     meta = _extract_metadata(rows)
     trades, initial_deposit, raw_deals = _extract_trades(rows, meta)
-    sym_u = str(meta.get("symbol") or "").upper()
-    ann_factor = 365.0 if any(c in sym_u for c in ("BTC", "ETH", "SOL", "XRP", "BNB")) else 252.0
+    all_syms = meta.get("symbols_found") or [str(meta.get("symbol") or "")]
+    ann_factor = 365.0 if any(_is_crypto_symbol(s) for s in all_syms) else 252.0
     return _compute_stats_from_trades(
         trades=trades,
         initial_deposit=initial_deposit,
@@ -2375,8 +2463,21 @@ def parse_mt5_asset_bytes(
         sizing_style = "FIXED_LOT"
     is_compounding = (sizing_style in ("EQUITY_COMPOUNDING", "DYNAMIC_SCALING")) or (lot_ratio >= 2.0) or (final_bal / max(initial_deposit, 1.0) >= 3.0)
 
-    sym_primary = str(meta.get("symbol") or trades[0]["symbol"]).upper()
-    ann_factor = 365.0 if any(c in sym_primary for c in ("BTC", "ETH", "SOL", "XRP", "BNB")) else 252.0
+    syms_found = list(meta.get("symbols_found") or sorted({t["symbol"] for t in trades if t.get("symbol")}))
+    expert = str(meta.get("expert") or "MT5 EA")
+    if len(syms_found) == 1:
+        sym_primary = syms_found[0]
+        label = f"{sym_primary} • {expert}"[:44]
+    elif len(syms_found) == 2:
+        sym_primary = "+".join(syms_found)
+        label = f"{' + '.join(syms_found)} • {expert}"[:56]
+    elif len(syms_found) >= 3:
+        sym_primary = f"{syms_found[0]}+{len(syms_found)-1}"
+        label = f"{' + '.join(syms_found)} • {expert}"[:64]
+    else:
+        sym_primary = str(meta.get("symbol") or trades[0]["symbol"]).upper()
+        label = f"{sym_primary} • {expert}"[:44]
+    ann_factor = 365.0 if any(_is_crypto_symbol(s) for s in syms_found) else 252.0
     daily_bal: dict[str, float] = {}
     for t, b in zip(trades, bals[1:]):
         daily_bal[t["close_dt"].strftime("%Y-%m-%d")] = b
@@ -2410,16 +2511,15 @@ def parse_mt5_asset_bytes(
             "h": t["hold_hrs"],
             "m": str(t["comment"] or "")[:32],
         })
-    expert = str(meta.get("expert") or "MT5 EA")
     aid = hashlib.sha1(f"{filename}|{sym_primary}|{N}|{round(initial_deposit,2)}".encode("utf-8")).hexdigest()[:10]
-    syms_found = sorted({t["symbol"] for t in trades if t.get("symbol")})
     return _sanitize({
         "id": aid,
-        "label": f"{sym_primary} • {expert}"[:36],
+        "label": label,
         "filename": filename,
         "format_detected": fmt,
         "expert": expert,
         "symbol": sym_primary,
+        "chart_symbol": str(meta.get("chart_symbol") or sym_primary),
         "symbols_found": syms_found,
         "period": str(meta.get("period") or "-"),
         "currency": str(meta.get("currency") or "USD"),
@@ -2528,7 +2628,7 @@ def analyze_multi_asset_portfolio(
         parsed_assets = filtered_pa
 
     M = len(enabled)
-    has_crypto = any(any(c in str(a.get("symbol") or "").upper() for c in ("BTC", "ETH", "SOL", "XRP", "BNB")) for a in enabled)
+    has_crypto = any(any(_is_crypto_symbol(s) for s in (a.get("symbols_found") or [a.get("symbol") or ""])) for a in enabled)
     ann_factor = 365.0 if has_crypto else 252.0
 
     # Precompute daily return maps & covariance for automatic weight schemes
@@ -2699,9 +2799,11 @@ def analyze_multi_asset_portfolio(
         )
 
     syms_joined = " + ".join(str(a.get("symbol") or "ASSET").upper() for a in enabled)
+    all_traded_syms = sorted({str(t.get("symbol") or "").upper() for t in combined_trades if t.get("symbol")})
     meta = {
         "expert": f"Multi-Asset Portfolio ({M} bots)",
         "symbol": syms_joined[:60],
+        "symbols_found": all_traded_syms,
         "period": f"{combine_mode_eff.upper()} • {w_scheme.upper()}",
         "currency": "USD",
         "initial_deposit": shared_cap,
@@ -2811,7 +2913,7 @@ def build_demo_multi_asset_entries() -> list[dict[str, Any]]:
         for ds in ddates:
             dr_l.append((d_bal[ds] - pb) / pb if pb > 1e-6 else 0.0)
             pb = d_bal[ds]
-        ann_f = 365.0 if "BTC" in cfg["symbol"] else 252.0
+        ann_f = 365.0 if _is_crypto_symbol(cfg["symbol"]) else 252.0
         sa_sr, _ = _quick_daily_stats(dr_l, ann_f)
         aid = hashlib.sha1(cfg["filename"].encode("utf-8")).hexdigest()[:10]
         entries.append(_sanitize({

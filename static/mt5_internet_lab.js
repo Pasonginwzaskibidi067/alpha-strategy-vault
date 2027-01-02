@@ -184,6 +184,14 @@
       .join("");
   }
 
+  function isV2Discrete(s) {
+    return Boolean(s && s.origin === "v2_discrete_apex");
+  }
+
+  function isApexDna(s) {
+    return Boolean(s && s.origin === "apex_swapfree_dna");
+  }
+
   function isOmniHyb(s) {
     return Boolean(s && s.origin === "omni_swapfree_hyb");
   }
@@ -213,6 +221,12 @@
   }
 
   function originBadgeHtml(origin, fullLabel) {
+    if (origin === "v2_discrete_apex") {
+      return '<span class="mil-origin-v2disc">v2.00 Discrete Apex</span>';
+    }
+    if (origin === "apex_swapfree_dna") {
+      return '<span class="mil-origin-apexdna">Apex-DNA Swap-Free</span>';
+    }
     if (origin === "omni_swapfree_hyb") {
       return '<span class="mil-origin-omni">Omni Multi-Engine</span>';
     }
@@ -242,6 +256,8 @@
     const wrap = $("mil-style-filters");
     if (!wrap || !STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nV2 = all.filter(isV2Discrete).length;
+    const nApexDna = all.filter(isApexDna).length;
     const nOmni = all.filter(isOmniHyb).length;
     const nMacro = all.filter(isNonStockMacro).length;
     const nDna = all.filter(isAuditDna).length;
@@ -252,6 +268,8 @@
     const bySym = (sym) => all.filter((s) => s.symbol === sym).length;
     const opts = [
       ["all", `ทั้งหมด (${all.length})`],
+      ["v2_discrete", `v2.00 Discrete Apex (${nV2})`],
+      ["apex_dna", `Apex-DNA Swap-Free (${nApexDna})`],
       ["omni_hyb", `Omni Multi-Engine (${nOmni})`],
       ["nonstock_macro", `FX+Energy ไร้หุ้น (${nMacro})`],
       ["audit_dna", `Multi-Asset DNA (${nDna})`],
@@ -306,6 +324,8 @@
     const list = STATE.report.strategies.filter((s) => {
       const okStyle =
         STATE.styleFilter === "all" ||
+        (STATE.styleFilter === "v2_discrete" && s.origin === "v2_discrete_apex") ||
+        (STATE.styleFilter === "apex_dna" && s.origin === "apex_swapfree_dna") ||
         (STATE.styleFilter === "omni_hyb" && s.origin === "omni_swapfree_hyb") ||
         (STATE.styleFilter === "nonstock_macro" && s.origin === "nonstock_macro_4p") ||
         (STATE.styleFilter === "audit_dna" && s.origin === "audit_dna_portfolio") ||
@@ -324,6 +344,9 @@
             const finalUsd = cap * (m.final_mult || 1);
             const sel = s.id === STATE.stratId ? ' class="mil-row-active"' : "";
             const origTag = originBadgeHtml(s.origin, false);
+            const v2Chip = s.is_v2_discrete
+              ? '<span class="mil-v2-chip">v2.00 Ticket</span>'
+              : "";
             const lsChip = s.allow_short
               ? '<span class="mil-ls-chip">L/S</span>'
               : '<span class="mil-ls-chip">Long</span>';
@@ -331,7 +354,7 @@
             const riskVal = isHighOctane ? Number(m.mc_dyn_blowup_pct || 0) : Number(m.mc_ruin_prob_pct || 0);
             return (
               `<tr data-mil-strat="${esc(s.id)}"${sel}>` +
-              `<td><strong>${esc(s.name)}</strong>${origTag}${lsChip}<div class="mil-cell-sub">${esc(s.style)} · ${esc(s.name_th)}${esc(winTag)}</div></td>` +
+              `<td><strong>${esc(s.name)}</strong>${origTag}${v2Chip}${lsChip}<div class="mil-cell-sub">${esc(s.style)} · ${esc(s.name_th)}${esc(winTag)}</div></td>` +
               `<td><span class="badge badge-branch">${esc(s.symbol)}</span></td>` +
               `<td>${tfChipHtml(s.timeframe)}</td>` +
               `<td class="num text-emerald">${fmt(m.cagr_pct, 1, "%")}</td>` +
@@ -403,13 +426,16 @@
       `<rect x="698" y="135" width="230" height="20" rx="4" fill="#1a1b20" stroke="#e5484d" stroke-opacity="0.65"/><text x="813" y="149" fill="#e5484d" font-size="10" text-anchor="middle" font-weight="600">ขั้น 3: DD ${d3} → ${m3} · Cap ${tier.margin_cap_pct.toFixed(0)}%</text>`;
 
     const originBadge = originBadgeHtml(spec.origin, true);
+    const v2HeadChip = spec.is_v2_discrete
+      ? ' <span class="mil-v2-chip">v2.00 Ticket</span>'
+      : "";
     const dnaLine = m.diversification_ratio != null
       ? ` · Div Ratio ${fmt(m.diversification_ratio, 2, "x")} · Avg Corr ${Number(m.avg_pairwise_corr || 0) >= 0 ? "+" : ""}${fmt(m.avg_pairwise_corr, 3)} · Equity R² ${fmt(m.equity_r2, 3)} · ปีบวก ${esc(m.positive_years_str || "-")} · Skew ${Number(m.daily_skew || 0) >= 0 ? "+" : ""}${fmt(m.daily_skew, 2)}`
       : "";
     wrap.innerHTML =
       `<div class="mil-detail-head">` +
       `<div>` +
-      `<h4>Infographic กลไกกลยุทธ์: ${esc(spec.name)} (${esc(spec.symbol)}) ${tfChipHtml(spec.timeframe)} ${originBadge}</h4>` +
+      `<h4>Infographic กลไกกลยุทธ์: ${esc(spec.name)} (${esc(spec.symbol)}) ${tfChipHtml(spec.timeframe)} ${originBadge}${v2HeadChip}</h4>` +
       `<p class="panel-sub">${esc(spec.source_ref)} · ${esc(spec.contract_note)} · Spread ${fmt(spec.spread_bps, 1)} bps · ${esc(spec.data_range)} (${spec.bars} แท่ง)${dnaLine}${esc(p18Meta)}</p>` +
       `</div>` +
       `<span class="badge ${gradeCls(m.grade)}">${esc(m.grade)} · Score ${m.score}/100</span>` +
@@ -690,6 +716,14 @@
   function syncDynamicCounts() {
     if (!STATE.report) return;
     const all = STATE.report.strategies || [];
+    const nV2 =
+      STATE.report.total_v2_discrete != null
+        ? Number(STATE.report.total_v2_discrete)
+        : all.filter(isV2Discrete).length;
+    const nApexDna =
+      STATE.report.total_apex_dna != null
+        ? Number(STATE.report.total_apex_dna)
+        : all.filter(isApexDna).length;
     const nOmni =
       STATE.report.total_omni_hyb != null
         ? Number(STATE.report.total_omni_hyb)
@@ -736,6 +770,8 @@
       nDna > 0 ? `${nDna} Multi-Asset DNA` : "",
       nMacro > 0 ? `${nMacro} FX+Energy ไร้หุ้น` : "",
       nOmni > 0 ? `${nOmni} Omni Multi-Engine` : "",
+      nApexDna > 0 ? `${nApexDna} Apex-DNA Swap-Free` : "",
+      nV2 > 0 ? `${nV2} v2.00 Discrete Apex` : "",
     ].filter(Boolean);
     const subParts = [
       nNet > 0 ? `${nNet} สูตรงานวิจัยสากล` : "",
@@ -745,6 +781,8 @@
       nDna > 0 ? `${nDna} สูตร Audit-DNA Multi-Asset & New-Asset` : "",
       nMacro > 0 ? `${nMacro} สูตร Non-Stock 4-Pillar FX+Energy Macro` : "",
       nOmni > 0 ? `${nOmni} สูตร Omni Multi-Engine Swap-Free Hybrids` : "",
+      nApexDna > 0 ? `${nApexDna} สูตร Apex-DNA Swap-Free` : "",
+      nV2 > 0 ? `${nV2} สูตร v2.00 Discrete Multi-Ticket Apex` : "",
     ].filter(Boolean);
 
     const badge = $("mil-status-badge");
@@ -754,12 +792,12 @@
     }
     const panelTitle = $("mil-panel-title");
     if (panelTitle) {
-      const titleSuffix = nOmni > 0 ? "FX+Energy Macro & Omni Multi-Engine" : (nMacro > 0 ? "Multi-Asset DNA & FX+Energy Macro" : (nDna > 0 ? "All-Regime, Pyramid & Multi-Asset DNA" : (nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite")));
+      const titleSuffix = nV2 > 0 ? "Apex-DNA & v2.00 Discrete Multi-Ticket" : (nApexDna > 0 ? "Omni & Apex-DNA Swap-Free" : (nOmni > 0 ? "FX+Energy Macro & Omni Multi-Engine" : (nMacro > 0 ? "Multi-Asset DNA & FX+Energy Macro" : (nDna > 0 ? "All-Regime, Pyramid & Multi-Asset DNA" : (nPyr > 0 ? "All-Regime & Pyramid Suite" : "All-Regime Suite")))));
       panelTitle.textContent = `โรงงานวิจัยและคิดค้นบอท MT5 หลาย Timeframe, ${titleSuffix} (${nPassed} กลยุทธ์ × ${nTiers} ระดับ Drawdown)`;
     }
     const panelSub = $("mil-panel-sub");
     if (panelSub) {
-      panelSub.textContent = `รวม ${subParts.join(" + ")} ครอบคลุม 6 Timeframe (M30, H1, H2, H4, D1, W1) + ${nRejected} สูตรคัดตก จำลองแบบ MT5 Parity (Open→Open, Hard SL, Max Trade Risk 8%/16%, Inertia 25%) พร้อม Infographic SVG และโค้ด MQL5 PartialClose`;
+      panelSub.textContent = `รวม ${subParts.join(" + ")} ครอบคลุม 6 Timeframe (M30, H1, H2, H4, D1, W1) + ${nRejected} สูตรคัดตก จำลองแบบ MT5 Parity (v1.50 Open→Open / v2.00 Discrete Ticket ไร้ PartialClose churn, bps spread guard) พร้อม Infographic SVG และโค้ด MQL5`;
     }
     const tableTitle = $("mil-table-title");
     if (tableTitle) {
